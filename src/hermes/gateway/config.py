@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
-from hermes.gateway._burst import Busy
+from hermes.gateway.inbound.burst import Busy
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import Listener

@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import RenderContext, _host, family_schemas
+from hermes.tools.specs import RenderContext, availability, family_schemas
 from hermes.tools.specs.browser import with_vault_note
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.desktop"
 _H = "hermes.tools.desktop"
@@ -21,7 +21,7 @@ _OWN_TOOLSET = {"desktop_project": "project", "manage_catalog": "catalog", "setu
 
 
 def _switch(ctx: SurfaceContext, name: str, default: bool) -> bool:
-    display = _host.section(ctx, "display")
+    display = availability.section(ctx, "display")
     return parse_bool(display[name], default) if name in display else default
 
 

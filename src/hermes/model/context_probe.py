@@ -81,7 +81,7 @@ def _catalog_url(route: Route) -> str | None:
 
 def _known_host(host: str) -> bool:
     """A named provider's host reached by URL alone: its `/models` states its cap, not the window."""
-    from hermes.model._catalog import catalog
+    from hermes.model.provider_table import catalog
 
     table = catalog()
     return table.endpoint_for(host) is not None or any(row.serves_host(host) for row in table.providers.values())

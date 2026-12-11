@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from hermes.model._catalog import Provider, catalog
+from hermes.model.provider_table import Provider, catalog
 
 NOT_AUTH = frozenset({"custom", "gemini", "openrouter"})
 # Names `main`'s auth table spells differently from the provider table.

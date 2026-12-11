@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, NewType
 
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 
 SessionId = NewType("SessionId", str)
 """A conversation. Stable for its life: the server resolves it to the stored row that holds the

@@ -14,7 +14,7 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.index import render_index
+from hermes.tools.knowledge.skills.index import render_index
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = frozenset({"skills_list", "skill_view", "skill_manage", "terminal"})

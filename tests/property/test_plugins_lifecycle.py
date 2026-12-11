@@ -28,8 +28,9 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from hermes.core.home import Home
-from hermes.plugins import Failed, PluginOpError, Plugins, Source, State, _ops, _records
-from hermes.plugins._discover import STAGING_PREFIXES
+from hermes.plugins import Failed, PluginOpError, Plugins, Source, State
+from hermes.plugins.installation import ops, records as _records
+from hermes.plugins.runtime.discover import STAGING_PREFIXES
 
 IDS = ("alpha", "beta", "gamma")
 STEPS = ("staged", "aside", "swapped", "recorded", "listed")
@@ -101,7 +102,7 @@ class Lifecycle(RuleBasedStateMachine):
             action(step)
         except (Crash, PluginOpError):
             completed = False
-        _ops.repair(self.home)
+        ops.repair(self.home)
         assert self.snapshot(plugin_id) == before, "an operation on one plugin changed another"
         return completed
 
@@ -109,7 +110,7 @@ class Lifecycle(RuleBasedStateMachine):
           crash_at=st.none() | st.sampled_from(STEPS))
     def install(self, plugin_id: str, kind: str, crash_at: str | None) -> None:
         source = self.source(plugin_id, kind)
-        done = self.guarded(plugin_id, lambda step: _ops.install(self.home, source, step=step), crash_at)
+        done = self.guarded(plugin_id, lambda step: ops.install(self.home, source, step=step), crash_at)
         if kind == "bad-manifest" or plugin_id in self.installed:
             assert not done
             return
@@ -124,7 +125,7 @@ class Lifecycle(RuleBasedStateMachine):
     def update(self, data: st.DataObject, kind: str, crash_at: str | None) -> None:
         plugin_id = data.draw(st.sampled_from(sorted(self.installed)))
         self.source(plugin_id, kind)
-        done = self.guarded(plugin_id, lambda step: _ops.update(self.home, plugin_id, step=step), crash_at)
+        done = self.guarded(plugin_id, lambda step: ops.update(self.home, plugin_id, step=step), crash_at)
         if kind == "bad-manifest":
             assert not done
         elif done:
@@ -149,7 +150,7 @@ class Lifecycle(RuleBasedStateMachine):
     @rule(data=st.data(), crash_at=st.none() | st.sampled_from(STEPS))
     def remove(self, data: st.DataObject, crash_at: str | None) -> None:
         plugin_id = data.draw(st.sampled_from(sorted(self.installed)))
-        done = self.guarded(plugin_id, lambda step: _ops.remove(self.home, plugin_id, step=step), crash_at)
+        done = self.guarded(plugin_id, lambda step: ops.remove(self.home, plugin_id, step=step), crash_at)
         gone = not (self.home.path / "plugins" / plugin_id).exists()
         assert gone == done or (not done and gone)
         if gone:
@@ -158,7 +159,7 @@ class Lifecycle(RuleBasedStateMachine):
 
     @rule(plugin_id=st.sampled_from(IDS), on=st.booleans())
     def toggle(self, plugin_id: str, on: bool) -> None:
-        action = _ops.enable if on else _ops.disable
+        action = ops.enable if on else ops.disable
         done = self.guarded(plugin_id, lambda step: action(self.home, plugin_id), None)
         assert done == (plugin_id in self.installed)
         if done:

@@ -15,8 +15,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.a2a._store import Logs
-from hermes.gateway.platforms.a2a._wire import file_safe
+from hermes.gateway.platforms.a2a.task_store import Logs
+from hermes.gateway.platforms.a2a.wire import file_safe
 from hermes.gateway.types import ChatRef, ChatType, Sender
 
 IDS = st.text(alphabet="ab-_/.:%é0 ", min_size=1, max_size=8)

@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.model import Cancel, ToolCall
-from hermes.tools.ask import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
 
 if TYPE_CHECKING:
-    from hermes.agent._hooks import Fired
+    from hermes.agent.plugin_hooks import Fired
 
 logger = logging.getLogger(__name__)
 

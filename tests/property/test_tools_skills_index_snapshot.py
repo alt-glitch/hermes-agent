@@ -28,9 +28,9 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills._catalog import load_catalog
-from hermes.tools.skills._settings import SkillSettings
-from hermes.tools.skills._snapshot import SNAPSHOT_NAME, RecordCache
+from hermes.tools.knowledge.skills.catalog import load_catalog
+from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.knowledge.skills.snapshot import SNAPSHOT_NAME, RecordCache
 
 SETTLE_NS = 20_000_000
 SLOTS = 3

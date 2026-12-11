@@ -24,7 +24,7 @@ from email.utils import getaddresses
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.email import _sender
+from hermes.gateway.platforms.email import sender as _sender
 
 KELVIN = "\N{KELVIN SIGN}"
 _ATOM = st.text(alphabet="abcxyzKk.-_+0123456789" + KELVIN, min_size=1, max_size=8)

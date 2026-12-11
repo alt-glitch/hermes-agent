@@ -243,7 +243,7 @@ def test_main_s_store_and_install_records_are_taken_over_in_one_step(tmp_path: P
     without downloading it, honours main's declined default, and removes main's pointer files."""
     lock = lock_for(upstream)
     checkout = make_checkout(tmp_path, lock)
-    from pm._layout import install_key
+    from pm.layout import install_key
 
     key = install_key(checkout)
     node = tmp_path / "store" / "node-26.0.0-linux-x64"

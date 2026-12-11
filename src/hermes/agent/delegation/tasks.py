@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.agent.delegation import schema
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 
 _PLACEHOLDER = re.compile(r"^(todo|task\s*\d+)$", re.IGNORECASE)
 _TEMPLATE = re.compile(r"<[A-Za-z][A-Za-z0-9]*(?:[ _-][A-Za-z0-9]+)+>|\{[A-Za-z][A-Za-z0-9]*(?:[ _-][A-Za-z0-9]+)+\}")

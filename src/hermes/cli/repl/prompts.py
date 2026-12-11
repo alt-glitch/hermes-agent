@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
     from hermes.cli.repl.modals import Finished, Modals
-    from hermes.cli.repl.skins import Skin
+    from hermes.cli.repl.display.skins import Skin
     from hermes.core.i18n import Strings
     from hermes.slash import Confirm
 

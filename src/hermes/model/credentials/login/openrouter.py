@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     Console,
     LoginFailed,
     Loopback,

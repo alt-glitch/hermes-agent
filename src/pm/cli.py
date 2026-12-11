@@ -14,8 +14,8 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from pm._errors import InstallError
-from pm._target import ALL_TARGETS
+from pm.errors import InstallError
+from pm.artifacts.target import ALL_TARGETS
 
 
 def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
@@ -95,16 +95,16 @@ def _command(module: str, name: str) -> Callable[[argparse.Namespace], int]:
 
 
 COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
-    "install": _command("pm._commands", "install"),
-    "status": _command("pm._receipt", "status"),
-    "env": _command("pm._commands", "env"),
-    "doctor": _command("pm._commands", "doctor"),
-    "repair": _command("pm._commands", "repair"),
-    "gc": _command("pm._commands", "gc"),
-    "environment": _command("pm._commands", "environment"),
-    "lock": _command("pm._upstream", "lock"),
-    "update": _command("pm._upstream", "update"),
-    "bundle": _command("pm._bundle", "bundle"),
+    "install": _command("pm.commands", "install"),
+    "status": _command("pm.disk.receipt", "status"),
+    "env": _command("pm.commands", "env"),
+    "doctor": _command("pm.commands", "doctor"),
+    "repair": _command("pm.commands", "repair"),
+    "gc": _command("pm.commands", "gc"),
+    "environment": _command("pm.commands", "environment"),
+    "lock": _command("pm.artifacts.upstream", "lock"),
+    "update": _command("pm.artifacts.upstream", "update"),
+    "bundle": _command("pm.environments.bundle", "bundle"),
 }
 
 

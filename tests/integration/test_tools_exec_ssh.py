@@ -16,9 +16,9 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 SSHD = shutil.which("sshd") or ("/usr/sbin/sshd" if os.access("/usr/sbin/sshd", os.X_OK) else None)
 pytestmark = [pytest.mark.platforms("linux"),

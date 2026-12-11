@@ -10,9 +10,9 @@ import pytest
 from baseline import requires_baseline, run_baseline
 
 from pm import Target
-from pm._layout import PACKAGE_DIR
-from pm._lockfile import Lock
-from pm._target import detect
+from pm.layout import PACKAGE_DIR
+from pm.artifacts.lockfile import Lock
+from pm.artifacts.target import detect
 from pm.cli import main
 
 COMMANDS = ["", "lock", "install", "env", "doctor", "repair", "environment", "gc", "bundle", "status", "update"]

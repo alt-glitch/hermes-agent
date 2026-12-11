@@ -21,7 +21,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where, translate
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
 from hermes.gateway.types import Inbound
 
 GATE = Gate(dm_policy="pairing", group_policy="open")

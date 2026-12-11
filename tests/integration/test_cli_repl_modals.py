@@ -2,7 +2,7 @@
 wires `Modals` (the panel, the hint row, the composer row, the modal key table), keys typed into a
 pipe, the screen read back through a terminal emulator, and the answer that reaches the question.
 
-The question objects are frozen dataclasses with the fields of `hermes.tools.ask`'s types and an
+The question objects are frozen dataclasses with the fields of `hermes.tools.questions.types`'s types and an
 object with `OpenQuestion`'s `id` / `question` / `answer`: this branch does not have the agent's
 question channel yet, and `Modals` reads questions by shape. `test_agent_reply_builds_the_agents_types`
 checks the step from an answer to the agent's own reply types once that channel is present.
@@ -30,7 +30,7 @@ from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.styles import Style
 
 from hermes.cli.repl import modals
-from hermes.cli.repl.skins import load
+from hermes.cli.repl.display.skins import load
 from hermes.core.i18n import Strings
 
 COLUMNS, ROWS = 80, 30
@@ -254,9 +254,9 @@ def test_an_interrupt_closes_the_shown_question_and_opens_the_next() -> None:
 
 
 def test_agent_reply_builds_the_agents_types() -> None:
-    if importlib.util.find_spec("hermes.tools.ask") is None:
+    if importlib.util.find_spec("hermes.tools.questions.types") is None:
         pytest.skip("the agent's question channel (rw/agent) is not on this branch yet")
-    ask = importlib.import_module("hermes.tools.ask")
+    ask = importlib.import_module("hermes.tools.questions.types")
     assert modals.agent_reply(modals.Decided("once")) == ask.ApprovalReply("once")
     assert modals.agent_reply(modals.Answered({"q0": None})) == ask.ClarifyReply({"q0": None})
     assert modals.agent_reply(modals.Revealed(None)) == ask.SecretReply(None)

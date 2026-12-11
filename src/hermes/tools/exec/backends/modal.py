@@ -19,12 +19,12 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
 from hermes.tools.exec.policy import BACKENDS, modal_route
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -41,9 +41,9 @@ class ModalDirect:
         self._sandbox, self._snapshots = sandbox, snapshots
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
-            proc = self._sandbox.exec("bash", "-c", _shell.merged(script, timeout), timeout=int(timeout) + 10)
+            proc = self._sandbox.exec("bash", "-c", shell.merged(script, timeout), timeout=int(timeout) + 10)
             if stdin is not None:
                 proc.stdin.write(stdin)
                 proc.stdin.write_eof()
@@ -74,9 +74,9 @@ class ModalManaged:
         self._origin, self._token, self._sandbox, self._persistent = origin, token, sandbox, persistent
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         exec_id = str(uuid.uuid4())
-        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(_shell.merged(script, timeout)),
+        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(shell.merged(script, timeout)),
                                 "cwd": cwd, "timeoutMs": int(timeout * 1000)}
         if stdin is not None:
             body["stdinData"] = stdin.decode("utf-8", "replace")
@@ -86,11 +86,11 @@ class ModalManaged:
             if stop() or time.monotonic() >= until:
                 _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}/cancel",
                          {}, 5, quiet=True)
-                return _spawn.Finished(b"", b"", 130 if stop() else 124, timed_out=not stop(), interrupted=stop())
+                return spawn.Finished(b"", b"", 130 if stop() else 124, timed_out=not stop(), interrupted=stop())
             time.sleep(0.25)
             state = _request(self._origin, self._token, "GET", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}",
                              None, 10)
-        return _spawn.Finished(str(state.get("output") or "").encode(), b"", int(state.get("returncode", 1)))
+        return spawn.Finished(str(state.get("output") or "").encode(), b"", int(state.get("returncode", 1)))
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

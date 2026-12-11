@@ -20,11 +20,11 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.text import utf16_len
-from hermes.gateway._egress import Lane
-from hermes.gateway.platforms._web import Web
+from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.platforms.signal import MAX_LEN, SignalAdapter
-from hermes.gateway.platforms.signal._format import to_signal
-from hermes.gateway.platforms.signal._inbound import Policy
+from hermes.gateway.platforms.signal.markup import to_signal
+from hermes.gateway.platforms.signal.inbound import Policy
 
 TOKENS = st.sampled_from(["word", "x2", " ", "\n", "**", "*", "_", "__", "~~", "`", "```", "```py\n", "\n```\n",
                           "# ", "## ", "#", "- ", "* ", "+ ", "1. ", "> ", "\\", "😀", "日本", "\t", "\n\n\n", "~"])

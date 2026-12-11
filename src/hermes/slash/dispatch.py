@@ -92,7 +92,7 @@ def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = H
         return Reply.say(t("cli.modal.cancelled", command=command, unchanged=t("cli.modal.conversation_unchanged")))
     before = Reply()
     if choice == "always":
-        from hermes.slash._config import save
+        from hermes.slash.config import save
 
         if save(host, ("approvals", confirm.setting), False):
             before = Reply.say(t("cli.modal.destructive_always_msg"), t("cli.modal.re_enable_hint",
@@ -124,8 +124,8 @@ def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
 
     if not has_any(host.home):
         return None
-    from hermes.plugins._bind_slash import run
-    from hermes.plugins._shared import shared
+    from hermes.plugins.bindings.slash import run
+    from hermes.plugins.runtime.shared import shared
 
     builtin = frozenset(name for command in registry().commands for name in command.names)
     text = run(shared(host.home, host.environ, host.cwd), word.lower(), args, session_id=host.session_id or "",
@@ -141,7 +141,7 @@ def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
         return not_built(word)  # a quick command from config.yaml (exec or alias)
     extra: set[str] = set()
     if hasattr(host, "environ"):
-        from hermes.slash import _skills
+        from hermes.slash import skills as _skills
 
         bundles = _skills.bundles(host.home.path)
         skills = _skills.skill_commands(host)

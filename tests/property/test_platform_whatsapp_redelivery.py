@@ -20,8 +20,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where, translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
 from hermes.gateway.types import Inbound
 
 GATE = Gate(dm_policy="pairing", group_policy="open")

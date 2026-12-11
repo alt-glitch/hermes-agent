@@ -14,9 +14,9 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.proc import ProcessId, pid_alive
 from hermes.tools.exec import completions, next_completion
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 

@@ -14,9 +14,9 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.cron.tool import _schedule
+from hermes.cron.tool import schedule as _schedule
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 ZONES = ["UTC", "Asia/Tokyo", "America/New_York", "Europe/London", "Australia/Lord_Howe", "Asia/Kolkata",
          "America/St_Johns", "Pacific/Chatham"]

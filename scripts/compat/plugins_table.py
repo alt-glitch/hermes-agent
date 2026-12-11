@@ -177,7 +177,7 @@ def platforms_named(config: dict[str, Any]) -> set[str]:
 
 def rewrite_state(path: Path) -> str:
     """What this build does with the directory today."""
-    from hermes.plugins._discover import Origin, port_of, read
+    from hermes.plugins.runtime.discover import Origin, port_of, read
 
     found = read(path, Origin.USER)
     if found is None:

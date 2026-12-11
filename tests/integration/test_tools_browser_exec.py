@@ -22,7 +22,7 @@ from tests.integration.standin_http import Reply, StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.browser import browser_exec
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"

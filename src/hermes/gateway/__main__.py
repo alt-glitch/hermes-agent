@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--planned-stop", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     from hermes.core.home import resolve, set_process_home
-    from hermes.gateway._serve import Options, planned_stop, run
+    from hermes.gateway.process.serve import Options, planned_stop, run
 
     home = resolve(os.environ, args.profile)
     if args.planned_stop:  # the service unit's ExecStop: the SIGTERM that follows was asked for

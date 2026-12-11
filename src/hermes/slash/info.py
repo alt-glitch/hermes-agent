@@ -11,7 +11,7 @@ from hermes.slash.reply import Call, Line, Reply, Span, Tone, indent
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
-    from hermes.slash._skills import SkillCommand
+    from hermes.slash.skills import SkillCommand
 
 _HEADER_WIDTH = 55
 # The Session category is long, so /help splits it (the names stay identifiers; titles are localized).
@@ -31,7 +31,7 @@ def help_(call: Call) -> Reply:
     """Bare: every command by section, skill commands as one count line, bundles, quick commands,
     then hints. `/help skills`: every skill command. `/help <text>`: rows whose name or description
     holds the text, matching skill commands included."""
-    from hermes.slash import _skills
+    from hermes.slash import skills as _skills
 
     if call.host.surface is Surface.GATEWAY:
         return _gateway_help(call)
@@ -70,7 +70,7 @@ def help_(call: Call) -> Reply:
 
 
 def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
-    from hermes.slash import _skills
+    from hermes.slash import skills as _skills
 
     t = call.host.strings
     if commands:
@@ -84,7 +84,7 @@ def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
 
 
 def _bundle_rows(call: Call) -> list[Line]:
-    from hermes.slash import _skills
+    from hermes.slash import skills as _skills
 
     t = call.host.strings
     found = _skills.bundles(call.host.home.path)
@@ -178,7 +178,7 @@ def _gateway_help(call: Call) -> Reply:
     """A chat's `/help`: every command messaging runs, one line each with its aliases, then the first
     ten skill commands. `/help <page>`: commands and every skill command, `page_size` lines a page
     (the surface's setting: Telegram's messages are shorter). Markdown, as main sends it."""
-    from hermes.slash import _skills
+    from hermes.slash import skills as _skills
 
     t, arg = call.host.strings, call.args.strip()
     skills = _skills.skill_commands(call.host)

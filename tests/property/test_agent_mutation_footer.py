@@ -12,7 +12,7 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.agent._mutations import MutationLedger
+from hermes.agent.mutation_check import MutationLedger
 from hermes.tools import Status
 
 FILES = ("a.txt", "b.txt", "sub/c.txt")

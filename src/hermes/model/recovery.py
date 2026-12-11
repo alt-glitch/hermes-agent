@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from hermes.model import client, wire
-from hermes.model._catalog import Catalog
+from hermes.model.provider_table import Catalog
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
     AuthStore,

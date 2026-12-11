@@ -23,14 +23,14 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from pm import ObligationLedger, ProcessId
-from pm._ledger import LedgerRefused, Phase
+from pm.disk.ledger import LedgerRefused, Phase
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
 UPDATER = """
 import sys, time
 sys.path.insert(0, {src!r})
 from pathlib import Path
-from pm._lease import acquire
+from pm.disk.lease import acquire
 lease = acquire(Path(sys.argv[1]), timeout=0)
 print("held", flush=True)
 time.sleep(600)

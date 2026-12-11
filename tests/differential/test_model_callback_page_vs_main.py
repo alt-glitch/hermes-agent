@@ -9,7 +9,7 @@ import urllib.request
 import pytest
 from main_tree import CHECKOUT, requires_main
 
-from hermes.model.credentials.login._flow import Loopback, callback_page
+from hermes.model.credentials.login.flow import Loopback, callback_page
 
 
 def _main_page():

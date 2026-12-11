@@ -20,13 +20,13 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from pm import InstallError
-from pm._fs import Corrupt, Missing, read_state
-from pm._generation import Family, Selection
-from pm._lease import read_record
-from pm._lockfile import Lock, LockError
-from pm._receipt import latest
-from pm._state import InstallState, StateDir
-from pm._store import Store, StoreState
+from pm.disk.fs import Corrupt, Missing, read_state
+from pm.environments.generation import Family, Selection
+from pm.disk.lease import read_record
+from pm.artifacts.lockfile import Lock, LockError
+from pm.disk.receipt import latest
+from pm.environments.state import InstallState, StateDir
+from pm.disk.store import Store, StoreState
 
 FILES = settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 json_values = st.recursive(

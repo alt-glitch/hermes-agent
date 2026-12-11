@@ -16,7 +16,7 @@ import string
 from typing import Any
 
 from hermes_plugin import ApiVersion, ManifestError, Ref, parse_manifest
-from hermes_plugin._manifest import parse_mapping
+from hermes_plugin._internal.manifest import parse_mapping
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 

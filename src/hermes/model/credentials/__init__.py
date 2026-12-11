@@ -65,3 +65,6 @@ __all__ = [
     "TokenReply", "TokenRequest", "Tokens", "Use", "cooldown_until", "credential_for", "grant", "jwt_expiry",
     "label_from_token", "refresh", "urllib_post",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["lending", "login", "oauth", "pool", "providers", "query", "seed", "singletons", "specs", "store"]

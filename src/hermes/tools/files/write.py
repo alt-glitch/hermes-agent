@@ -14,10 +14,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core import fs
-from hermes.tools.files import _ledger as ledger
-from hermes.tools.files import _lint as lint
+from hermes.tools.files import ledger as ledger
+from hermes.tools.files import lint as lint
 from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _BOM = "\ufeff"

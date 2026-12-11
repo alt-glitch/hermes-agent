@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy
-from hermes.gateway.platforms.teams._inbound import Reading, message
+from hermes.gateway.platforms.teams.inbound import Reading, message
 
 IDS = st.text(alphabet="19a:;@%=.xt", min_size=1, max_size=12)
 KINDS = st.sampled_from(["personal", "groupChat", "channel"])

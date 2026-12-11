@@ -8,7 +8,7 @@ fragments in the boxes, wording, choice order and skin colors of `main`'s approv
 skill-setup prompts. Lines `Modals` returns are the one-line summaries `main` leaves in the
 scrollback when a prompt closes; the caller prints them.
 
-The agent's question and reply types (`hermes.tools.ask`) are read structurally (the Protocols
+The agent's question and reply types (`hermes.tools.questions.types`) are read structurally (the Protocols
 below), and replies are built through `agent_reply`, which imports that module only when the
 first answer is given: the chat's first frame never pays for the tools package.
 """
@@ -25,12 +25,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from hermes.cli.repl.chrome import prompt_styles as style
+from hermes.cli.repl.display.chrome import prompt_styles as style
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
-    from hermes.cli.repl.skins import Skin
+    from hermes.cli.repl.display.skins import Skin
     from hermes.core.i18n import Strings
 
 Answer = str | tuple[str, ...] | None
@@ -108,9 +108,9 @@ Finished = Decided | Answered | Revealed | Unanswered
 
 
 def agent_reply(finished: Finished) -> object:
-    """The agent's `Reply` for *finished*. `hermes.tools.ask` is imported here, at the first answer,
+    """The agent's `Reply` for *finished*. `hermes.tools.questions.types` is imported here, at the first answer,
     so the module costs nothing at start-up."""
-    ask: Any = importlib.import_module("hermes.tools.ask")
+    ask: Any = importlib.import_module("hermes.tools.questions.types")
     match finished:
         case Decided(decision):
             return ask.ApprovalReply(decision)

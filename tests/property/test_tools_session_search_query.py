@@ -26,8 +26,8 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.store import open_state
-from hermes.tools.sessions.search import session_search
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.session_search.search import session_search
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _SPECIAL = [*"-.*%\"'`:^()+{}[]<>,;!?$=\\/#&|~_@", "\u200b", "\u00a0", "\t"]
 _WORDS = ["AND", "OR", "NOT", "NEAR", "and", "or", "deploy", "x", "3", "v2.1", "naïve", "数据库", "迁移", "日本"]

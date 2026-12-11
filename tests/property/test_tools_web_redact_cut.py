@@ -16,7 +16,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.tools.net import exact_redactor
-from hermes.tools.web._pages import present
+from hermes.tools.web.pages import present
 
 LIMIT = 2000
 SECRET = "sk-ant-api03-Zq7x" + "Kp9Lm2Qr8Ts4Vw6Yz1Bc3Df5Gh7Jk0Mn2Pq4Rs6Tu8Vx0Wz2Ab4Cd6Ef8Gh0Ij2Kl4Mn6Op8Qr0St2AA"

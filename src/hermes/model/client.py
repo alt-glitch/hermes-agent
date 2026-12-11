@@ -21,7 +21,7 @@ from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
-from hermes.model.wire._sse import Decoder
+from hermes.model.wire.sse import Decoder
 from hermes.model.wire.bedrock import converse_events
 
 MAX_ERROR_BODY = 64 * 1024
@@ -81,10 +81,10 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
     headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
     target = Endpoint.parse(request.url)
     if target.host.endswith(".amazonaws.com"):  # the AWS modules load only for AWS
-        from hermes.model import _aws
+        from hermes.model import aws_auth
 
-        if _aws.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
-            headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
+        if aws_auth.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
+            headers = aws_auth.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
     connection = _connect(target, request.timeout.read, environ)
     # The socket as connected: http.client drops `connection.sock` once a closing response is being
@@ -196,9 +196,9 @@ def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
 
 def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
     """Bedrock's framed stream: Converse events, or the Anthropic events InvokeModel chunks carry."""
-    from hermes.model.wire import _eventstream
+    from hermes.model.wire import eventstream
 
-    decoder = _eventstream.Decoder()
+    decoder = eventstream.Decoder()
     while True:
         try:
             chunk = response.read1(65536)
@@ -208,7 +208,7 @@ def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
             decoder.close()
             return
         for message in decoder.feed(chunk):
-            if (event := _eventstream.bedrock_event(message)) is not None:
+            if (event := eventstream.bedrock_event(message)) is not None:
                 yield _checked(event)
 
 

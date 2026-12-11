@@ -37,7 +37,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main, venv
 
-from hermes.store import SchemaMismatch, _state_upgrade, open_state
+from hermes.store import SchemaMismatch, state_upgrade, open_state
 from hermes.store.migrate import Plan, Step, upgrade
 
 pytestmark = requires_main
@@ -240,7 +240,7 @@ def test_an_upgrade_cut_anywhere_converges(label: str, fixtures: Path, tmp_path:
             home = tmp_path / f"cut{after}{within}"
             shutil.copytree(fixtures / label, home)
             with pytest.raises(Stop) if after < steps else _nothing():
-                upgrade(home / "state.db", cut(_state_upgrade.plan(home / "state.db"), after, within),
+                upgrade(home / "state.db", cut(state_upgrade.plan(home / "state.db"), after, within),
                         backup_dir=None)
             open_state(home).close()
             assert_rows_equal(reference / "state.db", home / "state.db")

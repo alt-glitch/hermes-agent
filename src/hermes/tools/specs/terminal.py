@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from hermes.tools.specs import RenderContext, _host, fragments
-from hermes.tools.types import SurfaceContext, ToolContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
+from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolSpec
 
 if TYPE_CHECKING:
     from hermes.tools.approval import Request
@@ -24,7 +24,7 @@ def terminal_available(ctx: SurfaceContext) -> bool:
         chosen = policy(ctx.config, ctx.environ)
     except PolicyError:
         return True     # the call itself reports the bad value, in main's words
-    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: _host.which(ctx, name)) is None
+    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: availability.which(ctx, name)) is None
 
 
 def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
@@ -54,5 +54,5 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
                  available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000,
                  guard=f"{_M}:terminal_guard"),
         ToolSpec("process_manage", "terminal", s["process_manage"],
-                 handler="hermes.tools.exec.process_manage:process_manage"),
+                 handler="hermes.tools.exec.processes_tool:process_manage"),
     )

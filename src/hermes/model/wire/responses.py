@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model import _reasoning as rules
+from hermes.model import reasoning as rules
 from hermes.model.types import (
     ChatRequest,
     HttpRequest,

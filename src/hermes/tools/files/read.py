@@ -13,8 +13,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.scalars import parse_int
-from hermes.tools.files import _ledger as ledger
-from hermes.tools.files import _page as page
+from hermes.tools.files import ledger as ledger
+from hermes.tools.files import page as page
 from hermes.tools.files.paths import (
     dumps,
     error,
@@ -25,7 +25,7 @@ from hermes.tools.files.paths import (
     redact_file_text,
     resolve,
 )
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 BINARY_EXTENSIONS = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp", ".tiff", ".tif",

@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from hermes.model.credentials.login._flow import Console, LoginFailed, device_instructions, form, reply_json
+from hermes.model.credentials.login.flow import Console, LoginFailed, device_instructions, form, reply_json
 from hermes.model.credentials.oauth import Post, RefreshSpec, Refused, TokenReply, TokenRequest, Tokens
 
 PORTAL = "https://api.minimax.io"

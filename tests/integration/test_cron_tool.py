@@ -22,7 +22,7 @@ from hermes.core import proc
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -54,7 +54,7 @@ from pathlib import Path
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 home = Path(sys.argv[1])
 ctx = ToolContext(home=Home.at(home), cwd=home, environ={}, config=ConfigStore(home).load(lookup={}.get),
                   session_id="s", platform="cli", state=ConversationState())

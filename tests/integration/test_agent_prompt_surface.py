@@ -19,7 +19,7 @@ from hermes.agent.prompt.types import Host, PromptInputs
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.sync import ensure_bundled
+from hermes.tools.knowledge.skills.sync import ensure_bundled
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "contracts/fixtures/prompt_surface"

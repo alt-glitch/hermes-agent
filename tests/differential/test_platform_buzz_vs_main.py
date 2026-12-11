@@ -23,8 +23,8 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.buzz import _nostr
-from hermes.gateway.platforms.buzz._inbound import Channel, Me, Policy, translate
+from hermes.gateway.platforms.buzz import nostr
+from hermes.gateway.platforms.buzz.inbound import Channel, Me, Policy, translate
 
 _AUTH = r"""
 import json, sys
@@ -88,19 +88,19 @@ print(json.dumps(out))
 @requires_baseline
 def test_identity_and_auth_event_match_main() -> None:
     rng = random.Random(11)
-    keys = [f"{rng.randrange(1, _nostr.N):064x}" for _ in range(20)]
-    keys += [_nostr.encode("nsec", bytes.fromhex(k)) for k in keys]
+    keys = [f"{rng.randrange(1, nostr.N):064x}" for _ in range(20)]
+    keys += [nostr.encode("nsec", bytes.fromhex(k)) for k in keys]
     tag = '["auth","' + "aa" * 32 + '","kind=9","' + "bb" * 64 + '"]'
     cases = [[key, tag if i % 3 == 0 else ""] for i, key in enumerate(keys)]
     expected = run_baseline(_AUTH, cases)
     for (key, owner), (pub, npub, event) in zip(cases, expected, strict=True):
-        mine = _nostr.auth_event(key, "c-1", "wss://r.example", _nostr.auth_tag(owner) if owner else None,
+        mine = nostr.auth_event(key, "c-1", "wss://r.example", nostr.auth_tag(owner) if owner else None,
                                  at=1760000000, aux=bytes(32))
-        assert (_nostr.public_key(key), _nostr.npub(pub), mine) == (pub, npub, event)
+        assert (nostr.public_key(key), nostr.npub(pub), mine) == (pub, npub, event)
 
 
 def _event(rng: random.Random, index: int, me: str, sent: list[str]) -> dict[str, Any]:
-    names = ["hello", "@Chip hi", "@chip, help", f"ping {_nostr.npub(me)}", f"hey {me}", "email@Chip", "@Chipper x",
+    names = ["hello", "@Chip hi", "@chip, help", f"ping {nostr.npub(me)}", f"hey {me}", "email@Chip", "@Chipper x",
              "", "  ", "/new"]
     tags: list[list[str]] = []
     if rng.random() < 0.3:
@@ -119,7 +119,7 @@ def _event(rng: random.Random, index: int, me: str, sent: list[str]) -> dict[str
 @requires_baseline
 def test_events_land_where_main_puts_them() -> None:
     rng = random.Random(4)
-    me = _nostr.public_key(ME_KEY)
+    me = nostr.public_key(ME_KEY)
     sent: list[str] = []
     cases: list[dict[str, Any]] = []
     for index in range(1200):
@@ -129,7 +129,7 @@ def test_events_land_where_main_puts_them() -> None:
         sent.append(cases[-1]["event"]["id"])
     expected = run_baseline(_EVENTS, cases)
     channels: dict[str, dict[str, Channel]] = {}
-    who = Me(me, _nostr.npub(me) or "", "Chip")
+    who = Me(me, nostr.npub(me) or "", "Chip")
     taken = 0
     for case, want in zip(cases, expected, strict=True):
         mention, allowed = case["config"]

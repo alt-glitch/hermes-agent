@@ -10,7 +10,7 @@ import random
 
 from baseline import requires_baseline, run_baseline
 
-from hermes.gateway.platforms._plain import strip_markdown
+from hermes.gateway.platforms.plain_text import strip_markdown
 
 pytestmark = requires_baseline
 

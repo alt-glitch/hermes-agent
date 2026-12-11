@@ -1,4 +1,4 @@
-"""GD-14 (authorization decided by duplicated gates that drift) over `hermes.gateway._access.Access`,
+"""GD-14 (authorization decided by duplicated gates that drift) over `hermes.gateway.inbound.access.Access`,
 the one decision every adapter's messages pass.
 
 Invariants: the same allowlist written as CSV, as a JSON list in a string, or as a YAML list
@@ -19,7 +19,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.gateway import ChatRef, ChatType, PlatformSettings, Sender
-from hermes.gateway._access import Access, Verdict
+from hermes.gateway.inbound.access import Access, Verdict
 
 IDS = st.sampled_from(["111", "1111", "11", "alice", "Alice", "ALİCE", "@u:a.org", "@U:a.org", "-100222", "*"])
 LISTS = st.lists(IDS, max_size=4, unique=True)

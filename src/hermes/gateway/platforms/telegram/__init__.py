@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.telegram._bot import Bot, Lost, NotSent, Refused
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.bot_api import Bot, Lost, NotSent, Refused
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

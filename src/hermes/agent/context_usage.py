@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.compaction._policy import rough, rough_rows
+from hermes.agent.compaction.policy import rough, rough_rows
 from hermes.agent.prompt.types import PromptSnapshot
 
 # Display order. A category at zero is left out (nothing configured), except the conversation:

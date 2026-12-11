@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.events import EndReason, TurnResult
 from hermes.core.redact import Mode, Redactor
 

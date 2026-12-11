@@ -18,8 +18,8 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.whatsapp._setup import ids
-from hermes.gateway.platforms.whatsapp_cloud._inbound import Gate, translate
+from hermes.gateway.platforms.whatsapp.settings import ids
+from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, translate
 
 _CODE = r"""
 import asyncio, json, os, sys

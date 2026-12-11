@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, Reply, Web, write
+from hermes.gateway.platforms.http_client import Lost, Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

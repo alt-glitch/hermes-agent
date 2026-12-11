@@ -22,7 +22,7 @@ import pytest
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.teams._inbound import Reading, message
+from hermes.gateway.platforms.teams.inbound import Reading, message
 
 SITE = os.environ.get("HERMES_TEAMS_SITE", "/home/dev/workspaces/_refs/tmp/platforms/teams/site")
 APP = "00000000-0000-4000-8000-00000000b075"

@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Provider
+from hermes.model.provider_table import Provider
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowStatus, fingerprint, pool_rows
 
 # Seconds a benched row rests when the provider names no reset time (`main`: agent/credential_pool.py).

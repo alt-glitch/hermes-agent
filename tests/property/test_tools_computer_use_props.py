@@ -20,8 +20,8 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.tools.computer_use import tool
-from hermes.tools.computer_use._mcp import McpClient
+from hermes.tools.desktop.computer_use import handler
+from hermes.tools.desktop.computer_use.driver_client import McpClient
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -78,7 +78,7 @@ ALIASES = {"ctrl": ("ctrl", "control", "Ctrl", "CONTROL"), "option": ("alt", "op
 
 @st.composite
 def spellings(draw: st.DrawFn) -> str:
-    combo = draw(st.sampled_from(sorted(sorted(c) for c in tool.BLOCKED_KEYS)))
+    combo = draw(st.sampled_from(sorted(sorted(c) for c in handler.BLOCKED_KEYS)))
     keys = [draw(st.sampled_from(ALIASES[k])) for k in combo]
     keys += draw(st.lists(st.sampled_from(["a", "tab", "enter"]), max_size=1))
     keys = draw(st.permutations(keys))
@@ -90,5 +90,5 @@ def spellings(draw: st.DrawFn) -> str:
 @given(spellings())
 @example("ctrl-alt-del")
 def test_every_spelling_of_a_blocked_combo_is_refused(keys: str) -> None:
-    refused = tool.hard_block("key", {"keys": keys})
+    refused = handler.hard_block("key", {"keys": keys})
     assert refused is not None and "blocked key combo" in refused

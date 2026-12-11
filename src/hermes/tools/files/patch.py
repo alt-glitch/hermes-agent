@@ -17,10 +17,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.files import _ledger as ledger
+from hermes.tools.files import ledger as ledger
 from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
 from hermes.tools.files.write import line_ending, with_ending, write_text
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 Span = tuple[int, int]
 Finder = Callable[[str, str], list[Span]]

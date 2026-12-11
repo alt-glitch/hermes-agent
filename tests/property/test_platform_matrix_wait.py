@@ -23,10 +23,10 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway.platforms.matrix import MatrixAdapter
-from hermes.gateway.platforms.matrix._api import Api
-from hermes.gateway.platforms.matrix._inbound import Reader
-from hermes.gateway.platforms.matrix._options import Options
-from hermes.gateway.platforms.matrix._rooms import Rooms, Threads
+from hermes.gateway.platforms.matrix.api import Api
+from hermes.gateway.platforms.matrix.inbound import Reader
+from hermes.gateway.platforms.matrix.options import Options
+from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
 from hermes.gateway.types import ChatRef, ChatType, Outbound, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "body": b"", "header": ""}

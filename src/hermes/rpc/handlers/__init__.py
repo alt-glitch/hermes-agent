@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.rpc._app import Services
+    from hermes.rpc.assembly import Services
     from hermes.rpc.server import Handlers
 
 __all__ = ["table"]
@@ -27,3 +27,6 @@ def table() -> Handlers[Services]:
     automation.register(handlers)
     plugins.register(handlers)
     return handlers
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["automation", "capabilities", "plugins", "sessions", "settings", "turns"]

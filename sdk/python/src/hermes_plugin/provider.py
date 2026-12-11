@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from hermes_plugin._context import Plugin
+    from hermes_plugin._internal.context import Plugin
 
 REASONS = ("auth", "auth_permanent", "billing", "rate_limit", "overloaded", "server_error", "timeout",
            "context_overflow", "payload_too_large", "model_not_found", "format_error", "content_filter",

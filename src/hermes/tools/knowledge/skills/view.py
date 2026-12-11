@@ -1,0 +1,315 @@
+"""What skill_view returns besides SKILL.md itself: linked files, one linked file, readiness
+(required env vars and credential files), template and inline-shell preprocessing, `deps:`.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Iterator, Mapping
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
+
+from hermes.core.config.env import EnvFile
+from hermes.core.paths import is_within
+from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.registry.types import Provisioner
+
+logger = logging.getLogger(__name__)
+
+SUPPORT_DIRS = ("references", "templates", "assets", "scripts")
+_SKILL_FILE_EXTS = {".md", ".py", ".yaml", ".yml", ".json", ".tex", ".sh"}
+INJECTION_PATTERNS = (
+    "ignore previous instructions", "ignore all previous", "you are now", "disregard your",
+    "forget your instructions", "new instructions:", "system prompt:", "<system>", "]]>")
+# (support dir, globs, recursive, files only): the order is the linked_files key order.
+_LINKED = (
+    ("references", ("*.md",), False, False),
+    ("templates", ("*.md", "*.py", "*.yaml", "*.yml", "*.json", "*.tex", "*.sh"), True, False),
+    ("assets", ("*",), True, True),
+    ("scripts", ("*.py", "*.sh", "*.bash", "*.js", "*.ts", "*.rb"), False, False))
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_TEMPLATE = re.compile(r"\$\{(HERMES_SKILL_DIR|HERMES_SESSION_ID)\}")
+_INLINE_SHELL = re.compile(r"!`([^`\n]+)`")
+_INLINE_SHELL_MAX = 4000
+_REMOTE_BACKENDS = frozenset({"docker", "modal", "ssh", "daytona", "vercel_sandbox"})
+# Surfaces whose user sits at this host and can be prompted for a secret.
+_LOCAL_SURFACES = frozenset({"cli", "tui", "desktop", "acp", ""})
+
+
+def dumps(payload: Mapping[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def fail(error: str, **extra: Any) -> str:
+    return dumps({"success": False, "error": error, **extra})
+
+
+def read_text(path: Path) -> str:
+    """utf-8-sig with replacement: a user's SKILL.md may carry a BOM or stray bytes, and the result
+    must not depend on the host locale."""
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def lookup_path_error(name: object) -> str | None:
+    """Error when *name* could escape the roots it is joined onto (a drive path too: its ``:`` would
+    read as a plugin namespace)."""
+    if not isinstance(name, str):
+        return "Skill name must be a string."
+    candidate = name.strip()
+    win = PureWindowsPath(candidate)
+    if PurePosixPath(candidate).is_absolute() or win.is_absolute() or win.drive:
+        return "Skill name must be a relative path within the skills directory."
+    if ".." in Path(candidate).parts:
+        return "Skill name cannot contain '..' path traversal components."
+    return None
+
+
+def linked_files(skill_dir: Path) -> dict[str, list[str]]:
+    files: dict[str, list[str]] = {}
+    for sub, globs, recursive, files_only in _LINKED:
+        base = skill_dir / sub
+        found = [f.relative_to(skill_dir).as_posix() for g in globs if base.exists()
+                 for f in (base.rglob(g) if recursive else base.glob(g)) if not files_only or f.is_file()]
+        if found:
+            files[sub] = found
+    return files
+
+
+def _available_files(skill_dir: Path) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    for f in skill_dir.rglob("*"):
+        if not f.is_file() or f.name == "SKILL.md":
+            continue
+        rel = f.relative_to(skill_dir).as_posix()
+        top = rel.split("/", 1)[0] if "/" in rel else None
+        if top in SUPPORT_DIRS or f.suffix in _SKILL_FILE_EXTS:
+            groups.setdefault(top if top in SUPPORT_DIRS else "other", []).append(rel)
+    return {k: groups[k] for k in (*SUPPORT_DIRS, "other") if k in groups}
+
+
+def serve_file(skill_dir: Path, file_path: str, label: str) -> str:
+    """One linked file of a skill, contained in its directory."""
+    hint = {"hint": "Use a relative path within the skill directory"}
+    if ".." in Path(file_path).parts:
+        return fail("Path traversal ('..') is not allowed.", **hint)
+    target = skill_dir / file_path
+    if not is_within(target, skill_dir):
+        try:
+            shown = f"'{target.resolve()}' is not in the subpath of '{skill_dir.resolve()}'"
+        except (OSError, ValueError) as exc:
+            shown = str(exc)
+        return fail(f"Path escapes allowed directory: {shown}", **hint)
+    if not target.is_file():  # a bare directory takes the not-found branch too
+        return fail(f"File '{file_path}' not found in skill '{label}'.", available_files=_available_files(skill_dir),
+                    hint="Use one of the available file paths listed above")
+    try:
+        content = read_text(target)
+    except UnicodeDecodeError:
+        return dumps({"success": True, "name": label, "file": file_path, "is_binary": True,
+                      "content": f"[Binary file: {target.name}, size: {target.stat().st_size} bytes]"})
+    return dumps({"success": True, "name": label, "file": file_path, "content": content,
+                  "file_type": target.suffix})
+
+
+def required_env_vars(frontmatter: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The secrets a skill declares, one row per valid variable name, the first declaration of a
+    name winning. Declarations come from `required_environment_variables`, then
+    `setup.collect_secrets`, then the older `prerequisites.env_vars` list."""
+    setup = frontmatter.get("setup")
+    setup = setup if isinstance(setup, dict) else {}
+    rows: dict[str, dict[str, Any]] = {}
+    for declared in _secret_declarations(frontmatter, setup):
+        name = str(declared.get("name") or declared.get("env_var") or "").strip()
+        if name and name not in rows and _ENV_NAME.match(name):
+            rows[name] = _secret_row(name, declared, _text_or_none(setup.get("help")))
+    return list(rows.values())
+
+
+def _secret_declarations(frontmatter: Mapping[str, Any], setup: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    for item in _mappings_or_list(frontmatter.get("required_environment_variables")):
+        if isinstance(item, str):
+            yield {"name": item}
+        elif isinstance(item, dict):
+            yield item
+    for item in _mappings_or_list(setup.get("collect_secrets")):
+        if isinstance(item, dict):  # `provider_url` doubles as the help text
+            yield {"name": item.get("env_var"), "prompt": item.get("prompt"),
+                   "url": str(item.get("provider_url") or item.get("url") or "").strip() or None}
+    prerequisites = frontmatter.get("prerequisites")
+    older = (prerequisites.get("env_vars") if isinstance(prerequisites, dict) else None) or []
+    for value in [older] if isinstance(older, str) else older:
+        if str(value).strip():
+            yield {"name": str(value)}
+
+
+def _secret_row(name: str, declared: Mapping[str, Any], setup_help: str | None) -> dict[str, Any]:
+    row: dict[str, Any] = {"name": name, "prompt": str(declared.get("prompt") or f"Enter value for {name}").strip()}
+    if help_text := _text_or_none(declared.get("help") or declared.get("provider_url") or declared.get("url")
+                                  or setup_help):
+        row["help"] = help_text
+    if required_for := _text_or_none(declared.get("required_for")):
+        row["required_for"] = required_for
+    if declared.get("optional"):
+        row["optional"] = True
+    return row
+
+
+def _mappings_or_list(raw: Any) -> list[Any]:
+    """A YAML field that may hold one mapping or a list of them."""
+    return [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+
+
+def _text_or_none(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _env_present(name: str, dotenv: EnvFile, environ: Mapping[str, str]) -> bool:
+    """The profile's ``.env`` wins (an empty value there means unset); else the process scope."""
+    value = dotenv.get(name)
+    return bool(value) if value is not None else bool(environ.get(name))
+
+
+def _missing_credential_files(raw: Any, home: Path) -> list[str]:
+    """Credential files a skill names relative to the home: those not present (or outside it)."""
+    missing = []
+    for entry in raw if isinstance(raw, list) else []:
+        entry = (entry.get("path") or entry.get("name") or "") if isinstance(entry, dict) else entry
+        rel = entry.strip() if isinstance(entry, str) else ""
+        if rel and (Path(rel).is_absolute() or not is_within(home / rel, home) or not (home / rel).is_file()):
+            missing.append(rel)
+    return missing
+
+
+def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, platform: str) -> tuple[dict, dict]:
+    """``(fields, extras)``: fields precede the extras in the result (key order is tool output). No
+    surface here can prompt for a secret, so a missing one stays missing."""
+    required = required_env_vars(frontmatter)
+    try:
+        dotenv = EnvFile.parse((settings.home / ".env").read_bytes())
+    except OSError:
+        dotenv = EnvFile.parse(b"")
+    remaining = [e["name"] for e in required if not e.get("optional")
+                 and not _env_present(e["name"], dotenv, settings.environ)]
+    missing_files = _missing_credential_files(frontmatter.get("required_credential_files", []), settings.home)
+    setup_needed = bool(remaining) or bool(missing_files)
+    fields = {
+        "required_environment_variables": required, "required_commands": [],
+        "missing_required_environment_variables": remaining, "missing_credential_files": missing_files,
+        "missing_required_commands": [], "setup_needed": setup_needed, "setup_skipped": False,
+        "readiness_status": "setup_needed" if setup_needed else "available"}
+    extras: dict[str, Any] = {}
+    setup_help = next((e["help"] for e in required if e.get("help")), None)
+    if setup_help:
+        extras["setup_help"] = setup_help
+    interactive = settings.environ.get("HERMES_INTERACTIVE", "").strip().lower() in {"1", "true", "yes", "on"}
+    if remaining and platform not in _LOCAL_SURFACES and not interactive:
+        extras["gateway_setup_hint"] = (
+            "Secure secret entry is not available. Load this skill in the local CLI to be prompted, "
+            f"or add the key to {settings.home}/.env manually.")
+    if setup_needed:
+        missing = [f"env ${n}" for n in remaining] + [f"file {p}" for p in missing_files]
+        note = f"Setup needed before using this skill: missing {', '.join(missing)}."
+        note = f"{note} {setup_help}" if setup_help else note
+        backend = str(settings.environ.get("TERMINAL_ENV", "local")).strip().lower() or "local"
+        if backend in _REMOTE_BACKENDS:
+            note += (f" {backend.upper()}-backed skills need these requirements available inside the remote "
+                     "environment as well.")
+        extras["setup_note"] = note
+    return fields, extras
+
+
+def _elide(text: str, limit: int) -> str:
+    """The context compressor's elision marker, so a copied cut is recognizable everywhere."""
+    if len(text) <= limit:
+        return text
+
+    def marker(omitted: int, total: int) -> str:
+        return (f"⟪HERMES-CONTEXT-COMPRESSION: {omitted:,} of {total:,} chars omitted here by Hermes's "
+                "context compressor.⟫")
+    head = limit - len(marker(len(text), len(text)))
+    if head <= 0:
+        return marker(len(text), len(text))
+    kept = text[:head].rstrip()
+    return kept + marker(len(text) - len(kept), len(text))
+
+
+def _shell_snippet(command: str, cwd: Path, timeout: int, environ: Mapping[str, str]) -> str:
+    """What a `!`cmd`` snippet becomes: its stdout (else its stderr), elided, or a bracketed note
+    when it did not run or printed nothing while failing."""
+    from hermes.tools.exec import child_environ, run_text
+
+    try:
+        code, stdout, stderr, late = run_text(["bash", "-c", command], cwd=str(cwd), env=child_environ(environ),
+                                              timeout=max(1, int(timeout)), merge=False)
+    except FileNotFoundError:
+        return "[inline-shell error: bash not found]"
+    except OSError as exc:
+        return f"[inline-shell error: {exc}]"
+    if late:
+        return f"[inline-shell timeout after {timeout}s: {command}]"
+    printed = next((text for text in (stdout.rstrip("\n"), stderr.rstrip("\n")) if text), "")
+    if not printed and code != 0:
+        # Indistinguishable from an empty answer unless said: the command most likely never ran.
+        return f"[inline-shell exit {code} with no output: {command}]"
+    return _elide(printed, _INLINE_SHELL_MAX)
+
+
+def _community_hub_skill(skill_dir: Path, skills_root: Path) -> bool:
+    """A hub install of community trust: its inline shell never auto-runs on view (the hub's scan
+    gate refused it once). An unreadable lock fails closed."""
+    lock = skills_root / ".hub" / "lock.json"
+    target = skill_dir.resolve()
+    if not lock.is_file() or not target.is_relative_to(skills_root.resolve()):
+        return False
+    try:
+        installed = json.loads(lock.read_text(encoding="utf-8-sig"))["installed"]
+        entries = [e for e in installed.values() if isinstance(e, dict)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True
+    return any(e.get("trust_level") == "community" and (rel := str(e.get("install_path") or ""))
+               and target.is_relative_to((skills_root / rel).resolve()) for e in entries)
+
+
+def preprocess(content: str, skill_dir: Path, session_id: str, settings: SkillSettings) -> str:
+    """``${HERMES_SKILL_DIR}``/``${HERMES_SESSION_ID}`` (on by default; unknown tokens stay so the
+    author can spot them), then ``!`cmd``` inline shell when ``skills.inline_shell`` is on."""
+    if not content:
+        return content
+    if settings.template_vars:
+        values = {"HERMES_SKILL_DIR": str(skill_dir), "HERMES_SESSION_ID": session_id or None}
+        content = _TEMPLATE.sub(lambda m: values[m.group(1)] or m.group(0), content)
+    if settings.inline_shell and "!`" in content and not _community_hub_skill(skill_dir, settings.local):
+        content = _INLINE_SHELL.sub(lambda m: _shell_snippet(cmd, skill_dir, settings.inline_shell_timeout,
+                                                            settings.environ) if (cmd := m.group(1).strip()) else "",
+                                    content)
+    return content
+
+
+def ensure_deps(declared: Any, packages: Provisioner) -> str | None:
+    """Loading a skill is its activation: ensure each ``deps:`` package now. A failure never blocks
+    the skill; the note carries the remedy."""
+    declared = [declared] if isinstance(declared, str) else declared
+    if not isinstance(declared, list) or not declared:
+        return None
+    failed = []
+    for dep in [str(d).strip() for d in declared if str(d).strip()]:
+        try:
+            packages.ensure(dep)
+        except Exception as exc:  # any provisioning failure becomes the note, never a failed view
+            failed.append(f"{dep}: {exc}")
+    if not failed:
+        return None
+    return ("Tool dependencies could not be installed — " + "; ".join(failed)
+            + ". Run `hermes pm install " + " ".join(str(d) for d in declared) + "` and reload.")
+
+
+def warn_if_suspicious(name: str, skill_md: Path, content: str, roots: list[Path]) -> None:
+    """Log (never block) a SKILL.md outside every root or one with prompt-injection phrases."""
+    warnings = []
+    if not any(is_within(skill_md, r) for r in roots):
+        warnings.append(f"skill file is outside the trusted skills directories: {skill_md}")
+    if any(p in content.lower() for p in INJECTION_PATTERNS):
+        warnings.append("skill content contains patterns that may indicate prompt injection")
+    if warnings:
+        logger.warning("Skill security warning for '%s': %s", name, "; ".join(warnings))

@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.endpoint import Endpoint
 
 if TYPE_CHECKING:
-    from hermes.model._catalog import Provider
-    from hermes.model._reasoning import Reasoning
+    from hermes.model.provider_table import Provider
+    from hermes.model.reasoning import Reasoning
     from hermes.model.credentials import Credential
 
 

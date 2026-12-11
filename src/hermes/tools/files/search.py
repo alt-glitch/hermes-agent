@@ -14,7 +14,7 @@ from hermes.core import platform
 from hermes.core.scalars import parse_int
 from hermes.tools.exec import child_environ, run_bounded, run_text
 from hermes.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 PRUNE_DIRS = (".archive", ".backups", ".cache", ".git", ".gradle", ".hg", ".m2", ".mypy_cache", ".next", ".nox", ".npm",
               ".nuget", ".nuxt", ".parcel-cache", ".pnpm-store", ".pytest_cache", ".ruff_cache", ".svelte-kit", ".svn",

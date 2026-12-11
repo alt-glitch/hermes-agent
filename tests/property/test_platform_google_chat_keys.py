@@ -24,7 +24,7 @@ from hypothesis import strategies as st
 from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy
-from hermes.gateway.platforms.google_chat._inbound import Message, ThreadCounts, translate
+from hermes.gateway.platforms.google_chat.inbound import Message, ThreadCounts, translate
 
 IDS = st.text(alphabet="Ab1:%/-_", min_size=1, max_size=8)
 CONVERSATION = st.tuples(IDS, st.sampled_from(["DIRECT_MESSAGE", "SPACE"]), st.one_of(st.none(), IDS), IDS)

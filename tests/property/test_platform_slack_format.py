@@ -20,11 +20,11 @@ import re
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.slack import MAX_LEN, SlackAdapter
-from hermes.gateway.platforms.slack._api import Api
-from hermes.gateway.platforms.slack._format import to_mrkdwn
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
+from hermes.gateway.platforms.slack.options import Options
 
 TOKENS = st.sampled_from(["word", "x2", " ", "\n", "**", "*", "_", "__", "~~", "`", "```", "```py\n", "\n```\n",
                           "> ", ">> ", "# ", "## ", "<", ">", "&", "&amp;", "&lt;", "<@U1>", "<#C1|gen>",

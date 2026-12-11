@@ -11,8 +11,8 @@ from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.todo.handler import board, todo_list
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.todo.handler import board, todo_list
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 

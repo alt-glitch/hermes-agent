@@ -8,12 +8,12 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -30,12 +30,12 @@ class Vercel:
         self.home = workspace
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         if stdin is not None:
             raise BackendError(f"the {self.name} backend takes no standard input")
 
         def call() -> tuple[bytes, int]:
-            done = self._sandbox.run_command("bash", ["-c", _shell.merged(script, timeout)], cwd=self._workspace)
+            done = self._sandbox.run_command("bash", ["-c", shell.merged(script, timeout)], cwd=self._workspace)
             output = done.output() if callable(getattr(done, "output", None)) else done
             text = output.decode("utf-8", "replace") if isinstance(output, bytes) else str(output or "")
             return text.encode(), int(getattr(done, "exit_code", 1))

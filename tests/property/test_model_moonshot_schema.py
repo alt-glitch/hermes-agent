@@ -10,7 +10,7 @@ from typing import Any
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hermes.model import _moonshot
+from hermes.model import moonshot_schema
 
 LEAF = st.fixed_dictionaries({}, optional={
     "type": st.sampled_from(["string", "integer", "number", "boolean", "null", "", ["string", "null"]]),
@@ -49,6 +49,6 @@ def _check(node: Any) -> None:
 def test_any_schema_goes_out_in_moonshots_subset(schema: dict[str, Any]) -> None:
     parameters = {"type": "object", "properties": {"x": schema}}
     tool = {"type": "function", "function": {"name": "t", "parameters": parameters}}
-    (out,) = _moonshot.tools([tool])
+    (out,) = moonshot_schema.tools([tool])
     _check(out["function"]["parameters"])
     assert tool["function"]["parameters"]["properties"]["x"] is schema  # the caller's copy is untouched

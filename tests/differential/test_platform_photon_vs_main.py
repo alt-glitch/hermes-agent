@@ -25,7 +25,7 @@ from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.platforms.photon import render
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, wake_words
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, wake_words
 
 ALICE, BOB = "+15550001111", "+15550002222"
 DM, GROUP = f"any;-;{ALICE}", "any;+;chat98765"

@@ -15,7 +15,7 @@ import re
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter, render
 

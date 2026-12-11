@@ -18,9 +18,9 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.ask import ApprovalReply, Decision, Question, Reply
-from hermes.tools.computer_use import computer_use
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.questions.types import ApprovalReply, Decision, Question, Reply
+from hermes.tools.desktop.computer_use import computer_use
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 DRIVER = RUNTIME / "cua-driver-0.52.0-linux-x64" / "cua-driver"

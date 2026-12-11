@@ -199,7 +199,7 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
 XFAIL = {
     "approval": "no tool on this tree asks for approval: hermes.tools has no dangerous-command gate yet "
                 "(the execution lead decides which commands ask; plans/agent.md)",
-    "secret": "hermes.tools.skills.view.readiness never asks for a missing required_environment_variables "
+    "secret": "hermes.tools.knowledge.skills.view.readiness never asks for a missing required_environment_variables "
               "value (no Secret question); main prompts through its secret-capture callback",
 }
 

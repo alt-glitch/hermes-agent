@@ -15,7 +15,7 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.teams._inbound import Reading, message
+from hermes.gateway.platforms.teams.inbound import Reading, message
 
 APP = "00000000-0000-4000-8000-00000000b075"
 READING = Reading(APP, require_mention=True, ours=lambda i: i == "1700000000009")

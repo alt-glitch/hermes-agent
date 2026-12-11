@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, cast
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.discord._format import render
+from hermes.gateway.platforms.discord.format import render
 from hermes.gateway.types import Inbound
 
 if TYPE_CHECKING:

@@ -18,9 +18,9 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent._images import Mode, decide
+from hermes.agent.images import Mode, decide
 from hermes.agent.delegation import control, entries, frames
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
@@ -34,7 +34,7 @@ from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
 
 if TYPE_CHECKING:
-    from hermes.agent._hooks import Fired
+    from hermes.agent.plugin_hooks import Fired
 
 _POLL = 0.2
 _CLOSE_WAIT = 60.0

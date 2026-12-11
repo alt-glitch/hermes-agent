@@ -13,8 +13,8 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.memory.handler import memory
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.memory.handler import memory
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 

@@ -15,7 +15,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.rpc import events as ev
-from hermes.rpc._streams import project
+from hermes.rpc.live.streams import project
 from hermes.rpc.types import LiveState, Message, MessageId, RequestId, SessionId, TextPart, TurnId
 
 TURN, MESSAGE = TurnId("t"), MessageId("m")

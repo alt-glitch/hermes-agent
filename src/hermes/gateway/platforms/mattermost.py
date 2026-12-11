@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

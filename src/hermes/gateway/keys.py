@@ -12,7 +12,7 @@ injective: ids hold `:` (every Matrix id, Signal and SimpleX groups, Teams), a D
 sender reads like a DM keyed by its chat id, a shared thread `t` like a participant `t` (GD-03).
 So a label is never an identity and never parsed back: the route store resolves an address to its
 label by comparing the origin stored under a label with the chat asking, and gives a newcomer whose
-label is taken by another address a suffixed one (`_routing.Router.resolve`).
+label is taken by another address a suffixed one (`inbound.routing.Router.resolve`).
 """
 from __future__ import annotations
 

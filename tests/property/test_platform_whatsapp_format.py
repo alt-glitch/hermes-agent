@@ -23,12 +23,12 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.text import utf16_len
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.whatsapp import WhatsAppAdapter
-from hermes.gateway.platforms.whatsapp._bridge import Bridge, Layout
-from hermes.gateway.platforms.whatsapp._format import render
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where
-from hermes.gateway.platforms.whatsapp._setup import DEFAULT_PREFIX
+from hermes.gateway.platforms.whatsapp.bridge import Bridge, Layout
+from hermes.gateway.platforms.whatsapp.markup import render
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where
+from hermes.gateway.platforms.whatsapp.settings import DEFAULT_PREFIX
 
 TOKENS = st.sampled_from(["word", " ", "\n", "**", "__", "*", "_", "~~", "~", "`", "```", "```py\n", "\n```\n",
                           "# ", "### ", "[", "]", "(", ")", "[a](b)", "😀", " ", "​", "　", "- ",

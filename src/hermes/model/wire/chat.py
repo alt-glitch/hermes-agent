@@ -15,9 +15,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import _moonshot
-from hermes.model import _reasoning as reasoning_rules
-from hermes.model._cache import envelope_markers
+from hermes.model import moonshot_schema
+from hermes.model import reasoning as reasoning_rules
+from hermes.model.cache_markers import envelope_markers
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     ApiMode,
@@ -108,8 +108,8 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     if temperature is not None and quirks.temperature != "omit" and not fixed_sampling(route.model):
         body["temperature"] = temperature
     if request.tools:
-        moonshot = _moonshot.is_moonshot(route.model) and route.purpose is Purpose.MAIN
-        body["tools"] = _moonshot.tools(request.tools) if moonshot else list(request.tools)
+        moonshot = moonshot_schema.is_moonshot(route.model) and route.purpose is Purpose.MAIN
+        body["tools"] = moonshot_schema.tools(request.tools) if moonshot else list(request.tools)
     _max_tokens(body, route, request, reasoning)
     body.update(reasoning_body(route, reasoning))
     body.update(_provider_fields(route, request))
@@ -205,7 +205,7 @@ def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5
         shaped = [{k: v for k, v in m.items() if k not in ("name", "tool_name")} if m.get("role") == "tool" else m
                   for m in shaped]
     if envelope_markers(route) and not auxiliary:
-        from hermes.model._cache import mark_envelope
+        from hermes.model.cache_markers import mark_envelope
 
         shaped = mark_envelope(shaped, ttl)
     if route.quirks.prepare == "qwen_parts":

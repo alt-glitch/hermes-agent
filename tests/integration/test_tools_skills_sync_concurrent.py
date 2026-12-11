@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hermes.tools.skills.sync import MANIFEST, read_manifest_file, tree_hash
+from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file, tree_hash
 
 WORKERS = 4
 SKILLS = 40

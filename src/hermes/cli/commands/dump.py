@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
-    from hermes.cli.commands._config_read import Profile
+    from hermes.cli.commands.config.read import Profile
     from hermes.cli.context import Context
 
 # (env var, row label) in main's order.
@@ -55,7 +55,7 @@ OVERRIDES = (
 
 
 def main(ctx: Context) -> int:
-    from hermes.cli.commands._config_read import load
+    from hermes.cli.commands.config.read import load
     from hermes.cli.commands.profile import active_name
 
     p = load(ctx)
@@ -116,7 +116,7 @@ def _terminal(p: Profile) -> str:
 
 
 def _key_rows(p: Profile, *, show: bool) -> list[str]:
-    from hermes.cli.commands import _status_facts
+    from hermes.cli.commands.status import facts as _status_facts
     from hermes.core.redact import mask_secret
     from hermes.model import AuthStore
 
@@ -165,7 +165,7 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
 
 
 def _gateway(ctx: Context) -> str:
-    from hermes.cli.commands import _status_facts
+    from hermes.cli.commands.status import facts as _status_facts
     from hermes.core.platform import is_container, is_termux, is_wsl
 
     try:
@@ -211,7 +211,7 @@ def _cron(home: Path) -> str:
 
 
 def _skills(home: Path) -> int:
-    from hermes.cli.commands._profile_manage import skill_count
+    from hermes.cli.commands.profile.manage import skill_count
 
     return skill_count(home)
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Epoch,
     LiveState,

@@ -25,7 +25,7 @@ from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 from hermes.tools.web import ORIGINS, Endpoints, extract_with, search_with
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]

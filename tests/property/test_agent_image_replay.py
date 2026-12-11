@@ -29,7 +29,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.agent import Transcript
-from hermes.agent._images import durable, frontier, native_parts, replay, retain
+from hermes.agent.images import durable, frontier, native_parts, replay, retain
 from hermes.core.home import Home
 
 PNG = b"\x89PNG\r\n\x1a\n"

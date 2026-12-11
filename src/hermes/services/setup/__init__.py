@@ -1,8 +1,8 @@
 """`hermes model` (and, as it lands, `hermes setup` and first-run onboarding) in the terminal.
 
-- ``_menu``: the arrow-key single-choice menu every screen uses (curses; a numbered list without it).
-- ``_files``: the only writer: `config.yaml`, `.env`, `auth.json` through their stores.
-- ``_model``: `hermes model`: provider menu, the provider's key and base URL, model menu, effort.
+- ``menu``: the arrow-key single-choice menu every screen uses (curses; a numbered list without it).
+- ``files``: the only writer: `config.yaml`, `.env`, `auth.json` through their stores.
+- ``model_setup``: `hermes model`: provider menu, the provider's key and base URL, model menu, effort.
 - ``picker.json``: `main`'s provider menu and each provider's key facts (data dumped from `main`).
 - ``config_tail.txt``: the commented tail `main` gives a config file it creates.
 """
@@ -29,7 +29,7 @@ class Invocation(Protocol):
 
 def model(ctx: Invocation) -> int:
     """The `hermes model` row's handler."""
-    from hermes.services.setup._model import run
+    from hermes.services.setup.model_setup import run
 
     return run(ctx.home.path, ctx.environ)
 

@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.tools.mcp._rpc import Closed, Deliver, Fail, HttpRefused
+from hermes.tools.mcp.client.jsonrpc import Closed, Deliver, Fail, HttpRefused
 
 
 def tool(name: str, read_only: bool = False) -> dict[str, Any]:

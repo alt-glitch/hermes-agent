@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 from main_tree import launcher, requires_main
 
-from hermes.tools.computer_use._cua import Result
-from hermes.tools.computer_use.tool import _summary, _verdict, hard_block
+from hermes.tools.desktop.computer_use.cua import Result
+from hermes.tools.desktop.computer_use.handler import _summary, _verdict, hard_block
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

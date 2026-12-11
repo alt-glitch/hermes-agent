@@ -13,8 +13,8 @@ from typing import Any
 
 from hermes.core.endpoint import ProviderId
 from hermes.core.scalars import parse_bool
-from hermes.model._catalog import catalog
-from hermes.model._reasoning import parse_reasoning
+from hermes.model.provider_table import catalog
+from hermes.model.reasoning import parse_reasoning
 from hermes.model.resolve import RouteRequest
 from hermes.model.types import Purpose
 

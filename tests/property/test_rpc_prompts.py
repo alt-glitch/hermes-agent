@@ -23,8 +23,8 @@ from typing import Any
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.rpc._live import Ended, Host, Job, Live
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.sessions import Ended, Host, Job, Live
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import (
     ApprovalAnswer,

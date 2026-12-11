@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from hermes.agent.prompt import _coding as coding
-from hermes.agent.prompt import _context_files as context_files
-from hermes.agent.prompt import _guidance as guidance
-from hermes.agent.prompt import _identity as identity
-from hermes.agent.prompt import _memory as memory
-from hermes.agent.prompt import _tail as tail
+from hermes.agent.prompt import coding as coding
+from hermes.agent.prompt import context_files as context_files
+from hermes.agent.prompt import guidance as guidance
+from hermes.agent.prompt import identity as identity
+from hermes.agent.prompt import memory as memory
+from hermes.agent.prompt import tail as tail
 from hermes.agent.prompt import environment
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
@@ -86,7 +86,7 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
 def _skills_index(facts: Facts) -> str:
     if not any(name in facts.names for name in _SKILL_TOOLS):
         return ""
-    from hermes.tools.skills.index import render_index  # catalog scan only when skills are on
+    from hermes.tools.knowledge.skills.index import render_index  # catalog scan only when skills are on
     i = facts.inputs
     return render_index(i.home, i.config, i.environ, cwd=i.cwd, platform=i.platform, tool_names=facts.names,
                         toolsets=facts.toolsets, oneshot=facts.oneshot)

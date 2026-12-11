@@ -13,7 +13,7 @@ import math
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms._web import Reply
+from hermes.gateway.platforms.http_client import Reply
 from hermes.gateway.platforms.mattermost import _refused
 
 HEADERS = st.one_of(st.none(), st.text(max_size=12),

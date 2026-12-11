@@ -13,7 +13,7 @@ from typing import Any
 from hermes.core.paths import expand_user, is_within
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
-from hermes.tools.types import Mutation, ToolContext
+from hermes.tools.registry.types import Mutation, ToolContext
 
 _MAX_ERROR_CHARS = 2048
 _NT_PREFIXES = ("\\??\\", "\\\\.\\", "\\\\?\\", "//./", "//?/")

@@ -14,7 +14,7 @@ import secrets
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     Console,
     LoginFailed,
     Loopback,

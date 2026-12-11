@@ -22,10 +22,10 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.text import utf16_len
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.telegram import TelegramAdapter
-from hermes.gateway.platforms.telegram._bot import Bot
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.bot_api import Bot
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 
 ALLOWED = {"b": set(), "i": set(), "s": set(), "code": {"class"}, "pre": set(), "a": {"href"},
            "blockquote": {"expandable"}, "tg-spoiler": set()}

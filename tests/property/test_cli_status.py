@@ -24,7 +24,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent._open import setup
+from hermes.agent.setup import setup
 from hermes.agent.session import SessionOptions
 from hermes.cli.commands import status
 from hermes.cli.context import NotBuilt

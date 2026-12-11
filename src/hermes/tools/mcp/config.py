@@ -391,7 +391,7 @@ def _tool_call_timeout(tree: Mapping[str, Any]) -> float:
 
 def parse(tree: Mapping[str, Any], ctx: Context, *, profile: str = "default") -> Settings:
     """The MCP settings of one effective config tree. Safe mode turns every server off."""
-    from hermes.tools.mcp._screen import problems
+    from hermes.tools.mcp.screening import problems
 
     general, budget = section(tree, "mcp"), section(tree, "tool_budget")
     settings = Settings(

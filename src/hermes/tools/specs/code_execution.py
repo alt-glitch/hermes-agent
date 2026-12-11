@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes.tools.specs import RenderContext, _host, fragments
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.code_execution"
 _MODES = ("project", "strict")
@@ -13,11 +13,11 @@ _MODES = ("project", "strict")
 def sandbox_available(ctx: SurfaceContext) -> bool:
     """Available unless the vercel_sandbox backend is selected: its requirement check (runtime, disk,
     SDK, credentials) is not in this build, and neither is that backend."""
-    return _host.terminal_backend(ctx) != "vercel_sandbox"
+    return availability.terminal_backend(ctx) != "vercel_sandbox"
 
 
 def execution_mode(ctx: SurfaceContext) -> str:
-    mode = str(_host.section(ctx, "code_execution").get("mode", "project")).strip().lower()
+    mode = str(availability.section(ctx, "code_execution").get("mode", "project")).strip().lower()
     return mode if mode in _MODES else "project"
 
 
@@ -31,7 +31,7 @@ def render_execute_code(fn: dict[str, Any], rctx: RenderContext) -> dict[str, An
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("execute_code", "code_execution", s["execute_code"], handler="hermes.tools.code.execute:execute_code",
-                 guard="hermes.tools.code.execute:guard", available=f"{_M}:sandbox_available",
+        ToolSpec("execute_code", "code_execution", s["execute_code"], handler="hermes.tools.exec.code.handler:execute_code",
+                 guard="hermes.tools.exec.code.handler:guard", available=f"{_M}:sandbox_available",
                  render=f"{_M}:render_execute_code", max_result_chars=100_000),
     )

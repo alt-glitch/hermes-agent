@@ -14,7 +14,7 @@ from typing import Any
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, wake_words
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, wake_words
 
 CONTENTS = st.sampled_from([
     {"type": "text", "text": "hi"}, {"type": "text", "text": "hermes, go"},

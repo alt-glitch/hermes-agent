@@ -19,7 +19,7 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.line._inbound import Gate, plain, translate
+from hermes.gateway.platforms.line.inbound import Gate, plain, translate
 
 CORPUS = [
     "**Done.** See [the doc](https://x.io/a) and [local](file.md)", "```bash\nls -la\n```\nthen `git status`",

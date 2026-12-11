@@ -150,8 +150,8 @@ def test_rpc_methods_and_events_through_the_server(world: tuple[Path, Path, Any]
 def test_session_environment_follows_the_pane(world: tuple[Path, Path, Any]) -> None:
     from hermes.core.home import Home
     from hermes.plugins import Plugins
-    from hermes.plugins._bind_env import session_env
-    from hermes.plugins._bind_rpc import call_rpc
+    from hermes.plugins.bindings.env import session_env
+    from hermes.plugins.bindings.rpc import call_rpc
 
     home, _work, _ = world
     plugins = Plugins.open(Home.at(home), {})

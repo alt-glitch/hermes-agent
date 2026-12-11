@@ -17,13 +17,13 @@ import enum
 import logging
 from dataclasses import dataclass
 
-from hermes.tools.approval import _text as text
+from hermes.tools.approval import texts as text
 from hermes.tools.approval.decide import LOCAL_VIEWERS, Allow, Ask, Block, Kind, Request, decide
 from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
 from hermes.tools.approval.policy import Policy
-from hermes.tools.ask import Approval, ApprovalReply, NoReply, Outcome
-from hermes.tools.types import ApprovalState, ToolContext
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome
+from hermes.tools.registry.types import ApprovalState, ToolContext
 
 logger = logging.getLogger(__name__)
 Verdict = Allow | Block

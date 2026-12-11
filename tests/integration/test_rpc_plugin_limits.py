@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 from hermes.rpc import methods as m
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.handlers.plugins import PAYLOAD_LIMIT, emitter
 from hermes.rpc.methods import Lane
 from hermes.rpc.server import POOL_SIZES, Connection, Dispatcher, Handlers

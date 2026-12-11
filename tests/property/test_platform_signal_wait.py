@@ -29,9 +29,9 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
-from hermes.gateway.platforms._web import Web
+from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.platforms.signal import SignalAdapter
-from hermes.gateway.platforms.signal._inbound import Policy
+from hermes.gateway.platforms.signal.inbound import Policy
 
 HINTS = st.one_of(st.integers(-10, 10**6), st.integers(min_value=10**300, max_value=10**400), st.floats(),
                   st.text(max_size=12), st.sampled_from(["inf", "1e400", "-5", "NaN", "4", "4.5", ""]), st.none())

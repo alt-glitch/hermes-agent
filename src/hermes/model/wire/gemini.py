@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model import _reasoning as reasoning_rules
+from hermes.model import reasoning as reasoning_rules
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     AssistantTurn,

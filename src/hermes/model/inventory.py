@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Provider, catalog
+from hermes.model.provider_table import Provider, catalog
 from hermes.model.credentials import (
     SPECS,
     AuthSnapshot,

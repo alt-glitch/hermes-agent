@@ -24,7 +24,7 @@ from main_tree import hermes, launcher, requires_main
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 
@@ -417,7 +417,7 @@ def test_schedules_parse_and_advance_as_main() -> None:
     from zoneinfo import ZoneInfo
 
     from hermes.cron.schedule import to_stored
-    from hermes.cron.tool import _schedule
+    from hermes.cron.tool import schedule as _schedule
 
     zone = ZoneInfo(ZONE)
     with tempfile.TemporaryDirectory(prefix="cron-sched-", dir=os.environ.get("CRON_DIFF_TMP")) as tmp:

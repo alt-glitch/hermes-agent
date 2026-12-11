@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from hermes.core.home import Home
-from hermes.gateway import _service_other as other
+from hermes.gateway.service import launchd_and_tasks as other
 
 
 def test_launchd_plist_is_mains_shape(tmp_path: Path) -> None:

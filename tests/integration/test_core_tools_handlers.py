@@ -23,7 +23,7 @@ from hermes.tools.files.patch import patch
 from hermes.tools.files.read import read_file
 from hermes.tools.files.search import search_files
 from hermes.tools.files.write import write_file
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _REPO = Path(__file__).resolve().parents[2]
 _HANDLERS = {"read_file": read_file, "write_file": write_file, "patch": patch, "search_files": search_files,

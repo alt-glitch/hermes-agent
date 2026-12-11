@@ -23,11 +23,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _compacting, _images, _open, context_usage, failures
-from hermes.agent._compacting import Compaction
-from hermes.agent._hooks import Fired
-from hermes.agent._live import Live
-from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
+from hermes.agent import compacting, images as _images, setup as _open, context_usage, failures
+from hermes.agent.compacting import Compaction
+from hermes.agent.plugin_hooks import Fired
+from hermes.agent.redirect import Live
+from hermes.agent.turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -213,7 +213,7 @@ class Session:
             model_config=options.child.model_config if options.child else {},
             parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
+        compaction = Compaction(setup, session_id, cwd, started, transcript, compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
         session._personality = _overlay(setup, options.child)

@@ -2,7 +2,7 @@
 
 Wording follows `main`'s where the command means the same thing under API 1 (`hermes_cli/plugins_cmd*.py`);
 commands built on `main`'s old contract (update feeds, idle tasks, packs, adopt) say what replaced them.
-Install, update, validate and doctor are in `_cmd_install`.
+Install, update, validate and doctor are in `installation.commands`.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 import sys
 from typing import TYPE_CHECKING, Any
 
-from hermes.plugins._cmd_install import (
+from hermes.plugins.installation.commands import (
     check_updates,
     doctor,
     install,
@@ -21,7 +21,7 @@ from hermes.plugins._cmd_install import (
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.plugins._host import Entry, Plugins
+    from hermes.plugins.runtime.host import Entry, Plugins
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
@@ -41,7 +41,7 @@ def unknown(name: str) -> str:
 def _open(ctx: Context) -> Plugins:
     from pathlib import Path
 
-    from hermes.plugins._host import Plugins
+    from hermes.plugins.runtime.host import Plugins
 
     return Plugins.open(ctx.home, ctx.environ, cwd=Path.cwd())
 
@@ -74,7 +74,7 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
 
 
 def list_(ctx: Context) -> int:
-    from hermes.cli.commands._skills_table import console_width, table
+    from hermes.cli.box_table import console_width, table
 
     plugins = _open(ctx)
     args = ctx.args
@@ -102,12 +102,12 @@ def list_(ctx: Context) -> int:
 
 
 def show(ctx: Context) -> int:
-    from hermes.plugins import _catalog
+    from hermes.plugins.installation import catalog
 
     name = ctx.args.name
     entry = _open(ctx).entry(name)
     if entry is None:
-        catalogued = _catalog.find(name)
+        catalogued = catalog.find(name)
         if catalogued is None:
             print(unknown(name))
             return 1
@@ -154,8 +154,8 @@ def _show_catalog(entry: Any) -> int:
 
 
 def enable(ctx: Context) -> int:
-    from hermes.plugins._ops import PluginOpError
-    from hermes.plugins._ops import enable as turn_on
+    from hermes.plugins.installation.ops import PluginOpError
+    from hermes.plugins.installation.ops import enable as turn_on
 
     name = ctx.args.name
     entry = _open(ctx).entry(name)
@@ -177,7 +177,7 @@ def enable(ctx: Context) -> int:
 
 
 def disable(ctx: Context) -> int:
-    from hermes.plugins._ops import disable as turn_off
+    from hermes.plugins.installation.ops import disable as turn_off
 
     name = ctx.args.name
     entry = _open(ctx).entry(name)
@@ -194,9 +194,9 @@ def disable(ctx: Context) -> int:
 
 
 def remove(ctx: Context) -> int:
-    from hermes.plugins._discover import plugins_root
-    from hermes.plugins._ops import PluginOpError
-    from hermes.plugins._ops import remove as delete
+    from hermes.plugins.runtime.discover import plugins_root
+    from hermes.plugins.installation.ops import PluginOpError
+    from hermes.plugins.installation.ops import remove as delete
 
     name = ctx.args.name
     try:
@@ -212,9 +212,9 @@ def remove(ctx: Context) -> int:
 
 
 def search(ctx: Context) -> int:
-    from hermes.plugins import _catalog
+    from hermes.plugins.installation import catalog
 
-    found = _catalog.search(getattr(ctx.args, "term", "") or "")
+    found = catalog.search(getattr(ctx.args, "term", "") or "")
     if getattr(ctx.args, "json", False):
         print(json.dumps([{"name": e.name, "tier": e.tier, "category": e.category, "description": e.description,
                            "version": e.version, "sha": e.sha, "tools": list(e.tools)} for e in found], indent=2))
@@ -223,13 +223,13 @@ def search(ctx: Context) -> int:
 
 
 def browse(ctx: Context) -> int:
-    from hermes.plugins import _catalog
+    from hermes.plugins.installation import catalog
 
-    return _catalog_table(ctx, list(_catalog.entries()))
+    return _catalog_table(ctx, list(catalog.entries()))
 
 
 def _catalog_table(ctx: Context, found: list[Any]) -> int:
-    from hermes.cli.commands._skills_table import console_width, table
+    from hermes.cli.box_table import console_width, table
 
     if not found:
         print("No catalog entries matched.")
@@ -243,7 +243,7 @@ def _catalog_table(ctx: Context, found: list[Any]) -> int:
 
 
 def config(ctx: Context) -> int:
-    from hermes.plugins._handle import secret_setting_env
+    from hermes.plugins.runtime.handle import secret_setting_env
 
     plugins = _open(ctx)
     name = ctx.args.name

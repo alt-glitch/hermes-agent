@@ -127,7 +127,7 @@ EDITS = ["same", "same", "text", "added", "removed", "binary", "long-line", "gon
 
 def build_bundled(rng: random.Random, case: Path) -> None:
     """A stock bundle and the home's copies of it, some edited, with the manifest a sync writes."""
-    from hermes.tools.skills.sync import dir_hash
+    from hermes.tools.knowledge.skills.sync import dir_hash
 
     bundled, skills = case / "bundled", case / "h" / "skills"
     lines = []

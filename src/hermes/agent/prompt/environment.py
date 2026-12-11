@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from hermes.agent.prompt import _texts as texts
+from hermes.agent.prompt import texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import platform
 

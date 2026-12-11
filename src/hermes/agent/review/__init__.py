@@ -18,3 +18,6 @@ from hermes.agent.review.cadence import Cadence, Due
 from hermes.agent.review.notices import Lookup, Phrase, ReviewSaved
 
 __all__ = ["BackgroundReview", "Cadence", "Due", "Lookup", "Phrase", "ReviewSaved"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["background", "cadence", "fork", "notices", "runner"]

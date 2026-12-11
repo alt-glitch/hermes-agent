@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.model import Cancel, ChatRequest, ModelError, Route, canonical_arguments, complete
 from hermes.tools import ToolSurface
 

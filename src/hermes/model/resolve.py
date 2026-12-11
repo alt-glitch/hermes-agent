@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint, ProviderId
-from hermes.model._catalog import Catalog, Provider, catalog
-from hermes.model._reasoning import Reasoning, parse_reasoning
+from hermes.model.provider_table import Catalog, Provider, catalog
+from hermes.model.reasoning import Reasoning, parse_reasoning
 from hermes.model.credentials import AuthSnapshot, credential_for
 from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
 

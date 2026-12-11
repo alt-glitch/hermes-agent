@@ -1,0 +1,396 @@
+"""One gateway process for every profile of a Hermes root, as `main` serves them.
+
+`main` runs exactly one gateway per root, launched from the default profile, and it serves the
+default plus every live profile under `<root>/profiles/`, platform or not
+(`notes`: `_refs/tmp/gateway/spec/multiplex.md`). Each served profile is a `Scope`: its own home,
+secrets (`.env` over the process environment), config, `state.db`, rpc server, adapters, ledger
+and pairing store, built with that home as a value, never read from ambient state (GD-16). What
+they share: the process, its lock and state file in the launch home, the route table in the
+launch home's `state.db` (where `main` kept it), and one API listener, the launch profile's, with
+each profile's routes under `/p/<profile>/`.
+
+Left out: a profile whose own config says `gateway.standalone: true` (it may run its own gateway)
+and one parked by `hermes -p <name> gateway stop` (a `gateway.parked` file in its home). A profile
+whose home another live gateway holds is not served and is listed in `parked_profiles`. The set
+follows the root while the process runs: new, deleted, parked and unparked profiles every
+`MARKERS` seconds, a changed `config.yaml` or `.env` every `RESCAN` seconds (that profile alone
+is rebuilt). Two profiles configuring one bot token: the first served keeps it and the other's
+adapter is refused with `main`'s message, as `main` does once it multiplexes.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import logging
+import re
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.core.proc import Lease
+    from hermes.gateway.process.assembly import Running
+    from hermes.gateway.listener.server import Request, Response, Stream
+
+log = logging.getLogger("hermes.gateway.run")
+
+MARKERS = 1.0
+RESCAN = 30.0
+PARKED = "gateway.parked"
+RESTART = "gateway.restart"
+SINGLE = "only one profile exists (nothing to multiplex)"
+_UNKNOWN = {"error": "Unknown or unconfigured profile", "code": "profile_unknown"}
+
+
+@dataclass(slots=True)
+class Scope:
+    name: str
+    home: Home
+    running: Running
+    lease: Lease | None                 # None: the launch profile, whose lock the process holds
+    signature: tuple[float, ...]
+    restart_seen: float
+    states: dict[str, str] = field(default_factory=dict)
+
+
+def signature(home: Home) -> tuple[float, ...]:
+    out: list[float] = []
+    for name in ("config.yaml", ".env"):
+        try:
+            stat = (home.path / name).stat()
+            out += [stat.st_mtime_ns, stat.st_size]
+        except OSError:
+            out += [0, -1]
+    return tuple(out)
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def standalone(tree: Mapping[str, Any]) -> bool:
+    from hermes.core.scalars import parse_bool
+
+    gateway = tree.get("gateway")
+    return isinstance(gateway, Mapping) and parse_bool(gateway.get("standalone"), default=False)
+
+
+class Host:
+    """The served profiles of one process; *multiplex* False serves the launch profile alone."""
+
+    def __init__(self, launch: Home, environ: Mapping[str, str], *, multiplex: bool, port: int,
+                 publish: Callable[[Host], None], reason: str | None = None,
+                 restart: Callable[[str, Any], None] | None = None) -> None:
+        self.launch = launch
+        self.environ = environ
+        self.multiplex = multiplex
+        self.port = port
+        self.publish = publish
+        self.scopes: dict[str, Scope] = {}
+        self.parked: dict[str, str] = {}
+        self.claimed: dict[tuple[str, str], str] = {}
+        self.reason = reason              # why this process serves one profile only (None: it serves all)
+        self.restart = restart
+        self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
+        self._watch: asyncio.Task[None] | None = None
+        self._notices: asyncio.Task[None] | None = None
+
+    # --- the served set ------------------------------------------------------------------------
+
+    def wanted(self) -> list[str]:
+        """The profiles this process should serve now: the launch profile first."""
+        if not self.multiplex:
+            return [self.launch.profile.name]
+        store = self.launch.store
+        names = [self.launch.profile.name]
+        for profile in store.profiles():
+            home = store.home(profile)
+            if profile.is_default or (home.path / PARKED).exists() or self._standalone(home):
+                continue
+            names.append(profile.name)
+        return names
+
+    def _standalone(self, home: Home) -> bool:
+        from hermes.gateway.process.serve import load_config, profile_environ
+
+        tree, _user = load_config(home, profile_environ(home, self.environ), quiet=True)
+        return standalone(tree)
+
+    def served(self) -> list[str]:
+        launch = self.launch.profile.name
+        rest = sorted(n for n in self.scopes if n != launch)
+        return [launch, *rest] if launch in self.scopes else rest
+
+    async def start(self) -> None:
+        from hermes.core.fs import read_json
+
+        marker = self.launch.path / ".restart_pending.json"
+        pending = read_json(marker)
+        with contextlib.suppress(OSError):
+            marker.unlink()
+        await self._serve(self.launch.profile.name, launch=True)
+        await self.reconcile(force=True)
+        self._watch = asyncio.create_task(self._watcher(), name="profiles")
+        if isinstance(pending, dict) and time.time() - float(pending.get("requested_at", 0) or 0) < 1800:
+            self._notices = asyncio.create_task(self._back_online(pending), name="restart-notices")
+
+    async def _back_online(self, pending: Mapping[str, Any]) -> None:
+        """After a restart: "restarted" to the chat that asked, "online" to each home channel that
+        wants restart notices (`main`'s `gateway_restart_notification`, default on)."""
+        from hermes.gateway import texts as texts
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+
+        requester = pending.get("requester") if isinstance(pending.get("requester"), Mapping) else None
+        for name, scope in list(self.scopes.items()):
+            runtime = scope.running.runtime
+            for platform, served in runtime.platforms.items():
+                for _ in range(300):   # until the adapter has connected (30 s)
+                    if served.identity is not None:
+                        break
+                    await asyncio.sleep(0.1)
+                if served.identity is None:
+                    continue
+                asked = None
+                if requester and requester.get("profile") == name and requester.get("platform") == platform:
+                    asked = ChatRef(platform, str(requester["chat_id"]), ChatType(requester.get("chat_type", "dm")),
+                                    thread_id=requester.get("thread_id"))
+                    await runtime.say(None, ReplyTarget(asked), texts.RESTARTED)
+                home = served.settings.home_channel
+                if home is not None and served.settings.restart_notice and (asked is None or
+                                                                           asked.chat_id != home.chat_id):
+                    await runtime.say(None, ReplyTarget(ChatRef(platform, home.chat_id, ChatType.DM,
+                                                                thread_id=home.thread_id)), texts.ONLINE)
+
+    async def notify_stopping(self, *, restart: bool, homes: bool) -> None:
+        """Each chat whose turn is running hears that it will be interrupted (and, unless the stop
+        was asked for from a chat, each home channel too)."""
+        from hermes.gateway import texts as texts
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+
+        text = texts.RESTARTING_NOTICE if restart else texts.SHUTTING_DOWN
+        for scope in self.scopes.values():
+            runtime = scope.running.runtime
+            told: set[tuple[str, str]] = set()
+            for feed in list(runtime.feeds.values()):
+                for served in list(feed.turns.values()):
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(runtime.say(None, served.target, text), 5)
+                    told.add((served.target.chat.platform, served.target.chat.chat_id))
+            if not told or not homes:
+                continue
+            for platform, served_platform in runtime.platforms.items():
+                home = served_platform.settings.home_channel
+                if home is None or not served_platform.settings.restart_notice or (platform, home.chat_id) in told:
+                    continue
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(runtime.say(None, ReplyTarget(ChatRef(platform, home.chat_id, ChatType.DM,
+                                                                                 thread_id=home.thread_id)), text), 5)
+
+    async def reconcile(self, *, force: bool = False) -> None:
+        """Bring the served set in line with the root: serve new profiles, drop gone and parked
+        ones, rebuild a profile whose config changed (*force*: check every signature now)."""
+        wanted = self.wanted()
+        for name in list(self.scopes):
+            if name not in wanted:
+                await self._unserve(name, why="unserved")
+        for name in wanted:
+            scope = self.scopes.get(name)
+            if scope is None:
+                if name not in self.parked or force:
+                    await self._serve(name)
+            elif _mtime(scope.home.path / RESTART) > scope.restart_seen:
+                await self._unserve(name, why="restarting")
+                await self._serve(name)
+            elif force and signature(scope.home) != scope.signature:
+                await self._unserve(name, why="re-scanning")
+                await self._serve(name)
+                log.info("[MULTIPLEX] Re-scanned profile '%s' after config/.env change", name)
+        if self.multiplex:
+            self.reason = None if len(self.scopes) > 1 else SINGLE
+            if len(self.scopes) > 1:
+                self._persist_flag()
+        self.publish(self)
+
+    async def _watcher(self) -> None:
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(MARKERS)
+            due = time.monotonic() - last >= RESCAN
+            if due:
+                last = time.monotonic()
+            try:
+                await self.reconcile(force=due)
+            except Exception:
+                log.exception("re-scanning the served profiles failed")
+
+    async def _serve(self, name: str, *, launch: bool = False) -> None:
+        from hermes.core.home import ProfileId
+        from hermes.core.proc import Lease, acquire
+        from hermes.gateway.process.assembly import Routing, start
+        from hermes.gateway.process.serve import load_config, profile_environ
+
+        home = self.launch if launch else self.launch.store.home(ProfileId.parse(name))
+        lease: Lease | None = None
+        if not launch:
+            held = acquire(home.path / "gateway.lock", timeout=5)
+            if not isinstance(held, Lease):
+                pid = held.record.owner.pid if held.record is not None else "?"
+                self.parked[name] = f"Gateway runtime already owns profile {home.path} (PID {pid})"
+                log.warning("[MULTIPLEX] Profile '%s' still runs its own gateway; stop it before the host can serve "
+                            "this profile", name)
+                return
+            lease = held
+        environ = profile_environ(home, self.environ)
+        tree, user = load_config(home, environ, quiet=not launch)
+        states: dict[str, str] = {}
+        sign, restart_seen = signature(home), _mtime(home.path / RESTART)
+        launch_scope = self.scopes.get(self.launch.profile.name)
+        routing = Routing() if launch_scope is None else Routing(
+            launch_scope.running.runtime.app.services.state, str((self.launch.path / "sessions").resolve()))
+
+        def report(platform: str, state: str) -> None:
+            states[platform] = state
+            if name in self.scopes:
+                self.publish(self)
+
+        try:
+            from hermes.core.home import bind
+
+            with bind(home):   # its tasks (and turn threads, `carry`) log into this profile's own logs/
+                running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
+                                      routing=routing, skip=self._duplicate(name),
+                                      listener=ProfileListener(self.mounts, name, shared=not launch))
+            if self.restart is not None:
+                hook = self.restart
+                running.runtime.restart = lambda chat: hook(name, chat)
+        except Exception:
+            if lease is not None:
+                lease.release()
+            if launch:
+                raise
+            self.parked[name] = "its session store could not be opened"
+            log.exception("[MULTIPLEX] Profile '%s' could not be served", name)
+            return
+        self.parked.pop(name, None)
+        self.scopes[name] = Scope(name, home, running, lease, sign, restart_seen, states)
+        if not launch:
+            log.info("[MULTIPLEX] Now serving profile '%s' (%d adapter(s))", name, len(running.runtime.platforms))
+
+    def _duplicate(self, name: str) -> Callable[[str, Any], str | None]:
+        def skip(platform: str, settings: Any) -> str | None:
+            from hermes.gateway.platforms import BY_NAME
+
+            spec = BY_NAME.get(platform)
+            if spec is not None and spec.lock != "token":   # named by its identity: the token lock settles it
+                return None
+            token = settings.env(spec.lock_env) if spec is not None and spec.lock_env else settings.token
+            if not token:
+                return None
+            key = (platform, hashlib.sha256(token.encode()).hexdigest())
+            owner = self.claimed.setdefault(key, name)
+            if owner == name:
+                return None
+            return (f"Profile '{owner}' and '{name}' both configure {platform} with the same credential — refusing "
+                    f"to start the duplicate (one credential cannot be consumed twice). Give each profile its own "
+                    f"{platform} credential.")
+        return skip
+
+    async def _unserve(self, name: str, *, why: str) -> None:
+        from hermes.gateway.process.assembly import stop
+
+        scope = self.scopes.pop(name, None)
+        if scope is None:
+            return
+        await stop(scope.running)
+        await asyncio.to_thread(scope.running.runtime.app.services.live.join, 5)
+        self.claimed = {key: owner for key, owner in self.claimed.items() if owner != name}
+        if scope.lease is not None:
+            scope.lease.release()
+        log.info("[MULTIPLEX] Profile '%s' %s", name, why)
+
+    def _persist_flag(self) -> None:
+        """`main` writes `gateway.multiplex_profiles: true` into the default profile's config once it
+        serves several profiles; later boots read it as the explicit choice."""
+        from hermes.core.config.store import ConfigStore
+
+        store = ConfigStore(self.launch.path)
+        with contextlib.suppress(Exception):
+            if store.user().get("gateway", {}).get("multiplex_profiles") is not True:
+                store.set(("gateway", "multiplex_profiles"), True)
+
+    async def stop(self) -> None:
+        if self._notices is not None:
+            self._notices.cancel()
+        if self._watch is not None:
+            self._watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._watch
+        for name in [n for n in self.scopes if n != self.launch.profile.name]:
+            await self._unserve(name, why="stopped")
+        await self._unserve(self.launch.profile.name, why="stopped")
+
+    # --- what the process reports and serves -----------------------------------------------------
+
+    def platform_states(self) -> dict[str, str]:
+        launch = self.launch.profile.name
+        states: dict[str, str] = {}
+        for name, scope in self.scopes.items():
+            for platform, state in scope.states.items():
+                states[platform if name == launch else f"{name}:{platform}"] = state
+        return states
+
+    def runtimes(self) -> list[Any]:
+        return [scope.running.runtime for scope in self.scopes.values()]
+
+    async def api(self, request: Request) -> Response | Stream:
+        """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a
+        profile's adapters mounted (`listener.platform_routes`) answers first; then the API routes."""
+        from hermes.gateway.api.openai import _AUTH_FAILED, _json
+
+        name, path = self.launch.profile.name, request.path
+        if request.path.startswith("/p/"):
+            name = request.path.split("/", 3)[2]
+            path = "/" + request.path.split("/", 3)[3] if request.path.count("/") >= 3 else "/"
+            if name not in self.scopes:
+                return _json(404, _UNKNOWN)
+        mounted = await self.mounts.handle(name, request, path)
+        if mounted is not None:
+            return mounted
+        if path.startswith("/api/platforms/") and path.endswith("/events") and request.method == "POST":
+            # An adapter's push endpoint (`main` api_server.py:1458): not the API key's; a platform that
+            # is not connected (nothing mounted) is unavailable, a malformed name is refused.
+            platform = path.removeprefix("/api/platforms/").removesuffix("/events").strip().lower().replace("-", "_")
+            bad = not re.fullmatch(r"[a-z0-9_]+", platform)
+            message, status, code = (("Invalid platform name", 400, "invalid_platform") if bad else
+                                     ("Platform adapter is not connected", 503, "platform_unavailable"))
+            return _json(status, {"error": {"message": message, "type": "invalid_request_error", "param": None,
+                                            "code": code}})
+        scope = self.scopes.get(name)
+        api = scope.running.api if scope is not None else None
+        if api is None:
+            if request.path.rstrip("/").endswith("/health"):
+                return _json(200, {"status": "ok", "platform": "hermes-agent"})
+            return _json(401, _AUTH_FAILED)
+        return await api.handle(request)
+
+    def api_settings(self) -> Any:
+        """Where the one listener binds: the launch profile's API settings, else the first served
+        profile's that has a key (None: no profile has the API on)."""
+        apis = [scope.running.api for scope in (self.scopes.get(n) for n in self.served()) if scope is not None]
+        return next((api.settings for api in apis if api is not None), None)
+
+    def ingress(self, port: int) -> list[tuple[str, str]]:
+        """(profile, URL) of each other profile's API routes on the shared listener."""
+        settings = self.api_settings()
+        host = settings.host if settings is not None else "127.0.0.1"
+        return [(name, f"http://{host}:{port}/p/{name}/v1") for name in self.served()
+                if name != self.launch.profile.name and self.scopes[name].running.api is not None]

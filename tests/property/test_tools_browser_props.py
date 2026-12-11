@@ -34,13 +34,14 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.redact import Redactor, RedactPolicy
-from hermes.tools.browser import _harness, exec_tool
-from hermes.tools.browser._local import browser_environ
-from hermes.tools.browser._state import BrowserState
-from hermes.tools.browser._urls import PRIVATE, Gate
-from hermes.tools.computer_use._cua import driver_environ
+from hermes.tools.browser import harness
+from hermes.tools.browser.handlers import exec as exec_tool
+from hermes.tools.browser.local import browser_environ
+from hermes.tools.browser.session import BrowserState
+from hermes.tools.browser.urls import PRIVATE, Gate
+from hermes.tools.desktop.computer_use.cua import driver_environ
 from hermes.tools.net import AddressClass, UrlPolicy, WebsitePolicy, classify
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 COUNTEREXAMPLES = ("::ffff:0:127.0.0.1", "64:ff9b::7f00:1", "224.0.0.1", "fec0::1", "5f00::1")
@@ -125,7 +126,7 @@ names = st.one_of(st.sampled_from(CONSUMED), st.sampled_from(CONSUMED).map(str.l
 def test_ts12_no_credential_reaches_a_browser_child(secrets: dict[str, str]) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         ctx = _ctx(Path(tmp), {**secrets, "BROWSER_USE_API_KEY": "granted", "DISPLAY": ":5", "LANG": "C"})
-        children = {"browser": browser_environ(ctx), "harness": _harness.environ(ctx, name="n", workspace=None),
+        children = {"browser": browser_environ(ctx), "harness": harness.environ(ctx, name="n", workspace=None),
                     "cua-driver": driver_environ(ctx)}
     for child, env in children.items():
         leaked = sorted(set(env) & set(secrets))
@@ -150,9 +151,9 @@ def test_ts13_a_planted_pid_file_is_never_signalled(stranger: subprocess.Popen[b
     pid = {"self": os.getpid(), "parent": os.getppid(), "stranger": stranger.pid, "gone": 2**22 + 7,
            "garbage": "x", "json": stranger.pid}[who]
     with tempfile.TemporaryDirectory() as tmp:
-        daemon = _harness.Daemon(tmp, "default")
+        daemon = harness.Daemon(tmp, "default")
         text = f'{{"pid": {pid}, "started": 1}}' if who == "json" else str(pid)
         daemon.pid_file().write_text(text)
-        _harness.stop_daemon(daemon)
+        harness.stop_daemon(daemon)
     assert stranger.poll() is None
     os.kill(stranger.pid, 0)

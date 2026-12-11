@@ -29,9 +29,9 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from hermes.rpc import methods as m
-from hermes.rpc._app import newest_message
-from hermes.rpc._live import Ended, Host, Job, Live
-from hermes.rpc._streams import Streams
+from hermes.rpc.assembly import newest_message
+from hermes.rpc.live.sessions import Ended, Host, Job, Live
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.handlers import sessions as session_handlers
 from hermes.rpc.server import Call, Connection
 from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart, ToolCallId

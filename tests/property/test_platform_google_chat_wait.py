@@ -24,11 +24,11 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms._web import Web
+from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
-from hermes.gateway.platforms.google_chat._auth import Metadata, Tokens, UserTokens
-from hermes.gateway.platforms.google_chat._idtoken import Certificates, Verifier
-from hermes.gateway.platforms.google_chat._inbound import ThreadCounts
+from hermes.gateway.platforms.google_chat.auth import Metadata, Tokens, UserTokens
+from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
+from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "header": ""}

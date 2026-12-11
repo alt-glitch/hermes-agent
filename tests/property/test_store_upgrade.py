@@ -27,7 +27,7 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.store import _state_upgrade
+from hermes.store import state_upgrade
 from hermes.store.db import statements
 from hermes.store.migrate import Plan, Step, upgrade
 from hermes.store.sessions import open_state
@@ -209,7 +209,7 @@ def interrupted(plan: Plan, after: int, within: bool) -> Plan:
 
 
 @SETTINGS
-@given(histories(), st.integers(0, len(_state_upgrade.plan(Path('state.db')).steps)), st.booleans())
+@given(histories(), st.integers(0, len(state_upgrade.plan(Path('state.db')).steps)), st.booleans())
 @example(([{"id": "s0", "source": "cli", "created_source": None, "parent_session_id": None,
             "end_reason": "compression", "model_config": None, "started_at": 100.0, "last_activity_at": None},
            {"id": "s1", "source": "cli", "created_source": None, "parent_session_id": "s0", "end_reason": None,
@@ -224,7 +224,7 @@ def test_an_interrupted_upgrade_converges(history: tuple[list[dict], list[dict]]
             fill(path, *history)
         open_state(reference.parent).close()
         try:
-            upgrade(broken, interrupted(_state_upgrade.plan(broken), after, within), backup_dir=None)
+            upgrade(broken, interrupted(state_upgrade.plan(broken), after, within), backup_dir=None)
         except Stop:
             pass
         # Between the cut and the next open, `main` writes a session of its own (no overlay triggers run).

@@ -24,9 +24,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway.platforms.slack import SlackAdapter
-from hermes.gateway.platforms.slack._api import Api, SlackError
-from hermes.gateway.platforms.slack._inbound import Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api, SlackError
+from hermes.gateway.platforms.slack.inbound import Reader, Workspace
+from hermes.gateway.platforms.slack.options import Options
 from hermes.gateway.types import ChatRef, ChatType, Outbound, ReplyTarget
 
 HEADER: dict[str, str] = {"value": ""}

@@ -21,14 +21,14 @@ from hypothesis import HealthCheck, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
-from pm._fs import LockBusy, lock_is_held
-from pm._lease import acquire, read_record
+from pm.disk.fs import LockBusy, lock_is_held
+from pm.disk.lease import acquire, read_record
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
 HOLDER = """
 import sys, time
 sys.path.insert(0, {src!r})
-from pm._lease import acquire
+from pm.disk.lease import acquire
 lease = acquire(__import__("pathlib").Path(sys.argv[1]), timeout=0)
 print("held", lease.token, flush=True)
 time.sleep(600)

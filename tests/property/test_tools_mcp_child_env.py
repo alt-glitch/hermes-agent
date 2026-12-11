@@ -13,7 +13,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from tests.property.test_tools_exec_child_env import BENIGN, _is_credential, credential_names
 
-from hermes.tools.mcp._env import stdio_env
+from hermes.tools.mcp.client.environment import stdio_env
 
 VALUES = st.text("abcxyz0129", min_size=1, max_size=12)
 

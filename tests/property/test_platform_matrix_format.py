@@ -24,7 +24,7 @@ from html.parser import HTMLParser
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.matrix._html import CONTENT_BUDGET, content, size
+from hermes.gateway.platforms.matrix.message_html import CONTENT_BUDGET, content, size
 
 TOKENS = ["word", " ", "\n", "\n\n", "**", "*", "_", "__", "`", "```", "```py\n", "\n```\n", "~~~", "> ", "# ", "- ",
           "1. ", "    ", "|", "| a | b |\n|---|---|\n", "[a](http://b)", "<b>", "</b>", "<script>", "&amp;", "&",

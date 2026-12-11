@@ -1,5 +1,5 @@
 """GD-06 (an ambiguous write produces a double or a lost final) and GD-07 (a split send that fails
-part-way re-sends the head or drops the tail), over `hermes.gateway._egress.Reply` writing to the
+part-way re-sends the head or drops the tail), over `hermes.gateway.delivery.writes.Reply` writing to the
 loopback platform, whose chat log is the truth of what the user sees.
 
 Each write the reply makes fares as the test says: OK; refused; unknown but it landed (a timeout
@@ -24,7 +24,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ChatRef, ChatType, Length, Outbound, Outcome, ReplyTarget, SendResult
-from hermes.gateway._egress import POSSIBLE_DUPLICATE, Lane, Reply
+from hermes.gateway.delivery.writes import POSSIBLE_DUPLICATE, Lane, Reply
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 
 FATES = st.sampled_from(["ok", "refused", "landed", "lost"])

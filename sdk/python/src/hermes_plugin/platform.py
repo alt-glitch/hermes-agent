@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from hermes_plugin._context import Plugin
+    from hermes_plugin._internal.context import Plugin
 
 
 def _utf16_len(text: str) -> int:

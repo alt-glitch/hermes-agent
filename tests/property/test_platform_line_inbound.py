@@ -26,9 +26,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.line._answers import Answers, State
-from hermes.gateway.platforms.line._inbound import translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.line.answers import Answers, State
+from hermes.gateway.platforms.line.inbound import translate
 
 EVENT = st.fixed_dictionaries({
     "id": st.from_regex(r"[0-9]{14,18}", fullmatch=True),

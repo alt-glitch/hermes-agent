@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.review._texts import english
+from hermes.agent.review.texts import english
 
 Lookup = Callable[[str], str | None]
 _NOTIFY = frozenset({"memory", "skill_manage"})

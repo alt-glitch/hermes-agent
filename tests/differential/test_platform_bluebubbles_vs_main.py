@@ -25,7 +25,7 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.bluebubbles._inbound import Gate, parse, translate, wake_words
+from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words
 
 PASSWORD = "s3cret pass"
 

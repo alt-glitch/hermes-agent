@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
     DevicePoll,

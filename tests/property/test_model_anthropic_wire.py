@@ -25,7 +25,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, resolve
-from hermes.model.wire._sse import Decoder
+from hermes.model.wire.sse import Decoder
 from hermes.model.wire.anthropic import Accumulator
 
 IDS = st.sampled_from(["a", "a.b", "a_b", "call_1", "x|y", " c ", "toolu_01", "a b"])

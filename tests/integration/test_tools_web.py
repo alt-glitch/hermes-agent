@@ -17,7 +17,7 @@ from hermes.core.home import Home
 from hermes.model import ToolCall
 from hermes.tools import SurfaceContext, build_surface, run_tool
 from hermes.tools.net import Blocked, Http, Refusal, UrlPolicy
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 PAGE = "# Title\n\nSome text.\n"
 

@@ -22,7 +22,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _SETTINGS = Path(__file__).resolve().parents[2] / "src" / "hermes" / "cli" / "data" / "env_settings.json"
 _KNOWN = (

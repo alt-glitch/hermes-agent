@@ -3,7 +3,7 @@ ladder has exactly one owner, and a failed call is resent only by the step its o
 
 `hermes.model.errors.REASON_LADDERS` gives each failure an ordered ladder of steps. The model
 layer (`Caller`) takes `CALLER_STEPS` (wait, refresh, rotate, repair, fall back); the loop takes
-`hermes.agent._turn.AGENT_STEPS` (compress, abort). A step both took would charge one failure twice
+`hermes.agent.turn.AGENT_STEPS` (compress, abort). A step both took would charge one failure twice
 (two compactions for one overflow, a resend the model layer already made); a step neither took
 would end a turn the ladder could still have saved.
 
@@ -27,9 +27,9 @@ from hypothesis import strategies as st
 from tests.e2e import fake_provider
 
 from hermes.agent import Compacted, CompactionStarted, EndReason, Event, Retrying, RouteChanged, Session
-from hermes.agent._turn import AGENT_STEPS, agent_step
+from hermes.agent.turn import AGENT_STEPS, agent_step
 from hermes.agent.compaction import stated_window
-from hermes.agent.compaction._policy import FALLBACK_CONTEXT_LENGTH
+from hermes.agent.compaction.policy import FALLBACK_CONTEXT_LENGTH
 from hermes.core.home import Home
 from hermes.model import CALLER_STEPS, Action, Reason, classify
 from hermes.model.errors import REASON_LADDERS

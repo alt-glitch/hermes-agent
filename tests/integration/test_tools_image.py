@@ -22,9 +22,9 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import Cancelled, ToolCall
 from hermes.tools import SurfaceContext, build_surface, run_tool
-from hermes.tools.media.image._tool import generate_with
+from hermes.tools.media.image.handler import generate_with
 from hermes.tools.net import Endpoints
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 
 def _ctx(root: Path, config: str, assume: bool = False, **env: str) -> tuple[ToolContext, Any]:

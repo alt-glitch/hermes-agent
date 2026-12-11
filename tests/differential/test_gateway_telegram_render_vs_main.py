@@ -23,7 +23,7 @@ import pytest
 from main_tree import environment, launcher, requires_main
 from telegram_parse import Rejected, Rendered, describe, render
 
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 
 LONG_PROSE = " ".join(["The quick brown fox jumps over the lazy dog, again and again."] * 50)
 

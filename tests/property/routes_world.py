@@ -9,7 +9,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from hermes.gateway._routing import Router, entry, new_session_id, origin
+from hermes.gateway.inbound.routing import Router, entry, new_session_id, origin
 from hermes.gateway.keys import KeyPolicy, session_key
 from hermes.gateway.types import ChatRef, Sender
 from hermes.store.routes import Routes

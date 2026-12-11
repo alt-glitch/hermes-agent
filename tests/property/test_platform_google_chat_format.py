@@ -15,7 +15,7 @@ import re
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.google_chat._format import render
+from hermes.gateway.platforms.google_chat.markup import render
 
 PIECES = st.sampled_from(["# ", "## ", "**", "***", "*", "_", "[", "](", ")", "`", "```", "```py\n", "\n", "  ",
                           "​", "️", "x", "ab", "<", "|", "http://e.io", " ", "", "\x00GC0\x00"])

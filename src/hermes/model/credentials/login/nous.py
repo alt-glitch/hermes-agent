@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from hermes.core.fs import write_secret
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
     DevicePoll,

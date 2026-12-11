@@ -52,13 +52,13 @@ _REPAIR_TEXT = (("prompt", "--prompt"), ("description", "--description"), ("scri
 
 
 def list_routes(ctx: Context) -> int:
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders
     from hermes.gateway.config import platform_settings
     from hermes.gateway.platforms import BY_NAME
 
-    seen = _effective.secrets(ctx)
-    config = _effective.config(ctx, "hermes webhook list", seen)
+    seen = effective.secrets(ctx)
+    config = effective.config(ctx, "hermes webhook list", seen)
     spec = BY_NAME["webhook"]
     settings = platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix)
     if settings is None:

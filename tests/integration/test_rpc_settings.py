@@ -83,11 +83,11 @@ def client(home: Path) -> Iterator[Client]:
 
 
 def test_every_row_of_the_method_table_has_a_handler() -> None:
-    from hermes.rpc import _app, methods
+    from hermes.rpc import assembly, methods
     from hermes.rpc.handlers import table
 
     handlers = table()
-    _app._connection_verbs(handlers)
+    assembly._connection_verbs(handlers)
     assert {row.name for row in methods.METHODS} == handlers.names() | {methods.HELLO.name}
 
 
@@ -192,7 +192,7 @@ def _skill(home: Path, category: str, name: str, description: str) -> None:
 
 def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: Client, home: Path) -> None:
     from hermes.core.home import Home
-    from hermes.tools.skills import SkillSettings
+    from hermes.tools.knowledge.skills import SkillSettings
 
     _skill(home, "notes", "daily-log", "Keep a daily log")
     listed = client.ok("skills.list")["skills"]

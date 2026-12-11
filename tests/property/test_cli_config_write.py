@@ -23,7 +23,7 @@ from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.cli.commands import config as read_cmd
-from hermes.cli.commands import config_write as write_cmd
+from hermes.cli.commands.config import write as write_cmd
 from hermes.cli.context import Context
 from hermes.core import home as homes
 from hermes.core.config import schema

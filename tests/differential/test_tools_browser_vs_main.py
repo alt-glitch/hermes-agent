@@ -19,8 +19,9 @@ import pytest
 from main_tree import launcher, requires_main
 from tests.integration.standin_http import Reply, StandIn
 
-from hermes.tools.browser import _cloud, _vault_store
-from hermes.tools.browser._settings import Cloud
+from hermes.tools.browser import cloud
+from hermes.tools.browser.vault import store
+from hermes.tools.browser.settings import Cloud
 from hermes.tools.net import Http
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
@@ -60,7 +61,7 @@ TIMES = [0, 59, 1111111109, 2000000000]
 def test_the_vault_file_reads_both_ways(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    ours = _vault_store.VaultStore(home)
+    ours = store.VaultStore(home)
     mine = ours.add("login", "Ours", {"identifier_type": "email", "identifier": "me@example.com",
                                       "password": "from-ours-pw"}, "https://example.com")
     card = ours.add("payment", "Visa", {"card_number": "4242424242424242", "cvc": "123", "junk": "x"}, None)
@@ -74,9 +75,9 @@ def test_the_vault_file_reads_both_ways(tmp_path: Path) -> None:
     theirs = next(i for i in ours.items() if i.label == "Main's")
     assert (theirs.identifier, theirs.has_otp, theirs.origin) == ("main-user", True, "https://main.example")
     assert ours.snapshot()[theirs.id][1] == {"password": "from-main-pw", "otp_secret": OTPS[0]}
-    assert got["origins"] == [_vault_store.normalize_origin(o) for o in ORIGINS]
-    assert got["otp"] == [_vault_store.normalize_otp(s) for s in OTPS]
-    assert got["codes"] == [_vault_store.totp(_vault_store.normalize_otp(s), at=t) for s in OTPS for t in TIMES]
+    assert got["origins"] == [store.normalize_origin(o) for o in ORIGINS]
+    assert got["otp"] == [store.normalize_otp(s) for s in OTPS]
+    assert got["codes"] == [store.totp(store.normalize_otp(s), at=t) for s in OTPS for t in TIMES]
 
 
 CLOUD_MAIN = """
@@ -130,8 +131,8 @@ def test_cloud_vendors_send_what_main_sends(tmp_path: Path, vendor: str, paid: b
             if side == "main":
                 results.append(_main(home, CLOUD_MAIN, {"vendor": vendor}, env))
             else:
-                session, how = _cloud.create(Cloud(vendor, vendor, False), Http(env), env, "task-1")
-                closed = _cloud.release(Http(env), how, session)
+                session, how = cloud.create(Cloud(vendor, vendor, False), Http(env), env, "task-1")
+                closed = cloud.release(Http(env), how, session)
                 results.append({"id": session.session_id, "cdp_url": session.cdp_url, "closed": closed})
             sent.append(_recorded(standin))
     assert results[0] == results[1]
@@ -150,7 +151,7 @@ URLS = ["http://169.254.169.254/latest/", "http://[::ffff:169.254.169.254]/", "h
 
 def test_url_floors_on_a_local_backend(tmp_path: Path) -> None:
     from hermes.core.config.store import ConfigStore
-    from hermes.tools.browser._urls import Gate
+    from hermes.tools.browser.urls import Gate
     from hermes.tools.net import UrlPolicy, WebsitePolicy
 
     home = tmp_path / "home"

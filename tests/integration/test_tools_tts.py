@@ -25,7 +25,7 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.media.tts import text_to_speech
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="ffmpeg is not on PATH")
@@ -338,7 +338,7 @@ def test_command_provider_runs_without_hermes_credentials(tmp_path: Path) -> Non
 def test_availability_and_render(tmp_path: Path) -> None:
     from hermes.tools.specs import RenderContext, family_schemas
     from hermes.tools.specs.media import render_text_to_speech, tts_available
-    from hermes.tools.types import SurfaceContext
+    from hermes.tools.registry.types import SurfaceContext
 
     def surface(config: str, env: dict[str, str], *installed: str) -> SurfaceContext:
         ctx = context(tmp_path / "home", config, env)

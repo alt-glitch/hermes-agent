@@ -4,8 +4,8 @@ from __future__ import annotations
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import RenderContext, _host, fragments
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.browser"
 _H = "hermes.tools.browser"
@@ -13,18 +13,18 @@ _H = "hermes.tools.browser"
 
 def browser_exec_available(ctx: SurfaceContext) -> bool:
     """browser-harness is importable (a core dependency); never launches anything."""
-    return _host.browser_harness_available()
+    return availability.browser_harness_available()
 
 
 def browser_cdp_available(ctx: SurfaceContext) -> bool:
     """Offered only with a static CDP URL: resolving an endpoint over HTTP here would stall every
     surface build on a stale endpoint."""
-    return _host.browser_harness_available() and bool(_host.cdp_override(ctx))
+    return availability.browser_harness_available() and bool(availability.cdp_override(ctx))
 
 
 def browser_vault_available(ctx: SurfaceContext) -> bool:
     """The vault rides with the browser. Page providers registered by plugins are not modelled."""
-    return _host.browser_harness_available() or bool(_host.cdp_override(ctx))
+    return availability.browser_harness_available() or bool(availability.cdp_override(ctx))
 
 
 def render_browser_cdp(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
@@ -36,20 +36,20 @@ def render_browser_cdp(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any
 def _lightpanda(ctx: SurfaceContext) -> bool:
     """`browser.engine: lightpanda` in effect: a CDP override, the real profile or a cloud provider
     claims the session first."""
-    browser = _host.section(ctx, "browser")
+    browser = availability.section(ctx, "browser")
     engine = str(browser.get("engine") or "").strip().lower()
-    return (engine == "lightpanda" and not _host.cdp_override(ctx) and not _real_profile(ctx)
+    return (engine == "lightpanda" and not availability.cdp_override(ctx) and not _real_profile(ctx)
             and not str(browser.get("cloud_provider") or "").strip())
 
 
 def _real_profile(ctx: SurfaceContext) -> bool:
-    return parse_bool(_host.section(ctx, "browser").get("use_real_profile", False), False)
+    return parse_bool(availability.section(ctx, "browser").get("use_real_profile", False), False)
 
 
 def _header(ctx: SurfaceContext, text: dict[str, Any]) -> str:
     if _lightpanda(ctx):
         return text["base"] + text["lightpanda"]
-    return text["base"] + (text["vision"] if _host.native_tool_images(ctx) else text["text_only"])
+    return text["base"] + (text["vision"] if availability.native_tool_images(ctx) else text["text_only"])
 
 
 def render_browser_exec(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any] | None:

@@ -16,8 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import _cache
-from hermes.model import _reasoning as reasoning_rules
+from hermes.model import cache_markers
+from hermes.model import reasoning as reasoning_rules
 from hermes.model.types import (
     AssistantTurn,
     ChatRequest,
@@ -258,7 +258,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         body["system"] = system
     if tools:
         if cache_layout(route) == "tools" and route.purpose is Purpose.MAIN:
-            tools[-1]["cache_control"] = _cache.marker(request.cache_ttl)
+            tools[-1]["cache_control"] = cache_markers.marker(request.cache_ttl)
         body["tools"] = tools
         body["tool_choice"] = {"type": "auto"}
     reasoning = route.reasoning
@@ -324,7 +324,7 @@ def _shaped(route: Route, request: ChatRequest) -> list[dict[str, Any]]:
     layout = cache_layout(route)
     if layout and route.purpose is Purpose.MAIN:
         tool_layout = layout == "tools" and bool(request.tools)
-        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
+        messages = cache_markers.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
                                       ttl=request.cache_ttl)
     return messages
 

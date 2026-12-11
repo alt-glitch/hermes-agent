@@ -2,7 +2,7 @@
 
 A transport hands each received text frame to `Dispatcher.receive(connection, text)` and gives
 the connection a thread-safe, ordered `send`. The dispatcher parses the JSON-RPC envelope,
-parses params into the row's frozen type (`_codec`), runs the handler on the pool its lane names,
+parses params into the row's frozen type (`transport.codec`), runs the handler on the pool its lane names,
 checks the result is the row's result type and sends the response. Events a handler emits are
 sent on the same connection before its response, because both go through the connection's one
 ordered queue from the handler's thread.
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from hermes.rpc import methods
-from hermes.rpc._codec import WireError, decode, encode
+from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.methods import ERROR_CODES, ErrorKind, Lane, Method
 from hermes.rpc.types import Epoch, SessionId
 

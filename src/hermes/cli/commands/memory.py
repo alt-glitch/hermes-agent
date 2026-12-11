@@ -25,11 +25,11 @@ WHAT = "hermes memory status"
 
 
 def status(ctx: Context) -> int:
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.core.scalars import parse_bool
     from hermes.tools.toolsets import Table, platform_toolsets
 
-    config = _effective.config(ctx, WHAT)
+    config = effective.config(ctx, WHAT)
     section: Any = config.get("memory")
     memory: Mapping[str, Any] = section if isinstance(section, dict) else {}
     provider = str(memory.get("provider") or "")

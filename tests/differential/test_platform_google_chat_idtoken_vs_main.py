@@ -30,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
 from cryptography.hazmat.primitives.asymmetric import rsa
 from google_chat_standin import PUSHER, StandIn, certificate, sign
 
-from hermes.gateway.platforms._web import Web
-from hermes.gateway.platforms.google_chat._idtoken import Certificates, Verifier
+from hermes.gateway.platforms.http_client import Web
+from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
 
 NOW = 1796968000
 AUDIENCE = "https://chat.example.com/api/platforms/google_chat/events"

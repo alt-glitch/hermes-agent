@@ -43,7 +43,7 @@ def _list(ctx: Context) -> int:
 def listed(home: Path) -> list[tuple[str, str, str]]:
     """(name, source, description): the built-ins in main's order, then the profile's own skin
     files (in file-name order) whose name no skin listed before has."""
-    from hermes.cli.repl import skins
+    from hermes.cli.repl.display import skins
 
     found = [(name, "builtin", skins.load(name).description) for name in skins.builtin_order()]
     folder = home / "skins"
@@ -68,20 +68,20 @@ def _skin_file(path: Path) -> Mapping[str, Any] | None:
 
 
 def _active(ctx: Context) -> str:
-    from hermes.cli.commands._config_read import load
+    from hermes.cli.commands.config.read import load
 
     display = load(ctx).config.get("display")
     return str((display.get("skin") if isinstance(display, Mapping) else None) or "default")
 
 
 def _use(ctx: Context, name: str) -> None:
-    from hermes.cli.commands.config_write import set_key
+    from hermes.cli.commands.config.write import set_key
 
     set_key(ctx, "display.skin", name)
 
 
 def _set(ctx: Context, key: str, value: str, skin: str | None) -> int:
-    from hermes.cli.repl import skins
+    from hermes.cli.repl.display import skins
     from hermes.core import fs
     from hermes.core.config import yaml
 

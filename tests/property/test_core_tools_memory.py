@@ -18,8 +18,8 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.memory.handler import memory
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.memory.handler import memory
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _DELIMITER = "\n§\n"
 texts = st.text(alphabet="abcdefgh", min_size=1, max_size=8)

@@ -22,7 +22,7 @@ from main_tree import CHECKOUT, launcher, requires_main
 
 from hermes.tools.approval.display import visible
 from hermes.tools.preview import labels, mask_typed, preview, summarize_shell
-from hermes.tools.preview._calls import english
+from hermes.tools.preview.calls import english
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from hermes.tools.specs import RenderContext, _host
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.media"
 
@@ -18,16 +18,16 @@ _IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "xai": ("XAI_API_KEY",), "deepinfr
 def image_generation_available(ctx: SurfaceContext) -> bool:
     """FAL with `FAL_KEY` or a Nous login for the gateway; a named provider with its credential. Reads
     the environment and `auth.json` only (no SDK import, no network)."""
-    from hermes.tools.specs._image import Selection
+    from hermes.tools.specs.image_capabilities import Selection
 
-    section = _host.section(ctx, "image_gen")
+    section = availability.section(ctx, "image_gen")
     provider = Selection.read(section).provider
     if provider in _IMAGE_KEYS:
-        return any(_host.env(ctx, key) for key in _IMAGE_KEYS[provider]) or (
+        return any(availability.env(ctx, key) for key in _IMAGE_KEYS[provider]) or (
             provider == "xai" and _auth_token(ctx, "xai-oauth"))
     if provider not in (None, "fal", "nous"):
         return False
-    return bool(_host.env(ctx, "FAL_KEY")) or _auth_token(ctx, "nous")  # the FAL gateway needs a Nous login
+    return bool(availability.env(ctx, "FAL_KEY")) or _auth_token(ctx, "nous")  # the FAL gateway needs a Nous login
 
 
 def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
@@ -35,7 +35,7 @@ def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
     from pathlib import Path
 
     try:
-        store = json.loads((Path(_host.home_path(ctx)) / "auth.json").read_text(encoding="utf-8-sig"))
+        store = json.loads((Path(availability.home_path(ctx)) / "auth.json").read_text(encoding="utf-8-sig"))
         state = store["providers"][provider]
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -46,9 +46,9 @@ def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
 def render_image_generate(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     """Description and parameters from what the configured image model can do: edit arguments, the
     reference cap, upscale and creative controls appear only when that model honours them."""
-    from hermes.tools.specs._image import Selection, capabilities, render
+    from hermes.tools.specs.image_capabilities import Selection, capabilities, render
 
-    selection = Selection.read(_host.section(rctx.surface, "image_gen"))
+    selection = Selection.read(availability.section(rctx.surface, "image_gen"))
     return render(fn, capabilities(selection, rctx.surface.environ))
 
 
@@ -57,8 +57,8 @@ def tts_available(ctx: SurfaceContext) -> bool:
     and environment synthesis uses (SPK-1). Plugin providers are not modelled and read as unavailable."""
     from hermes.tools.media.tts import ready
 
-    return ready(_host.section(ctx, "tts"), ctx.config.user, ctx.environ, ctx.packages,
-                 _host.lazy_installs_allowed(ctx))
+    return ready(availability.section(ctx, "tts"), ctx.config.user, ctx.environ, ctx.packages,
+                 availability.lazy_installs_allowed(ctx))
 
 
 _CONFIGURED_VOICE = ("Voice and provider are user-configured (built-in providers like edge/openai or custom command "
@@ -103,10 +103,10 @@ def render_text_to_speech(fn: dict[str, Any], rctx: RenderContext) -> dict[str, 
     params = copy.deepcopy(fn["parameters"])
     params["properties"]["output_path"]["description"] = (
         "Optional custom file path to save the audio. Defaults to "
-        f"{_host.display_home(rctx.surface)}/audio_cache/<timestamp>.mp3")
+        f"{availability.display_home(rctx.surface)}/audio_cache/<timestamp>.mp3")
     from hermes.tools.media.tts import elevenlabs_voices
 
-    if not elevenlabs_voices(_host.section(rctx.surface, "tts")):
+    if not elevenlabs_voices(availability.section(rctx.surface, "tts")):
         return {**fn, "parameters": params}
     params["properties"]["voice_id"] = {
         "type": "string",

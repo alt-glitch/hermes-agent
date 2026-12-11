@@ -259,7 +259,7 @@ def test_the_model_calls_the_tools_and_an_expired_token_is_refreshed(home: Path,
     from hermes.core.config.store import ConfigStore
     from hermes.core.home import Home
     from hermes.plugins import Plugins
-    from hermes.plugins._bind_tools import plugin_toolsets
+    from hermes.plugins.bindings.tools import plugin_toolsets
     from hermes.tools import toolsets
 
     table = toolsets.Table.load()
@@ -310,8 +310,8 @@ def test_without_a_login_the_tools_are_not_offered(home: Path, standin: SpotifyS
 
 def slash(home: Path, standin: SpotifyStandIn, args: str) -> str | None:
     from hermes.core.home import Home
-    from hermes.plugins._bind_slash import run
-    from hermes.plugins._host import Plugins
+    from hermes.plugins.bindings.slash import run
+    from hermes.plugins.runtime.host import Plugins
 
     plugins = Plugins.open(Home.at(home), env_for(home, standin))
     try:

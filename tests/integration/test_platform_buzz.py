@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from buzz_standin import ALICE, DMID, ME_KEY, TOWN, Relay, append, event
 from platform_world import World, log_says, user_texts
 
-from hermes.gateway.platforms.buzz._nostr import public_key
+from hermes.gateway.platforms.buzz.nostr import public_key
 
 pytestmark = pytest.mark.platforms("posix")
 ME = public_key(ME_KEY)

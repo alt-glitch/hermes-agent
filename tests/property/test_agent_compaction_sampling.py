@@ -21,7 +21,7 @@ import random
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent.compaction._sample import bound, sample
+from hermes.agent.compaction.summary_input import bound, sample
 
 GAP = "\n\n...[records {first:,}-{last:,}: {elided:,} chars elided — recover via session_search]...\n\n"
 

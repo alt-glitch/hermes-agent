@@ -118,7 +118,7 @@ def test_installs_validates_and_passes_the_doctor(home: Path) -> None:
 def test_the_tools_are_offered_only_with_a_token(home: Path) -> None:
     from hermes.core.home import Home
     from hermes.plugins import Plugins
-    from hermes.plugins._bind_tools import tool_specs
+    from hermes.plugins.bindings.tools import tool_specs
 
     for env, offered in (({}, False), ({"HASS_TOKEN": TOKEN}, True)):
         specs, clashes = tool_specs(Plugins.open(Home.at(home), env))
@@ -231,7 +231,7 @@ def _platform(home: Path, extra: dict[str, Any], token: str = TOKEN) -> Any:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
     from hermes.plugins import Plugins
-    from hermes.plugins._bind_gateway import platform_specs
+    from hermes.plugins.bindings.gateway import platform_specs
 
     plugins = Plugins.open(Home.at(home), {})
     specs, clashes = platform_specs(plugins, frozenset())

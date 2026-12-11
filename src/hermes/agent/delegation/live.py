@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.events import Event, MessageStarted, ToolFinished, ToolStarted, TurnEnded
 from hermes.core.redact import Mode, Redactor

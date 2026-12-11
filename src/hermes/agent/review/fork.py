@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from hermes.agent.review._texts import text
+from hermes.agent.review.texts import text
 from hermes.agent.review.cadence import Due
 from hermes.agent.transcript import Transcript
 from hermes.model import AssistantTurn, Cancel, Cancelled, ChatRequest, ModelError, ToolCall

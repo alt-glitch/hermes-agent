@@ -30,7 +30,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway._http import Request, Response, serve
+from hermes.gateway.listener.server import Request, Response, serve
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.types import (
     AdapterCaps,

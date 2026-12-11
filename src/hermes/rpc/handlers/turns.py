@@ -12,7 +12,7 @@ from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
 
 if TYPE_CHECKING:
-    from hermes.rpc._app import Services
+    from hermes.rpc.assembly import Services
 
 # What a client may mint as a new session id: the server's own ids (`20261210_143000_ab12cd`) fit.
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -27,7 +27,7 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def send(call: Call[Services], params: m.Send) -> m.Receipt:
-    from hermes.rpc._live import BusyElsewhere
+    from hermes.rpc.live.sessions import BusyElsewhere
     from hermes.store.admissions import Reused
 
     services = call.services

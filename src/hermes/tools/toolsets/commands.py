@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from hermes.tools.toolsets._platform import (
+from hermes.tools.toolsets.platforms import (
     NO_FACTS,
     Facts,
     disabled_names,
@@ -20,7 +20,7 @@ from hermes.tools.toolsets._platform import (
     section,
     string_list,
 )
-from hermes.tools.toolsets._table import Table
+from hermes.tools.toolsets.table import Table
 
 if TYPE_CHECKING:
     from hermes.core.config.store import ConfigStore

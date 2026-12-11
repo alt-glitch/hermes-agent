@@ -17,7 +17,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
 from hermes.tools import NoProvisioner, Provisioner, SurfaceContext, build_surface, run_tool
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 
 def _ctx(root: Path, stand: StandIn, packages: Provisioner, extra: str = "") -> tuple[ToolContext, Any]:

@@ -20,8 +20,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.whatsapp_cloud._inbound import Gate, messages, translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, messages, translate
 
 PHONE_ID = "106540352242922"
 GATE = Gate(dm_policy="pairing")

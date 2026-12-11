@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.rpc import events as ev
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Answer,
     Attachment,
