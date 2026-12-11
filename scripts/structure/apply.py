@@ -119,6 +119,24 @@ def plan_moves(tree: Tree, table: Table, report: Report) -> tuple[dict[str, str]
     """The rows to apply now (old path still present), plus the rule rows for unnamed `_x.py` files."""
     rows = dict(table.moves)
     named = set(rows) | set(rows.values())
+    # a package that moves takes along every file the table does not name (data files, a branch's new modules)
+    packages = {o.rpartition("/")[0]: n.rpartition("/")[0] for o, n in rows.items()
+                if o.endswith("/__init__.py") and n.endswith("/__init__.py") and o != n}
+    for old_dir, new_dir in packages.items():
+        if not (tree.root / old_dir).is_dir():
+            continue
+        for path in sorted((tree.root / old_dir).rglob("*")):
+            rel = str(path.relative_to(tree.root))
+            if path.is_dir() or "__pycache__" in rel or rel in named:
+                continue
+            inner = rel[len(old_dir) + 1 :]
+            head, _, base = inner.rpartition("/")
+            if base.endswith(".py") and base.startswith("_") and not base.startswith("__"):
+                base = base[1:]
+            new = f"{new_dir}/{head + '/' if head else ''}{base}"
+            rows[rel] = new
+            named |= {rel, new}
+            report.by_rule.append((rel, new))
     for base in SOURCE_ROOTS:
         for path in sorted((tree.root / base).rglob("_*.py")):
             rel = str(path.relative_to(tree.root))
@@ -142,8 +160,10 @@ def plan_moves(tree: Tree, table: Table, report: Report) -> tuple[dict[str, str]
     for old, new in rows.items():
         if dotted(old) and dotted(old) == dotted(new):
             old_names.discard(dotted(old))
-    if old_names & new_names:
-        raise SystemExit(f"layout table: an old module name is reused: {sorted(old_names & new_names)[:5]}")
+    new_packages = {n.rsplit(".", i)[0] for n in new_names for i in range(1, n.count(".") + 1)}
+    reused = old_names & (new_names | new_packages)
+    if reused:
+        raise SystemExit(f"layout table: an old module name is reused as a new name: {sorted(reused)[:5]}")
     todo: dict[str, str] = {}
     for old, new in rows.items():
         if tree.exists(old) and tree.exists(new):
@@ -167,7 +187,7 @@ def shift_parents(text: str, delta: int, rel: str, report: Report) -> str:
         if "__file__" in line:
             if _PARENTS.search(line):
                 line = _PARENTS.sub(lambda m: f".parents[{int(m.group(1)) + delta}]", line)
-            elif "with_name(" not in line or delta:
+            else:
                 report.file_uses.append(f"{rel}:{number}: {line.strip()}")
         out.append(line)
     return "".join(out)
@@ -194,13 +214,19 @@ class Names:
             for root in SOURCE_ROOTS:
                 if old.startswith(root + "/") and new.startswith(root + "/"):
                     paths[old[len(root) + 1 :]] = new[len(root) + 1 :]
+        for old, new in rows.items():
             old_dir, _, old_base = old.rpartition("/")
-            if old_base.endswith(".py") and nd and od and od != nd:
-                package = od.rpartition(".")[0]
-                relative = nd[len(package) + 1 :] if nd.startswith(package + ".") else nd
+            od, nd = dotted(old), dotted(new)
+            if not (old_base.endswith(".py") and nd and od and od != nd) or old_base == "__init__.py":
+                continue
+            # the name relative to its package, where that package is now (a package can move whole)
+            package = od.rpartition(".")[0]
+            package = modules.get(package, package)
+            relative = nd[len(package) + 1 :] if nd.startswith(package + ".") else nd
+            if relative != old_base[:-3]:
                 by_dir.setdefault(old_dir, {})[old_base[:-3]] = relative
-                if new.rpartition("/")[0] == old_dir:
-                    file_names.setdefault(old_dir, {})[old_base] = new.rpartition("/")[2]
+            if new.rpartition("/")[0] == old_dir:
+                file_names.setdefault(old_dir, {})[old_base] = new.rpartition("/")[2]
         return cls(modules, paths, by_dir, file_names, origin)
 
 
@@ -426,6 +452,30 @@ def _defined(module: ast.Module) -> set[str]:
     return {n for n in names if not n.startswith("_")}
 
 
+def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
+    """A moved module whose name its package's `__init__` also binds (`from .x import x`, `def x`): then
+    `from package import x` yields the name, not the module, and the rewritten imports break."""
+    for new in sorted(set(rows.values())):
+        directory, _, base = new.rpartition("/")
+        init = tree.root / directory / "__init__.py"
+        if not base.endswith(".py") or base == "__init__.py" or not init.exists() or not tree.exists(new):
+            continue
+        package = dotted(f"{directory}/__init__.py")
+        stem = base[:-3]
+        for node in ast.parse(init.read_text(encoding="utf-8")).body:
+            bound: set[str] = set()
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                bound = {node.name}
+            elif isinstance(node, ast.Assign):
+                bound = {t.id for t in node.targets if isinstance(t, ast.Name)}
+            elif isinstance(node, ast.ImportFrom) and node.module != package:
+                bound = {a.asname or a.name for a in node.names}
+            if stem in bound:
+                report.conflicts.append(f"{new}: {directory}/__init__.py also binds `{stem}` (line {node.lineno}); "
+                                        f"give the module another name with --map")
+                break
+
+
 def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
     for rel in tree.tracked():
         if rel.startswith(SKIP) or rel in SKIP or Path(rel).suffix not in TEXT_SUFFIXES:
@@ -459,6 +509,7 @@ def run(root: Path, extra: dict[str, str], dry: bool) -> Report:
     if dry:
         return report
     rewrite_tree(tree, Rewriter(names), report)
+    check_shadowing(tree, rows, report)
     ensure_packages(tree, table, rows, report)
     declare_public(tree, table, report)
     return report
