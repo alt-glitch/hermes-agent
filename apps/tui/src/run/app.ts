@@ -9,48 +9,27 @@ import { join } from 'node:path'
 import {
   newRequestId,
   parseId,
+  type Answer,
   type Attachment,
   type Command,
   type Event,
   type MessageId,
   type NewSession,
-  type Session,
   type SessionId,
 } from '@hermes/wire'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
-import { sanitize } from '../text/sanitize'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Picker, type Screen } from '../views/screen'
-import { markedMatch, switcher } from '../views/switcher'
-import type { ConversationRow, Match } from '../views/values'
-
-type Preview = readonly (readonly ['user' | 'assistant', string])[]
-
-export interface Key {
-  readonly name: string
-  readonly text: string
-  readonly ctrl: boolean
-  readonly alt: boolean
-  readonly shift: boolean
-}
+import type { Key } from './key'
+import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
+import { Switcher } from './switcher'
 
 type Overlay =
-  | {
-      readonly kind: 'sessions'
-      readonly all: readonly Session[]
-      filter: string
-      index: number
-      hits: readonly { session: Session; match: Match }[] | null
-      tookMs: number | null
-      /** A conversation Ctrl+D was pressed on once: a second press deletes it. */
-      deleting: string | null
-      /** The last exchange of each conversation looked at, fetched once (null while it loads). */
-      readonly previews: Map<string, Preview | null>
-    }
+  | { readonly kind: 'sessions'; readonly switcher: Switcher }
   | { readonly kind: 'history'; filter: string; index: number }
   | {
       readonly kind: 'models'
@@ -60,19 +39,6 @@ type Overlay =
     }
 
 const PAGE = 200
-
-/**
- * A new conversation's id as `main` names a chat at this terminal: `local-` and 64 hex digits. With
- * `source: cli` the server files it as `main`'s prompt did (`local` / `cli`, its chat columns).
- */
-function newLocalSessionId(): SessionId {
-  const hex = Array.from(crypto.getRandomValues(new Uint8Array(32)), b =>
-    b.toString(16).padStart(2, '0'),
-  ).join('')
-  const id = parseId('SessionId', `local-${hex}`)
-  if (id === null) throw new Error('a local session id did not parse')
-  return id
-}
 
 export class TerminalApp {
   private session: SessionState
@@ -545,45 +511,15 @@ export class TerminalApp {
     if (text !== null) this.draft.set(text)
   }
 
-  /** y/n/1-4 answer an approval; 1-9 pick a clarify choice. */
   private promptKey(id: string, k: Key): boolean {
     const prompt = this.session.prompts.find(p => p.id === id)
-    if (prompt === undefined || k.ctrl) return false
-    const respond = (answer: Parameters<TerminalApp['respond']>[1]): boolean => {
-      void this.respond(prompt.id, answer)
-      return true
-    }
-    switch (prompt.kind) {
-      case 'approval': {
-        const n = Number(k.text)
-        const choice =
-          k.text === 'y' ? 'once' : k.text === 'n' || k.name === 'escape' ? 'deny' : prompt.choices[n - 1]
-        return choice === undefined ? false : respond({ kind: 'approval', decision: choice })
-      }
-      case 'clarify': {
-        const q = prompt.questions[0]
-        const n = Number(k.text)
-        const pick = q?.choices[n - 1]
-        if (q === undefined || pick === undefined)
-          return k.name === 'escape' ? respond({ kind: 'clarify', answers: {} }) : false
-        return respond({ kind: 'clarify', answers: { [q.id]: pick } })
-      }
-      case 'secret':
-        return k.name === 'escape' ? respond({ kind: 'secret', value: null }) : false
-      default: {
-        const _exhaustive: never = prompt
-        return _exhaustive
-      }
-    }
+    const answer = prompt === undefined ? null : answerKey(prompt, k)
+    if (prompt === undefined || answer === null) return false
+    void this.respond(prompt.id, answer)
+    return true
   }
 
-  private async respond(
-    prompt: string,
-    answer:
-      | { kind: 'approval'; decision: 'once' | 'session' | 'always' | 'deny' }
-      | { kind: 'clarify'; answers: Record<string, string> }
-      | { kind: 'secret'; value: string | null },
-  ): Promise<void> {
+  private async respond(prompt: string, answer: Answer): Promise<void> {
     const id = parseId('PromptId', prompt)
     if (id === null) return
     await this.backend.client
@@ -604,40 +540,9 @@ export class TerminalApp {
     this.session.notices = [...this.session.notices, { level, text }]
   }
 
-  /**
-   * The last exchange as plain lines, for the normal screen after exit (the alternate screen takes
-   * the conversation with it; the prompt kept it in scrollback): your last message and the replies
-   * after it, the reply's end kept when it is long.
-   */
-  epilogue(maxLines = 40): string {
-    const store = this.session.store
-    const said: string[] = []
-    for (let i = store.count - 1; i >= 0; i--) {
-      const id = store.idAt(i)
-      const m = id === undefined ? undefined : store.body(id)
-      if (m === undefined || (m.role !== 'user' && m.role !== 'assistant')) continue
-      const text = sanitize(m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')).trim()
-      if (text === '') continue
-      said.unshift(m.role === 'user' ? `❯ ${text}` : text)
-      if (m.role === 'user') break
-    }
-    if (said.length === 0) return ''
-    const lines = said.join('\n\n').split('\n')
-    const kept = lines.length > maxLines ? [lines[0] ?? '', '…', ...lines.slice(-(maxLines - 2))] : lines
-    return `${kept.join('\n')}\n`
-  }
-
-  /** The text of the n-th newest assistant reply held in the transcript. */
-  private lastReply(n: number): string | null {
-    const store = this.session.store
-    let seen = 0
-    for (let i = store.count - 1; i >= 0; i--) {
-      const id = store.idAt(i)
-      const m = id === undefined ? undefined : store.body(id)
-      const text = m?.role === 'assistant' ? m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') : ''
-      if (text !== '' && ++seen === n) return text
-    }
-    return null
+  /** The last exchange as plain lines, for the normal screen after a quit. */
+  epilogue(): string {
+    return epilogue(this.session.store)
   }
 
   private async interrupt(): Promise<void> {
@@ -704,7 +609,7 @@ export class TerminalApp {
         return this.render()
       case 'copy': {
         const n = Number(line.trim().split(/\s+/)[1] ?? '1')
-        const text = this.lastReply(Number.isInteger(n) && n > 0 ? n : 1)
+        const text = nthReply(this.session.store, Number.isInteger(n) && n > 0 ? n : 1)
         const ok = text !== null && this.chrome.copy(text)
         this.note(ok ? 'info' : 'warning', ok ? `copied ${text.length} characters` : 'nothing to copy')
         return this.render()
@@ -745,21 +650,21 @@ export class TerminalApp {
   // ---- overlays ------------------------------------------------------------------------------
 
   private async openSessions(): Promise<void> {
-    const t0 = performance.now()
-    const page = await this.backend.client.call('sessions.list', { limit: 200 }).catch(() => null)
-    if (page === null) return
-    this.overlay = {
-      kind: 'sessions',
-      all: page.sessions,
-      filter: '',
-      index: 0,
-      hits: null,
-      deleting: null,
-      tookMs: performance.now() - t0,
-      previews: new Map(),
-    }
+    const sw = await Switcher.open({
+      client: this.backend.client,
+      current: () => ({ id: this.session.id, running: this.session.turn.kind === 'running' }),
+      cols: () => this.size().cols,
+      theme: () => this.look.theme,
+      note: (level, text) => this.note(level, text),
+      render: () => this.render(),
+      open: async id => {
+        if (this.overlay?.kind === 'sessions') this.overlay = null
+        await this.open(id)
+      },
+    })
+    if (sw === null) return
+    this.overlay = { kind: 'sessions', switcher: sw }
     this.render()
-    void this.preview()
   }
 
   private async openModels(): Promise<void> {
@@ -777,130 +682,25 @@ export class TerminalApp {
     this.render()
   }
 
-  /** Three letters or more: search every message of every session (the store's full-text index). */
-  private async search(o: Extract<Overlay, { kind: 'sessions' }>): Promise<void> {
-    const query = o.filter
-    if (query.length < 3) {
-      o.hits = null
-      return
-    }
-    const t0 = performance.now()
-    const result = await this.backend.client.call('sessions.search', { query, limit: 50 }).catch(() => null)
-    if (result === null || this.overlay !== o || o.filter !== query) return
-    const seen = new Set<string>()
-    const hits: { session: Session; match: Match }[] = []
-    for (const h of result.hits) {
-      if (seen.has(h.session.id)) continue
-      seen.add(h.session.id)
-      hits.push({ session: h.session, match: markedMatch(h.snippet, h.message, h.role, h.at) })
-    }
-    o.hits = hits
-    o.tookMs = performance.now() - t0
-    this.render()
-    void this.preview()
-  }
-
-  /** Titles and first messages that contain the filter, then sessions found by full-text search. */
-  private sessionsShown(
-    o: Extract<Overlay, { kind: 'sessions' }>,
-  ): { session: Session; match: Match | null }[] {
-    const f = o.filter.toLowerCase()
-    const titled = o.all
-      .filter(x => `${x.title ?? ''} ${x.preview}`.toLowerCase().includes(f))
-      .map(x => ({ session: x, match: o.hits?.find(h => h.session.id === x.id)?.match ?? null }))
-    if (o.hits === null) return titled
-    const ids = new Set(titled.map(x => x.session.id))
-    return [...titled, ...o.hits.filter(h => !ids.has(h.session.id))]
-  }
-
-  /** A wire session as the switcher's row (the catalogue's `ConversationRow`, from what the wire has today). */
-  private row(x: Session, match: Match | null): ConversationRow {
-    return {
-      root: x.id,
-      tip: x.id,
-      title: x.title,
-      title_source: 'derived',
-      source: x.source,
-      profile: '',
-      model: x.model ?? '',
-      started_at: x.started_at,
-      last_active_at: x.last_active_at,
-      counts: { messages: x.message_count, user_turns: 0, tool_calls: 0, segments: 1 },
-      cost_usd: x.usage.cost_usd,
-      pinned: x.pinned,
-      parent: x.parent,
-      cwd: x.cwd,
-      preview: x.preview,
-      match,
-      live: x.id === this.session.id && this.session.turn.kind === 'running',
-    }
-  }
-
-  /** Ctrl+D on a conversation asks; a second Ctrl+D deletes it (`sessions.delete`). The open one is not deleted. */
-  private async deleteKey(o: Extract<Overlay, { kind: 'sessions' }>): Promise<void> {
-    const target = this.sessionsShown(o)[o.index]?.session
-    if (target === undefined) return
-    if (target.id === this.session.id) {
-      this.note('warning', 'this is the open conversation: /new first, then delete it')
-      this.render()
-      return
-    }
-    if (o.deleting !== target.id) {
-      o.deleting = target.id
-      this.render()
-      return
-    }
-    o.deleting = null
-    const done = await this.backend.client.call('sessions.delete', { session: target.id }).catch(() => null)
-    if (done === null) this.note('warning', 'could not delete that conversation')
-    else {
-      const all = o.all.filter(x => x.id !== target.id)
-      const hits = o.hits?.filter(h => h.session.id !== target.id) ?? null
-      if (this.overlay === o) this.overlay = { ...o, all, hits, index: Math.max(0, o.index - 1) }
-    }
-    this.render()
-  }
-
-  /** Fetch the selected conversation's last exchange for the preview pane (wide terminals only). */
-  private async preview(): Promise<void> {
-    const o = this.overlay
-    if (o?.kind !== 'sessions' || this.size().cols < 110) return
-    const id = this.sessionsShown(o)[o.index]?.session.id
-    if (id === undefined || o.previews.has(id)) return
-    o.previews.set(id, null)
-    const page = await this.backend.client
-      .call('sessions.messages', { session: id, limit: 12 })
-      .catch(() => null)
-    if (page === null) return
-    const said: ['user' | 'assistant', string][] = []
-    for (const m of page.messages) {
-      const text = m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
-      if ((m.role === 'user' || m.role === 'assistant') && text.trim() !== '') said.push([m.role, text])
-    }
-    const lastUser = said.findLastIndex(([role]) => role === 'user')
-    o.previews.set(id, lastUser < 0 ? said.slice(-2) : said.slice(lastUser, lastUser + 2))
-    if (this.overlay === o) this.render()
-  }
-
   private visible(): { label: string; detail: string }[] {
     const o = this.overlay
-    if (o === null) return []
+    if (o === null || o.kind === 'sessions') return []
     const f = o.filter.toLowerCase()
     if (o.kind === 'models') return o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))
     if (o.kind === 'history')
       return this.history.search(o.filter).map(h => ({ label: h.replace(/\s+/g, ' '), detail: '' }))
-    return this.sessionsShown(o).map(x => ({ label: x.session.title ?? x.session.preview, detail: '' }))
+    return []
   }
 
   private overlayKey(k: Key): void {
     const o = this.overlay
     if (o === null) return
-    const n = this.visible().length
-    if (o.kind === 'sessions' && k.ctrl && k.name === 'd') {
-      void this.deleteKey(o)
+    if (o.kind === 'sessions') {
+      if (!o.switcher.key(k) && this.overlay === o) this.overlay = null
+      this.render()
       return
     }
-    if (o.kind === 'sessions') o.deleting = null
+    const n = this.visible().length
     if (k.name === 'escape' || (k.ctrl && k.name === 'c')) this.overlay = null
     else if (k.name === 'up') o.index = (o.index + n - 1) % Math.max(1, n)
     else if (k.name === 'down') o.index = (o.index + 1) % Math.max(1, n)
@@ -910,24 +710,17 @@ export class TerminalApp {
       o.filter += k.text
       o.index = 0
     }
-    if (o.kind === 'sessions') {
-      void this.search(o)
-      void this.preview()
-    }
     this.render()
   }
 
   private async choose(): Promise<void> {
     const o = this.overlay
     this.overlay = null
-    if (o === null) return
+    if (o === null || o.kind === 'sessions') return
     const f = o.filter.toLowerCase()
     if (o.kind === 'history') {
       const pick = this.history.search(o.filter)[o.index]
       if (pick !== undefined) this.draft.set(pick)
-    } else if (o.kind === 'sessions') {
-      const s = this.sessionsShown(o)[o.index]
-      if (s !== undefined) await this.open(s.session.id)
     } else {
       const m = o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))[o.index]
       if (m !== undefined) {
@@ -958,31 +751,7 @@ export class TerminalApp {
             filter: o.filter,
             style: 'popup',
           }
-    const panel =
-      o?.kind === 'sessions'
-        ? (height: number) => {
-            const shown = this.sessionsShown(o)
-            const selected = shown[o.index]?.session.id
-            return switcher({
-              rows: shown.map(x => this.row(x.session, x.match)),
-              total: o.all.length,
-              query: o.filter,
-              filters: [],
-              selected: o.index,
-              now: Date.now() / 1000,
-              theme: this.look.theme,
-              width: cols - 1,
-              height,
-              layout: 'split',
-              preview: selected === undefined ? null : (o.previews.get(selected) ?? null),
-              tookMs: o.tookMs,
-              keys:
-                o.deleting === null
-                  ? '↑↓ select · enter open · ctrl+d delete · esc'
-                  : 'ctrl+d again to delete it · any key keeps it',
-            })
-          }
-        : undefined
+    const panel = o?.kind === 'sessions' ? (height: number) => o.switcher.panel(height) : undefined
     const s = screen({
       cols,
       rows,
@@ -1019,13 +788,4 @@ export class TerminalApp {
       if (win.wantsOlder) void this.older()
     }
   }
-}
-
-const IMAGE = /\.(png|jpe?g|gif|webp|bmp|heic)$/i
-
-/** A paste that is one path to an image file (a drop from a file manager), unquoted; else null. */
-function imagePath(text: string): string | null {
-  const t = text.trim().replace(/^file:\/\//, '')
-  const unquoted = /^(['"]).*\1$/.test(t) ? t.slice(1, -1) : t.replace(/\\ /g, ' ')
-  return unquoted.includes('\n') || !unquoted.startsWith('/') || !IMAGE.test(unquoted) ? null : unquoted
 }
