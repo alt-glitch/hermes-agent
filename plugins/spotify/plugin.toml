@@ -4,8 +4,9 @@
 [plugin]
 id = "spotify"
 name = "Spotify"
-version = "3.0.0"
-api = 1
+version = "3.1.0"
+api = "1.1"
+auth = ["spotify"]
 author = "NousResearch"
 license = "MIT"
 homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/spotify"

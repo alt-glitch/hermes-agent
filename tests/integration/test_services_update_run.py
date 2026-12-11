@@ -30,7 +30,10 @@ def main(argv):
     launcher = root / ".hermes" / "bin" / "hermes"
     launcher.parent.mkdir(parents=True, exist_ok=True)
     code = 1 if mode == "fail-verify" else 0
-    launcher.write_text(f"#!/bin/sh\\n# pm._boot\\necho {mode}\\nexit {code}\\n")
+    calls = root / ".hermes" / "calls"
+    launcher.write_text(
+        f"#!/bin/sh\\n# pm._boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\necho {mode}\\nexit {code}\\n"
+    )
     launcher.chmod(0o755)
     print("✓ venv")
     return 0
@@ -120,6 +123,27 @@ def test_a_target_that_does_not_install_puts_the_old_code_back(setup: tuple[Path
     assert tree.head() == before
     assert tree.answers({"PATH": "/usr/bin:/bin"}).ok  # the old launcher, reinstalled, answers
     assert "is back on" in out
+
+
+def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path, Tree]) -> None:
+    """The call agreed with the gateway lead: the new launcher's `gateway restart`, with the home, once."""
+    work, home, tree = setup
+    gateway = subprocess.Popen(["sleep", "30"])
+    try:
+        (home / "gateway_state.json").write_text(f'{{"gateway_state": "running", "pid": {gateway.pid}}}')
+        _commit(work, "ok", "second")
+        code, out = _update(tree, home)
+        assert code == 0, out
+        calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
+        assert calls.count(f"{home} gateway restart") == 1, calls
+        assert "Gateway restarted on the new version" in out
+    finally:
+        gateway.kill()
+        gateway.wait()
+    (tree.root / ".hermes" / "calls").unlink()
+    _commit(work, "ok", "third")
+    code, out = _update(tree, home)  # its pid is gone: nothing to restart
+    assert code == 0 and "gateway restart" not in (tree.root / ".hermes" / "calls").read_text()
 
 
 def test_local_edits_ride_along_or_stay_in_the_stash(setup: tuple[Path, Path, Tree]) -> None:

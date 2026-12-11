@@ -86,7 +86,9 @@ export class HandoffMechanism implements UpdateMechanism {
       '--relaunch',
       relaunch.command,
     ]
-    for (const arg of relaunch.args) args.push('--relaunch-arg', arg)
+    // One token per argument: `hermes update`'s parser reads a separate value that starts with `-` (the
+    // app's own `--profile`) as an option and refuses it.
+    for (const arg of relaunch.args) args.push(`--relaunch-arg=${arg}`)
     try {
       this.#deps.runDetached(hermes, args)
     } catch (error) {

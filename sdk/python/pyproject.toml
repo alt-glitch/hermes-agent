@@ -1,6 +1,6 @@
 [project]
 name = "hermes-plugin-sdk"
-version = "1.0.0"
+version = "1.1.0"
 description = "The typed surface a Hermes plugin is written against: its manifest, the contexts its handlers receive, and the protocols its providers implement"
 readme = "README.md"
 requires-python = ">=3.12"

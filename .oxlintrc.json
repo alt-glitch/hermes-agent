@@ -1,5 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // The type rules are in notes/plans/types-ts.md ("The rules"); `just lint` runs this with
+  // --type-aware (tsrs-lint), and scripts/lint/ts_types.ts counts what no rule here can see.
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node"],
   "categories": {
     "correctness": "error",
@@ -18,23 +20,99 @@
     "import/no-default-export": "error",
     "unicorn/no-null": "off",
     "import/no-named-as-default-member": "off",
-    "promise/no-callback-in-promise": "off"
+    "promise/no-callback-in-promise": "off",
+    // Rule 4: no `as` but `as const`. A cast kept on purpose carries
+    // `oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: <why>`.
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+    // Rule 2: untyped records stop at the entrance's decoder (whose own input is `JsonRecord`).
+    "typescript/no-restricted-types": [
+      "error",
+      {
+        "types": {
+          "Record<string, unknown>": {
+            "message": "Parse it once where it enters, into a named type (plans/types-ts.md, rule 2)."
+          }
+        }
+      }
+    ],
+    // Rule 3: a switch over a union lists every member; a default arm does not stand in for them.
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": false }],
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-base-to-string": "error",
+    // Covered already: every assertion is refused above, and `noImplicitReturns` is on in tsconfig.
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/consistent-return": "off",
+    // The terminal UI measures and edits text by code point on purpose (text/width.ts).
+    "typescript/no-misused-spread": "off",
+    // `const _exhaustive: never = x` is the exhaustiveness idiom (rule 3).
+    "no-underscore-dangle": "off"
   },
   "overrides": [
     {
       "files": ["apps/desktop/src/**"],
       "rules": {
-        "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
+        "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+        // The renderer is the desktop-ui lead's this round: these rules wait until its own counts
+        // reach zero (plans/desktop-ui.md, "From types-ts"); scripts/lint/ts_types.ts keeps them from growing.
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-restricted-types": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/unbound-method": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unnecessary-boolean-literal-compare": "off",
+        "typescript/no-unnecessary-type-parameters": "off"
       }
     },
     {
-      "files": ["**/tests/**", "**/*.test.ts"],
+      // Until its own slice lands (plans/types-ts.md, slice 6).
+      "files": ["apps/desktop/main/**", "apps/desktop/preload/**", "apps/desktop/packaging/**", "apps/desktop/scripts/**"],
+      "rules": {
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-restricted-types": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/unbound-method": "off",
+        "typescript/no-meaningless-void-operator": "off",
+        "typescript/no-unnecessary-boolean-literal-compare": "off",
+        "typescript/no-unnecessary-type-conversion": "off"
+      }
+    },
+    {
+      "files": ["**/tests/**", "**/test/**", "**/*.test.ts", "apps/tui/judge/**", "apps/desktop/src/judge/**"],
       "rules": {
         "no-console": "off",
         "no-await-in-loop": "off",
-        "oxc/no-map-spread": "off"
+        "oxc/no-map-spread": "off",
+        // bun:test's `expect(...).rejects` is typed as not thenable, though it is one.
+        "typescript/await-thenable": "off",
+        // Tests build bad and partial values on purpose.
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-restricted-types": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-meaningless-void-operator": "off",
+        "typescript/require-array-sort-compare": "off",
+        "typescript/no-useless-default-assignment": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/unbound-method": "off"
       }
     }
   ],
-  "ignorePatterns": ["**/dist/**", "**/release/**", "**/node_modules/**"]
+  "ignorePatterns": ["**/dist/**", "**/release/**", "**/node_modules/**", "packages/wire/src/contract.ts"]
 }

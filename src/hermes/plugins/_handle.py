@@ -119,6 +119,42 @@ class PluginHandle:
             raise PluginError(f"plugin {self.id} asked for the secret {name}, which its plugin.toml does not declare")
         return self._lookup(name)
 
+    def auth_state(self, name: str) -> Mapping[str, Any] | None:
+        from hermes.model.credentials import AuthStore
+
+        state = AuthStore.at(self._home.path).read().provider_state(self._auth_name(name))
+        return _thaw(state) if isinstance(state, Mapping) else None
+
+    def set_auth_state(self, name: str, state: Mapping[str, Any] | None) -> None:
+        from hermes.model.credentials import AuthStore
+
+        key = self._auth_name(name)
+        value = dict(state) if state is not None else None
+
+        def change(document: dict[str, Any]) -> None:
+            providers = document.setdefault("providers", {})
+            if not isinstance(providers, dict):
+                raise PluginError("auth.json holds no providers table this build can change")
+            if value is None:
+                providers.pop(key, None)
+            else:
+                providers[key] = value
+
+        AuthStore.at(self._home.path).transact(change)
+
+    def _auth_name(self, name: str) -> str:
+        """*name*, when the manifest declares it and no provider of Hermes' own signs in under it (a plugin never
+        reads or writes another provider's sign-in: `main`'s 4070f011a2)."""
+        from hermes.model import catalog
+        from hermes.model.credentials import SPECS
+
+        if name not in self._manifest.auth:
+            raise PluginError(f"plugin {self.id} asked for the sign-in state {name!r}, which its plugin.toml does "
+                              "not declare in [plugin] auth")
+        if name in catalog().providers or name in SPECS:
+            raise PluginError(f"plugin {self.id} may not use {name!r}: it is the sign-in of Hermes' own provider")
+        return name
+
     def set_setting(self, key: str, value: Any) -> None:
         from hermes.core.config.store import ConfigStore
 
@@ -179,6 +215,15 @@ class PluginHandle:
             result = call(closer, deadline=10.0, name=f"{self.id}:close")
             if isinstance(result, Failed):
                 self.log.warning("plugin %s: a close callback failed: %s", self.id, result.reason)
+
+
+def _thaw(value: Any) -> Any:
+    """A store snapshot's frozen value as plain JSON values (dicts and lists) a plugin may change."""
+    if isinstance(value, Mapping):
+        return {str(k): _thaw(v) for k, v in value.items()}
+    if isinstance(value, tuple | list):
+        return [_thaw(v) for v in value]
+    return value
 
 
 def _at(tree: Any, path: tuple[str, ...]) -> Any:

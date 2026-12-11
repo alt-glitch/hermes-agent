@@ -45,5 +45,6 @@ class ApiVersion:
         return previous_major and wanted.major == self.major - 1
 
 
-API_VERSION = ApiVersion(1, 0)
-"""The API this SDK describes. Hermes offers the API of the SDK it ships."""
+API_VERSION = ApiVersion(1, 1)
+"""The API this SDK describes. Hermes offers the API of the SDK it ships. 1.1 added provider transports and
+sign-in (`hermes_plugin.provider`)."""
