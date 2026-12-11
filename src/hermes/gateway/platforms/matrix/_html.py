@@ -116,7 +116,10 @@ def _tex_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     """`$$tex$$` and `$tex$` as letter tokens Markdown passes through untouched."""
     if "$" not in text:
         return text, []
-    maths: list[tuple[str, str]] = []
+    # Numbers a token in the text already uses stay free (a reply quoting a token, GD-02): those
+    # slots hold ("", "") and their tokens stay text.
+    taken = [int(m.group(1)) for m in _TEX_TOKEN.finditer(text)]
+    maths: list[tuple[str, str]] = [("", "")] * (max(taken) + 1 if taken else 0)
 
     def token(kind: str, tag: str) -> Any:
         def put(m: re.Match[str]) -> str:
@@ -179,7 +182,7 @@ class _Allowlist(HTMLParser):
 
     def _maths(self, m: re.Match[str]) -> str:
         index = int(m.group(1))
-        if index >= len(self.maths):
+        if index >= len(self.maths) or not self.maths[index][0]:
             return m.group(0)
         tag, tex = self.maths[index]
         escaped = html.escape(tex, quote=True)
@@ -187,7 +190,7 @@ class _Allowlist(HTMLParser):
 
     def _source(self, m: re.Match[str]) -> str:
         index = int(m.group(1))
-        if index >= len(self.maths):
+        if index >= len(self.maths) or not self.maths[index][0]:
             return m.group(0)
         tag, tex = self.maths[index]
         return f"$${tex}$$" if tag == "div" else f"${tex}$"

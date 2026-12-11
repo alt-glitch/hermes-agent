@@ -147,7 +147,10 @@ def last_user(body: dict[str, Any]) -> str:
 
 
 def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
-    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}])
+    # queued without an ack: "again" may land while the first turn is still storing its answer (a loaded
+    # machine), which is not what this test is about
+    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}],
+                        "display:\n  busy_input_mode: queue\n  busy_ack_enabled: false\n")
     first = chat.send("hi")
     reply = chat.until(lambda f: f["op"] == "send")
     assert reply["text"] == "hello from the model" and reply["reply_to"] == first
