@@ -48,6 +48,7 @@ export const Choice = ({
   label,
   placeholder,
   variant = 'default',
+  width,
 }: {
   readonly value: string
   readonly options: readonly ChoiceOption[]
@@ -57,12 +58,14 @@ export const Choice = ({
   readonly placeholder?: string | undefined
   /** `search`: the lighter trigger of a searchable list (timezones). */
   readonly variant?: 'default' | 'search' | undefined
+  /** `wide`: main's 18rem trigger (the main model's provider and model); `min`: at least 7rem. */
+  readonly width?: 'wide' | 'min' | undefined
 }) => (
   <Select.Root
     onValueChange={next => onChange(next === EMPTY ? '' : next)}
     {...(value === '' && !options.some(option => option.value === '') ? {} : { value: value || EMPTY })}
   >
-    <Select.Trigger aria-label={label} className="s-choice" data-variant={variant}>
+    <Select.Trigger aria-label={label} className="s-choice" data-variant={variant} data-width={width}>
       <span className="s-choice-value">
         <Select.Value placeholder={placeholder} />
       </span>

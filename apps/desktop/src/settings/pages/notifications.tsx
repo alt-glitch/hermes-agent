@@ -8,7 +8,7 @@ import { IconBell } from '@tabler/icons-react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
-import { Button, Card, Section } from '../blocks'
+import { Button, Card, Disclosure, Section } from '../blocks'
 import { Choice, Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
@@ -107,6 +107,18 @@ const SoundRows = () => {
   )
 }
 
+/** Phone presence needs a backend this app does not have; main says so on this row. */
+const PhonePresenceRow = () => {
+  const { t } = useServices()
+  return (
+    <SettingRow
+      control={null}
+      description={`${t.t('settings.notifications.phonePresence.description')} ${t.t('settings.notifications.phonePresence.unsupported')}`}
+      label={t.t('settings.notifications.phonePresence.title')}
+    />
+  )
+}
+
 export const NotificationsPage = ({ shell, page }: PageViewProps) => {
   const { t, bridge } = useServices()
   if (shell === 'portal') {
@@ -122,13 +134,14 @@ export const NotificationsPage = ({ shell, page }: PageViewProps) => {
           <Card>
             <SoundRows />
           </Card>
-          <div className="s-disclosure" role="group">
-            <span className="s-disclosure-title">{t.t('settings.sections.advanced')}</span>
-            <span className="s-disclosure-desc">
-              {t.t('features.settingsPages.notifications.advancedDesc')}
-            </span>
-            <span className="s-disclosure-count">{MORE.length + 1}</span>
-          </div>
+          <Disclosure
+            count={MORE.length + 1}
+            description={t.t('features.settingsPages.notifications.advancedDesc')}
+            title={t.t('settings.sections.advanced')}
+          >
+            <AlertRows kinds={MORE} />
+            <PhonePresenceRow />
+          </Disclosure>
         </Section>
       </div>
     )
@@ -148,17 +161,13 @@ export const NotificationsPage = ({ shell, page }: PageViewProps) => {
       })
       .catch(() => undefined)
   return (
-    <div className="s-stack">
-      <p className="s-note">{t.t('settings.notifications.intro')}</p>
-      <div className="sc-rows">
+    <div>
+      <p className="s-note s-lead">{t.t('settings.notifications.intro')}</p>
+      <div className="sc-rows" data-flush>
         <AlertRows kinds={[...COMMON, ...MORE]} />
-        <SettingRow
-          control={null}
-          description={`${t.t('settings.notifications.phonePresence.description')} ${t.t('settings.notifications.phonePresence.unsupported')}`}
-          label={t.t('settings.notifications.phonePresence.title')}
-        />
+        <PhonePresenceRow />
       </div>
-      <div className="s-toolbar s-toolbar-start">
+      <div className="s-toolbar s-toolbar-start s-after-rows">
         <button className="s-button" onClick={test} type="button">
           <IconBell size={14} />
           {t.t('settings.notifications.test')}

@@ -5,11 +5,13 @@
  */
 
 import type { Session } from '@hermes/wire'
+import { IconExternalLink } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { NONE } from '../../core/store'
 import { useStore } from '../../core/react'
+import { Card } from '../blocks'
 import { Choice } from '../controls'
 import { profileLabel } from '../scope'
 
@@ -42,21 +44,48 @@ const useAllSessions = (profiles: readonly string[]): ReadonlyMap<string, readon
   return byProfile
 }
 
-export const UsagePage = () => {
+export type UsagePeriod = (typeof PERIODS)[number]
+
+/** The 7d / 30d / 90d switch. */
+export const UsagePeriods = ({
+  value,
+  onChange,
+}: {
+  readonly value: UsagePeriod
+  readonly onChange: (next: UsagePeriod) => void
+}) => {
+  const { t } = useServices()
+  return (
+    <div className="s-segments s-periods">
+      {PERIODS.map(period => (
+        <button
+          aria-pressed={value === period}
+          className="s-segment"
+          key={period}
+          onClick={() => onChange(period)}
+          type="button"
+        >
+          {t.t('commandCenter.days', { count: period })}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Totals over `days` for one agent, or every agent when `agent` is null. */
+export const UsageStats = ({ days, agent }: { readonly days: number; readonly agent: string | null }) => {
   const { t, profiles, clock } = useServices()
   const names = useStore(profiles.state, state => state.value?.profiles ?? NONE).map(profile => profile.name)
   const all = useAllSessions(names)
-  const [days, setDays] = useState<number>(30)
-  const [agent, setAgent] = useState(ALL)
   const since = clock() / 1000 - days * 86_400
   const sessions = [...all.entries()]
-    .filter(([profile]) => agent === ALL || profile === agent)
+    .filter(([profile]) => agent === null || profile === agent)
     .flatMap(([, list]) => list)
     .filter(session => session.last_active_at >= since)
   const sum = (pick: (session: Session) => number) =>
     sessions.reduce((total, session) => total + pick(session), 0)
   const stats: readonly [string, string][] = [
-    [t.t('settings.nav.sessions'), String(sessions.length)],
+    [t.t('commandCenter.statSessions'), String(sessions.length)],
     [t.t('commandCenter.statApiCalls'), String(sum(s => s.usage.api_calls))],
     [
       t.t('commandCenter.statTokens'),
@@ -64,21 +93,59 @@ export const UsagePage = () => {
     ],
   ]
   return (
-    <div className="s-stack">
-      <div className="s-toolbar s-toolbar-start">
-        <div className="s-segments">
-          {PERIODS.map(period => (
-            <button
-              aria-pressed={days === period}
-              className="s-segment"
-              key={period}
-              onClick={() => setDays(period)}
-              type="button"
-            >
-              {t.t('commandCenter.days', { count: period })}
-            </button>
-          ))}
-        </div>
+    <div className="s-usage">
+      <div className="s-usage-stats">
+        {stats.map(([label, value]) => (
+          <div key={label}>
+            <div className="s-usage-label">{label}</div> <div className="s-usage-value">{value}</div>
+          </div>
+        ))}
+      </div>
+      <section>
+        <div className="s-usage-head">
+          <span className="s-usage-label" data-tight>
+            {t.t('commandCenter.dailyTokens')}
+          </span>{' '}
+          <span className="s-usage-legend">
+            <span data-kind="input">
+              <span className="s-usage-swatch" />
+              {t.t('commandCenter.input')}
+            </span>{' '}
+            <span data-kind="output">
+              <span className="s-usage-swatch" />
+              {t.t('commandCenter.output')}
+            </span>
+          </span>
+        </div>{' '}
+        <div className="s-usage-empty">{t.t('commandCenter.noDailyActivity')}</div>
+      </section>{' '}
+      <div className="s-usage-tops">
+        <section>
+          <div className="s-usage-label" data-tight>
+            {t.t('commandCenter.topModels')}
+          </div>{' '}
+          <div className="s-usage-note">{t.t('commandCenter.noModelUsage')}</div>
+        </section>{' '}
+        <section>
+          <div className="s-usage-label" data-tight>
+            {t.t('commandCenter.topSkills')}
+          </div>{' '}
+          <div className="s-usage-note">{t.t('commandCenter.noSkillActivity')}</div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+export const UsagePage = () => {
+  const { t, profiles } = useServices()
+  const names = useStore(profiles.state, state => state.value?.profiles ?? NONE).map(profile => profile.name)
+  const [days, setDays] = useState<UsagePeriod>(30)
+  const [agent, setAgent] = useState(ALL)
+  return (
+    <Card>
+      <div className="s-usage-toolbar">
+        <UsagePeriods onChange={setDays} value={days} />
         <Choice
           label={t.t('commandCenter.agentLabel')}
           onChange={setAgent}
@@ -89,32 +156,13 @@ export const UsagePage = () => {
           value={agent}
         />
       </div>
-      <div className="s-stats">
-        {stats.map(([label, value]) => (
-          <div className="s-stat" key={label}>
-            <span className="s-note">{label}</span> <span className="s-stat-value">{value}</span>
-          </div>
-        ))}
-      </div>
-      <div className="s-panel">
-        <span className="s-block-title">{t.t('commandCenter.dailyTokens')}</span>{' '}
-        <span className="s-note">{t.t('commandCenter.input')}</span>{' '}
-        <span className="s-note">{t.t('commandCenter.output')}</span>{' '}
-        <span className="s-note">{t.t('commandCenter.noDailyActivity')}</span>
-      </div>
-      <div className="s-panel">
-        <span className="s-block-title">{t.t('commandCenter.topModels')}</span>{' '}
-        <span className="s-note">{t.t('commandCenter.noModelUsage')}</span>
-      </div>
-      <div className="s-panel">
-        <span className="s-block-title">{t.t('commandCenter.topSkills')}</span>{' '}
-        <span className="s-note">{t.t('commandCenter.noSkillActivity')}</span>
-      </div>
-      <div>
-        <button className="s-button" type="button">
+      <div className="s-usage-body">
+        <UsageStats agent={agent === ALL ? null : agent} days={days} />
+        <button className="s-usage-billing" type="button">
           {t.t('commandCenter.portalBilling')}
+          <IconExternalLink aria-hidden size={14} />
         </button>
       </div>
-    </div>
+    </Card>
   )
 }

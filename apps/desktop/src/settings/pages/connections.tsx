@@ -9,10 +9,12 @@
 
 import type { ResultOf } from '@hermes/desktop-ipc'
 import {
+  IconChevronDown,
   IconChevronRight,
   IconCloud,
   IconDeviceDesktop,
   IconFileText,
+  IconHelpCircle,
   IconServer,
   IconTerminal2,
   IconUser,
@@ -21,7 +23,8 @@ import {
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
-import { Button } from '../blocks'
+import nousPortal from '../../onboarding/images/nous-portal.png'
+import { Button, Card } from '../blocks'
 import { subpageOf, tabDef } from '../catalog'
 import { PortalTabs } from '../portal/portal-tabs'
 import { SettingRow } from '../row'
@@ -34,16 +37,51 @@ const NOUS = {
   pitch: 'One subscription, 300+ frontier models — the recommended way to run Hermes',
 } as const
 
+/** The recommended sign-in. Signing in needs a method the wire does not have yet. */
+const FeaturedProvider = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+  const { t } = useServices()
+  return (
+    <button className="s-provider-card" type="button">
+      <span className="s-provider-copy">
+        <span className="s-block-title">
+          <img alt="" className="s-provider-logo" src={nousPortal} />
+          <span className="s-provider-name">{NOUS.name}</span>{' '}
+          <span className="s-provider-tag">
+            <span aria-hidden className="s-dither" />
+            {t.t('settings.localModels.recommended')}
+          </span>
+        </span>
+        <p>{NOUS.pitch}</p>
+      </span>
+      {shell === 'portal' ? (
+        <IconChevronRight aria-hidden className="s-provider-go" size={16} />
+      ) : (
+        <IconChevronRight className="s-provider-go" size={16} />
+      )}
+    </button>
+  )
+}
+
+const MoreProviders = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+  const { t } = useServices()
+  return (
+    <button className="s-provider-more" type="button">
+      <span>{t.t('settings.providers.connectAnother')}</span>
+      {shell === 'portal' ? <IconChevronDown aria-hidden size={14} /> : <IconChevronDown size={14} />}
+    </button>
+  )
+}
+
 const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
   const { t } = useServices()
   return (
-    <div className="s-stack">
+    <div className={shell === 'portal' ? 's-section' : 's-accounts'}>
       <div className="s-section-head">
         {shell === 'portal' ? (
           <h3>{t.t('settings.providers.connectAccount')}</h3>
         ) : (
           <span className="s-block-title">
-            <IconUser size={14} /> {t.t('settings.providers.connectAccount')}
+            <IconUser size={16} /> {t.t('settings.providers.connectAccount')}
           </span>
         )}
         <div className="s-section-aside">
@@ -53,17 +91,21 @@ const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
         </div>
         <p>{t.t('settings.providers.intro')}</p>
       </div>
-      <button className="s-provider-card" type="button">
-        <span className="s-block-title">
-          {NOUS.name} <span className="s-pill">{t.t('settings.localModels.recommended')}</span>
-        </span>
-        <p>{NOUS.pitch}</p>
-        {shell === 'classic' && <IconChevronRight size={14} />}
-      </button>
-      <button className="s-provider-more" type="button">
-        <span>{t.t('settings.providers.connectAnother')}</span>
-        {shell === 'classic' && <IconChevronRight size={14} />}
-      </button>
+      {shell === 'portal' ? (
+        <Card>
+          <div className="s-provider-featured">
+            <FeaturedProvider shell={shell} />
+          </div>
+          <div className="s-provider-actions">
+            <MoreProviders shell={shell} />
+          </div>
+        </Card>
+      ) : (
+        <>
+          <FeaturedProvider shell={shell} />
+          <MoreProviders shell={shell} />
+        </>
+      )}
     </div>
   )
 }
@@ -116,6 +158,7 @@ const ModeCard = ({
   onPick,
   shell,
   more,
+  kind,
 }: {
   readonly title: string
   readonly description: string
@@ -124,19 +167,37 @@ const ModeCard = ({
   readonly onPick: () => void
   readonly shell: 'portal' | 'classic'
   readonly more: boolean
-}) => (
-  <button
-    aria-pressed={shell === 'portal' ? pressed : undefined}
-    className="s-mode-card"
-    onClick={onPick}
-    type="button"
-  >
-    {shell === 'classic' && icon}
-    <span className="s-block-title">{title}</span>
-    {shell === 'classic' && more && <IconChevronRight size={14} />}
-    {shell === 'portal' ? <span className="s-mode-desc">{description}</span> : <p>{description}</p>}
-  </button>
-)
+  readonly kind: Kind
+}) =>
+  shell === 'portal' ? (
+    <button aria-pressed={pressed} className="s-mode-card" data-mode={kind} onClick={onPick} type="button">
+      <span aria-hidden className="s-mode-art" />
+      <span className="s-block-title">
+        {title}
+        {(kind === 'remote' || kind === 'ssh') && (
+          <span aria-hidden className="s-mode-help">
+            <IconHelpCircle size={14} />
+          </span>
+        )}
+      </span>{' '}
+      <span className="s-mode-desc">{description}</span>
+    </button>
+  ) : (
+    <button className="s-mode-card" data-pressed={pressed} onClick={onPick} type="button">
+      <span className="s-mode-head">
+        {icon}
+        <span className="s-block-title">{title}</span>
+        {kind === 'remote' || kind === 'ssh' ? (
+          <span className="s-mode-help">
+            <IconHelpCircle size={14} />
+          </span>
+        ) : (
+          more && <IconChevronRight className="s-mode-go" size={14} />
+        )}
+      </span>
+      <p>{description}</p>
+    </button>
+  )
 
 export const GatewayPage = ({ shell, page }: PageViewProps) => {
   const { t, bridge } = useServices()
@@ -187,60 +248,70 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
           kind: 'local',
           title: t.t('settings.gateway.localTitle'),
           description: t.t('settings.gateway.localDesc'),
-          icon: <IconDeviceDesktop size={16} />,
+          icon: <IconDeviceDesktop size={14} />,
         },
         {
           kind: 'cloud',
           title: t.t('settings.gateway.cloudTitle'),
           description: t.t('settings.gateway.cloudDesc'),
-          icon: <IconCloud size={16} />,
+          icon: <IconCloud size={14} />,
         },
         {
           kind: 'remote',
           title: t.t('settings.gateway.remoteTitle'),
           description: t.t('settings.gateway.remoteDesc'),
-          icon: <IconServer size={16} />,
+          icon: <IconServer size={14} />,
         },
         {
           kind: 'ssh',
           title: t.t('settings.gateway.sshTitle'),
           description: t.t('settings.gateway.sshDesc'),
-          icon: <IconTerminal2 size={16} />,
+          icon: <IconTerminal2 size={14} />,
         },
       ]
   return (
     <div className="s-stack">
-      {portal ? (
-        <div className="s-section-head">
-          <h3>{t.t('settings.gateway.modeTitle')}</h3>
+      <section className={portal ? 's-section' : 's-mode-classic'}>
+        {portal ? (
+          <div className="s-section-head">
+            <h3>{t.t('settings.gateway.modeTitle')}</h3>
+          </div>
+        ) : (
+          <span className="s-mode-title">{t.t('settings.gateway.modeTitle')}</span>
+        )}
+        <div className="s-mode-cards">
+          {cards.map(card => (
+            <ModeCard
+              description={card.description}
+              icon={card.icon}
+              key={card.kind}
+              kind={card.kind}
+              more={card.kind !== 'cloud'}
+              onPick={() => setPicked(card.kind)}
+              pressed={mode === card.kind}
+              shell={shell}
+              title={card.title}
+            />
+          ))}
         </div>
-      ) : (
-        <span className="s-block-title">{t.t('settings.gateway.modeTitle')}</span>
-      )}
-      <div className="s-mode-cards">
-        {cards.map(card => (
-          <ModeCard
-            description={card.description}
-            icon={card.icon}
-            key={card.kind}
-            more={card.kind !== 'cloud'}
-            onPick={() => setPicked(card.kind)}
-            pressed={mode === card.kind}
-            shell={shell}
-            title={card.title}
-          />
-        ))}
-      </div>
-      <div className="s-toolbar">
-        <Button onClick={() => save(false)}>{t.t('settings.gateway.saveForRestart')}</Button>
-        <Button onClick={() => save(true)} tone="primary">
+      </section>
+      <div className="s-toolbar s-mode-save">
+        <Button onClick={() => save(false)} tone="ghost">
+          {t.t('settings.gateway.saveForRestart')}
+        </Button>
+        <Button onClick={() => save(true)} size="sm" tone="primary">
           {t.t('settings.gateway.saveAndReconnect')}
         </Button>
       </div>
       {!portal && (
         <SettingRow
           control={
-            <button className="s-button" onClick={() => bridge.send('log.reveal')} type="button">
+            <button
+              className="s-button"
+              data-tone="ghost"
+              onClick={() => bridge.send('log.reveal')}
+              type="button"
+            >
               <IconFileText size={14} />
               {t.t('settings.gateway.openLogs')}
             </button>

@@ -8,6 +8,7 @@ export const SettingRow = ({
   control,
   kind,
   badge,
+  status,
 }: {
   readonly label: ReactNode
   readonly description?: ReactNode
@@ -16,6 +17,8 @@ export const SettingRow = ({
   readonly kind?: string
   /** Shown after the name (a status pill). */
   readonly badge?: ReactNode
+  /** A second line under the description (whether a shortcut took). */
+  readonly status?: ReactNode
 }) => (
   <div className="s-row" data-kind={kind}>
     <div className="s-row-copy">
@@ -24,6 +27,7 @@ export const SettingRow = ({
         {badge}
       </div>
       {description !== undefined && description !== null && <div className="s-row-desc">{description}</div>}
+      {status !== undefined && status !== null && status !== '' && <div className="s-row-desc">{status}</div>}
     </div>
     <div className="s-row-control">{control}</div>
   </div>

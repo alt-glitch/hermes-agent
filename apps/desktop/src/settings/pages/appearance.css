@@ -9,6 +9,14 @@
   white-space: nowrap;
 }
 
+.s-appearance .s-section {
+  gap: 16px;
+}
+
+.s-search-wrap {
+  padding-bottom: 16px;
+}
+
 .s-search-box {
   display: flex;
   align-items: center;
@@ -35,9 +43,9 @@
   height: 38px;
   margin-bottom: 16px;
   padding: 0 14px;
-  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
+  border-color: var(--ui-stroke-secondary);
   border-radius: 999px;
-  background: color-mix(in srgb, #0b42af 6%, transparent);
+  background: var(--ui-bg-quinary);
   color: var(--color-muted-foreground);
 }
 
@@ -63,81 +71,329 @@
   opacity: 0;
 }
 
-.s-mode {
+/* Theme pictures: Color mode and Sidebar view as 92x60 radio pictures with a short label under
+   each. The Color mode windows keep fixed light and dark canvases so the three choices read the same
+   in either mode; every accent mark follows the chosen accent. */
+
+.s-radios[data-kind='mode'],
+.s-radios[data-kind='sidebar'] {
+  gap: 10px;
+}
+
+.s-radios[data-kind='mode'] .s-radio,
+.s-radios[data-kind='sidebar'] .s-radio {
+  gap: 6px;
+}
+
+.s-thumb {
+  position: relative;
+  display: block;
   width: 92px;
   height: 60px;
-  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
-  border-radius: 6px;
-  background: #fff;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--portal-thumb-canvas);
 }
 
-.s-mode[data-mode='dark'] {
-  background: #14141f;
+.s-thumb::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.5px var(--portal-thumb-frame);
+  content: '';
+  pointer-events: none;
 }
 
-.s-mode[data-mode='system'] {
-  background: linear-gradient(90deg, #fff 50%, #14141f 50%);
+.s-radio input:checked + .s-thumb {
+  box-shadow: 0 0 0 2px var(--portal-thumb-ring-selected);
 }
 
-.s-radio input:checked + .s-mode,
-.s-radio input:checked + .s-sidebar-style,
-.s-radio input:checked + .s-artwork-tile {
-  outline: 2px solid var(--color-primary);
+.s-radio input:checked + .s-thumb::after {
+  box-shadow: inset 0 0 0 1.5px var(--portal-thumb-frame-selected);
+}
+
+.s-radio input:focus-visible + .s-thumb {
+  outline: 2px solid var(--portal-focus-ring-color);
+  outline-offset: 2px;
+}
+
+.s-radios[data-kind='mode'] .s-radio-caption,
+.s-radios[data-kind='sidebar'] .s-radio-caption {
+  font-size: 11px;
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.2;
+  color: var(--ui-text-secondary);
+}
+
+.s-radios[data-kind='mode'] input:checked ~ .s-radio-caption,
+.s-radios[data-kind='sidebar'] input:checked ~ .s-radio-caption {
+  font-weight: var(--portal-weight-semibold);
+  color: var(--ui-text-primary);
+}
+
+.s-thumb-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--portal-thumb-bar-strong);
+}
+
+.s-thumb-bar {
+  display: block;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--portal-thumb-bar);
+}
+
+.s-thumb-window {
+  --window-canvas: var(--portal-raw-pure-white);
+  --window-rail: color-mix(in srgb, var(--portal-raw-black) 4%, transparent);
+  --window-bar: color-mix(in srgb, var(--portal-raw-black) 12%, transparent);
+  --window-bar-strong: color-mix(in srgb, var(--portal-raw-black) 22%, transparent);
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--window-canvas);
+}
+
+.s-thumb-window[data-mode='dark'] {
+  --window-canvas: var(--portal-raw-thumb-dark-preview);
+  --window-rail: color-mix(in srgb, var(--portal-raw-pure-white) 5%, transparent);
+  --window-bar: color-mix(in srgb, var(--portal-raw-pure-white) 14%, transparent);
+  --window-bar-strong: color-mix(in srgb, var(--portal-raw-pure-white) 24%, transparent);
+}
+
+.s-thumb-window .s-thumb-bar {
+  background: var(--window-bar);
+}
+
+.s-thumb-rail {
+  display: flex;
+  flex: 0 0 34%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 6px;
+  background: var(--window-rail);
+}
+
+.s-thumb-rail .s-thumb-dot {
+  background: var(--portal-surface-brand);
+}
+
+.s-thumb-rail .s-thumb-bar:last-child {
+  width: 70%;
+}
+
+.s-thumb-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 7px 8px;
+}
+
+.s-thumb-stage .s-thumb-bar {
+  width: 55%;
+  background: var(--window-bar-strong);
+}
+
+.s-thumb-message {
+  display: block;
+  height: 8px;
+  margin-inline-start: 25%;
+  border-radius: 999px;
+  background: var(--portal-surface-brand);
+}
+
+.s-thumb-split {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.s-thumb-split > .s-thumb-window {
+  position: absolute;
+  inset: 0;
+}
+
+.s-thumb-split > [data-mode='light'] {
+  clip-path: inset(0 50% 0 0);
+}
+
+.s-thumb-split > [data-mode='dark'] {
+  clip-path: inset(0 0 0 50%);
+}
+
+.s-thumb-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  padding: 7px 8px;
+}
+
+.s-thumb-head {
+  width: 45%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--portal-thumb-bar-strong);
+}
+
+.s-thumb-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: var(--portal-thumb-pill);
+  box-shadow: inset 0 0 0 1px var(--portal-thumb-stroke);
+}
+
+.s-thumb-row .s-thumb-bar {
+  flex: 1;
+}
+
+.s-thumb-row:nth-child(odd) .s-thumb-bar {
+  flex: 0 1 60%;
+}
+
+.s-thumb-sidebar[data-view='cards'] .s-thumb-row {
+  height: 16px;
+}
+
+.s-thumb-sidebar[data-view='slim'] {
+  gap: 3px;
+}
+
+.s-thumb-sidebar[data-view='slim'] .s-thumb-row {
+  height: 9px;
+}
+
+.s-thumb-sidebar[data-view='rows'] {
+  gap: 2px;
+}
+
+.s-thumb-sidebar[data-view='rows'] .s-thumb-row {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.s-thumb-sidebar[data-view='rows'] .s-thumb-dot {
+  width: 3px;
+  height: 3px;
+}
+
+.s-thumb-sidebar[data-view='rows'] .s-thumb-bar {
+  height: 2px;
+}
+
+.s-thumb-row[data-active] {
+  background: var(--portal-surface-brand);
+  box-shadow: none;
+}
+
+.s-thumb-row[data-active] .s-thumb-dot,
+.s-thumb-row[data-active] .s-thumb-bar {
+  background: var(--portal-text-on-brand);
+}
+
+/* Accent: 32px dots with a light inner rim; the chosen one also wears an outer ring. */
+
+.s-radios[data-kind='accent'] {
+  gap: 16px;
 }
 
 .s-accent {
   width: 32px;
   height: 32px;
-  border: 4px solid color-mix(in srgb, var(--color-foreground) 8%, transparent);
   border-radius: 999px;
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent);
 }
 
 .s-radio input:checked + .s-accent {
-  border-color: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+  box-shadow:
+    inset 0 0 0 4px color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent),
+    0 0 0 2px var(--ui-text-tertiary);
 }
 
-.s-sidebar-style {
-  width: 92px;
-  height: 60px;
-  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
-  border-radius: 6px;
-  background: #fafafa;
-}
+/* Make it beautiful: 135x200 cards, the chosen one ringed and tagged. */
 
 .s-artwork {
   display: grid;
   gap: 12px;
 }
 
-.s-artwork h4 {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-}
-
 .s-artwork-tile {
-  width: 135px;
-  height: 180px;
-  border-radius: 6px;
-  background: #f0f0f0;
-}
-
-.s-disclosure {
+  position: relative;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 12px 0;
+  align-items: flex-end;
+  width: 135px;
+  height: 200px;
+  padding: 16px;
+  border-radius: var(--portal-radius-tile);
+  background:
+    var(--artwork-thumb, none) center / cover no-repeat,
+    var(--portal-welcome-card, #f0f0f0);
+  background-blend-mode: var(--artwork-blend, normal);
 }
 
-.s-disclosure-title {
-  font-size: 14px;
-  font-weight: 600;
+.s-artwork-tile[data-art='none'] {
+  border: 1px solid var(--portal-stroke-control, color-mix(in srgb, var(--color-foreground) 32%, transparent));
+  background: var(--portal-surface-canvas, var(--background));
 }
 
-.s-disclosure-desc {
-  flex: 1;
+.s-artwork-tile[data-art='ascend'] {
+  --artwork-thumb: url('../../assets/artwork-ascend-thumb.avif');
+}
+
+.s-artwork-tile[data-art='vanilla'] {
+  --artwork-thumb: url('../../assets/artwork-wing-ghost-thumb.avif');
+}
+
+:root:not([data-theme='dark']) .s-artwork-tile[data-art='vanilla'] {
+  background-color: var(--portal-artwork-ground-light);
+  --artwork-blend: difference;
+}
+
+:root:not([data-theme='dark']) .s-artwork-tile[data-art='ascend'] {
+  background:
+    linear-gradient(var(--portal-raw-blue), var(--portal-raw-blue)),
+    linear-gradient(var(--portal-raw-gray), var(--portal-raw-gray)),
+    var(--artwork-thumb) center / cover no-repeat;
+  background-color: var(--portal-artwork-ground-light);
+  background-blend-mode: lighten, saturation, difference;
+}
+
+.s-radio input:checked + .s-artwork-tile {
+  box-shadow:
+    inset 0 0 0 2px var(--portal-surface-brand),
+    inset 0 0 0 4px var(--portal-choice-rim);
+}
+
+.s-artwork-none {
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.4;
+  color: var(--ui-text-secondary);
+}
+
+.s-artwork-tag {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 16px;
+  padding: 4px;
+  border-radius: 3px;
+  background: var(--portal-surface-brand);
+  font-family: var(--portal-font-signal);
+  font-size: 12px;
+  font-weight: var(--portal-weight-medium);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--portal-text-on-brand);
 }
 
 .s-language {
@@ -156,14 +412,24 @@
 }
 
 .s-language[data-shell='classic'] {
+  min-width: 128px;
   height: 24px;
-  padding: 0 8px;
-  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
-  border-radius: 2px;
-  background: color-mix(in srgb, #0b42af 6%, transparent);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 2.5px;
+  background: var(--ui-bg-quinary);
   font-size: 12px;
-  font-weight: 400;
-  color: color-mix(in srgb, #1f2328 74%, transparent);
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-language-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .s-language-menu {
@@ -221,4 +487,9 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
+}
+
+.s-radios[data-kind='artwork'] .s-radios-title {
+  margin-bottom: 24px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
 }

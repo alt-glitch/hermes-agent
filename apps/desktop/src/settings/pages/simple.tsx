@@ -12,17 +12,19 @@ import {
   IconCloudUpload,
   IconDownload,
   IconExternalLink,
+  IconFolderOpen,
   IconPlus,
   IconRefresh,
   IconRestore,
   IconTrash,
 } from '@tabler/icons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
-import { useStore } from '../../core/react'
 import { Button, Card, Section } from '../blocks'
-import { Choice, Toggle } from '../controls'
+import { ConfirmDialog } from '../../menus/dialogs'
+import { Choice, NumberBox, Toggle } from '../controls'
+import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import type { PageViewProps } from './views'
@@ -111,30 +113,34 @@ export const AboutPage = ({ shell }: PageViewProps) => {
 
 export const BackupPage = ({ shell }: PageViewProps) => {
   const { t } = useServices()
-  const icon = (node: ReactNode) => (shell === 'classic' ? node : null)
+  const hide = shell === 'portal'
   return (
-    <div className="s-stack">
-      {shell === 'classic' && <p className="s-note">{t.t('settings.backup.intro')}</p>}
-      <div className="s-block">
-        {icon(<IconArchive size={16} />)}
-        <div className="s-block-copy">
-          <span className="s-block-title">{t.t('settings.backup.backupTitle')}</span>
-          <p>{t.t('settings.backup.backupHelp')}</p>
+    <div>
+      {shell === 'classic' && <p className="s-note s-lead">{t.t('settings.backup.intro')}</p>}
+      <section className="s-backup">
+        <div className="s-backup-head">
+          <IconArchive aria-hidden={hide} size={16} />
+          <span>{t.t('settings.backup.backupTitle')}</span>
         </div>
-        <Button>{t.t('settings.backup.backup')}</Button>
-      </div>
-      <div className="s-block">
-        {icon(<IconCloudUpload size={16} />)}
-        <div className="s-block-copy">
-          <span className="s-block-title">{t.t('settings.backup.transferTitle')}</span>
-          <p>{t.t('settings.backup.transferHelp')}</p>
-          <div className="s-signin">
-            <p className="s-block-title">{t.t('settings.backup.signInTitle')}</p>
-            <p>{t.t('settings.backup.signInHelp')}</p>
-            <Button>{t.t('settings.backup.signIn')}</Button>
-          </div>
+        <div className="s-backup-row">
+          <p className="s-backup-help">{t.t('settings.backup.backupHelp')}</p>
+          <Button>{t.t('settings.backup.backup')}</Button>
         </div>
-      </div>
+      </section>
+      <section className="s-backup">
+        <div className="s-backup-head">
+          <IconCloudUpload aria-hidden={hide} size={16} />
+          <span>{t.t('settings.backup.transferTitle')}</span>
+        </div>
+        <p className="s-backup-help" data-lead>
+          {t.t('settings.backup.transferHelp')}
+        </p>
+        <div className="s-backup-signin">
+          <p className="s-backup-signin-title">{t.t('settings.backup.signInTitle')}</p>
+          <p className="s-backup-help">{t.t('settings.backup.signInHelp')}</p>
+          <Button tone="primary">{t.t('settings.backup.signIn')}</Button>
+        </div>
+      </section>
     </div>
   )
 }
@@ -151,15 +157,28 @@ export const BillingPage = ({ shell }: PageViewProps) => {
       ))}
     </div>
   )
+  const rows = (
+    <Card>
+      {(['balance', 'plan', 'autoRefill'] as const).map(key => (
+        <SettingRow
+          control={<span className="s-value">—</span>}
+          key={key}
+          label={t.t(`settings.billing.summary.${key}`)}
+        />
+      ))}
+    </Card>
+  )
   return (
     <div className="s-stack">
       <div className="s-notice">
-        <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>
-        <span>{t.t('settings.billing.state.notice.loggedOut.message')}</span>
-        <Button tone="primary">{t.t('settings.backup.signIn')}</Button>
+        <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>{' '}
+        <span className="s-notice-text">{t.t('settings.billing.state.notice.loggedOut.message')}</span>
+        <Button size="sm" tone={shell === 'portal' ? 'default' : 'primary'}>
+          {t.t('settings.backup.signIn')}
+        </Button>
       </div>
       {shell === 'portal' ? (
-        <Section title={t.t('features.settingsPages.account.planCredits')}>{summary}</Section>
+        <Section title={t.t('features.settingsPages.account.planCredits')}>{rows}</Section>
       ) : (
         summary
       )}
@@ -236,9 +255,11 @@ export const WebAccessPage = () => {
   return <div className="s-empty-text">{t.t('settings.gateway.webAccess.failed')}</div>
 }
 
-const useArchived = (): readonly Session[] => {
+/** Archived chats of the window's profile, re-read after each change made here. */
+const useArchived = (): [readonly Session[], () => void] => {
   const { backends } = useServices()
   const [sessions, setSessions] = useState<readonly Session[]>([])
+  const [round, setRound] = useState(0)
   useEffect(() => {
     let live = true
     void backends
@@ -251,76 +272,224 @@ const useArchived = (): readonly Session[] => {
     return () => {
       live = false
     }
-  }, [backends])
-  return sessions
+  }, [backends, round])
+  return [sessions, () => setRound(value => value + 1)]
 }
 
-const ARCHIVE_DAYS = [0, 7, 14, 30, 60, 90] as const
+/** The periods main offers (`auto-archive.ts`); a stored value outside them is offered too. */
+const ARCHIVE_PERIODS = [1, 3, 7, 14, 30, 90] as const
+const ARCHIVE_DEFAULT_DAYS = 3
+
+/** `sessions.auto_archive` and `sessions.auto_archive_days`, read and written as one setting. */
+const useAutoArchive = () => {
+  const { backends } = useServices()
+  const enabled = useConfigValue('sessions.auto_archive', backends.home())
+  const days = useConfigValue('sessions.auto_archive_days', backends.home())
+  const stored = typeof days.value === 'number' && days.value > 0 ? Math.round(days.value) : null
+  return {
+    enabled: enabled.value === true,
+    days: stored ?? ARCHIVE_DEFAULT_DAYS,
+    save: (on: boolean, period: number) => {
+      if (on !== (enabled.value === true)) enabled.set(on)
+      if (period !== stored) days.set(period)
+    },
+  }
+}
+
+const AutoArchivePeriod = () => {
+  const { t } = useServices()
+  const archive = useAutoArchive()
+  const periods = [...new Set([...ARCHIVE_PERIODS, archive.days])].toSorted((a, b) => a - b)
+  return (
+    <SettingRow
+      control={
+        <Choice
+          label={t.t('features.settingsPages.archiveChats.period')}
+          onChange={value =>
+            value === 'off' ? archive.save(false, archive.days) : archive.save(true, Number(value))
+          }
+          options={[
+            { value: 'off', label: t.t('features.settingsPages.archiveChats.off') },
+            ...periods.map(days => ({
+              value: String(days),
+              label: t.t('features.settingsPages.archiveChats.afterDays', { days }),
+            })),
+          ]}
+          value={archive.enabled ? String(archive.days) : 'off'}
+        />
+      }
+      description={t.t('settings.sessions.autoArchiveDesc')}
+      label={t.t('settings.sessions.autoArchiveTitle')}
+    />
+  )
+}
+
+const AutoArchiveSwitch = () => {
+  const { t } = useServices()
+  const archive = useAutoArchive()
+  const label = t.t('settings.sessions.autoArchiveTitle')
+  const daysLabel = t.t('settings.sessions.autoArchiveDaysLabel')
+  return (
+    <>
+      <SettingRow
+        control={
+          <Toggle checked={archive.enabled} label={label} onChange={on => archive.save(on, archive.days)} />
+        }
+        description={t.t('settings.sessions.autoArchiveDesc')}
+        label={label}
+      />
+      {archive.enabled && (
+        <SettingRow
+          control={
+            <span className="s-inline">
+              <NumberBox
+                label={daysLabel}
+                onCommit={next => archive.save(true, Math.max(1, Math.round(next ?? 1)))}
+                placeholder=""
+                value={archive.days}
+              />
+              <span className="s-note">{t.t('settings.sessions.autoArchiveDaysUnit')}</span>
+            </span>
+          }
+          label={daysLabel}
+        />
+      )}
+    </>
+  )
+}
+
+const title = (session: Session): string => session.title ?? session.preview
+
+/** The archived chats with their two actions; deleting asks first, as main does. */
+const ArchivedList = ({
+  sessions,
+  changed,
+}: {
+  readonly sessions: readonly Session[]
+  readonly changed: () => void
+}) => {
+  const { t, backends } = useServices()
+  const [doomed, setDoomed] = useState<Session | null>(null)
+  const unarchive = (session: Session): void =>
+    void backends
+      .client()
+      .then(client => client.call('sessions.update', { session: session.id, archived: false }))
+      .then(changed, () => undefined)
+  return (
+    <>
+      {sessions.map(session => (
+        <div className="s-archive-row" key={session.id}>
+          <div className="s-archive-copy">
+            <span className="s-block-title">{title(session)}</span>{' '}
+            <span className="s-note">{session.preview}</span>{' '}
+            <span className="s-note">
+              {`${session.cwd?.split('/').at(-1) ?? ''} · ${t.t('settings.sessions.messages', { count: session.message_count })}`}
+            </span>
+          </div>
+          <button className="s-button" onClick={() => unarchive(session)} type="button">
+            <IconRestore size={14} />
+            {t.t('settings.sessions.unarchive')}
+          </button>
+          <button
+            aria-label={t.t('settings.sessions.deletePermanently')}
+            className="s-icon"
+            onClick={() => setDoomed(session)}
+            type="button"
+          >
+            <IconTrash size={14} />
+          </button>
+        </div>
+      ))}
+      <ConfirmDialog
+        busyLabel={t.t('settings.sessions.deletePermanently')}
+        confirmLabel={t.t('settings.sessions.deletePermanently')}
+        description={doomed === null ? '' : t.t('settings.sessions.deleteConfirm', { title: title(doomed) })}
+        failedLabel={t.t('settings.sessions.deleteFailed')}
+        onConfirm={async () => {
+          if (doomed === null) return
+          await (await backends.client()).call('sessions.delete', { session: doomed.id })
+          changed()
+        }}
+        onOpenChange={open => !open && setDoomed(null)}
+        open={doomed !== null}
+        title={t.t('settings.sessions.deletePermanently')}
+      />
+    </>
+  )
+}
+
+/**
+ * Where new chats start is a desktop setting main keeps beside the window (`settings.
+ * getDefaultProjectDir`, falling back to the user's home folder); this app's bridge has no such
+ * setting yet, so the row shows the unset state with main's `~` fallback.
+ */
+const DefaultDirectory = () => {
+  const { t } = useServices()
+  return (
+    <SettingRow
+      control={<Button>{t.t('settings.sessions.choose')}</Button>}
+      description={t.t('settings.sessions.defaultsTo', { label: '~' })}
+      label={t.t('settings.sessions.defaultDirTitle')}
+    />
+  )
+}
 
 export const SessionsPage = ({ shell, page }: PageViewProps) => {
-  const { t, config } = useServices()
-  const archived = useArchived()
-  const cwd = useStore(config.state, state => {
-    const terminal = state.value?.values['terminal']
-    const value =
-      terminal !== null && typeof terminal === 'object' && !Array.isArray(terminal)
-        ? (terminal as Readonly<Record<string, unknown>>)['cwd']
-        : undefined
-    return typeof value === 'string' ? value : ''
-  })
-  const [days, setDays] = useState('0')
+  const { t, backends, settings } = useServices()
+  const [archived, changed] = useArchived()
+  const home = backends.home()
+  const [open, setOpen] = useState(false)
+  // Archiving is the window's own agent's setting (main reads the active profile, not a scope).
+  useEffect(() => settings.open(home), [settings, home])
+  const ready = useConfigReady(home)
   if (shell === 'portal')
     return (
       <div className="s-stack">
         <Section title={t.t('features.settingsPages.archive')}>
           <Card>
+            {ready && <AutoArchivePeriod />}
             <SettingRow
               control={
-                <Choice
-                  label={t.t('features.settingsPages.archiveChats.period')}
-                  onChange={setDays}
-                  options={ARCHIVE_DAYS.map(n => ({
-                    value: String(n),
-                    label:
-                      n === 0
-                        ? t.t('features.settingsPages.archiveChats.off')
-                        : t.t('features.settingsPages.archiveChats.afterDays', { days: n }),
-                  }))}
-                  value={days}
-                />
+                <Button onClick={() => setOpen(value => !value)}>
+                  {t.t(
+                    open
+                      ? 'features.settingsPages.archiveChats.hide'
+                      : 'features.settingsPages.archiveChats.view',
+                  )}
+                </Button>
               }
-              description={t.t('settings.sessions.autoArchiveDesc')}
-              label={t.t('settings.sessions.autoArchiveTitle')}
-            />
-            <SettingRow
-              control={<Button>{t.t('features.settingsPages.archiveChats.view')}</Button>}
               description={t.t('features.settingsPages.archiveChats.archivedDesc')}
               label={t.t('features.settingsPages.archiveChats.archived')}
             />
+            {open && <ArchivedList changed={changed} sessions={archived} />}
           </Card>
         </Section>
         <Section title={t.t('features.settingsPages.newSessions')}>
           <Card>
-            <SettingRow
-              control={<Button>{t.t('settings.sessions.choose')}</Button>}
-              description={t.t('settings.sessions.defaultsTo', { label: cwd })}
-              label={t.t('settings.sessions.defaultDirTitle')}
-            />
+            <DefaultDirectory />
           </Card>
         </Section>
       </div>
     )
-  if (page === 'default-directory') return null
-  const autoLabel = t.t('settings.sessions.autoArchiveTitle')
+  if (page === 'default-directory')
+    return (
+      <div className="s-stack">
+        <div className="s-section-head">
+          <span className="s-block-title">
+            <IconFolderOpen size={14} /> {t.t('settings.sessions.defaultDirTitle')}
+          </span>
+          <p>{t.t('settings.sessions.defaultDirDesc')}</p>
+        </div>
+        <SettingRow
+          control={<Button>{t.t('settings.sessions.choose')}</Button>}
+          description={t.t('settings.sessions.defaultsTo', { label: '~' })}
+          label={t.t('settings.sessions.notSet')}
+        />
+      </div>
+    )
   return (
     <div className="s-stack">
-      <SettingRow
-        control={
-          <Toggle checked={days !== '0'} label={autoLabel} onChange={on => setDays(on ? '30' : '0')} />
-        }
-        description={t.t('settings.sessions.autoArchiveDesc')}
-        label={autoLabel}
-      />
+      {ready && <AutoArchiveSwitch />}
       <div className="s-archive">
         <div className="s-archive-head">
           <IconArchive size={14} />
@@ -328,24 +497,7 @@ export const SessionsPage = ({ shell, page }: PageViewProps) => {
           <span className="s-note">{archived.length}</span>
         </div>
         <p className="s-note">{t.t('settings.sessions.archivedIntro')}</p>
-        {archived.map(session => (
-          <div className="s-archive-row" key={session.id}>
-            <div className="s-archive-copy">
-              <span className="s-block-title">{session.title ?? session.preview}</span>{' '}
-              <span className="s-note">{session.preview}</span>{' '}
-              <span className="s-note">
-                {`${session.cwd?.split('/').at(-1) ?? ''} · ${t.t('settings.sessions.messages', { count: session.message_count })}`}
-              </span>
-            </div>
-            <button className="s-button" type="button">
-              <IconRestore size={14} />
-              {t.t('settings.sessions.unarchive')}
-            </button>
-            <button aria-label={t.t('settings.sessions.deletePermanently')} className="s-icon" type="button">
-              <IconTrash size={14} />
-            </button>
-          </div>
-        ))}
+        <ArchivedList changed={changed} sessions={archived} />
       </div>
     </div>
   )

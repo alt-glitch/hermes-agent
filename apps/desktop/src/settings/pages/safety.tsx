@@ -4,16 +4,28 @@
  * from config rows.
  */
 
+import { IconCircleOff, IconShield, IconSquareCheck } from '@tabler/icons-react'
+
 import { useServices } from '../../app/services'
-import { Button, Card, Section } from '../blocks'
+import { Button, Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
-import { FieldRow, useConfigReady, useConfigValue } from '../fields'
+import { FieldRow, useConfigReady, useConfigValue, type FieldDef } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 
 const METRICS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
 const MODES = ['smart', 'manual', 'off'] as const
+const MODE_ICONS = { smart: IconShield, manual: IconSquareCheck, off: IconCircleOff } as const
+
+/** The rest of main's safety fields, behind Advanced. */
+const ADVANCED: readonly FieldDef[] = [
+  { kind: 'number', key: 'approvals.timeout' },
+  { kind: 'switch', key: 'approvals.mcp_reload_confirm' },
+  { kind: 'list', key: 'command_allowlist' },
+  { kind: 'switch', key: 'security.allow_private_urls' },
+  { kind: 'switch', key: 'checkpoints.enabled' },
+]
 
 const ApprovalModes = () => {
   const { t } = useServices()
@@ -21,13 +33,14 @@ const ApprovalModes = () => {
   const current = typeof value === 'string' ? value : 'smart'
   const name = t.t('shell.approvalMode.title')
   return (
-    <fieldset className="s-choices">
+    <fieldset className="s-modes">
       <legend className="s-sr">{name}</legend>
       {MODES.map(mode => {
         const label = t.t(`shell.approvalMode.${mode}`)
         const description = t.t(`shell.approvalMode.${mode}Description`)
+        const ModeIcon = MODE_ICONS[mode]
         return (
-          <label className="s-choice-card" key={mode}>
+          <label className="s-mode" key={mode}>
             <input
               aria-label={`${label} ${description}`}
               checked={current === mode}
@@ -35,8 +48,10 @@ const ApprovalModes = () => {
               onChange={() => set(mode)}
               type="radio"
             />
-            <span className="s-choice-title">{label}</span>{' '}
-            <span className="s-choice-desc">{description}</span>
+            <span aria-hidden className="s-mode-icon">
+              <ModeIcon size={16} stroke={1.5} />
+            </span>
+            <span className="s-mode-name">{label}</span> <span className="s-mode-line">{description}</span>
           </label>
         )
       })}
@@ -99,17 +114,19 @@ export const SafetyPage = () => {
                 label={vault}
               />
             </Card>
-            <div className="s-disclosure" role="group">
-              <span className="s-disclosure-title">{t.t('settings.sections.advanced')}</span>
-              <span className="s-disclosure-desc">
-                {t.t('features.agentSettingsLayout.summaries.safety')}
-              </span>
-              <span className="s-disclosure-count">5</span>
-            </div>
-            <Card>
-              <MetricsRow />
-            </Card>
           </Section>
+          <Disclosure
+            count={ADVANCED.length}
+            description={t.t('features.agentSettingsLayout.summaries.safety')}
+            title={t.t('settings.sections.advanced')}
+          >
+            {ADVANCED.map(field => (
+              <FieldRow field={field} key={field.key} />
+            ))}
+          </Disclosure>
+          <Card>
+            <MetricsRow />
+          </Card>
         </div>
       )}
     </>

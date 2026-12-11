@@ -13,7 +13,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { BUNDLED_LOCALES } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
-import { Card, Section } from '../blocks'
+import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
@@ -50,13 +50,58 @@ const NATIVE_NAMES: Readonly<Record<string, string>> = {
 const ACCENTS = [
   ['blue', '#0000f2'],
   ['violet', '#6d28d9'],
-  ['pink', '#b3125c'],
-  ['red', '#c8102e'],
-  ['orange', '#b34700'],
-  ['yellow', '#e6e600'],
-  ['green', '#00e676'],
-  ['cyan', '#00e5ff'],
+  ['pink', '#b0124f'],
+  ['red', '#c40d0d'],
+  ['orange', '#a33f00'],
+  ['yellow', '#f2f200'],
+  ['green', '#00f279'],
+  ['cyan', '#00f2f2'],
 ] as const
+
+/** How many agent rows each sidebar view's picture shows. */
+const SIDEBAR_ROWS = { cards: 2, slim: 3, rows: 5 } as const
+
+/** A small window in one mode: a rail with an accent dot, and a stage with an accent message. */
+const ModeWindow = ({ mode }: { readonly mode: 'light' | 'dark' }) => (
+  <span className="s-thumb-window" data-mode={mode}>
+    <span className="s-thumb-rail">
+      <span className="s-thumb-dot" />
+      <span className="s-thumb-bar" />
+      <span className="s-thumb-bar" />
+    </span>
+    <span className="s-thumb-stage">
+      <span className="s-thumb-bar" />
+      <span className="s-thumb-message" />
+    </span>
+  </span>
+)
+
+const ModeArt = ({ mode }: { readonly mode: 'system' | 'light' | 'dark' }) => (
+  <span aria-hidden className="s-thumb">
+    {mode === 'system' ? (
+      <span className="s-thumb-split">
+        <ModeWindow mode="light" />
+        <ModeWindow mode="dark" />
+      </span>
+    ) : (
+      <ModeWindow mode={mode} />
+    )}
+  </span>
+)
+
+const SidebarArt = ({ view }: { readonly view: keyof typeof SIDEBAR_ROWS }) => (
+  <span aria-hidden className="s-thumb">
+    <span className="s-thumb-sidebar" data-view={view}>
+      <span className="s-thumb-head" />
+      {Array.from({ length: SIDEBAR_ROWS[view] }, (_, index) => (
+        <span className="s-thumb-row" data-active={index === 0 || undefined} key={index}>
+          <span className="s-thumb-dot" />
+          <span className="s-thumb-bar" />
+        </span>
+      ))}
+    </span>
+  </span>
+)
 
 /** "No background" is main's English in every language (not in the catalog). */
 const NO_ARTWORK = 'No background'
@@ -125,9 +170,17 @@ const LanguageButton = ({ shell }: { readonly shell: 'portal' | 'classic' }) => 
       open={open}
     >
       <Popover.Trigger aria-label={t.t('language.switchTo')} className="s-language" data-shell={shell}>
-        {shell === 'classic' && <IconWorld size={14} />}
-        <span>{NATIVE_NAMES[current] ?? current}</span>
-        {shell === 'classic' && <IconChevronDown size={12} />}
+        {shell === 'classic' ? (
+          <>
+            <span className="s-language-name">
+              <IconWorld size={14} />
+              <span>{NATIVE_NAMES[current] ?? current}</span>
+            </span>
+            <IconChevronDown size={12} />
+          </>
+        ) : (
+          <span>{NATIVE_NAMES[current] ?? current}</span>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" className="s-language-menu" sideOffset={4}>
@@ -264,9 +317,10 @@ const PortalTheme = () => {
   const [accent, setAccent] = usePrefText(ACCENT_KEY, 'blue')
   const [sidebar, setSidebar] = usePrefText(SIDEBAR_STYLE_KEY, 'cards')
   const [artwork, setArtwork] = usePrefText(ARTWORK_KEY, 'none')
+  const picked = t.t('features.firstTime.splash.theme.artwork.selected')
   const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
   return (
-    <Section aside={saved} region title={t.t('settings.subpages.appearanceTheme')}>
+    <Section aside={saved} region title={t.t('settings.appearance.themeTitle')}>
       <Card>
         <SettingRow
           control={
@@ -279,17 +333,17 @@ const PortalTheme = () => {
                 {
                   id: 'system',
                   label: t.t('settings.modeOptions.system.label'),
-                  swatch: <span className="s-mode" data-mode="system" />,
+                  swatch: <ModeArt mode="system" />,
                 },
                 {
                   id: 'light',
                   label: t.t('settings.modeOptions.light.label'),
-                  swatch: <span className="s-mode" data-mode="light" />,
+                  swatch: <ModeArt mode="light" />,
                 },
                 {
                   id: 'dark',
                   label: t.t('settings.modeOptions.dark.label'),
-                  swatch: <span className="s-mode" data-mode="dark" />,
+                  swatch: <ModeArt mode="dark" />,
                 },
               ]}
               value={mode}
@@ -326,7 +380,7 @@ const PortalTheme = () => {
               options={(['cards', 'slim', 'rows'] as const).map(id => ({
                 id,
                 label: t.t(`features.appearanceTheme.sidebarViews.${id}.title`),
-                swatch: <span className="s-sidebar-style" data-style={id} />,
+                swatch: <SidebarArt view={id} />,
               }))}
               value={sidebar}
             />
@@ -345,11 +399,34 @@ const PortalTheme = () => {
           name={t.t('features.firstTime.splash.theme.artwork.title')}
           onChange={setArtwork}
           options={[
-            { id: 'none', label: NO_ARTWORK, swatch: <span className="s-artwork-tile" data-art="none" /> },
+            {
+              id: 'none',
+              label: NO_ARTWORK,
+              swatch: (
+                <span className="s-artwork-tile" data-art="none">
+                  {artwork === 'none' && (
+                    <span aria-hidden className="s-artwork-tag">
+                      {picked}
+                    </span>
+                  )}
+                  <span aria-hidden className="s-artwork-none">
+                    {NO_ARTWORK}
+                  </span>
+                </span>
+              ),
+            },
             ...ARTWORKS.map(id => ({
               id,
               label: t.t(`features.firstTime.splash.theme.artwork.names.${id}`),
-              swatch: <span className="s-artwork-tile" data-art={id} />,
+              swatch: (
+                <span className="s-artwork-tile" data-art={id}>
+                  {artwork === id && (
+                    <span aria-hidden className="s-artwork-tag">
+                      {picked}
+                    </span>
+                  )}
+                </span>
+              ),
             })),
           ]}
           value={artwork}
@@ -422,11 +499,13 @@ const PortalReading = () => {
           label={artLabel}
         />
       </Card>
-      <div className="s-disclosure" role="group">
-        <span className="s-disclosure-title">{t.t('settings.sections.advanced')}</span>
-        <span className="s-disclosure-desc">{t.t('features.appearanceOverview.advancedDescription')}</span>
-        <span className="s-disclosure-count">{ADVANCED_COUNT}</span>
-      </div>
+      <Disclosure
+        count={ADVANCED_COUNT}
+        description={t.t('features.appearanceOverview.advancedDescription')}
+        title={t.t('settings.sections.advanced')}
+      >
+        <PreferenceRows />
+      </Disclosure>
     </Section>
   )
 }
@@ -434,52 +513,63 @@ const PortalReading = () => {
 const PortalAppearance = () => {
   const { t } = useServices()
   return (
-    <div className="s-stack">
-      <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="portal" />
-      <PortalTheme />
-      <PortalReading />
+    <div className="s-appearance">
+      <div className="s-search-wrap">
+        <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="portal" />
+      </div>
+      <div className="s-stack">
+        <PortalTheme />
+        <PortalReading />
+      </div>
     </div>
   )
 }
+
+/** The machine's display preferences main lists under General (classic) and Advanced (portal). */
+const PreferenceRows = () => (
+  <>
+    <FlagRow
+      description="settings.appearance.introSplashDesc"
+      fallback
+      prefKey={INTRO_KEY}
+      title="settings.appearance.introSplashTitle"
+    />
+    <FlagRow
+      description="settings.appearance.modelPricingDesc"
+      fallback={false}
+      prefKey={PRICING_KEY}
+      title="settings.appearance.modelPricingTitle"
+    />
+    <FlagRow
+      description="settings.appearance.resumeLastSessionDesc"
+      fallback
+      prefKey={RESUME_KEY}
+      title="settings.appearance.resumeLastSessionTitle"
+    />
+    <FlagRow
+      description="settings.appearance.tipsDesc"
+      fallback
+      prefKey={TIPS_KEY}
+      title="settings.appearance.tipsTitle"
+    />
+    <FlagRow
+      description="settings.appearance.toursDesc"
+      fallback
+      prefKey={TOURS_KEY}
+      title="settings.appearance.toursTitle"
+    />
+  </>
+)
 
 const ClassicGeneral = () => {
   const { t } = useServices()
   return (
     <>
       <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="classic" />
-      <div className="sc-rows">
+      <div className="sc-rows" data-flush>
         <ShellRow />
         <LanguageRow shell="classic" />
-        <FlagRow
-          description="settings.appearance.introSplashDesc"
-          fallback
-          prefKey={INTRO_KEY}
-          title="settings.appearance.introSplashTitle"
-        />
-        <FlagRow
-          description="settings.appearance.modelPricingDesc"
-          fallback={false}
-          prefKey={PRICING_KEY}
-          title="settings.appearance.modelPricingTitle"
-        />
-        <FlagRow
-          description="settings.appearance.resumeLastSessionDesc"
-          fallback
-          prefKey={RESUME_KEY}
-          title="settings.appearance.resumeLastSessionTitle"
-        />
-        <FlagRow
-          description="settings.appearance.tipsDesc"
-          fallback
-          prefKey={TIPS_KEY}
-          title="settings.appearance.tipsTitle"
-        />
-        <FlagRow
-          description="settings.appearance.toursDesc"
-          fallback
-          prefKey={TOURS_KEY}
-          title="settings.appearance.toursTitle"
-        />
+        <PreferenceRows />
       </div>
     </>
   )

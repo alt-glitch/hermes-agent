@@ -172,7 +172,7 @@ export const QuickEntryRows = () => {
   const [state, set] = useQuickEntry()
   const enabledLabel = t.t('settings.quickEntry.enabledTitle')
   const shortcutLabel = t.t('settings.quickEntry.shortcutTitle')
-  const status = state === null ? '' : state.registered ? ` ${t.t('settings.quickEntry.active')}` : ''
+  const status = state?.registered === true ? t.t('settings.quickEntry.active') : null
   return (
     <>
       <SettingRow
@@ -195,8 +195,9 @@ export const QuickEntryRows = () => {
             value={state?.shortcut ?? ''}
           />
         }
-        description={`${t.t('settings.quickEntry.shortcutDesc')}${status}`}
+        description={t.t('settings.quickEntry.shortcutDesc')}
         label={shortcutLabel}
+        status={status}
       />
     </>
   )

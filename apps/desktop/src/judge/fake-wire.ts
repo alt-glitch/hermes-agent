@@ -297,7 +297,8 @@ export class FakeBackend {
         return {
           protocol: params['protocol'],
           epoch: EPOCH,
-          server_version: '0.0.0-judge',
+          // main's recorded backend reported no version (`/api/status` version "unknown").
+          server_version: 'unknown',
           profile,
           home: `/home/user/.hermes/profiles/${profile}`,
           pid: 4242,

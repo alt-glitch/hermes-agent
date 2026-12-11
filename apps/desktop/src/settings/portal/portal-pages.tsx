@@ -13,6 +13,12 @@ export const Card = ({ children }: { readonly children: ReactNode }) => (
   <div className="sp-rows">{children}</div>
 )
 
+/** Where main ends a page's first card: the rows that explain a page stand apart from its settings. */
+const SPLITS: Partial<Record<string, Readonly<Record<string, number>>>> = {
+  'config:voice': { conversation: 2 },
+  'config:memory': { persistent: 1 },
+}
+
 export const PortalPageBody = ({
   def,
   page,
@@ -26,15 +32,22 @@ export const PortalPageBody = ({
   if (View !== undefined) return <View page={page} shell="portal" />
   const rows = CONFIG_ROWS[def.tab]
   if (rows === undefined) return null
-  const current = subpageOf(def, page)
+  const current = subpageOf(def, page)?.id ?? ''
+  const all = rows[current] ?? []
+  const split = SPLITS[def.tab]?.[current] ?? all.length
   return (
     <>
       <AppliesTo />
       <PortalTabs def={def} page={page} title={title} />
       <div className="sp-stack">
         <Card>
-          <Rows rows={rows[current?.id ?? ''] ?? []} />
+          <Rows rows={all.slice(0, split)} />
         </Card>
+        {split < all.length && (
+          <div className="sp-rows sp-rows-next">
+            <Rows rows={all.slice(split)} />
+          </div>
+        )}
       </div>
     </>
   )
