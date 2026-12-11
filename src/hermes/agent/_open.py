@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.agent._images import durable
 from hermes.agent._turn import Limits
+from hermes.agent.memory import Memory
+from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
 from hermes.agent.prompt.environment import toolchain_line
@@ -67,6 +69,7 @@ class Setup:
     store: SessionStore
     packages: Provisioner
     options: SessionOptions
+    memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +93,10 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
     route = _route(config, options, environ, AuthStore.at(home.path).read())
-    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options)
+    memory = None
+    if options.memory is not None and options.child is None and options.memory.is_available():
+        memory = Memory(options.memory, "")
+    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory)
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
@@ -156,6 +162,8 @@ def surface(setup: Setup) -> ToolSurface:
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages))
     if child is None:
+        if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
+            return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
 
@@ -184,7 +192,14 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
                skip_context_files=options.ignore_rules or options.child is not None,
                skip_memory=options.child is not None, toolchain=toolchain,
-               now=Instant(now) if now is not None else None))
+               now=Instant(now) if now is not None else None,
+               memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
+                   tools, options.toolsets, _disabled(setup.config)) else ""))
+
+
+def _disabled(config: Config) -> tuple[str, ...]:
+    raw = config.get("agent.disabled_toolsets")
+    return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
 
 
 def scratch(home: Home) -> Path:

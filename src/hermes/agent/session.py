@@ -54,6 +54,7 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
+from hermes.agent.memory import MemoryProvider
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -122,6 +123,9 @@ class SessionOptions:
     context: str = ""
     user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
     chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
+    # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
+    # never gets one, as in `main`.
+    memory: MemoryProvider | None = None
 
 
 _DEFAULTS = SessionOptions()
@@ -170,6 +174,12 @@ class Session:
             self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None:
             self._delegations.recover()
+        self._memory = setup.memory
+        if self._memory is not None:
+            self._memory.session_id = session_id
+            memory = self._memory
+            memory._guarded("initialize", lambda: memory.provider.initialize(
+                session_id, platform=setup.options.platform, cwd=str(cwd), model=setup.route.model), None)
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
@@ -266,6 +276,7 @@ class Session:
                 turn.notice(restored)
             start = len(self.transcript.messages)
             message = self._images.message(text, images, emit, cancel) if images else _images.UserMessage(text)
+            message = self._recalled(message, text)
             result = run_turn(turn, message.content, uid, message.shown)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
@@ -282,8 +293,24 @@ class Session:
                 lease.release()
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
+        if self._memory is not None and result.reason is EndReason.ANSWER:
+            self._memory.turn_answered(text, result.text)
         emit(TurnEnded(result))
         return result
+
+    def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
+        """The external memory provider hears the turn start; what it recalls rides on what the model
+        is sent for this message, never on what is stored or shown."""
+        if self._memory is None:
+            return message
+        previous = next((str(row.get("content") or "") for row in reversed(self.transcript.messages)
+                         if row.get("role") == "user"), "")
+        block = self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+        if not block:
+            return message
+        if isinstance(message.content, str):
+            return _images.UserMessage(f"{message.content}\n\n{block}", message.shown or message.content)
+        return replace(message, content=(*message.content, {"type": "text", "text": block}))
 
     def _display_flag(self, key: str, variable: str) -> bool:
         """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""
@@ -552,6 +579,8 @@ class Session:
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
         self._delegations.close()
+        if self._memory is not None:
+            self._memory.close()
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()

@@ -51,6 +51,7 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
+from hermes.agent.memory import MemoryProvider
 from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
 from hermes.agent.prompt.personality import available as personalities
