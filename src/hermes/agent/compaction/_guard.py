@@ -30,13 +30,13 @@ class Gauge:
     awaiting: bool = False             # compacted since the last reading
 
     def reading(self, system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]],
-                threshold: int) -> int | None:
+                threshold: int, image_cost: int) -> int | None:
         """The tokens a request would carry, or None when the decision must wait for a reading."""
         if self.awaiting:
             return None
         if self.tokens and self.rows <= len(rows):
-            return self.tokens + rough_rows(rows[self.rows:])
-        estimate = request_tokens(system, rows, tools)
+            return self.tokens + rough_rows(rows[self.rows:], image_cost)
+        estimate = request_tokens(system, rows, tools, image_cost)
         return None if estimate >= threshold and self.last_prompt < threshold else estimate
 
     def observe(self, prompt: int, completion: int, rows: int) -> None:

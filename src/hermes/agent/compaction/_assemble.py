@@ -3,7 +3,8 @@ replaces, then build the new rows (kept head, the summary, kept tail) with the s
 roles still alternate for the strictest template: its own row, or merged into the tail's first row."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +19,8 @@ from hermes.agent.compaction._rows import (
     text_of,
     visible_role,
 )
-from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs
+from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
+from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
 _DEMOTE_CHARS = 1_500
@@ -31,25 +33,38 @@ class Assembled:
 
 
 def commit(originals: Sequence[Row], window: Window, archive: Archive) -> list[dict[str, Any]]:
-    """The working rows with every shortened result's original saved and named in its stub; the
-    window's whole results and the stale tail's are shortened here too. A failed write keeps the
-    original whole."""
-    rows = [dict(row) for row in window.rows]
-    calls = calls_by_id(rows)
+    """The working rows with every shortened result's original saved and named in its stub, in three
+    steps as `main` takes them: what the prune shortened; then the window's results the summary
+    replaces (each its stub, or `[Tool output archived]`), saved as they stood after the first step;
+    then the stale tail's. A failed write keeps that row as it was before the step."""
+    calls = calls_by_id(window.rows)
+    rows = _archived(originals, [dict(row) for row in window.rows], archive, calls)
+    offloaded = list(rows)
     for i in range(window.start, window.end):
-        if rows[i] == originals[i] and not demote(rows, i, calls) and rows[i].get("role") == "tool" \
-                and rows[i].get("content") and not has_pointer(text_of(rows[i])):
-            rows[i] = {**rows[i], "content": texts()["stubs"]["archived"]}
-    _demote_stale_tail(rows, window.end, archive.session_id)
-    for i, (original, row) in enumerate(zip(originals, rows, strict=True)):
+        content = offloaded[i].get("content")
+        if not demote(offloaded, i, calls) and offloaded[i].get("role") == "tool" and content and \
+                (not isinstance(content, str) or not has_pointer(content)):
+            offloaded[i] = {**offloaded[i], "content": texts()["stubs"]["archived"]}
+    rows = _archived(rows, offloaded, archive, calls)
+    stale = list(rows)
+    _demote_stale_tail(stale, window.end, archive.session_id)
+    return _archived(rows, stale, archive, calls)
+
+
+def _archived(before: Sequence[Row], after: list[dict[str, Any]], archive: Archive,
+              calls: Mapping[str, tuple[str, str]]) -> list[dict[str, Any]]:
+    """*after* with the original of each tool result it changed saved and named."""
+    rows = list(after)
+    for i, (original, row) in enumerate(zip(before, after, strict=True)):
         if original.get("role") != "tool" or row.get("content") == original.get("content"):
             continue
         body = original.get("content")
         if isinstance(body, str) and has_pointer(body):
             continue
+        text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
         name = calls.get(str(original.get("tool_call_id") or ""), ("unknown", ""))[0]
-        pointer = archive.save(body if isinstance(body, str) else str(body), name, str(original.get("tool_call_id")))
-        rows[i] = {**row, "content": f"{row.get('content')}{pointer}"} if pointer else dict(original)
+        pointer = archive.save(text, name, str(original.get("tool_call_id")))
+        rows[i] = {**row, "content": with_pointer(row.get("content"), pointer)} if pointer else dict(original)
     return rows
 
 
@@ -63,15 +78,19 @@ def _demote_stale_tail(rows: list[dict[str, Any]], tail: int, session_id: str) -
         kept.add(i)
     hint = (f" Recover with session_search(query=..., session_id='{session_id}', role_filter='tool', detail='full')"
             if session_id else "")
-    calls = calls_by_id(rows)
+    calls, skills = calls_by_id(rows), view_names(rows)
     for i in range(tail, len(rows)):
         content = rows[i].get("content")
         if rows[i].get("role") != "tool" or i in kept or not isinstance(content, str) \
-                or len(content) < _DEMOTE_CHARS or "[SKILL_PRUNED:" in content or is_stub(content):
+                or len(content) < _DEMOTE_CHARS or MARKER_PREFIX in content or is_stub(content):
             continue
-        name = calls.get(str(rows[i].get("tool_call_id") or ""), ("tool", ""))[0]
-        rows[i] = {**rows[i], "content": f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars "
-                                         f"preserved in session history.{hint}]"}
+        call_id = str(rows[i].get("tool_call_id") or "")
+        name = calls.get(call_id, ("tool", ""))[0]
+        stub = (f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars preserved in session "
+                f"history.{hint}]")
+        if (skill := skills.get(call_id)) and not view_failed(content):
+            stub += " " + marker(skill)  # the model must not act on instructions it no longer has
+        rows[i] = {**rows[i], "content": stub}
 
 
 def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set[int], summary: str,
@@ -86,6 +105,7 @@ def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set
     if missing:
         listed = "".join(f"\n- {archive.display(ref)}" for ref in missing)
         summary += f"\n\n{texts()['post']['archive_heading']}{listed}"
+    summary, head, tail = with_rule(summary, head, tail)
     return _restate(_place(head, tail, window.start, summary), _in_flight(originals))
 
 

@@ -23,6 +23,8 @@ from hermes.agent.compaction import (
     Summarize,
     SummaryFailed,
     compact,
+    image_cost,
+    learn,
     request_tokens,
     rough_rows,
     stated_window,
@@ -63,7 +65,8 @@ def policy(setup: _open.Setup) -> CompactionPolicy:
     route = setup.route
     window = context_window(route.model, route.provider, base_url=route.endpoint.url,
                             cache=cached_windows(setup.home.path))
-    return CompactionPolicy.from_config(setup.config, window)
+    learned = image_cost(setup.home.path, route.model, route.endpoint.url)
+    return replace(CompactionPolicy.from_config(setup.config, window), image_cost=learned)
 
 
 @dataclass(slots=True)
@@ -100,12 +103,12 @@ class Compaction:
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
         rows = self.transcript.messages
-        tokens = request_tokens(self.transcript.system, rows, surface.tools)
+        tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
         result, new = self.run(tokens, "manual", (), focus, surface, emit, Cancel())
-        after = request_tokens(self.transcript.system, self.transcript.messages, new.tools)
+        after = request_tokens(self.transcript.system, self.transcript.messages, new.tools, self.policy.image_cost)
         return CompactionReport(result.outcome.value, tokens, after, len(rows), len(self.transcript.messages),
                                 result.error), new
 
@@ -174,7 +177,8 @@ class Compaction:
             str(row["tool_call_id"]), ""), "") if row.get("role") == "tool" else None, uid=uid),
             summary=i == result.carrier) for i, (row, uid) in enumerate(zip(result.rows, uids, strict=True))]
         self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document)
-        saved = rough_rows(self.transcript.messages) - rough_rows(result.rows)
+        cost = self.policy.image_cost
+        saved = rough_rows(self.transcript.messages, cost) - rough_rows(result.rows, cost)
         self.transcript.replace(pinned.prompt, result.rows, uids)
         self.gauge.voided()
         emit(Compacted(tokens, tokens - saved, result.summarized))
@@ -247,7 +251,7 @@ class TurnCompactor:
     def before(self, request: ChatRequest, site: str) -> ToolSurface | None:
         owner, policy = self.owner, self.owner.policy
         system = str(request.messages[0].get("content") or "")
-        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy.threshold)
+        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy.threshold, policy.image_cost)
         if tokens is None or tokens < policy.threshold or self.attempts >= policy.max_attempts:
             return None
         if owner.warn_blocked(tokens, self.emit):
@@ -266,10 +270,12 @@ class TurnCompactor:
         stated = stated_window(message)
         shrank = stated is not None and stated < owner.policy.context_length
         if stated is not None and shrank:
-            owner.policy = CompactionPolicy.from_config(owner.setup.config, stated=stated)
+            owner.policy = replace(CompactionPolicy.from_config(owner.setup.config, stated=stated),
+                                   image_cost=owner.policy.image_cost)
             remember_window(owner.setup.home.path, owner.setup.route, stated)
         rows = owner.transcript.messages
-        surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools), "overflow", "")
+        surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools, owner.policy.image_cost),
+                            "overflow", "")
         if surface is None and shrank and not self.cancel.wait(2.0):
             return self.surface
         return surface
@@ -286,8 +292,14 @@ class TurnCompactor:
         return surface
 
     def observe(self, usage: Usage, rows: int) -> None:
-        owner = self.owner
-        owner.gauge.observe(usage.prompt_tokens, usage.completion_tokens, rows)
+        owner, gauge, route = self.owner, self.owner.gauge, self.owner.setup.route
+        if gauge.tokens and not gauge.awaiting and gauge.rows < rows:  # the price of the pictures sent since
+            learned = learn(owner.setup.home.path, route.model, route.endpoint.url, anchor=gauge.tokens,
+                            anchor_rows=gauge.rows, request=owner.transcript.messages[:rows - 1],
+                            prompt=usage.prompt_tokens)
+            if learned is not None:
+                owner.policy = replace(owner.policy, image_cost=learned)
+        gauge.observe(usage.prompt_tokens, usage.completion_tokens, rows)
         before = owner.guard.ineffective
         owner.guard.judge(usage.prompt_tokens, owner.policy.threshold)
         if owner.guard.ineffective != before:

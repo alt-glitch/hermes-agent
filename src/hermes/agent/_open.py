@@ -2,6 +2,7 @@
 surface and the system prompt (`pin`), and the sink that stores each transcript row."""
 from __future__ import annotations
 
+import math
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -234,15 +235,25 @@ def caller(setup: Setup, limits: Limits) -> Caller:
                   config=config)
 
 
+def _ratio(value: object) -> float | None:
+    """`agent.budget_warning_ratio`: a finite number strictly between 0 and 1 (a quoted one too), else off."""
+    try:
+        ratio = float(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else None
+    except ValueError:
+        return None
+    return ratio if ratio is not None and math.isfinite(ratio) and 0 < ratio < 1 else None
+
+
 def limits(config: Config, options: SessionOptions) -> Limits:
     """`agent.max_turns`; a delegated child's budget is its own (`delegation.max_iterations`)."""
     raw = config.get("agent.max_turns")
+    ratio = _ratio(config.get("agent.budget_warning_ratio"))
     if options.child is not None:
-        return Limits(max_iterations=options.child.max_iterations,
+        return Limits(max_iterations=options.child.max_iterations, budget_warning=ratio,
                       max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
     unlimited = raw is None or str(raw).strip().lower() in ("none", "unlimited", "inf")
     cap = 0 if unlimited else parse_int(raw, 0)
-    return Limits(max_iterations=cap if cap > 0 else None,
+    return Limits(max_iterations=cap if cap > 0 else None, budget_warning=ratio,
                   max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
 
 
