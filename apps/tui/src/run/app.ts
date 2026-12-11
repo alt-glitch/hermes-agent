@@ -4,7 +4,7 @@
  * buffer. Pages of history are fetched when the reader nears the oldest loaded message.
  */
 
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newRequestId,
@@ -81,11 +81,22 @@ export class TerminalApp {
     })
   }
 
+  /** Milestones for the benchmark (`HERMES_TERMINAL_TRACE=<file>`): wall-clock ms since the epoch. */
+  private trace(name: string): void {
+    const file = process.env['HERMES_TERMINAL_TRACE']
+    if (file === undefined || file === '') return
+    appendFileSync(
+      file,
+      `${JSON.stringify({ name, at: performance.timeOrigin + performance.now(), rss: process.memoryUsage().rss })}\n`,
+    )
+  }
+
   start(): void {
     this.timer = setInterval(() => {
       if (this.session.turn.kind === 'running') this.render()
     }, 250)
     this.render()
+    this.trace('first-frame')
   }
 
   stop(): void {
@@ -111,6 +122,7 @@ export class TerminalApp {
     if (commands !== null) this.commands = commands.commands
     if (info !== null) this.model = info.model
     this.render()
+    this.trace('ready')
   }
 
   private create(): NewSession {
@@ -138,6 +150,7 @@ export class TerminalApp {
     this.unfollow = await client.follow(id, e => this.onEvent(e)).catch(() => null)
     this.recordActive(id)
     this.render()
+    this.trace('session-drawn')
   }
 
   private recordActive(id: SessionId): void {

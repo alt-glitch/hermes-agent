@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 BUNDLE = Path("dist") / "hermes-tui.js"
+TERMINAL_BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
 # Refused by main before anything starts (exit 2): dropping them would run the session on the
 # profile's own endpoint, credentials or effort.
@@ -59,6 +60,8 @@ def wanted(ctx: Context) -> bool:
         return False
     if explicit or getattr(args, "tui_native", False):
         return True
+    if ctx.environ.get("HERMES_TERMINAL") == "1" and sys.stdin.isatty():
+        return True  # the new terminal UI, behind a developer flag until it replaces the REPL (plans/terminal.md)
     try:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             return False
@@ -243,8 +246,10 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
             return None
         env["NODE_ENV"] = env.get("NODE_ENV") or "development"
         return [bun, "--no-install", str(checkout / "src" / "entry.ts")]
+    terminal = environ.get("HERMES_TERMINAL") == "1"
     custom = environ.get("HERMES_TUI_DIR")
-    candidates = ([Path(custom) / BUNDLE] if custom else []) + [checkout / BUNDLE]
+    name = TERMINAL_BUNDLE if terminal else BUNDLE
+    candidates = ([Path(custom) / name] if custom else []) + [checkout / name]
     bundle = next((path for path in candidates if path.is_file()), None)
     if bundle is None:
         raise NotBuilt("hermes --tui (building the TUI from source)")
@@ -255,7 +260,8 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
               "run `hermes --cli`.")
         return None
     env["NODE_ENV"] = env.get("NODE_ENV") or "production"
-    return [node, str(bundle)]
+    # OpenTUI's native core is reached through Node's FFI (Node >= 26.4; pm ships 26.12).
+    return [node, "--experimental-ffi", "--no-warnings", str(bundle)] if terminal else [node, str(bundle)]
 
 
 def _node(environ: Mapping[str, str], env: Mapping[str, str]) -> str | None:
