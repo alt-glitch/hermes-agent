@@ -2,8 +2,6 @@
 while it still holds what Hermes itself once wrote there, the side effects a step asks its caller
 to perform, and the fixed values the step functions compare against."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Final

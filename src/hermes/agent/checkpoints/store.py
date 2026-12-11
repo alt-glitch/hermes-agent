@@ -12,7 +12,6 @@ A snapshot commit's subject is its reason ("before write_file"); its body record
 was taken. A restore first snapshots the present tree (the undo of the undo). A safe restore puts
 back only files whose content is still what the agent wrote; the rest are the user's and are kept.
 """
-from __future__ import annotations
 
 import contextlib
 import hashlib
@@ -27,7 +26,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.checkpoints._git import (
+from hermes.agent.checkpoints.shadow_git import (
     INDEXES,
     LEDGERS,
     LEGACY_PREFIX,
@@ -40,7 +39,7 @@ from hermes.agent.checkpoints._git import (
     project_hash,
     ref_name,
 )
-from hermes.agent.checkpoints._prune import Pruner
+from hermes.agent.checkpoints.retention import Pruner
 from hermes.core.fs import MISSING, FileLock, LockTimeout, read_json, write_json
 
 if TYPE_CHECKING:
@@ -618,7 +617,7 @@ def _file_count(root: Path) -> int:
     """Files a snapshot would stage (the default excludes pruned), stopping past `MAX_FILES`."""
     from fnmatch import fnmatchcase
 
-    from hermes.agent.checkpoints._git import DEFAULT_EXCLUDES
+    from hermes.agent.checkpoints.shadow_git import DEFAULT_EXCLUDES
 
     dirs = tuple(p[:-1] for p in DEFAULT_EXCLUDES if p.endswith("/"))
     files = tuple(p for p in DEFAULT_EXCLUDES if not p.endswith("/"))

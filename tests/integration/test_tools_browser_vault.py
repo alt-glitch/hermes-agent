@@ -2,7 +2,6 @@
 password never comes back in any later browser result; a fill is refused on another origin; save_login
 asks the user (an answer saves an encrypted item and fills it, no answer is not a decline, a decline
 is); enter_code types the authenticator's current code; a card needs the user's approval."""
-from __future__ import annotations
 
 import json
 import threading
@@ -15,10 +14,10 @@ from typing import Any
 import pytest
 from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
-from hermes.tools.ask import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
+from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
 from hermes.tools.browser import browser_exec, browser_vault
-from hermes.tools.browser._vault_store import VaultStore, totp
-from hermes.tools.types import ToolContext
+from hermes.tools.browser.vault.store import VaultStore, totp
+from hermes.tools.registry.types import ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]
 PAGES = {

@@ -5,8 +5,6 @@ A handler is `def main(ctx: Context) -> int`; the int is the process exit code. 
 meets a form of its command this build does not have yet raises `NotBuilt` before any output.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:

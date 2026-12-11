@@ -1,7 +1,6 @@
 """`@hermes/wire`'s own client (TypeScript, run by bun) against the real WebSocket server: every
 result and event it receives passes the generated runtime shapes, a mid-turn drop and re-attach
 delivers each seq once and in order, and a resent request id is answered from the ledger."""
-from __future__ import annotations
 
 import json
 import shutil

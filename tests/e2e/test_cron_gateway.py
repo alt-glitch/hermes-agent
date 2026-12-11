@@ -7,7 +7,6 @@ due fires once; its answer is delivered to the home channel with `main`'s wrappe
 in `cron/executions.db` (completed, delivered) and its document is under `cron/output/<id>/`; a
 restarted gateway does not run or deliver it again; a paused job never fires.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

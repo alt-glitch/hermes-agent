@@ -21,3 +21,19 @@ answers a side question (`/btw`).
 from hermes.agent.delegation.spec import ChildSpec
 
 __all__ = ["ChildSpec"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "calls",
+    "child",
+    "control",
+    "entries",
+    "fork",
+    "frames",
+    "live",
+    "routing",
+    "schema",
+    "spec",
+    "tasks",
+    "watch",
+]

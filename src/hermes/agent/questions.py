@@ -7,7 +7,6 @@ waits until the first of: an answer, an interrupt of the turn (`cancelled`), the
 raising (`undelivered`). Then `QuestionClosed` is published, once, and the tool gets its reply.
 Every answer after the first, and any answer after the close, is refused.
 """
-from __future__ import annotations
 
 import itertools
 import logging
@@ -17,10 +16,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.model import Cancel, ToolCall
-from hermes.tools.ask import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
 
 if TYPE_CHECKING:
-    from hermes.agent._hooks import Fired
+    from hermes.agent.plugin_hooks import Fired
 
 logger = logging.getLogger(__name__)
 

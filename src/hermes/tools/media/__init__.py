@@ -5,3 +5,5 @@
   (command providers, the OpenAI audio endpoint, ffmpeg).
 - `stt`: `transcribe`, the voice-message transcription the CLI and gateway call (not a model tool).
 """
+
+__all__ = ["image", "stt", "tts", "vision"]

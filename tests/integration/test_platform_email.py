@@ -8,7 +8,6 @@ sender, from a sender the allowlist does not name, or whose `From:` the receivin
 vouch for gets no answer; an attachment reaches the model and a file the agent names goes back
 attached; a refused password keeps the platform down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

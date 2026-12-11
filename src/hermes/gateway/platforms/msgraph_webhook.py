@@ -16,7 +16,6 @@ redelivery is the same message), handed to the sink before the answer: 202 when 
 403 when every item failed `clientState`, 400 otherwise (malformed, unknown resource); a request from
 outside the allowed CIDRs is 403 before its body is read. Out: answers are written to the log only.
 """
-from __future__ import annotations
 
 import asyncio
 import hashlib
@@ -30,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_int
-from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.types import (
     AdapterCaps,

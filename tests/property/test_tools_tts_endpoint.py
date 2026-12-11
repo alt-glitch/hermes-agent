@@ -8,7 +8,6 @@ the requests really made by `text_to_speech` and `transcribe` carry the same Aut
 Baseline counterexamples (`main`): a whitespace `tts.openai.base_url` with OPENAI_API_KEY set is stripped
 by STT but sent raw by TTS; a keyless `base_url: http://127.0.0.1:8000/v1` makes STT available and TTS not.
 """
-from __future__ import annotations
 
 import json
 import tempfile

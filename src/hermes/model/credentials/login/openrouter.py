@@ -5,11 +5,9 @@ path that stands in for `state` (OpenRouter echoes none). On a remote machine Op
 code on screen and the user pastes it.
 """
 
-from __future__ import annotations
-
 import secrets
 
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     Console,
     LoginFailed,
     Loopback,

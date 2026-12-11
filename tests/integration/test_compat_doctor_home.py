@@ -6,8 +6,6 @@ so every test builds the same shape with invented values, runs the real `hermes 
 main's rows and that the home is left byte for byte as it was.
 """
 
-from __future__ import annotations
-
 import base64
 import json
 import subprocess

@@ -7,8 +7,6 @@ The same steps plus copies of the real homes: `_refs/tmp/services-kanban/judge/j
 `HERMES_MAIN`. Intended differences (rows in `contracts/intended/REASONS.md`) are not exercised here.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

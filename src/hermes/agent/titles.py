@@ -6,7 +6,6 @@ never over a higher one (`hermes.store.catalog.Catalog.auto_title`); the store d
 module only words. The prompt, the response format and the guards are `main`'s
 (`agent/title_generator.py`), so a model sees the same request and a reply is judged the same way.
 """
-from __future__ import annotations
 
 import json
 import re

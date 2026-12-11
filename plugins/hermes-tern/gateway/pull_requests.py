@@ -31,8 +31,6 @@ A link may name only github.com or a GitHub Enterprise host the user listed in t
 comes from the model, so a link to any other host is refused.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import logging

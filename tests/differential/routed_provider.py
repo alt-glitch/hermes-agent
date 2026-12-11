@@ -5,7 +5,6 @@ message (the empty key is the parent's). Tool-call ids are numbered per queue (`
 so they do not depend on which child's request arrived first. A step's string `$SUBAGENT` becomes
 the first subagent id of the newest delegate_task result in the request (to stop or steer it).
 """
-from __future__ import annotations
 
 import json
 import threading

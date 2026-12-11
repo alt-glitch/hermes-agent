@@ -6,7 +6,6 @@ Runs `main` once over a batch of generated sources (skipped unless `HERMES_BASEL
 WhatsApp is left out: its adapter canonicalizes ids before keying, which the rewrite does in the
 adapter, not in the key function.
 """
-from __future__ import annotations
 
 import random
 

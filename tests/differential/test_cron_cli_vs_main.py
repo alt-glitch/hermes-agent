@@ -7,7 +7,6 @@ Skipped unless `HERMES_MAIN` names `main`'s checkout (the transcripts live besid
 Commands this build does not have yet are listed in `NOT_BUILT` and must say so (exit 69); `LIVE_ONLY` ones
 read the wall clock and are compared live elsewhere.
 """
-from __future__ import annotations
 
 import difflib
 import os

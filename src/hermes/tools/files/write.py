@@ -3,7 +3,6 @@
 An existing file is replaced only when this conversation holds its current bytes (`ledger`); the
 write itself (`write_text`) is shared with patch: surrogate and syntax refusals, BOM/CRLF kept,
 atomic publish, sha256 verification, then the lint verdict."""
-from __future__ import annotations
 
 import hashlib
 import itertools
@@ -14,10 +13,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core import fs
-from hermes.tools.files import _ledger as ledger
-from hermes.tools.files import _lint as lint
+from hermes.tools.files import ledger as ledger
+from hermes.tools.files import lint as lint
 from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _BOM = "\ufeff"

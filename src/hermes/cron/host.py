@@ -30,7 +30,7 @@ from hermes.cron.record import Job
 from hermes.cron.schedule import Cron, next_after
 from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
 from hermes.store.cron import Incident, Incidents, open_executions
-from hermes.tools.exec._env import child_environ
+from hermes.tools.exec.child_env import child_environ
 
 log = logging.getLogger("hermes.cron")
 

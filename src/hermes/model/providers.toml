@@ -1,5 +1,5 @@
 # Every inference provider a Hermes user can pick, as data. Parsed once into `Provider` rows
-# (`hermes.model._catalog`); `resolve` and the wires read nothing else about a provider.
+# (`hermes.model.provider_table`); `resolve` and the wires read nothing else about a provider.
 #
 # Provider names and their other spellings live in `hermes.core.endpoint` (one alias table for the
 # whole program); a section here is keyed by the canonical id.
@@ -14,7 +14,7 @@
 #   hosts          hosts that identify this provider when only a URL is known
 #   models         how a configured model id becomes the wire id: as_is | aggregator | flat |
 #                  flat_dashed_claude | dashed | strip_vendor | deepseek | strip_own | strip_own_lower
-#   reasoning      the chat-completions reasoning dialect (`hermes.model._reasoning.DIALECTS`)
+#   reasoning      the chat-completions reasoning dialect (`hermes.model.reasoning.DIALECTS`)
 #   default_effort the level a main-conversation request sends when the user set none
 #   supports_reasoning   always | openrouter_catalog | probe (default: never)
 #   max_tokens     output cap sent when the request names none

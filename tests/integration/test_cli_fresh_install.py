@@ -1,8 +1,6 @@
 """A fresh install, as a user meets it: `hermes` runs where ruamel.yaml's C extension is missing,
 and the first conversation leaves the home with its layout and a SOUL.md the user can edit."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

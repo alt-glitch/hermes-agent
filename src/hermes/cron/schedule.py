@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, tzinfo
 from hermes.core.clock import Instant, parse_instant, wall_instant
 from hermes.core.json import JsonObject
 from hermes.core.units import Seconds, seconds
-from hermes.cron._cronexpr import CronExpr, CronSyntaxError
+from hermes.cron.expression import CronExpr, CronSyntaxError
 
 MIN_MINUTES = 1
 MAX_MINUTES = 100 * 366 * 1440

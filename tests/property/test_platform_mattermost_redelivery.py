@@ -7,7 +7,6 @@ keys by the post id, which the durable ledger keeps. The adapter's event transla
 driven directly with generated events: one adapter reads each event, a fresh one (a restart) reads
 it again, and both must agree on whether it is a message, its key and its chat.
 """
-from __future__ import annotations
 
 import asyncio
 import json

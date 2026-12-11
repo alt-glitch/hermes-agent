@@ -18,7 +18,6 @@ Counterexamples from `main` kept as explicit cases: the duplicate record (formal
 `CronOccurrenceOld.cfg`) and the live queued dispatch whose slot a second ticker took
 (`CronOccurrenceOld_ReclaimDouble.cfg`).
 """
-from __future__ import annotations
 
 import json
 import shutil

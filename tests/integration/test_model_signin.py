@@ -9,8 +9,6 @@ OAUTH-SINGLE-USE-REFRESH, `main` da6d5fcd13, 739dc6d198, 3312947e14). The termin
 flows is judged against `main` in `tests/differential/test_model_auth_logins_vs_main.py`.
 """
 
-from __future__ import annotations
-
 import base64
 import json
 import subprocess
@@ -26,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from hermes.model.credentials import AuthStore, GrantRef, SignInRequired, refresh
-from hermes.model.credentials.login._flow import transport
+from hermes.model.credentials.login.flow import transport
 from hermes.model.credentials.oauth import Places, TokenRequest
 from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.signin import SignInOptions, State, begin
@@ -254,7 +252,7 @@ REFRESHER = """
 import json, sys
 from pathlib import Path
 from hermes.model.credentials import AuthStore, GrantRef, RefreshError, refresh
-from hermes.model.credentials.login._flow import transport
+from hermes.model.credentials.login.flow import transport
 from hermes.model.credentials.oauth import Places
 home, account = Path(sys.argv[1]), Path(sys.argv[2])
 try:

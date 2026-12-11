@@ -6,7 +6,6 @@
 - A plugin with no port is never imported, and a provider it registered under another name is named with its
   plugin when a turn asks for it.
 """
-from __future__ import annotations
 
 import hashlib
 import json

@@ -4,7 +4,6 @@ session id masked: `main` names a one-shot session `local-<sha256>`); `--checkpo
 working directory before the first write, as `main` does. The iteration cap's short reply carries
 `main`'s turn-completion explainer and exits 2 (the turn did not complete). An edit that failed for
 good is named under the reply (`main`'s file-mutation verifier)."""
-from __future__ import annotations
 
 import json
 import os

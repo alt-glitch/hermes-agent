@@ -48,9 +48,9 @@ def _label(name: str, payload: Mapping[str, JsonValue]) -> str:
 
 def loader(home: Home, config: Config, environ: Mapping[str, str], job_label: str) -> SkillLoader:
     """A loader bound to one profile: its skills, its config, a cron-platform tool context."""
-    from hermes.tools.skills import SkillSettings
-    from hermes.tools.skills.tools import skill_view
-    from hermes.tools.types import ConversationState, ToolContext
+    from hermes.tools.knowledge.skills import SkillSettings
+    from hermes.tools.knowledge.skills.tools import skill_view
+    from hermes.tools.registry.types import ConversationState, ToolContext
 
     settings = SkillSettings.parse(home, config, environ)
     roots = (settings.local, *settings.external_dirs)

@@ -10,13 +10,12 @@ and the grants. The order is main's and nothing reorders it:
 6. findings every earlier answer covers allow, with a note saying which answer;
 7. otherwise ask (the guardian first when `approvals.mode: smart`).
 """
-from __future__ import annotations
 
 import enum
 import fnmatch
 from dataclasses import dataclass
 
-from hermes.tools.approval import _text as text
+from hermes.tools.approval import texts as text
 from hermes.tools.approval import detect
 from hermes.tools.approval.policy import Mode, Policy
 

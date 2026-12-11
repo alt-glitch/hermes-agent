@@ -22,7 +22,6 @@
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import html
 import random
@@ -36,10 +35,10 @@ from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
-from hermes.gateway.platforms.matrix._html import content
-from hermes.gateway.platforms.matrix._inbound import Reader
-from hermes.gateway.platforms.matrix._options import Options
-from hermes.gateway.platforms.matrix._rooms import Rooms, Threads
+from hermes.gateway.platforms.matrix.message_html import content
+from hermes.gateway.platforms.matrix.inbound import Reader
+from hermes.gateway.platforms.matrix.options import Options
+from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
 
 MATRIX_CASES = [
     "Ping @alice:example.org and `@bob:example.org` or [@carol:x.org](https://x.org)", "@room heads up",

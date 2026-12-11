@@ -9,8 +9,6 @@ that leaves anything parked never reports success.
 The checkout's `pm` is a stand-in that writes a launcher (as in `tests/integration/test_services_update_run.py`).
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 import tempfile
@@ -30,7 +28,7 @@ def main(argv):
         return 1
     launcher = root / ".hermes" / "bin" / "hermes"
     launcher.parent.mkdir(parents=True, exist_ok=True)
-    launcher.write_text("#!/bin/sh\\n# pm._boot\\nexit 0\\n")
+    launcher.write_text("#!/bin/sh\\n# pm.environments.boot\\nexit 0\\n")
     launcher.chmod(0o755)
     return 0
 """

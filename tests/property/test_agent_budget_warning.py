@@ -9,7 +9,6 @@ Drives a real `Session` (real home, `state.db`, `read_file`, the scripted provid
 turns: a cap of 2 to 8 model calls, a ratio, rounds of one to three parallel reads, and sometimes an
 interrupt sent when a round's first tool starts.
 """
-from __future__ import annotations
 
 import json
 import math

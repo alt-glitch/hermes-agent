@@ -5,15 +5,13 @@ longer writes the file, so Hermes can only adopt a login an older CLI left behin
 the file with exactly the five keys the CLI reads, sorted.
 """
 
-from __future__ import annotations
-
 import json
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.model.credentials.login._flow import LoginFailed, reply_json
+from hermes.model.credentials.login.flow import LoginFailed, reply_json
 from hermes.model.credentials.oauth import FileSite, RefreshSpec, Refused, TokenReply, Tokens
 
 TOKEN_URL = "https://chat.qwen.ai/api/v1/oauth2/token"

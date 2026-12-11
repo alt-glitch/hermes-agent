@@ -12,7 +12,6 @@ Baseline counterexample (`main`'s `markdown_to_signal`, GD-02): ``"#\\n## Title"
 and the next line's own heading match writes its text a second time. The `@example` feeds it.
 Broken variant evidence: `_refs/tmp/platforms/broken/signal-GD-02.txt`.
 """
-from __future__ import annotations
 
 import re
 
@@ -20,11 +19,11 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.text import utf16_len
-from hermes.gateway._egress import Lane
-from hermes.gateway.platforms._web import Web
+from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.platforms.signal import MAX_LEN, SignalAdapter
-from hermes.gateway.platforms.signal._format import to_signal
-from hermes.gateway.platforms.signal._inbound import Policy
+from hermes.gateway.platforms.signal.markup import to_signal
+from hermes.gateway.platforms.signal.inbound import Policy
 
 TOKENS = st.sampled_from(["word", "x2", " ", "\n", "**", "*", "_", "__", "~~", "`", "```", "```py\n", "\n```\n",
                           "# ", "## ", "#", "- ", "* ", "+ ", "1. ", "> ", "\\", "😀", "日本", "\t", "\n\n\n", "~"])

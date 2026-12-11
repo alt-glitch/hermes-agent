@@ -30,7 +30,6 @@ Patched, and why:
     queued-lane send; C: _ensure_active_session_slot inside the auto-continue kickoff; C2:
     _claim_submit_turn after prompt.submit's idle check; D/D2: right after _stamp_event).
 """
-from __future__ import annotations
 
 import asyncio
 import io

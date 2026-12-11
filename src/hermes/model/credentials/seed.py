@@ -14,8 +14,6 @@ fixed order, and a row whose source is borrowed is written without its secret, o
 the sources hold now.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import secrets
