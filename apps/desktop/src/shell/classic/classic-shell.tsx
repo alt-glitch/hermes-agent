@@ -38,6 +38,7 @@ import { BackendMenu } from '../../menus/backend-menu'
 import { field, parseJson } from '@hermes/wire'
 
 import { Commands, useCommands } from '../../commands/commands'
+import { openHud } from '../../hud/handoff'
 import { ToastStack } from '../../notify/toast-stack'
 import './classic-shell.css'
 
@@ -120,7 +121,8 @@ const Intro = () => {
 }
 
 const Titlebar = () => {
-  const { t, navigate } = useServices()
+  const services = useServices()
+  const { t, navigate } = services
   return (
     <>
       <button
@@ -142,7 +144,12 @@ const Titlebar = () => {
         <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
           <Codicon name="layout" />
         </button>
-        <button aria-label={t.t('titlebar.enterHud')} className="classic-titlebar-button" type="button">
+        <button
+          aria-label={t.t('titlebar.enterHud')}
+          className="classic-titlebar-button"
+          onClick={() => openHud(services)}
+          type="button"
+        >
           <Codicon name="comment-discussion" />
         </button>
         <button

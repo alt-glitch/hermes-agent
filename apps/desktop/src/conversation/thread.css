@@ -486,6 +486,36 @@
   opacity: 0.8;
 }
 
+/* The prompt pin (portal, compact width): in the bubble's end corner, shown on hover or focus. */
+.prompt-bubble-wrap {
+  position: relative;
+}
+
+.prompt-pin {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: inherit;
+  opacity: 0;
+}
+
+.prompt-row:hover .prompt-pin,
+.prompt-pin:focus-visible {
+  opacity: 1;
+}
+
+/* Pinned at the compact width: a prompt stays at the top while its reply scrolls under it. */
+.thread[data-density='compact'][data-pinned='true'] .prompt-row {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
 /* A sent image, drawn from the bytes this window holds for it. */
 .prompt-image {
   display: block;

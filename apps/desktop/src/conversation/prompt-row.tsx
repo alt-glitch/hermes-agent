@@ -118,12 +118,36 @@ const EditBubble = ({
   )
 }
 
+/** Whether prompts are pinned, and the flip; null where the pin is not offered. */
+export interface PinState {
+  readonly pinned: boolean
+  toggle(): void
+}
+
+const PromptPin = ({ pin }: { readonly pin: PinState }) => {
+  const { t } = useServices()
+  return (
+    <button
+      aria-label={t.t('assistant.thread.pinPrompts')}
+      aria-pressed={pin.pinned}
+      className="prompt-pin"
+      onClick={pin.toggle}
+      title={pin.pinned ? t.t('assistant.thread.unpinPrompts') : t.t('assistant.thread.pinPrompts')}
+      type="button"
+    >
+      <Codicon name={pin.pinned ? 'pinned' : 'pin'} />
+    </button>
+  )
+}
+
 export const PromptRow = ({
   block,
   onStop,
+  pin,
 }: {
   readonly block: PromptBlock
   readonly onStop: () => void
+  readonly pin: PinState | null
 }) => {
   const { t, clock } = useServices()
   const rerun = useContext(RerunContext)
@@ -160,6 +184,7 @@ export const PromptRow = ({
               </button>
             )
           )}
+          {pin !== null && !editing && block.text !== '' && <PromptPin pin={pin} />}
         </div>
         {!editing && (
           <div className="prompt-meta">

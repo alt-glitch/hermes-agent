@@ -14,7 +14,7 @@ import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import { prompts, shownStatus } from '../transcript/view'
-import { Thread } from './thread'
+import { Thread, type ThreadDensity } from './thread'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
@@ -40,10 +40,14 @@ export interface ComposerProps {
 /** The composer a shell draws. */
 export type ComposerSlot = (props: ComposerProps) => ReactNode
 
-const useLive = (profile: string | null, session: SessionId): LiveSession | null => {
+/** The open conversation for a session (none for null), opened (and followed) on first use. */
+export const useLive = (profile: string | null, session: SessionId | null): LiveSession | null => {
   const { conversations } = useServices()
-  const [live, setLive] = useState<LiveSession | null>(() => conversations.peek(profile, session))
+  const [live, setLive] = useState<LiveSession | null>(() =>
+    session === null ? null : conversations.peek(profile, session),
+  )
   useEffect(() => {
+    if (session === null) return undefined
     let current = true
     const known = conversations.peek(profile, session)
     if (known !== null) setLive(known)
@@ -100,10 +104,12 @@ const SessionChat = ({
   live,
   composer,
   header,
+  density = 'full',
 }: {
   readonly live: LiveSession
   readonly composer: ComposerSlot
   readonly header?: ReactNode
+  readonly density?: ThreadDensity
 }) => {
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
@@ -111,7 +117,7 @@ const SessionChat = ({
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   return (
     <>
-      <Thread header={header} live={live} />
+      <Thread density={density} header={header} live={live} />
       {composer({
         onSend: sender(live, !stored),
         busy,
@@ -127,12 +133,14 @@ export const OpenChat = ({
   route,
   composer,
   header,
+  density = 'full',
 }: {
   readonly route: Extract<Route, { kind: 'session' }>
   readonly composer: ComposerSlot
   readonly header?: ReactNode
+  readonly density?: ThreadDensity
 }) => {
   const live = useLive(route.owner?.profile ?? null, route.session)
   if (live === null) return null
-  return <SessionChat composer={composer} header={header} live={live} />
+  return <SessionChat composer={composer} density={density} header={header} live={live} />
 }

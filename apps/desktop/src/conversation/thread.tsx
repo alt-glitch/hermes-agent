@@ -6,6 +6,7 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
+import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -18,7 +19,7 @@ import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
 import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
-import { PromptRow, RerunContext, resent, type Rerun } from './prompt-row'
+import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolTitle } from './tool-title'
 import { ReviewNote, reviewOf } from './review-note'
@@ -193,11 +194,24 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-/** One footer button; the classic shell's icons are images to assistive tech, as main's are. */
+/** Main's classic glyphs for the footer's codicons (tabler's, through main's `lib/icons.ts`). */
+const CLASSIC_GLYPHS = {
+  'git-branch': IconGitFork,
+  copy: IconCopy,
+  unmute: IconWaveSine,
+  refresh: IconRefresh,
+} as const
+
+const ClassicGlyph = ({ icon }: { readonly icon: keyof typeof CLASSIC_GLYPHS }) => {
+  const Glyph = CLASSIC_GLYPHS[icon]
+  return <Glyph className="response-action-glyph" size={14} />
+}
+
+/** One footer button; the classic shell's icons are images to assistive tech (unnamed), as main's are. */
 const action = (
   shell: 'portal' | 'classic',
   label: string,
-  icon: string,
+  icon: keyof typeof CLASSIC_GLYPHS,
   run: (() => void) | null,
   disabled: boolean,
 ) => (
@@ -208,11 +222,7 @@ const action = (
     onClick={run ?? undefined}
     type="button"
   >
-    {shell === 'classic' ? (
-      <span className={`codicon codicon-${icon}`} role="img" />
-    ) : (
-      <Codicon name={icon} />
-    )}
+    {shell === 'classic' ? <ClassicGlyph icon={icon} /> : <Codicon name={icon} />}
   </button>
 )
 
@@ -311,19 +321,46 @@ const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; reado
   )
 }
 
+/**
+ * How much of the conversation a host has room for. `compact` (the HUD, a narrow window): no
+ * timeline rail, and in the portal shell each prompt offers the pin (main's
+ * `usePromptPinOffered`: the redesign at the compact width, or anywhere while unpinned).
+ */
+export type ThreadDensity = 'full' | 'compact'
+
+/** Prompts stay pinned to the top while their reply scrolls; only an explicit 'false' unpins (main's key). */
+const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
+
+/** Offered in the portal shell at the compact width, and anywhere once unpinned (the way back). */
+const usePinState = (density: ThreadDensity): PinState | null => {
+  const { kv, t } = useServices()
+  const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
+  return t.shell === 'portal' && (density === 'compact' || !pinned)
+    ? {
+        pinned,
+        toggle: () => {
+          kv.set(PROMPT_PIN_KEY, String(!pinned))
+          setPinned(!pinned)
+        },
+      }
+    : null
+}
+
 const BlockView = ({
   block,
   timings,
   onStop,
+  pin,
 }: {
   readonly block: Block
   readonly timings: Timings
   readonly onStop: () => void
+  readonly pin: PinState | null
 }) => {
   const { t } = useServices()
   switch (block.kind) {
     case 'prompt':
-      return <PromptRow block={block} onStop={onStop} />
+      return <PromptRow block={block} onStop={onStop} pin={pin} />
     case 'response':
       return <ResponseView block={block} timings={timings} />
     case 'turn-end':
@@ -395,8 +432,17 @@ export const AgentChip = ({ name, profile }: { readonly name: string; readonly p
   </div>
 )
 
-export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
+export const Thread = ({
+  live,
+  header,
+  density = 'full',
+}: {
+  readonly live: LiveSession
+  readonly header?: ReactNode
+  readonly density?: ThreadDensity
+}) => {
   const { t, route, navigate } = useServices()
+  const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
       const here = route.get()
@@ -435,7 +481,12 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
     [questions],
   )
   return (
-    <div className="thread" data-running={status.running}>
+    <div
+      className="thread"
+      data-density={density}
+      data-pinned={pin?.pinned ?? true}
+      data-running={status.running}
+    >
       <div className="thread-scroll" ref={scroller}>
         {header}
         <div className="thread-body">
@@ -443,7 +494,7 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
             <RerunContext value={rerun}>
               <AskedCalls value={asked}>
                 {blocks.map(block => (
-                  <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
+                  <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
                 ))}
               </AskedCalls>
             </RerunContext>
@@ -463,17 +514,19 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
           <div className="thread-tail" />
         </div>
       </div>
-      <nav aria-label="Conversation timeline" className="thread-timeline">
-        <div>
+      {density === 'full' && (
+        <nav aria-label="Conversation timeline" className="thread-timeline">
           <div>
-            {promptBlocks.map(block => (
-              <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
-                <span />
-              </button>
-            ))}
+            <div>
+              {promptBlocks.map(block => (
+                <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
+                  <span />
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
     </div>
   )
 }

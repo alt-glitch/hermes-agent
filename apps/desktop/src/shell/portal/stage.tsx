@@ -12,6 +12,7 @@ import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
+import { ViewMenu } from '../../panes/view-menu'
 import { hasPageView, PageHost } from '../../app/pages'
 import { OVERLAY_PAGES } from '../../app/routes'
 import './stage.css'
@@ -58,13 +59,7 @@ export const Stage = () => {
           >
             <Codicon name="layout-sidebar-right" />
           </button>
-          <button
-            aria-label={t.t('keybinds.categories.view')}
-            className="portal-titlebar-button"
-            type="button"
-          >
-            <Codicon name="chevron-down" />
-          </button>
+          <ViewMenu className="portal-titlebar-button" />
         </div>
       </div>
       {route.kind === 'session' ? (
