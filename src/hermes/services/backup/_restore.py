@@ -169,7 +169,7 @@ def needed_bytes(zf: zipfile.ZipFile, members: list[Member]) -> int:
 # --- publishing --------------------------------------------------------------------------------
 
 
-def _umask_mode() -> int:
+def umask_mode() -> int:
     current = os.umask(0o077)
     os.umask(current)
     return 0o666 & ~current

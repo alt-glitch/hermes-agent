@@ -13,7 +13,7 @@ from typing import Any, Protocol
 
 from hermes.core import fs, paths
 from hermes.core.home import Home, ProfileStore
-from hermes.services.backup import _archive, _restore, _rules, _snapshot, _sqlite
+from hermes.services.backup import _archive, _keephost, _restore, _rules, _snapshot, _sqlite
 
 
 class Invocation(Protocol):
@@ -181,7 +181,7 @@ def import_command(ctx: Invocation) -> int:
                 return 1
             if not answer:
                 return 0
-        return _import(ctx, zf, names, prefix, home)
+        return _import(ctx, zf, names, prefix, home, zip_path)
 
 
 def _confirm() -> bool | None:
@@ -208,7 +208,7 @@ def _live_profiles(home: Path) -> set[str]:
         return set()
 
 
-def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str, home: Path) -> int:
+def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str, home: Path, zip_path: Path) -> int:
     args = ctx.args
     live = _live_profiles(home)
     members = _restore.plan(names, prefix, live.__contains__)
@@ -233,36 +233,51 @@ def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str,
         except OSError as error:
             print(f"Error: could not unpack the backup ({error}); nothing was restored.")
             return 1
-        if getattr(args, "keep_host", False) or getattr(args, "messaging_off", False) \
-                or getattr(args, "routines_paused", False):
-            return _keep_host_refusal(args, len(names))
         print(f"\nImporting {len(names)} files ...")
-        return _publish_all(ctx, zf, members, staged, home)
+        policy = None
+        if getattr(args, "keep_host", False):
+            policy = _keep_host(home, members, staged, args, zip_path)
+            if policy is None:
+                return 1
+        elif getattr(args, "messaging_off", False) or getattr(args, "routines_paused", False):
+            flag = "--messaging-off" if getattr(args, "messaging_off", False) else "--routines-paused"
+            print(f"\nImport refused; no files restored: {flag} needs --keep-host")
+            return 1
+        return _publish_all(ctx, zf, members, staged, home, policy)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
         if created and home.is_dir() and not any(home.iterdir()):
             home.rmdir()
 
 
-def _keep_host_refusal(args: Any, count: int) -> int:
-    print(f"\nImporting {count} files ...")
-    if not getattr(args, "keep_host", False):
-        flag = "--messaging-off" if getattr(args, "messaging_off", False) else "--routines-paused"
-        print(f"\nImport refused; no files restored: {flag} needs --keep-host")
-        return 1
-    print("`hermes import --keep-host` is not in this build of Hermes yet.")
-    return 69
+def _keep_host(home: Path, members: list[_restore.Member], staged: dict[str, Path], args: Any,
+               source: Path) -> _keephost.KeepHost | None:
+    try:
+        policy = _keephost.KeepHost(home, members, messaging_off=bool(getattr(args, "messaging_off", False)),
+                                    routines_paused=bool(getattr(args, "routines_paused", False)),
+                                    had=_keephost.had_profiles(members, staged))
+        if (folder := policy.linked_folder()) is not None:
+            raise _keephost.Refused(f"{folder} is a linked folder; nothing was restored. Replace the link with a "
+                                    "real folder, or import without --keep-host")
+        print("\nKeeping what this host set up (--keep-host):")
+        print("\n".join(policy.summary()))
+        policy.begin(source)
+    except _keephost.Refused as refused:
+        print(f"\nImport refused; no files restored: {refused}")
+        return None
+    return policy
 
 
 def _publish_all(ctx: Invocation, zf: zipfile.ZipFile, members: list[_restore.Member], staged: dict[str, Path],
-                 home: Path) -> int:
+                 home: Path, policy: _keephost.KeepHost | None) -> int:
     started = datetime.now()
     outcome = _restore.Outcome()
     user_home = _user_home(ctx.environ)
-    new_mode = _restore._umask_mode()
-    total = len(members)
+    new_mode = _restore.umask_mode()
+    total, names = len(members), {m.name for m in members}
     for member in members:
-        if member.fate is _restore.Fate.SKIP:
+        if member.fate is _restore.Fate.SKIP or (policy is not None and not member.external
+                                                  and policy.skips(member.parts)):
             outcome.preserved.append(member.shown)
             continue
         if member.fate is _restore.Fate.SILENT:
@@ -272,14 +287,21 @@ def _publish_all(ctx: Invocation, zf: zipfile.ZipFile, members: list[_restore.Me
             continue
         base = user_home if member.external else home
         try:
-            _restore.publish(member, staged[member.name], base, zf, outcome, new_mode)
-        except OSError as error:
+            if policy is None or member.external:
+                _restore.publish(member, staged[member.name], base, zf, outcome, new_mode)
+            else:
+                with policy.lock(member):
+                    policy.transform(member, staged[member.name], _keephost.archive_env(names, zf.read, member))
+                    _restore.publish(member, staged[member.name], base, zf, outcome, new_mode)
+        except (OSError, ValueError) as error:
             outcome.errors.append(f"  {member.shown}: {error}")
             continue
         outcome.restored += 1
         outcome.external += member.external
         if outcome.restored % 500 == 0:
             print(f"  {outcome.restored}/{total} files ...")
+    if policy is not None:
+        outcome.errors.extend(policy.finish(outcome.errors))
     _summary(ctx, outcome, home, (datetime.now() - started).total_seconds())
     return 1 if outcome.errors else 0
 
