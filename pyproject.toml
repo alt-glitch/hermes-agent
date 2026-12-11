@@ -27,6 +27,9 @@ dependencies = [
   "jsonschema==4.26.0",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
+  # Catalog platform plugins (weixin, qqbot, glasses...) draw their pairing QR codes with it and count on the
+  # base environment having it, as main's does (main's pin).
+  "qrcode==7.4.2",
   # Process facts on every OS (is a pid alive, when did it start, terminate it): main's pin, its users'
   # platforms included (os.kill(pid, 0) is wrong on Windows).
   "psutil==7.2.2",
