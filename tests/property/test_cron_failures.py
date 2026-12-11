@@ -19,9 +19,9 @@ run-nows and time passing. After each failure it checks the verdict:
 
 """
 import json
+import os
 import shutil
 import tempfile
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -261,25 +261,28 @@ def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
     try:
         dead = Owner("dead", 99999, 1)
         rows = []
+        now = START   # an injected clock: a minute between runs (documents are named by the second)
         for status in (Status.COMPLETED, Status.COMPLETED, Status.FAILED):
-            time.sleep(1.05)   # documents are named by the second
-            now = Instant.now()
+            now = now + seconds(60.0)
             got = ledger.claim("a1b2c3d4e5f6", None, Source.MANUAL.value, dead, now, lambda *_: False)
             row = got.execution
             assert ledger.start(row.id, now)
             job = decode(0, record, ZONE)
             assert isinstance(job, Job)
             text = header(job, now, "test") + "\n**Response Characters:** 0\n"
-            write_document(tmp_path / "cron" / "output" / job.id, f"answer {len(rows)}", now, job, 0) if (
-                status is Status.COMPLETED) else None
-            assert ledger.finish(row.id, status, None if status is Status.COMPLETED else "boom", None, Instant.now())
+            if status is Status.COMPLETED:   # the document's file time is the run's, as on a real clock
+                doc = write_document(tmp_path / "cron" / "output" / job.id, f"answer {len(rows)}", now, job, 0)
+                os.utime(doc, (now.epoch, now.epoch))
+            done = now + seconds(1.0)
+            assert ledger.finish(row.id, status, None if status is Status.COMPLETED else "boom", None, done)
             rows.append(row)
             assert text
         assert ledger.set_delivery(rows[1].id, None, Delivery.QUEUED.value)   # a send that may have happened
-        lost = ledger.claim("a1b2c3d4e5f6", None, Source.MANUAL.value, dead, Instant.now(), lambda *_: False).execution
-        assert ledger.start(lost.id, Instant.now())
-        assert ledger.settle(ledger.get(lost.id), "holder died mid-run", Instant.now())   # `unknown`: never sent
-        later = Instant.now() + seconds(120.0)
+        now = now + seconds(60.0)
+        lost = ledger.claim("a1b2c3d4e5f6", None, Source.MANUAL.value, dead, now, lambda *_: False).execution
+        assert ledger.start(lost.id, now)
+        assert ledger.settle(ledger.get(lost.id), "holder died mid-run", now + seconds(1.0))   # `unknown`: never sent
+        later = now + seconds(120.0)
         courier = Courier()
         work = Work(Home.at(tmp_path), {}, Config(ZONE), courier, lambda *_: Result(True, ""),
                     books=Books(ledger, Incidents(ledger.db)), clock=lambda: later)
