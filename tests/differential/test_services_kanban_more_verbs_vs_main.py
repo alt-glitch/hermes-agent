@@ -177,8 +177,17 @@ def _titled(home: Path, text: str) -> str:
     return ID.sub(lambda m: f"<{titles.get(m[0], m[0])}>", text.replace(str(home), "HOME"))
 
 
+def _named_board(home: Path) -> str:
+    """The board with ids named, its unordered parts sorted after naming: a body that quotes another task's id
+    sorts by that task's title, not by an id each side minted at random."""
+    board = json.loads(_titled(home, json.dumps(_board(home), sort_keys=True)))
+    for part in ("tasks", "links", "comments"):
+        board[part] = sorted(board[part], key=lambda row: json.dumps(row, sort_keys=True))
+    return json.dumps(board, sort_keys=True)
+
+
 def _same_boards(homes: dict[str, Path]) -> None:
-    boards = {side: _titled(home, json.dumps(_board(home), sort_keys=True)) for side, home in homes.items()}
+    boards = {side: _named_board(home) for side, home in homes.items()}
     assert boards["main"] == boards["new"]
     assert _extra(homes["main"]) == _extra(homes["new"])
     assert _directories(homes["main"]) == _directories(homes["new"])
