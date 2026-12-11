@@ -19,13 +19,14 @@ accepted recurring schedule has a next occurrence (CRON-3).
 import math
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
+
+from croniter import CroniterBadDateError, CroniterError, croniter
 
 from hermes.core.clock import Instant, parse_instant, wall_instant
 from hermes.core.json import JsonObject
 from hermes.core.units import Seconds, seconds
-from hermes.cron.expression import CronExpr, CronSyntaxError
 
 MIN_MINUTES = 1
 MAX_MINUTES = 100 * 366 * 1440
@@ -75,16 +76,20 @@ class Every:
 
 @dataclass(frozen=True, slots=True)
 class Cron:
+    """An expression croniter (what `main` scheduled with) reads: five fields, or six with seconds last."""
+
     expr: str
     display: str
-    fields: CronExpr = field(compare=False, repr=False)
 
     @classmethod
     def of(cls, expr: str, display: str | None = None) -> Cron:
+        """Refuses what croniter refuses, in its words (`main`'s `_cron_schedule`), and also an
+        expression that never fires (`0 0 30 2 *`), which `main` accepted and then never ran."""
         try:
-            return cls(expr, expr if display is None else display, CronExpr.parse(expr))
-        except CronSyntaxError as error:
+            croniter(expr, datetime(2000, 1, 1)).get_next(datetime)
+        except CroniterError as error:
             raise ScheduleError(f"Invalid cron expression '{expr}': {error}") from None
+        return cls(expr, expr if display is None else display)
 
 
 Schedule = Once | Every | Cron
@@ -104,8 +109,8 @@ def next_after(schedule: Schedule, zone: tzinfo, after: Instant, phase: Instant 
             candidate = anchor + seconds(steps * schedule.seconds)
             # Float rounding at a lattice point can land on *after* itself.
             return candidate if candidate > after else candidate + schedule.seconds
-        case Cron(fields=fields):
-            return _cron_next(fields, zone, after)
+        case Cron(expr=expr):
+            return _cron_next(expr, zone, after)
 
 
 def occurrences(schedule: Schedule, zone: tzinfo, after: Instant, until: Instant,
@@ -122,17 +127,23 @@ def _offset(at: Instant, zone: tzinfo) -> float:
     return delta.total_seconds() if delta is not None else 0.0
 
 
-def _cron_next(fields: CronExpr, zone: tzinfo, after: Instant) -> Instant | None:
-    """Wall resolution is monotonic except inside a forward gap, where a skipped wall time lands
-    past real wall times that follow it. So the search starts as far before *after*'s wall time as
+def _cron_next(expr: str, zone: tzinfo, after: Instant) -> Instant | None:
+    """croniter steps the naive wall time; turning a wall time into an instant is ours. Wall
+    resolution is monotonic except inside a forward gap, where a skipped wall time lands past real
+    wall times that follow it. So the search starts as far before *after*'s wall time as
     the clock jumped forward in the day before it, and once it has a hit it keeps looking for as
     far as the clock jumps between *after* and that hit; the earliest instant wins."""
     here = _offset(after, zone)
     back = max(0.0, here - _offset(after - _DAY, zone))
     wall = after.at(zone).replace(tzinfo=None, fold=0) - timedelta(seconds=back)
+    walls = croniter(expr, wall)
     best: Instant | None = None
     limit: datetime | None = None
-    while (candidate := fields.next_after(wall)) is not None:
+    while True:
+        try:
+            candidate: datetime = walls.get_next(datetime)
+        except CroniterBadDateError:
+            break
         if limit is not None and candidate > limit:
             break
         instant = wall_instant(candidate, zone)
@@ -143,7 +154,6 @@ def _cron_next(fields: CronExpr, zone: tzinfo, after: Instant) -> Instant | None
                 limit = candidate + timedelta(seconds=ahead)
                 if ahead == 0:
                     break
-        wall = candidate
     return best
 
 
