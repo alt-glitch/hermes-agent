@@ -21,7 +21,7 @@ export const PortalShell = () => {
   return (
     <Commands>
       <div className="portal-shell" data-shell="portal">
-        <Rail notifications={0} />
+        <Rail />
         {overlay === null && (
           <div className="portal-frame">
             {chatsShown && <ChatsPanel now={clock()} />}
