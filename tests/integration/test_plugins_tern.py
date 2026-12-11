@@ -89,8 +89,8 @@ def test_pull_request_tools_through_the_model(world: tuple[Path, Path, Any]) -> 
         {"name": "link_pull_request", "arguments": {"url": "https://ghe.acme.test/acme/app/pull/9"}}]},
         {"tool_calls": [{"name": "list_pull_requests", "arguments": {}}]}, {"text": "Linked."}])
     config = home / "config.yaml"
-    config.write_text(config.read_text().replace(
-        "plugins:\n", "plugins:\n  entries:\n    hermes-tern:\n      settings:\n        enterprise_hosts: [ghe.acme.test]\n", 1))
+    hosts = "plugins:\n  entries:\n    hermes-tern:\n      settings:\n        enterprise_hosts: [ghe.acme.test]\n"
+    config.write_text(config.read_text().replace("plugins:\n", hosts, 1))
     done = hermes(home, "-z", "Link the PRs.", cwd=work)
     assert done.returncode == 0, done.stderr
     sent = bodies(log)
