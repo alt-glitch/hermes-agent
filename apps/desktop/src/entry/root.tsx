@@ -21,12 +21,13 @@ export const hashLocation = (target: Window): AppDeps['location'] => ({
 export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> => {
   const services = await createServices(deps)
   const root = document.documentElement
-  root.dataset['shell'] = services.look.get().shell
-  root.dataset['theme'] = services.look.get().theme
-  services.look.subscribe(() => {
-    root.dataset['shell'] = services.look.get().shell
-    root.dataset['theme'] = services.look.get().theme
-  })
+  const paint = (): void => {
+    const look = services.look.get()
+    root.dataset['shell'] = look.shell
+    root.dataset['theme'] = look.theme
+  }
+  paint()
+  services.look.subscribe(paint)
   document.documentElement.lang = services.t.locale
   document.documentElement.dir = services.t.locale === 'ar' ? 'rtl' : 'ltr'
   document.title = 'Hermes'

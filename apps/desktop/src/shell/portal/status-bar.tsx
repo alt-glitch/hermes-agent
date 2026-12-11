@@ -11,25 +11,6 @@ const APPROVAL_MODES: Readonly<Record<string, string>> = {
   off: 'shell.approvalMode.off',
 }
 
-export const WindowControls = () => {
-  const { t, bridge } = useServices()
-  const control = (action: 'minimize' | 'maximize' | 'close') => () =>
-    bridge.send('window.control', { action } as never)
-  return (
-    <div aria-label={t.t('shell.windowControls')} className="window-controls" role="group">
-      <button aria-label="Minimize window" onClick={control('minimize')} type="button">
-        <Codicon name="chrome-minimize" />
-      </button>
-      <button aria-label="Maximize window" onClick={control('maximize')} type="button">
-        <Codicon name="chrome-maximize" />
-      </button>
-      <button aria-label="Close window" onClick={control('close')} type="button">
-        <Codicon name="chrome-close" />
-      </button>
-    </div>
-  )
-}
-
 export const StatusBar = () => {
   const { t, config, bridge, statusBarOpen } = useServices()
   const open = useStore(statusBarOpen)

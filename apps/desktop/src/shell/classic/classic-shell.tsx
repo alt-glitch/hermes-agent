@@ -20,7 +20,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
 import { Codicon } from '../../ui/icon'
-import { WindowControls } from '../portal/status-bar'
+import { WindowControls } from '../../ui/window-controls'
 import { ClassicSidebar } from './sidebar'
 import './classic-shell.css'
 
@@ -178,7 +178,7 @@ const StatusBar = () => {
 }
 
 export const ClassicShell = () => {
-  const { t } = useServices()
+  const { t, bridge } = useServices()
   return (
     <div className="classic-shell" data-shell="classic">
       <Titlebar />
@@ -214,7 +214,7 @@ export const ClassicShell = () => {
         </div>
       </div>
       <StatusBar />
-      <WindowControls />
+      <WindowControls bridge={bridge} t={t} />
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
     </div>

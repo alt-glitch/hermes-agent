@@ -20,16 +20,6 @@
   background: var(--portal-line);
 }
 
-.window-controls {
-  position: fixed;
-  top: 6px;
-  right: 12px;
-  display: flex;
-  gap: 18px;
-  color: var(--portal-fg-muted);
-  font-size: 10px;
-}
-
 .portal-toasts {
   position: fixed;
   right: 16px;

@@ -4,6 +4,7 @@ import { useServices } from './services'
 import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
+import { BrowserWindow } from '../windows/browser'
 import { PetWindow } from '../windows/pet'
 import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
@@ -24,6 +25,8 @@ export const App = () => {
       return <PetWindow />
     case 'quick-entry':
       return <QuickEntry />
+    case 'browser':
+      return <BrowserWindow />
     default:
       return <MainWindow />
   }

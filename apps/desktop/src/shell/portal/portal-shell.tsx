@@ -5,11 +5,12 @@ import { useStore } from '../../core/react'
 import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
 import { Stage } from './stage'
-import { StatusBar, WindowControls } from './status-bar'
+import { WindowControls } from '../../ui/window-controls'
+import { StatusBar } from './status-bar'
 import './portal-shell.css'
 
 export const PortalShell = () => {
-  const { t, chatsOpen, clock } = useServices()
+  const { t, chatsOpen, clock, bridge } = useServices()
   const chatsShown = useStore(chatsOpen)
   return (
     <div className="portal-shell" data-shell="portal">
@@ -27,7 +28,7 @@ export const PortalShell = () => {
         )}
         <Stage />
       </div>
-      <WindowControls />
+      <WindowControls bridge={bridge} t={t} />
       <StatusBar />
       <section aria-label={t.t('notifications.region')} className="portal-toasts" />
     </div>

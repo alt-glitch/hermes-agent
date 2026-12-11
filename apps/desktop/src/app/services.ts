@@ -57,16 +57,18 @@ export interface Services {
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const THEME_KEY = 'hermes-desktop-mode-v1'
 
-const lookFrom = (values: Readonly<Record<string, string>>): Look => ({
-  shell: values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
+/** The browser window keeps the classic look and wording whichever shell the user chose. */
+const lookFrom = (values: Readonly<Record<string, string>>, kind: string): Look => ({
+  shell: kind === 'browser' || values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
   theme: values[THEME_KEY] === 'dark' ? 'dark' : 'light',
 })
 
 export const createServices = async (deps: AppDeps): Promise<Services> => {
   const { bridge } = deps
   const prefs = await bridge.invoke('prefs.read')
-  const look = createStore(lookFrom(prefs.values))
-  bridge.on('prefs.changed', snapshot => look.set(lookFrom(snapshot.values)))
+  const kind = bridge.boot.window.kind
+  const look = createStore(lookFrom(prefs.values, kind))
+  bridge.on('prefs.changed', snapshot => look.set(lookFrom(snapshot.values, kind)))
   const [backends, t] = await Promise.all([
     createBackends(deps.dial, bridge.boot.version),
     loadTranslator(bridge.boot.locale, look.get().shell),
