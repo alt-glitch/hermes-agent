@@ -280,7 +280,8 @@ export class Windows {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        webviewTag: false,
+        // The in-app browser's pages; every attach is checked and hardened in `browser.ts`.
+        webviewTag: app,
         spellcheck: true,
         backgroundThrottling: !policy.background,
         autoplayPolicy: 'no-user-gesture-required',

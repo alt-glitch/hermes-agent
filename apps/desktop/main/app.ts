@@ -26,6 +26,7 @@ import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { installGuard } from './guard.ts'
+import { browserFeatures } from './browser.ts'
 import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
@@ -167,6 +168,7 @@ export async function start(
     globalShortcut,
     translucency: () => look.translucency,
   })
+  const browser = browserFeatures({ windows, log, guestPreload: join(appRoot, 'dist', 'guest.cjs') })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
@@ -374,6 +376,7 @@ export async function start(
           ...connections.handlers(),
           ...workspace.handlers,
           ...gatewayService.handlers(),
+          ...browser.handlers,
           'appearance.translucency': state => look.set(state),
         },
       ),

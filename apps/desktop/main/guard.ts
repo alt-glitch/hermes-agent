@@ -1,7 +1,7 @@
 /**
  * What pages may do: our windows may not navigate away from the app or open new windows (web
- * links go to the default browser), may not attach webviews, and get only the permissions a chat
- * app needs. Every other page gets none.
+ * links go to the default browser), and get only the permissions a chat app needs. Every other
+ * page gets none. In-app browser guests and who may attach one are `browser.ts`'s.
  */
 
 import { app, session, shell } from 'electron'
@@ -25,6 +25,7 @@ export interface GuardDeps {
 
 export function installGuard(deps: GuardDeps): void {
   app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() === 'webview') return
     contents.setWindowOpenHandler(({ url }) => {
       if (WEB.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
@@ -34,7 +35,6 @@ export function installGuard(deps: GuardDeps): void {
       event.preventDefault()
       if (WEB.test(url)) void shell.openExternal(url)
     })
-    contents.on('will-attach-webview', event => event.preventDefault())
   })
   restrictPermissions(session.defaultSession, deps)
 }

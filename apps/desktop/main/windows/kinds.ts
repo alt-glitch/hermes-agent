@@ -3,7 +3,7 @@
  * preferences (sandboxed, isolated, no Node, our preload); what differs is here, as data.
  *
  * - `app` windows (main, session, instance, browser) have the platform's title bar, follow the
- *   app zoom and reload a crashed page.
+ *   app zoom, reload a crashed page and may show web pages in a `<webview>` (`browser.ts`).
  * - `overlay` windows (HUD, quick entry, pet, wake cue) are frameless, transparent and above
  *   other apps; a crashed page is logged, never resurrected over the user's work.
  */

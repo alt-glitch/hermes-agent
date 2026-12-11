@@ -49,6 +49,13 @@ export interface HandlerContext {
 
 const EXTERNAL = /^(https?|mailto):/i
 
+/** Opens a web or mail link in the user's default app; anything else is refused (false). */
+export async function openExternal(url: string): Promise<boolean> {
+  if (!EXTERNAL.test(url)) return false
+  await shell.openExternal(url)
+  return true
+}
+
 /** The handlers each feature module builds for its own rows (`ipc/features/*.ts`). */
 export type FeatureHandlers = Omit<Handlers, keyof HandlersOf<typeof coreChannels>>
 
@@ -110,11 +117,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 
-    'shell.openExternal': async ({ url }) => {
-      if (!EXTERNAL.test(url)) return false
-      await shell.openExternal(url)
-      return true
-    },
+    'shell.openExternal': ({ url }) => openExternal(url),
     'shell.reveal': ({ path }) => shell.showItemInFolder(path),
     'dialog.open': async ({ mode, multiple, title, filters }, caller) => {
       const properties: OpenDialogOptions['properties'] = [
