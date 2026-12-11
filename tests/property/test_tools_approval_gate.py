@@ -9,7 +9,7 @@ from pathlib import Path
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -54,7 +54,7 @@ def test_one_outcome_and_only_a_deny_is_a_denial(reply, mode: str, guardian_says
                                                              guardian_says=guardian_says))
         assert isinstance(verdict, Allow | Block)
         if mode == "smart" and guardian_says == "APPROVE":
-            assert isinstance(verdict, Allow) and not state.session_keys
+            assert isinstance(verdict, Allow) and not state.approvals.session_keys
             return
         if isinstance(reply, NoReply):
             assert isinstance(verdict, Block) and verdict.outcome in ("timeout", "cancelled")
@@ -67,7 +67,7 @@ def test_one_outcome_and_only_a_deny_is_a_denial(reply, mode: str, guardian_says
             assert isinstance(verdict, Block) and verdict.outcome == "unrecognized_answer"
         one_shot = mode == "smart" and guardian_says == "DENY"
         remembers = isinstance(reply, ApprovalReply) and reply.decision in ("session", "always") and not one_shot
-        assert bool(state.session_keys) == remembers
+        assert bool(state.approvals.session_keys) == remembers
 
 
 keys = st.sampled_from(["recursive delete", "delete in root path", "git force push (rewrites remote history)",
@@ -111,6 +111,7 @@ class AllowlistFile(RuleBasedStateMachine):
             self.model.discard(entry)
             self._write(self.model)
 
+    @precondition(lambda self: not self.broken)
     @rule()
     def user_breaks_the_file(self) -> None:
         self.saved = self.path.read_text(encoding="utf-8")
