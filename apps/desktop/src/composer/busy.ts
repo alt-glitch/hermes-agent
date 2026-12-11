@@ -1,9 +1,9 @@
 /**
- * What a send does while the agent works (main `busy-submit-state.ts`, `busy-input-mode.ts`).
- * Enter follows the agent's `display.busy_input_mode`: `interrupt` (redirect the live turn, the
- * default), `steer` (after its next tool call) or `queue` (the next turn). Files, and a turn parked
- * on a question card, always queue: a redirect or a steer cannot carry files, and a parked turn
- * cannot take a steer. The Steer and Queue buttons offer the other two.
+ * What a send does while the agent works (main `busy-submit-state.ts`, `controls.tsx`).
+ * Words alone steer the way the agent's `display.busy_input_mode` says: `interrupt` (redirect the
+ * live turn, the default), `steer` (after its next tool call) or `queue` (the next turn). Files, a
+ * slash command, and a turn parked on a question card cannot be steered: anything to send queues,
+ * and an empty composer's Enter stops the turn.
  */
 
 import type { BusyMode, ConfigSnapshot, Json } from '@hermes/wire'
@@ -30,19 +30,17 @@ export interface BusyState {
   readonly mode: BusyMode
 }
 
-/** How Enter sends: null when the agent is idle (a plain send). */
-export const enterMode = (s: BusyState): BusyMode | null =>
-  !s.busy ? null : s.files > 0 || s.card ? 'queue' : s.mode
+/** What Enter (and the classic primary button) does mid-turn. */
+export type BusyAction = BusyMode | 'stop'
 
-/** Steer is offered mid-turn for words alone, when Enter does not already steer. */
-export const canSteer = (s: BusyState): boolean =>
-  s.busy &&
-  s.files === 0 &&
-  !s.card &&
-  s.text.trim() !== '' &&
-  !s.text.trim().startsWith('/') &&
-  s.mode !== 'steer'
+export const hasPayload = (s: BusyState): boolean => s.text.trim() !== '' || s.files > 0
 
-/** Queue is offered mid-turn for anything to send, when Enter does not already queue. */
-export const canQueue = (s: BusyState): boolean =>
-  s.busy && (s.text.trim() !== '' || s.files > 0) && !s.card && enterMode(s) !== 'queue'
+/** Mid-turn, words alone, not a slash command, no card waiting. */
+export const canSteer = (s: BusyState): boolean => {
+  const words = s.text.trim()
+  return s.busy && !s.card && s.files === 0 && words !== '' && !words.startsWith('/')
+}
+
+/** How Enter sends: null while the agent is idle (a plain send). */
+export const busyAction = (s: BusyState): BusyAction | null =>
+  !s.busy ? null : canSteer(s) ? s.mode : hasPayload(s) ? 'queue' : 'stop'

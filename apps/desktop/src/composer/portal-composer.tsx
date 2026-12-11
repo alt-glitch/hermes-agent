@@ -3,7 +3,6 @@
  * the model and effort pills, dictation and voice. The draft is a `DraftSlot` (drafts.ts).
  */
 
-import type { BusyMode } from '@hermes/wire'
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
@@ -15,6 +14,7 @@ import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
+import type { BusyAction } from './busy'
 import { QueuePanel } from './queue-panel'
 import { useSendRoute } from './use-send-route'
 import './portal-composer.css'
@@ -52,8 +52,11 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
   const route = useSendRoute({ busy, card, text, files: attachments.list.length })
-  const payload = text.trim() !== '' || attachments.list.length > 0
-  const submit = (mode: BusyMode | null): void => {
+  const submit = (mode: BusyAction | null): void => {
+    if (mode === 'stop') {
+      onStop()
+      return
+    }
     const outgoing = text.trim()
     const files = attachments.list
     if (outgoing === '' && files.length === 0) return
@@ -121,7 +124,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
         >
           <Codicon name="chevron-down" />
         </button>
-        {busy && route.state.files === 0 && !card && text.trim() !== '' && (
+        {route.steer && (
           <button
             aria-label={t.t('composer.steer')}
             className="portal-composer-icon"
@@ -132,7 +135,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
             <Codicon name="debug-step-over" />
           </button>
         )}
-        {busy && payload && !card && (
+        {route.queue && (
           <button
             aria-label={t.t('composer.queueMessage')}
             className="portal-composer-icon portal-composer-queue"
@@ -152,7 +155,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
           >
             <Codicon name="debug-stop" />
           </button>
-        ) : payload ? (
+        ) : route.payload ? (
           <button
             aria-label={t.t('composer.send')}
             className="portal-composer-voice portal-composer-send"

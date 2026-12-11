@@ -1,19 +1,18 @@
 /** The composer's busy routing for the words and files it holds now (see `busy.ts`). */
 
-import type { BusyMode } from '@hermes/wire'
-
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { busyInputMode, canQueue, canSteer, enterMode, type BusyState } from './busy'
+import { busyAction, busyInputMode, canSteer, hasPayload, type BusyAction } from './busy'
 
 export interface SendRoute {
-  /** How Enter sends now; null while the agent is idle. */
-  readonly enter: BusyMode | null
-  /** The Steer button (main: mid-turn, words alone, no card, Enter not already steering). */
+  /** What Enter does now; null while the agent is idle. */
+  readonly enter: BusyAction | null
+  /** Something to send: words or files. */
+  readonly payload: boolean
+  /** Mid-turn words that can steer (main draws its Steer button on this). */
   readonly steer: boolean
-  /** The Queue button (main: mid-turn, something to send, no card, Enter not already queueing). */
+  /** Mid-turn, something to send, no card waiting (main's portal draws Queue on this). */
   readonly queue: boolean
-  readonly state: BusyState
 }
 
 export const useSendRoute = (input: {
@@ -24,6 +23,12 @@ export const useSendRoute = (input: {
 }): SendRoute => {
   const { config } = useServices()
   const mode = useStore(config.state, held => busyInputMode(held.value ?? null))
-  const state: BusyState = { ...input, mode }
-  return { enter: enterMode(state), steer: canSteer(state), queue: canQueue(state), state }
+  const state = { ...input, mode }
+  const payload = hasPayload(state)
+  return {
+    enter: busyAction(state),
+    payload,
+    steer: canSteer(state),
+    queue: input.busy && payload && !input.card,
+  }
 }
