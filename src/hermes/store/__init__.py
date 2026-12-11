@@ -10,7 +10,7 @@
 - `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
 - `kanban`: one board's `kanban.db` (`open_board`, `KanbanStore`, `Task` and its rows).
 - `projects`: a profile's `projects.db` (`open_projects`, `ProjectStore`, `Project`).
-- `migrate`: the upgrade engine every store file uses; `_state_main` holds `main`'s own steps for `state.db`.
+- `migrate`: the upgrade engine every store file uses; `state_upgrade_steps` holds `main`'s own steps for `state.db`.
 - `schema/`: the DDL of each file, as data.
 """
 
@@ -23,4 +23,25 @@ __all__ = [
     "ChatColumns", "CompactionGuard", "Database", "IdentityCollision", "MessageRecord", "SchemaMismatch",
     "SessionRecord", "SessionStore", "StoreBusy", "StoreError", "StoredSession", "UsageDelta", "open_existing_state",
     "open_state", "purge_profile", "rekey_profile",
+]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "admissions",
+    "catalog",
+    "cron",
+    "db",
+    "ddl",
+    "delegations",
+    "identity",
+    "kanban",
+    "kanban_workflow",
+    "kanban_writes",
+    "lineage",
+    "migrate",
+    "projects",
+    "records",
+    "routes",
+    "session_dump",
+    "sessions",
 ]

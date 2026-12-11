@@ -1,8 +1,6 @@
 """Shared state files (PM-11, C07/C18, TS04/T18, PP-13): a read never guesses, a write is all or
 nothing, and a read-modify-write never drops another writer's change."""
 
-from __future__ import annotations
-
 import json
 import os
 import signal

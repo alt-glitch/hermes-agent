@@ -6,7 +6,6 @@ store read once, `resolve(..., auth=snapshot)`, `credential_for` per provider), 
 no lock, no seeding, no refresh, no write (READ-SURFACE-DIVERGENCE). A login whose token is due
 says so (`REFRESH_DUE`); the next turn refreshes it, never this view.
 """
-from __future__ import annotations
 
 import enum
 import functools
@@ -19,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Catalog, Provider, catalog
+from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.credentials import (
     SPECS,
     AuthSnapshot,

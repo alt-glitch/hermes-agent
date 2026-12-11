@@ -10,8 +10,6 @@ The names are the user's on-disk contract (the `HERMES_HOME` layout `main` defin
 the one place they are spelled.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import Final, NewType

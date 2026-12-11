@@ -4,7 +4,7 @@ Configured by the platform's block (`enabled: true`, `port`, `advertised_toolset
 `A2A_PORT`, with `A2A_HOST` (127.0.0.1; wider only with a token), `A2A_PEER_TOKENS` / `A2A_BEARER_TOKEN`,
 `A2A_TRUSTED_PEERS`, `A2A_ALLOW_ALL_USERS`, `A2A_AGENT_NAME`, `A2A_AGENT_DESCRIPTION`, `A2A_PUBLIC_URL`,
 `A2A_RATE_LIMIT` (60/min), `A2A_MAX_PINGPONG_TURNS` (5, at most 20), `A2A_REPLY_TIMEOUT` (300 s),
-`A2A_PUSH_SECRET`, `A2A_ADVERTISED_TOOLSETS`. The rules of who may connect are `_guard`'s.
+`A2A_PUSH_SECRET`, `A2A_ADVERTISED_TOOLSETS`. The rules of who may connect are `guard`'s.
 
 `connect` binds a standard-library HTTP server (its own threads, as on `main`); it serves the Agent
 Card at `/.well-known/agent-card.json` (and `agent.json`), `/health`, `/metrics`, and JSON-RPC at `/`
@@ -15,7 +15,6 @@ text framed as untrusted peer input; the request waits for the agent's answer, w
 adapter's next `send` to that conversation (oldest task first). A reply starting `[INPUT_REQUIRED]`
 asks the peer for input. Conversations and an audit trail are written where `main` wrote them.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -33,10 +32,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Web
-from hermes.gateway.platforms.a2a import _guard as guard
-from hermes.gateway.platforms.a2a import _wire as wire
-from hermes.gateway.platforms.a2a._store import Limiter, Logs, Task, Tasks, Turns
+from hermes.gateway.platforms.http_client import Lost, NotSent, Web
+from hermes.gateway.platforms.a2a import guard as guard
+from hermes.gateway.platforms.a2a import wire as wire
+from hermes.gateway.platforms.a2a.task_store import Limiter, Logs, Task, Tasks, Turns
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -348,7 +347,7 @@ async def _admitted(sink: Sink, inbound: Inbound) -> None:
 
 
 def _handler(adapter: A2AAdapter) -> type[BaseHTTPRequestHandler]:
-    from hermes.gateway.platforms.a2a._http import Handler
+    from hermes.gateway.platforms.a2a.http_server import Handler
 
     return type("A2AHandler", (Handler,), {"adapter": adapter})
 

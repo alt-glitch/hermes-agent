@@ -16,8 +16,6 @@ hardline. A row may be excused only with a reason the test re-checks where it ca
 With `HERMES_MAIN` set, `main` is also run live on a sample to show the recording still holds.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

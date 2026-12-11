@@ -10,7 +10,6 @@ On a Mac a person can check it with `security find-generic-password -s "Claude C
 whole payload with `add-generic-password -U` through `security -i` on stdin, the secret hex-encoded
 (`-X`): on argv it would be visible to every process, and `-w` prompts on the terminal.
 """
-from __future__ import annotations
 
 import json
 import re

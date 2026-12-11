@@ -9,8 +9,6 @@ only where it warns about a broken config.yaml or a missing sticky profile. stdo
 code must be identical.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import random

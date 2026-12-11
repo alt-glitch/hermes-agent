@@ -15,7 +15,6 @@ REST records every call (`calls`), keeps messages per channel (`messages`), hono
 `enforce_nonce`, opens threads from messages (a second time answers 160004), and can be told to
 answer a route's next calls with an error (`refuse`, e.g. a 429 with `retry_after`).
 """
-from __future__ import annotations
 
 import email.parser
 import email.policy

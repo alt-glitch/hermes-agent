@@ -7,8 +7,6 @@ A surface prints a reply's lines first, then applies its effect. `Effect.CONFIRM
 answer to `hermes.slash.dispatch.answer`, which says what to print and do next.
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field

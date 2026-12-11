@@ -4,7 +4,6 @@ The text says what happened and what to do; the provider's own words follow on a
 line, and the turn's boundary notice closes it: "not processed" when nothing ran, the partial
 notice when a tool call may already have had effects.
 """
-from __future__ import annotations
 
 import functools
 import time

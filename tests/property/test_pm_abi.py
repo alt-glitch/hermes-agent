@@ -1,13 +1,11 @@
 """PM-12: a generation runs only under the interpreter ABI it was built for, and no
 interpreter-steering variable reaches a child pm starts.
 
-The launcher's boot (`pm._boot.main`, a real subprocess) is given a selected generation whose
+The launcher's boot (`pm.environments.boot.main`, a real subprocess) is given a selected generation whose
 manifest records a generated ABI tag (implementation and cache tag, ABI flags such as the
 free-threaded `t`, platform, libc). It runs the generation's `hermes` exactly when the tag is the
 running interpreter's own.
 """
-
-from __future__ import annotations
 
 import os
 import subprocess
@@ -18,8 +16,8 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from pm._layout import install_key
-from pm._venv import child_env, current_abi
+from pm.layout import install_key
+from pm.environments.venv import child_env, current_abi
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 CHECKOUT = SRC.parent
@@ -53,7 +51,7 @@ def test_a_generation_runs_only_under_its_own_abi(tag: str) -> None:
         (generation / "manifest.json").write_text(f'{{"inputs": "x", "abi": "{tag}"}}')
         (family / "selected.json").write_text('{"generation": "g1", "token": 1, "retired": {}}')
         env = {**os.environ, "HERMES_HOME": str(home), "HERMES_PM_NO_SYNC": "1", "PYTHONPATH": str(SRC)}
-        result = subprocess.run([sys.executable, "-c", "import sys; from pm._boot import main; sys.exit(main([]))"],
+        result = subprocess.run([sys.executable, "-c", "import sys; from pm.environments.boot import main; sys.exit(main([]))"],
                                 env=env, capture_output=True, text=True, timeout=60)
         assert (result.stdout.strip() == "ran") == (tag == CURRENT), (tag, result.stdout, result.stderr)
 

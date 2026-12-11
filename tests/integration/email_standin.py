@@ -6,7 +6,6 @@ UID FETCH (`BODY.PEEK[HEADER.FIELDS (...)]<0.n>`, `BODY.PEEK[]`, `BODY[]`, `RFC8
 (`\\Seen`), NOOP, LOGOUT. A fetch without PEEK sets `\\Seen`, as a real server does. SMTP speaks
 EHLO, AUTH PLAIN/LOGIN, MAIL, RCPT, DATA, RSET, NOOP, QUIT, and either can be told to refuse logins.
 """
-from __future__ import annotations
 
 import base64
 import email

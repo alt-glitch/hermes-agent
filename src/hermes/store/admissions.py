@@ -11,7 +11,6 @@ request id as its `message_uid`; the admission is marked started right after. A 
 between the two leaves the row without a started admission, so `stored` is the other half of the
 lookup: an input whose row exists was admitted, whatever the ledger says.
 """
-from __future__ import annotations
 
 import enum
 import hashlib

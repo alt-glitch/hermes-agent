@@ -3,7 +3,6 @@ Tavily (`TAVILY_BASE_URL`), with real files under the profile home: the search m
 cache and its index, the saved full text a truncated page points at, the refusals before any fetch,
 and a vendor-reported redirect to a private address refused after the fetch. The HTTP client's own
 guard (every hop and every connection judged) is driven against a real local server."""
-from __future__ import annotations
 
 import json
 from pathlib import Path
@@ -17,7 +16,7 @@ from hermes.core.home import Home
 from hermes.model import ToolCall
 from hermes.tools import SurfaceContext, build_surface, run_tool
 from hermes.tools.net import Blocked, Http, Refusal, UrlPolicy
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 PAGE = "# Title\n\nSome text.\n"
 

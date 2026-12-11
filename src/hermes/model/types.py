@@ -1,7 +1,6 @@
 """The model layer's data. A `Route` says where and how to call; a wire module turns a `ChatRequest`
 into an `HttpRequest` and a stream into one `AssistantTurn`.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -13,8 +12,8 @@ from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
 
 if TYPE_CHECKING:
-    from hermes.model._catalog import Provider
-    from hermes.model._reasoning import Reasoning
+    from hermes.model.provider_table import Provider
+    from hermes.model.reasoning import Reasoning
     from hermes.model.credentials import Credential
 
 

@@ -5,8 +5,6 @@ raises before the command starts (a fresh Raspberry Pi, a Windows console on cp1
 inherit the fix through `PYTHONUTF8`/`PYTHONIOENCODING`, never overriding a user's own setting.
 """
 
-from __future__ import annotations
-
 import os
 import sys
 

@@ -4,7 +4,6 @@ Every change goes through the `cronjob` tool's handler (`hermes.cron.tool.manage
 calls its tool, so the CLI, the model and the apps write `jobs.json` one way and report the same
 errors. Output goes to stdout (errors too); exit 0 or 1. Colour only on a terminal.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -46,7 +45,7 @@ def _paint(text: str, *codes: str) -> str:
 def _api(ctx: Context, **args: Any) -> dict[str, Any]:
     from hermes.core.config.store import ConfigStore
     from hermes.cron.tool.manage import cronjob_manage
-    from hermes.tools.types import ConversationState, ToolContext
+    from hermes.tools.registry.types import ConversationState, ToolContext
 
     config = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get)
     tool = ToolContext(home=ctx.home, cwd=ctx.home.path, environ=ctx.environ, config=config, session_id="cli",
@@ -55,7 +54,7 @@ def _api(ctx: Context, **args: Any) -> dict[str, Any]:
 
 
 def _scheduler_ready(ctx: Context) -> bool:
-    from hermes.cron.tool._view import scheduler_alive
+    from hermes.cron.tool.summary import scheduler_alive
 
     return scheduler_alive(ctx.home)
 
@@ -375,7 +374,7 @@ def cron_edit(ctx: Context) -> int:
         updated = result["job"]
     else:
         from hermes.cron.jobs import view
-        from hermes.cron.tool._view import summary
+        from hermes.cron.tool.summary import summary
 
         updated = summary(view(pinned or job))
     print(_paint(f"Updated job: {updated['job_id']}", GREEN))
@@ -431,7 +430,7 @@ def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
     from hermes.cron import schedule
     from hermes.cron.jobs import AmbiguousReference, Store
     from hermes.cron.record import job_zone
-    from hermes.cron.tool._ledger import live_execution
+    from hermes.cron.tool.executions import live_execution
 
     store = Store(ctx.home, lambda: datetime.now(_zone(ctx)))
     try:

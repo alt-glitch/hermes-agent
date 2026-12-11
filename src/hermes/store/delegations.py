@@ -9,7 +9,6 @@ write. Any number of claimers (two hosts, a sweep after a restart) race on that 
 exactly one wins, so a completion is never delivered twice and never lost: until it is claimed it
 stays pending and the next claim finds it.
 """
-from __future__ import annotations
 
 import json
 import sqlite3

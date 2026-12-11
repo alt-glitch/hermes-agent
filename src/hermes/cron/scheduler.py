@@ -12,7 +12,6 @@ Derived fields (`next_run_at`, `last_run_at`, `last_status`, `repeat.completed`,
 back to `jobs.json` for display and for `main`; nothing here reads them as truth except
 `next_run_at` as the lower bound of what is owed and an interval's phase.
 """
-from __future__ import annotations
 
 import contextlib
 import logging

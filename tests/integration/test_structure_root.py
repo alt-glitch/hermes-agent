@@ -5,8 +5,6 @@
 still on `main`, so each says so in its first docstring line and this test fails if one moves or loses it.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 

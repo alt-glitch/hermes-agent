@@ -1,8 +1,6 @@
 """The chat's display settings: read once from `display.*`, changed by slash commands for this
 session, and the choices a command persists written back to config.yaml."""
 
-from __future__ import annotations
-
 import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field

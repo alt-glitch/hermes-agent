@@ -2,7 +2,6 @@
 HERMES_HOME. Checks what a user and a provider can observe: stdout, exit code, the request bodies
 (each extends the one before it: the prompt-cache rule), and the session stored in `state.db`.
 """
-from __future__ import annotations
 
 import itertools
 import json

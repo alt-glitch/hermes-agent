@@ -11,8 +11,6 @@ TY-4 (home paths): `home_path` never names a path outside its home.
 TY-5 (JSON): text `parse_json` accepts is JSON (no NaN), and every JSON value survives a round trip.
 """
 
-from __future__ import annotations
-
 import copy
 import io
 import json

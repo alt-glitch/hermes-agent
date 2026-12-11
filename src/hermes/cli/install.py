@@ -20,8 +20,6 @@
 `hermes update` and the installers call `refresh` after they move or create a checkout.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

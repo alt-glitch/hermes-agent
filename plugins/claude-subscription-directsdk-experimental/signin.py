@@ -8,8 +8,6 @@ row `main` stored (`claude-config-dir:<path>` or the token), and hands the row i
 refreshes a config directory's own token: a directory row only points at a login Claude Code keeps.
 """
 
-from __future__ import annotations
-
 import os
 
 from hermes_plugin.provider import Credential

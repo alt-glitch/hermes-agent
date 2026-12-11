@@ -7,7 +7,6 @@ group's answer goes to the group; a contact request is accepted; a picture whose
 started is received from the daemon and reaches the model, and a file the model names reaches the
 chat; a URL that is not a WebSocket keeps SimpleX down and says why.
 """
-from __future__ import annotations
 
 import json
 import sys

@@ -15,7 +15,6 @@ A named profile's store has a lender, the root's store (`lending`): its reads se
 pools it has none of, and its writes hold the profile's lock, then the root's (`main`'s order), and
 land in whichever of the two files `lending.split` names.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum

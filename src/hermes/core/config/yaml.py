@@ -12,8 +12,6 @@ when a precise splice cannot express it (aliases, merge keys), the enclosing top
 rendered again, and as a last resort the whole document.
 """
 
-from __future__ import annotations
-
 import math
 import re
 from collections.abc import Callable
