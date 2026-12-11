@@ -290,7 +290,7 @@ class BuzzAdapter:
         if not isinstance(challenge, list) or len(challenge) < 2 or challenge[0] != "AUTH":
             raise Unauthenticated("Buzz relay did not send a NIP-42 AUTH challenge")
         tag = _nostr.auth_tag(self.cli.auth_tag) if self.cli.auth_tag else None
-        event = _nostr.auth_event(self.cli.key, str(challenge[1]), socket_url(self.config.relay), tag)
+        event = _nostr.auth_event(self.cli.key.reveal(), str(challenge[1]), socket_url(self.config.relay), tag)
         await ws.send(json.dumps(["AUTH", event], separators=(",", ":")))
         deadline = time.monotonic() + AUTH_SECONDS
         while True:

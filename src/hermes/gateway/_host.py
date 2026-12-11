@@ -341,10 +341,10 @@ class Host:
             spec = BY_NAME.get(platform)
             if spec is not None and spec.lock != "token":   # named by its identity: the token lock settles it
                 return None
-            token = settings.env(spec.lock_env) if spec is not None and spec.lock_env else settings.token
+            token = settings.secret(spec.lock_env) if spec is not None and spec.lock_env else settings.token
             if not token:
                 return None
-            key = (platform, hashlib.sha256(token.encode()).hexdigest())
+            key = (platform, hashlib.sha256(token.reveal().encode()).hexdigest())
             owner = self.claimed.setdefault(key, name)
             if owner == name:
                 return None

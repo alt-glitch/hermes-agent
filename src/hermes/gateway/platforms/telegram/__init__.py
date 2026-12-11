@@ -298,7 +298,7 @@ def _media(message: dict[str, Any]) -> tuple[MediaRef, ...]:
 
 
 def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
-    token = settings.token or settings.env("TELEGRAM_BOT_TOKEN")
+    token = settings.token or settings.secret("TELEGRAM_BOT_TOKEN")
     if not token:
         raise Fatal("Telegram needs TELEGRAM_BOT_TOKEN")
     base = str(settings.extra.get("base_url") or settings.env("TELEGRAM_BASE_URL") or "https://api.telegram.org")

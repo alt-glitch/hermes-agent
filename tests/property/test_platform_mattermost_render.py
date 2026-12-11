@@ -15,6 +15,7 @@ import re
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway._egress import Lane
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter, render
@@ -38,7 +39,7 @@ def test_rendering_only_reduces_image_links(source: str) -> None:
 @given(st.lists(TOKENS, min_size=400, max_size=3000).map("".join))
 @example(LONG)
 def test_every_cut_part_fits(source: str) -> None:
-    adapter = MattermostAdapter("http://127.0.0.1:9", "token", proxy=None,
+    adapter = MattermostAdapter("http://127.0.0.1:9", Secret("token"), proxy=None,
                                 settings=PlatformSettings(name="mattermost"))
     parts = Lane(adapter).cut(source)
     assert all(len(render(part)) <= 4000 for part in parts)

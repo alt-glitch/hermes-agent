@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.proc import Lease, acquire
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Adapter, Command, Fatal, Sink
 from hermes.gateway.types import Identity
 
@@ -128,10 +129,11 @@ def lock_dir(environ: Mapping[str, str]) -> Path:
     return Path(state) / "hermes" / "gateway-locks"
 
 
-def take_token(directory: Path, platform: str, token: str, what: str = "bot token") -> Lease:
-    """Hold the token's lock or raise `Fatal` naming the live holder."""
+def take_token(directory: Path, platform: str, token: Secret, what: str = "bot token") -> Lease:
+    """Hold the token's lock or raise `Fatal` naming the live holder. The lock's name is a hash of
+    the token, so the token itself is never written."""
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{platform}-{hashlib.sha256(token.encode()).hexdigest()[:16]}.lock"
+    path = directory / f"{platform}-{hashlib.sha256(token.reveal().encode()).hexdigest()[:16]}.lock"
     lease = acquire(path, timeout=10)
     if isinstance(lease, Lease):
         return lease
@@ -146,7 +148,7 @@ def why(error: BaseException) -> str:
     return text.splitlines()[0] if text else type(error).__name__
 
 
-async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | None, locks: Path,
+async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | None, locks: Path,
                     commands: Sequence[Command], connected: Callable[[Identity], None],
                     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                     lock: str = "token", link: Link | None = None, backoff: Backoff = BACKOFF,
@@ -178,7 +180,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
             try:
                 identity = await adapter.connect()
                 if lock == "identity" and lease is None:
-                    lease = await asyncio.to_thread(take_token, locks, name, f"identity:{identity.id}", "bot")
+                    lease = await asyncio.to_thread(take_token, locks, name, Secret(f"identity:{identity.id}"), "bot")
                 connected(identity)
                 up_at = loop.time()
                 move(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it

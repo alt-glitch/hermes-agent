@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms._web import Lost, NotSent
 from hermes.gateway.platforms.slack._api import Api, SlackError
 from hermes.gateway.platforms.slack._options import Options
@@ -55,7 +56,7 @@ class Workspace:
     """One workspace the bot is installed in, as `auth.test` reported it."""
 
     team: str
-    token: str
+    token: Secret
     bot_user: str
     bot_id: str | None = None
     name: str | None = None

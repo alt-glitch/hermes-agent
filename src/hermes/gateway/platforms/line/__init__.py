@@ -31,6 +31,7 @@ from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, Stream, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
@@ -85,7 +86,7 @@ class LineAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
-    def __init__(self, api: Web, data: Web, secret: str, *, host: str | None, port: int, path: str, public: str,
+    def __init__(self, api: Web, data: Web, secret: Secret, *, host: str | None, port: int, path: str, public: str,
                  gate: Gate, threshold: float, texts: dict[str, str], roots: tuple[Path, ...]) -> None:
         self.api, self.data, self.secret = api, data, secret
         self.host, self.port, self.path, self.public = host, port, path, public.rstrip("/")
@@ -388,12 +389,8 @@ def _ids(settings: PlatformSettings, env: str, key: str) -> frozenset[str]:
 
 
 def create(settings: PlatformSettings, home: Home) -> LineAdapter:
-    def credential(env: str, key: str) -> str:
-        value = settings.env(env) or settings.extra.get(key)
-        return value.strip() if isinstance(value, str) else ""   # never key the HMAC with "True"
-
-    token, secret = credential("LINE_CHANNEL_ACCESS_TOKEN", "channel_access_token"), credential(
-        "LINE_CHANNEL_SECRET", "channel_secret")
+    token = settings.secret("LINE_CHANNEL_ACCESS_TOKEN", "channel_access_token")
+    secret = settings.secret("LINE_CHANNEL_SECRET", "channel_secret")
     if not token or not secret:
         raise Fatal("LINE_CHANNEL_ACCESS_TOKEN and LINE_CHANNEL_SECRET must be set")
     allow_all = settings.env("LINE_ALLOW_ALL_USERS")
@@ -413,7 +410,7 @@ def create(settings: PlatformSettings, home: Home) -> LineAdapter:
     texts = {name: _setting(settings, env, key, TEXTS[name]) for name, env, key in (
         ("pending", "LINE_PENDING_TEXT", "pending_text"), ("button", "LINE_BUTTON_LABEL", "button_label"),
         ("delivered", "LINE_DELIVERED_TEXT", "delivered_text"), ("expired", "LINE_EXPIRED_TEXT", "expired_text"))}
-    bearer = {"Authorization": f"Bearer {token}"}
+    bearer = {"Authorization": f"Bearer {token.reveal()}"}
     roots = tuple({Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(), Path(home.path).resolve()})
     adapter = LineAdapter(
         Web(str(settings.extra.get("api_base_url") or "https://api.line.me"), headers=bearer, timeout=15.0),

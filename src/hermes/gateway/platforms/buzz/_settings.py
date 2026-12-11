@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.platforms.buzz import _nostr
 
@@ -22,7 +23,7 @@ _KEY_FIELDS = ("nsec", "private_key_hex", "private_key")
 @dataclass(frozen=True, slots=True)
 class Settings:
     relay: str
-    key: str
+    key: Secret
     auth_tag: str
     cli_path: str
     channels: tuple[str, ...] = ()
@@ -95,14 +96,15 @@ def read(settings: PlatformSettings) -> Settings:
     cli = _cli(settings)
     if not cli:
         raise Fatal("Buzz: buzz CLI binary not found (set BUZZ_CLI_PATH or put 'buzz' on PATH)")
-    stored = _credentials(settings) if not settings.env("BUZZ_PRIVATE_KEY") or settings.env(
-        "BUZZ_CREDENTIALS_FILE") or extra.get("credentials_file") else {}
-    key = (settings.env("BUZZ_PRIVATE_KEY") or "").strip() or next(
-        (str(stored[f]).strip() for f in _KEY_FIELDS if isinstance(stored.get(f), str) and stored[f].strip()), "")
+    key = settings.secret("BUZZ_PRIVATE_KEY")
+    stored = _credentials(settings) if not key or settings.env("BUZZ_CREDENTIALS_FILE") or extra.get(
+        "credentials_file") else {}
+    key = key or next((Secret(str(stored[f]).strip()) for f in _KEY_FIELDS
+                       if isinstance(stored.get(f), str) and stored[f].strip()), None)
     if not key:
         raise Fatal("Buzz: no private key (set BUZZ_PRIVATE_KEY or a credentials file)")
     try:
-        _nostr.secret_key(key)
+        _nostr.secret_key(key.reveal())   # checked here so a bad key is a clear `Fatal`
         raw_tag = settings.env("BUZZ_AUTH_TAG") or stored.get("auth_tag") or ""
         tag = json.dumps(_nostr.auth_tag(raw_tag), separators=(",", ":")) if raw_tag else ""
     except ValueError as error:

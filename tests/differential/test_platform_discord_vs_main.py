@@ -208,7 +208,9 @@ async def _run_ours(standin: Any, tmp: Path, ids: list[str]) -> dict[str, tuple[
 
     home = tmp / "home"
     home.mkdir()
-    adapter = create(PlatformSettings(name="discord", token="main-token", extra={"api_url": standin.api},
+    from hermes.core.secret import Secret
+
+    adapter = create(PlatformSettings(name="discord", token=Secret("main-token"), extra={"api_url": standin.api},
                                       secrets=GATES), cast("Home", _Home(home)))
     await adapter.connect()
     seen: dict[str, Inbound] = {}

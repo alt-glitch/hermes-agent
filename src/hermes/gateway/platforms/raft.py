@@ -30,6 +30,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, serve
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.types import (
@@ -140,7 +141,7 @@ class RaftAdapter:
         self.port = int(extra.get("port") or 0)
         path = str(extra.get("path") or "/wake").strip() or "/wake"
         self.path = path if path.startswith("/") else f"/{path}"
-        self.token = str(extra.get("bridge_token") or "").strip()
+        self.token = settings.secret(None, "bridge_token") or Secret(secrets.token_hex(32))
         self.session = str(extra.get("runtime_session") or "default")
         self.max_body = int(extra.get("max_body_bytes") or 16_384)
         self.activity = Activity()
@@ -150,7 +151,6 @@ class RaftAdapter:
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
-        self.token = self.token or secrets.token_hex(32)
         self._closed = asyncio.Event()
         try:
             self._server = await serve(self._handle, self.host, self.port)
@@ -171,7 +171,7 @@ class RaftAdapter:
             return
         endpoint = f"http://{self.host}:{port}{self.path}"
         env = {name: value for name in _BASICS if (value := self.settings.env(name))}
-        env |= {"RAFT_PROFILE": self.profile, "RAFT_CHANNEL_TOKEN": self.token}
+        env |= {"RAFT_PROFILE": self.profile, "RAFT_CHANNEL_TOKEN": self.token.reveal()}
         try:
             self._bridge = subprocess.Popen(
                 [raft, "--profile", self.profile, "agent", "bridge", "--wake-adapter", "wake-channel",
@@ -209,7 +209,7 @@ class RaftAdapter:
         known = {("POST", self.path), ("POST", "/activity"), ("GET", "/activity/drain")}
         if (request.method, request.path) not in known:
             return Response.json(404, {"ok": False, "error": "not_found"})
-        if not secrets.compare_digest(request.headers.get(TOKEN_HEADER, "").encode(), self.token.encode()):
+        if not secrets.compare_digest(request.headers.get(TOKEN_HEADER, "").encode(), self.token.reveal().encode()):
             return Response.json(401, {"ok": False, "error": "unauthorized"})
         if request.path == "/activity/drain":
             try:

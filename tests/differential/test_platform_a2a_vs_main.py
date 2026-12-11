@@ -17,6 +17,7 @@ from typing import Any
 
 from baseline import requires_baseline, run_baseline
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.a2a import _guard, _wire
 
 _MAIN = r"""
@@ -82,9 +83,10 @@ def test_what_the_agent_reads_and_who_may_ask_match_main() -> None:
     }
     main = run_baseline(_MAIN, cases)
     assert main["texts"] == [[_wire.text_of(m), _guard.frame(p, _wire.text_of(m))] for p, m in messages]
-    assert main["tokens"] == [_guard.peer_tokens(raw) for raw in cases["tokens"]]
+    ours = [{token.reveal(): name for token, name in _guard.peer_tokens(Secret(raw))} for raw in cases["tokens"]]
+    assert main["tokens"] == ours
     gates = [_guard.Guard(public_url=u) for _h, u in cases["hosts"]]
     assert main["hosts"] == [g.host_allowed(h) for g, (h, _u) in zip(gates, cases["hosts"], strict=True)]
     assert main["browser"] == [_guard.browser_refusal({k.lower(): v for k, v in h.items()}) for h in cases["headers"]]
-    assert main["signed"] == [_guard.Guard(push_secret="s3cret").sign(p) for p in cases["payloads"]]
+    assert main["signed"] == [_guard.Guard(push_secret=Secret("s3cret")).sign(p) for p in cases["payloads"]]
     assert main["tasks"] == [_strip(_wire.task("task-1", "ctx-1", s, t)) for s, t in cases["tasks"]]

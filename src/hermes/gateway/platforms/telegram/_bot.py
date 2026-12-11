@@ -18,6 +18,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.secret import Secret
+
 
 class NotSent(Exception):
     """The request did not reach the API (connect failed): nothing happened."""
@@ -38,7 +40,7 @@ class Refused(Exception):
 
 
 class Bot:
-    def __init__(self, token: str, base_url: str = "https://api.telegram.org", proxy: str | None = None) -> None:
+    def __init__(self, token: Secret, base_url: str = "https://api.telegram.org", proxy: str | None = None) -> None:
         self.token = token
         self.base = urllib.parse.urlsplit(base_url.rstrip("/"))
         self.proxy = urllib.parse.urlsplit(proxy) if proxy else None
@@ -80,7 +82,7 @@ class Bot:
     def _call(self, method: str, params: dict[str, Any], timeout: float,
               files: dict[str, tuple[str, bytes]] | None = None) -> Any:
         conn = self._connection(timeout)
-        path = f"{self.base.path}/bot{self.token}/{method}"
+        path = f"{self.base.path}/bot{self.token.reveal()}/{method}"
         body, content_type = (json.dumps(params).encode(), "application/json") if not files else _multipart(params,
                                                                                                              files)
         try:
@@ -109,7 +111,7 @@ class Bot:
     def _download(self, file_path: str, limit: int, timeout: float) -> bytes:
         conn = self._connection(timeout)
         try:
-            conn.request("GET", f"{self.base.path}/file/bot{self.token}/{urllib.parse.quote(file_path)}")
+            conn.request("GET", f"{self.base.path}/file/bot{self.token.reveal()}/{urllib.parse.quote(file_path)}")
             response = conn.getresponse()
             if response.status != 200:
                 raise Refused(response.status, "file download failed")

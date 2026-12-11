@@ -39,6 +39,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
 from hermes.gateway.platforms.matrix import _html, _out
@@ -143,7 +144,7 @@ class MatrixAdapter:
             return
         if not (self.options.user_id and self.options.password):
             raise Fatal("Matrix needs MATRIX_ACCESS_TOKEN, or MATRIX_USER_ID and MATRIX_PASSWORD")
-        body: dict[str, Any] = {"type": "m.login.password", "password": self.options.password,
+        body: dict[str, Any] = {"type": "m.login.password", "password": self.options.password.reveal(),
                                 "identifier": {"type": "m.id.user", "user": self.options.user_id},
                                 "initial_device_display_name": "Hermes Agent"}
         if self.options.device_id:
@@ -155,7 +156,7 @@ class MatrixAdapter:
             if refusal.status in (400, 401, 403):
                 raise Fatal(f"Matrix login failed for {self.options.user_id}: {refusal}")
             raise ConnectionError(f"Matrix login failed: {refusal}")
-        self.api.auth(str(token))
+        self.api.auth(Secret(str(token)))
         log.info("Matrix: logged in as %s", self.options.user_id)
 
     async def _ask(self, method: str, path: str, body: Any = None, **more: Any) -> Reply:

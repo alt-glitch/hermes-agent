@@ -19,6 +19,7 @@ import math
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms._web import Reply
 from hermes.gateway.platforms.discord._rest import Rest, refusal
 
@@ -66,7 +67,7 @@ def test_the_pacing_learned_from_an_answer_is_finite(value: object, remaining_re
     async def sleep(seconds: float) -> None:
         slept.append(seconds)
 
-    rest = Rest("token", "http://127.0.0.1:9", clock=lambda: now[0], sleep=sleep)
+    rest = Rest(Secret("token"), "http://127.0.0.1:9", clock=lambda: now[0], sleep=sleep)
     headers = {"x-ratelimit-remaining": "0"} | ({"x-ratelimit-reset-after": remaining_reset} if remaining_reset else {})
     rest._learn("POST /channels/1/messages", Reply(429, headers, _body(value)))
     assert all(math.isfinite(t) and t <= now[0] + 3600 for t in rest._open_at.values())

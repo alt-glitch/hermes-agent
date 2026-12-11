@@ -16,6 +16,7 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter
 from hermes.gateway.types import Identity
@@ -37,7 +38,7 @@ def events(draw: st.DrawFn) -> dict[str, Any]:
 def _adapter(thread: bool, free: str) -> MattermostAdapter:
     settings = PlatformSettings(name="mattermost", extra={"reply_mode": "thread" if thread else "off",
                                                           "free_response_channels": free})
-    adapter = MattermostAdapter("http://127.0.0.1:9", "token", proxy=None, settings=settings)
+    adapter = MattermostAdapter("http://127.0.0.1:9", Secret("token"), proxy=None, settings=settings)
     adapter.me = Identity("botuser", "hermes")
     return adapter
 

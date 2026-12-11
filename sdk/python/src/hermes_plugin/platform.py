@@ -425,15 +425,16 @@ class Adapter(Protocol):
 class PlatformSetup:
     """What a plugin platform's factory is handed: the platform's settings for one profile. `secrets` is the
     profile's `.env` over the process environment (read it with `env`); `extra` is the platform's block of
-    `config.yaml`; `home_channel` is where notices go when no chat asked ("" when unset)."""
+    `config.yaml`; `home_channel` is where notices go when no chat asked ("" when unset). The credentials, the
+    block and the environment are left out of the repr, so printing a setup never prints a token."""
 
     name: str
     plugin: Plugin
-    token: str = ""
-    api_key: str = ""
+    token: str = field(default="", repr=False)
+    api_key: str = field(default="", repr=False)
     home_channel: str = ""
-    extra: Mapping[str, Any] = field(default_factory=dict)
-    secrets: Mapping[str, str] = field(default_factory=dict)
+    extra: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def env(self, name: str, default: str | None = None) -> str | None:
         value = self.secrets.get(name)

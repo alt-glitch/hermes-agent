@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms._web import Lost, Reply, Web, write
 from hermes.gateway.types import (
@@ -155,10 +156,10 @@ class NtfyAdapter:
         self._closed.set()
 
 
-def _auth(token: str) -> dict[str, str]:
-    token = token.strip()
-    if not token:
+def _auth(secret: Secret | None) -> dict[str, str]:
+    if not secret:
         return {}
+    token = secret.reveal()
     if ":" in token:
         return {"Authorization": "Basic " + base64.b64encode(token.encode()).decode()}
     return {"Authorization": f"Bearer {token}"}
@@ -177,5 +178,5 @@ def create(settings: PlatformSettings, home: Home) -> NtfyAdapter:
         (settings.env("NTFY_MARKDOWN") or "").strip().lower() in ("1", "true", "yes"))
     server = setting("server", "NTFY_SERVER_URL", "https://ntfy.sh").rstrip("/")
     proxy = settings.env("HTTPS_PROXY" if server.startswith("https:") else "HTTP_PROXY")
-    web = Web(server, headers=_auth(setting("token", "NTFY_TOKEN")), proxy=proxy)
+    web = Web(server, headers=_auth(settings.secret(None, "token") or settings.secret("NTFY_TOKEN")), proxy=proxy)
     return NtfyAdapter(web, topic, setting("publish_topic", "NTFY_PUBLISH_TOPIC") or topic, markdown=markdown)

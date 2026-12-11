@@ -316,7 +316,7 @@ def create(settings: PlatformSettings, home: Home) -> TeamsAdapter:
     except ModuleNotFoundError as error:
         raise Fatal("Microsoft Teams needs the 'teams' extra: hermes pm install --extra teams") from error
     client_id = _setting(settings, "client_id", "TEAMS_CLIENT_ID")
-    secret = _setting(settings, "client_secret", "TEAMS_CLIENT_SECRET")
+    secret = settings.secret(None, "client_secret") or settings.secret("TEAMS_CLIENT_SECRET")
     tenant = _setting(settings, "tenant_id", "TEAMS_TENANT_ID")
     if not (client_id and secret and tenant):
         raise Fatal("TEAMS_CLIENT_ID, TEAMS_CLIENT_SECRET, and TEAMS_TENANT_ID are all required")

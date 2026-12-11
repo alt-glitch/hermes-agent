@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
 
 _SOURCES = {"user": ("userId", ChatType.DM), "group": ("groupId", ChatType.GROUP), "room": ("roomId", ChatType.ROOM)}
@@ -47,10 +48,10 @@ def plain(text: str) -> str:
     return text
 
 
-def signed(body: bytes, signature: str, secret: str) -> bool:
+def signed(body: bytes, signature: str, secret: Secret) -> bool:
     if not signature or not secret:
         return False
-    expected = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest()).decode()
+    expected = base64.b64encode(hmac.new(secret.reveal().encode(), body, hashlib.sha256).digest()).decode()
     return hmac.compare_digest(signature.encode(), expected.encode())
 
 

@@ -507,7 +507,7 @@ def _quote(emoji: str) -> str:
 
 
 def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
-    token = settings.token or settings.env("DISCORD_BOT_TOKEN")
+    token = settings.token or settings.secret("DISCORD_BOT_TOKEN")
     if not token:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)

@@ -376,6 +376,7 @@ def create(settings: PlatformSettings, home: Home) -> A2AAdapter:
         provider_url=settings.env("A2A_PROVIDER_URL") or "", rate_limit=int(number("A2A_RATE_LIMIT", 60)),
         max_turns=max(1, min(int(number("A2A_MAX_PINGPONG_TURNS", 5)), 20)),
         reply_timeout=max(1.0, number("A2A_REPLY_TIMEOUT", 300.0)))
-    gate = guard.Guard.read(settings.env, [str(p) for p in trusted] if isinstance(trusted, list) else [])
+    gate = guard.Guard.read(settings.env, settings.secret,
+                            [str(p) for p in trusted] if isinstance(trusted, list) else [])
     return A2AAdapter(config, gate, Logs(home.path))
 

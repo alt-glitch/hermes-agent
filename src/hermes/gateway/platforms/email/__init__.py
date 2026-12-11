@@ -429,11 +429,11 @@ def create(settings: PlatformSettings, home: Home) -> EmailAdapter:
     def verify(env: str, key: str) -> bool:
         return parse_bool(settings.env(env), default=parse_bool(extra.get(key), default=True))
 
-    address, password = setting("EMAIL_ADDRESS", "address"), settings.env("EMAIL_PASSWORD") or ""
+    address, password = setting("EMAIL_ADDRESS", "address"), settings.secret("EMAIL_PASSWORD")
     imap_host, smtp_host = setting("EMAIL_IMAP_HOST", "imap_host"), setting("EMAIL_SMTP_HOST", "smtp_host")
     missing = [name for name, value in (("EMAIL_ADDRESS", address), ("EMAIL_PASSWORD", password),
                                         ("EMAIL_IMAP_HOST", imap_host), ("EMAIL_SMTP_HOST", smtp_host)) if not value]
-    if missing:
+    if missing or password is None:
         raise Fatal(f"Not configured — missing {', '.join(missing)}. Set it via `hermes gateway setup` (env) or "
                     "platforms.email in config.yaml.")
     smtp_port = parse_int((settings.env("EMAIL_SMTP_PORT") or "").strip() or 587, 587)

@@ -14,12 +14,17 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway._burst import Busy
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import JobTrigger, Listener
 
 type ReplyMode = Literal["off", "first", "all"]
+# What makes a variable a credential, by `main`'s naming (`TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`,
+# `EMAIL_PASSWORD`, `BUZZ_PRIVATE_KEY`). A narrow copy of the redactor's rule: importing the redactor
+# costs a boot 18 ms.
+_CREDENTIAL_SUFFIXES = ("_TOKEN", "_SECRET", "_PASSWORD", "_KEY")
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
                     "gateway_restart_notification", "typing_indicator", "typing_status_text", "channel_overrides"})
 
@@ -37,25 +42,49 @@ class HomeChannel:
 class PlatformSettings:
     """One platform's settings for one profile. `secrets` is the profile's environment (its
     `.env` over the process environment), so an adapter reads its own variables from a value,
-    never from `os.environ`."""
+    never from `os.environ`.
+
+    Credentials stay `Secret` until the line that puts them on the wire (or into the token lock's
+    hash): `token` and `api_key`, and any other through `secret()`. `env()` refuses a variable
+    named like a credential, so a token cannot leave as plain text by the convenient path.
+    `extra` and `secrets` are left out of the repr: both can hold credentials."""
 
     name: str
     enabled: bool = True
-    token: str | None = None
-    api_key: str | None = None
+    token: Secret | None = None
+    api_key: Secret | None = None
     home_channel: HomeChannel | None = None
     reply_to_mode: ReplyMode = "first"
     restart_notice: bool = True
     typing: bool = True
     typing_text: str | None = None
-    extra: Mapping[str, Any] = field(default_factory=dict)
-    secrets: Mapping[str, str] = field(default_factory=dict)
+    extra: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
     listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
     jobs: JobTrigger | None = None     # run 4: runs this profile's cron jobs now (a webhook's `cron_job` route)
 
     def env(self, name: str, default: str | None = None) -> str | None:
+        """A setting from the profile's environment; blank counts as unset. A credential is read
+        with `secret`: asking for one here raises `ValueError`."""
+        if is_credential(name):
+            raise ValueError(f"{name} is a credential: read it with PlatformSettings.secret")
         value = self.secrets.get(name)
         return value if value not in (None, "") else default
+
+    def secret(self, variable: str | None, key: str | None = None) -> Secret | None:
+        """A credential: *variable* from the profile's environment, else *key* of the platform's
+        block when it is text or a number (a `true` there is never a key), stripped; None when
+        neither is set and not blank."""
+        raw: object = self.secrets.get(variable) if variable else None
+        if not (isinstance(raw, str) and raw.strip()) and key is not None:
+            raw = self.extra.get(key)
+        text = str(raw).strip() if isinstance(raw, str | int | float) and not isinstance(raw, bool) else ""
+        return Secret(text) if text else None
+
+
+def is_credential(variable: str) -> bool:
+    """Whether an environment variable holds a credential, by its name."""
+    return variable.isupper() and variable.endswith(_CREDENTIAL_SUFFIXES)
 
 
 def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
@@ -124,8 +153,8 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         extra.update(block["extra"])
     return PlatformSettings(
         name=name,
-        token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
-        api_key=_text(block.get("api_key")),
+        token=_secret(_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None)),
+        api_key=_secret(_text(block.get("api_key"))),
         home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
         reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
@@ -156,6 +185,11 @@ def _text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _secret(text: str | None) -> Secret | None:
+    text = (text or "").strip()
+    return Secret(text) if text else None
 
 
 def _reply_mode(value: Any) -> ReplyMode:

@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._plain import strip_markdown
@@ -70,7 +71,7 @@ class SmsAdapter:
     caps = CAPS
 
     def __init__(self, web: Web, account: str, number: str, *, host: str, port: int, url: str | None,
-                 token: str) -> None:
+                 token: Secret | None) -> None:
         self.web = web
         self.account = account
         self.number = number
@@ -125,7 +126,8 @@ class SmsAdapter:
         if not self.token:   # an empty key is public: never verify against it
             return False
         signed = url + "".join(key + fields[key] for key in sorted(fields))
-        digest = base64.b64encode(hmac.new(self.token.encode(), signed.encode(), hashlib.sha1).digest()).decode()
+        mac = hmac.new(self.token.reveal().encode(), signed.encode(), hashlib.sha1)
+        digest = base64.b64encode(mac.digest()).decode()
         return hmac.compare_digest(digest.encode(), signature.encode())
 
     # --- out ---------------------------------------------------------------------------------
@@ -195,7 +197,7 @@ def _url_variants(url: str) -> list[str]:
 
 def create(settings: PlatformSettings, home: Home) -> SmsAdapter:
     account = settings.env("TWILIO_ACCOUNT_SID") or ""
-    token = (settings.env("TWILIO_AUTH_TOKEN") or settings.api_key or "").strip()
+    token = settings.secret("TWILIO_AUTH_TOKEN") or settings.api_key
     number = settings.env("TWILIO_PHONE_NUMBER") or ""
     url = (settings.env("SMS_WEBHOOK_URL") or "").strip() or None
     insecure = parse_bool(settings.env("SMS_INSECURE_NO_SIGNATURE"), default=False)
@@ -211,7 +213,7 @@ def create(settings: PlatformSettings, home: Home) -> SmsAdapter:
         log.warning("sms: SMS_INSECURE_NO_SIGNATURE=true — Twilio signature validation is DISABLED. Any client that "
                     "can reach port %d can inject messages. Do NOT use this in production.", port)
     base = str(settings.extra.get("base_url") or "https://api.twilio.com/2010-04-01/Accounts")
-    basic = base64.b64encode(f"{account}:{token}".encode()).decode()
+    basic = base64.b64encode(f"{account}:{token.reveal() if token else ''}".encode()).decode()
     web = Web(base, headers={"Authorization": f"Basic {basic}"}, timeout=30.0)
     adapter = SmsAdapter(web, account, number, host=settings.env("SMS_WEBHOOK_HOST") or "127.0.0.1", port=port,
                       url=url, token=token)

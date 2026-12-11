@@ -38,11 +38,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, JobTrigger, Listener, Sink
 from hermes.gateway.platforms.webhook import _sign
 from hermes.gateway.platforms.webhook._payload import Filters, child_env, render, render_extra, run_script
-from hermes.gateway.platforms.webhook._routes import INSECURE, SUBSCRIPTIONS, Route, RouteError, Table, parse
+from hermes.gateway.platforms.webhook._routes import SUBSCRIPTIONS, Route, RouteError, Table, parse, usable
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -156,7 +157,7 @@ class WebhookAdapter:
             return _error(f"Route disabled: {name}", 403)
         if len(request.body) > self.options.max_body:
             return _error("Payload too large", 413)
-        if route.secret != INSECURE and not _sign.valid(request.headers, request.body, route.secret, route.signature,
+        if not route.unsigned and not _sign.valid(request.headers, request.body, route.secret.reveal(), route.signature,
                                                         name, self._warned):
             log.warning("[webhook] Invalid signature for route %s", name)
             return _error(f"Unknown route: {name}", 404)
@@ -365,7 +366,8 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
     if parse_bool(settings.env("WEBHOOK_ENABLED"), default=True) is False and not extra:
         raise Fatal("WEBHOOK_ENABLED is off")
     host = str(extra.get("host") or "")
-    secret = settings.env("WEBHOOK_SECRET") or extra.get("secret", "")
+    block_secret = extra.get("secret")
+    secret = settings.secret("WEBHOOK_SECRET") or (Secret(block_secret) if usable(block_secret) else None)
     options = Options(host=host, port=parse_int(settings.env("WEBHOOK_PORT") or extra.get("port"), 8644, lo=0,
                                                  hi=65535),
                       rate_limit=parse_int(extra.get("rate_limit"), 30, lo=1),

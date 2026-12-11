@@ -236,7 +236,9 @@ def _platform(home: Path, extra: dict[str, Any], token: str = TOKEN) -> Any:
     plugins = Plugins.open(Home.at(home), {})
     specs, clashes = platform_specs(plugins, frozenset())
     assert clashes == [] and [s.name for s in specs] == ["homeassistant"] and specs[0].env == ("HASS_TOKEN",)
-    settings = PlatformSettings(name="homeassistant", token=token, extra=extra, secrets={"HASS_TOKEN": token})
+    from hermes.core.secret import Secret
+
+    settings = PlatformSettings(name="homeassistant", token=Secret(token), extra=extra, secrets={"HASS_TOKEN": token})
     return specs[0].load()(settings, Home.at(home))
 
 

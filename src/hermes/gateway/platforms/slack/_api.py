@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms._web import Lost, Web
 from hermes.gateway.types import Wait
 
@@ -53,10 +54,10 @@ class Api:
         self.web = Web(base, proxy=proxy, timeout=30.0)
         self.host = (urllib.parse.urlsplit(base).hostname or "").lower()
 
-    async def call(self, method: str, token: str, args: Mapping[str, Any] | None = None, *,
+    async def call(self, method: str, token: Secret, args: Mapping[str, Any] | None = None, *,
                    timeout: float | None = None) -> dict[str, Any]:
         reply = await self.web.request("POST", f"/{method}", form=_form(args or {}), timeout=timeout,
-                                       headers={"Authorization": f"Bearer {token}"})
+                                       headers={"Authorization": f"Bearer {token.reveal()}"})
         body = reply.json()
         if reply.status == 429:
             raise SlackError(method, "ratelimited", reply.retry_after or Wait.parse(1))
@@ -67,7 +68,7 @@ class Api:
             raise SlackError(method, code, reply.retry_after if code == "ratelimited" else None)
         return body
 
-    async def upload(self, token: str, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
+    async def upload(self, token: Secret, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
                      comment: str | None) -> dict[str, Any]:
         """One file shared to *channel* (in *thread_ts*) with *comment* as its message."""
         slot = await self.call("files.getUploadURLExternal", token, {"filename": filename, "length": len(data)})
@@ -82,13 +83,13 @@ class Api:
             done["initial_comment"] = comment
         return await self.call("files.completeUploadExternal", token, done)
 
-    async def download(self, url: str, token: str, limit: int) -> bytes:
+    async def download(self, url: str, token: Secret, limit: int) -> bytes:
         """A file's bytes, the token sent only to file hosts; Slack's HTML sign-in page is an error."""
         for _ in range(_REDIRECTS + 1):
             if not self._file_url(url):
                 raise ValueError("refusing to send the bot token to a host that is not Slack's file host")
-            reply = await self.web.request("GET", url, headers={"Authorization": f"Bearer {token}"}, limit=limit,
-                                           timeout=60.0)
+            reply = await self.web.request("GET", url, headers={"Authorization": f"Bearer {token.reveal()}"},
+                                           limit=limit, timeout=60.0)
             location = reply.headers.get("location")
             if reply.status in (301, 302, 303, 307, 308) and location:
                 url = urllib.parse.urljoin(url, location)

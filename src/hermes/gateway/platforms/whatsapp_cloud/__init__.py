@@ -31,6 +31,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.platform import Search, which
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
@@ -69,8 +70,9 @@ _RECENT = 1000
 
 class WhatsAppCloudAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
-    def __init__(self, graph: Web, *, phone_id: str, waba_id: str, app_secret: str, verify_token: str, host: str,
-                 port: int, path: str, health: str, gate: Gate, prefix_len: int, ffmpeg: str | None) -> None:
+    def __init__(self, graph: Web, *, phone_id: str, waba_id: str, app_secret: Secret | None,
+                 verify_token: Secret | None, host: str, port: int, path: str, health: str, gate: Gate,
+                 prefix_len: int, ffmpeg: str | None) -> None:
         self.graph = graph
         self.phone_id = phone_id
         self.waba_id = waba_id
@@ -145,7 +147,8 @@ class WhatsAppCloudAdapter:
             return _plain(503, "verify_token not configured")
         if query.get("hub.mode", "") != "subscribe":
             return _plain(400, "bad mode")
-        if not hmac.compare_digest(str(query.get("hub.verify_token", "")).encode(), self.verify_token.encode()):
+        given = str(query.get("hub.verify_token", "")).encode()
+        if not hmac.compare_digest(given, self.verify_token.reveal().encode()):
             return _plain(403, "verify_token mismatch")
         if not query.get("hub.challenge", ""):
             return _plain(400, "missing challenge")
@@ -154,11 +157,11 @@ class WhatsAppCloudAdapter:
     async def _post(self, request: Request) -> Response:
         if len(request.body) > MAX_BODY:
             return Response(413)
-        if not self.app_secret:
+        if self.app_secret is None:
             log.error("webhook POST refused: app_secret unset. Set WHATSAPP_CLOUD_APP_SECRET to enable inbound "
                       "delivery.")
             return _plain(503, "app_secret not configured")
-        if not self._signed(request.body, request.headers.get("x-hub-signature-256", "")):
+        if not self._signed(self.app_secret, request.body, request.headers.get("x-hub-signature-256", "")):
             self._refused_signature += 1
             log.warning("rejected webhook: invalid X-Hub-Signature-256 (body_len=%d)", len(request.body))
             return Response(401)
@@ -183,9 +186,10 @@ class WhatsAppCloudAdapter:
             self._accepted += 1
         return Response(200)
 
-    def _signed(self, body: bytes, header: str) -> bool:
+    @staticmethod
+    def _signed(secret: Secret, body: bytes, header: str) -> bool:
         given = header[7:].strip().lower() if header.startswith("sha256=") else ""
-        expected = hmac.new(self.app_secret.encode(), body, hashlib.sha256).hexdigest()
+        expected = hmac.new(secret.reveal().encode(), body, hashlib.sha256).hexdigest()
         return bool(given) and hmac.compare_digest(given.encode(), expected.encode())
 
     # --- out ------------------------------------------------------------------------------------
@@ -392,7 +396,7 @@ def _path(raw: str) -> str:
 
 def create(settings: PlatformSettings, home: Home) -> WhatsAppCloudAdapter:
     phone_id = _setting(settings, "phone_number_id", "WHATSAPP_CLOUD_PHONE_NUMBER_ID")
-    token = _setting(settings, "access_token", "WHATSAPP_CLOUD_ACCESS_TOKEN")
+    token = settings.secret("WHATSAPP_CLOUD_ACCESS_TOKEN", "access_token")
     if not phone_id or not token:
         raise Fatal("WHATSAPP_CLOUD_PHONE_NUMBER_ID and WHATSAPP_CLOUD_ACCESS_TOKEN are required.")
     version = _setting(settings, "api_version", "WHATSAPP_CLOUD_API_VERSION", "v20.0")
@@ -402,11 +406,11 @@ def create(settings: PlatformSettings, home: Home) -> WhatsAppCloudAdapter:
     except ValueError:
         raise Fatal("WHATSAPP_CLOUD_WEBHOOK_PORT must be a port number") from None
     prefix = settings.extra.get("reply_prefix")
-    graph = Web(f"{base}/{version}", headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+    graph = Web(f"{base}/{version}", headers={"Authorization": f"Bearer {token.reveal()}"}, timeout=30.0)
     adapter = WhatsAppCloudAdapter(
         graph, phone_id=phone_id, waba_id=_setting(settings, "waba_id", "WHATSAPP_CLOUD_WABA_ID"),
-        app_secret=_setting(settings, "app_secret", "WHATSAPP_CLOUD_APP_SECRET"),
-        verify_token=_setting(settings, "verify_token", "WHATSAPP_CLOUD_VERIFY_TOKEN"),
+        app_secret=settings.secret("WHATSAPP_CLOUD_APP_SECRET", "app_secret"),
+        verify_token=settings.secret("WHATSAPP_CLOUD_VERIFY_TOKEN", "verify_token"),
         host=_setting(settings, "webhook_host", "WHATSAPP_CLOUD_WEBHOOK_HOST"), port=port,
         path=_path(_setting(settings, "webhook_path", "WHATSAPP_CLOUD_WEBHOOK_PATH", "/whatsapp/webhook")),
         health=_path(str(settings.extra.get("health_path") or "/health")), gate=_gate(settings),

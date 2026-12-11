@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
 from hermes.gateway.types import (
@@ -79,13 +80,13 @@ def _ids(value: Any) -> frozenset[str]:
 class MattermostAdapter:
     caps = CAPS
 
-    def __init__(self, base: str, token: str, *, proxy: str | None, settings: PlatformSettings) -> None:
+    def __init__(self, base: str, token: Secret, *, proxy: str | None, settings: PlatformSettings) -> None:
         self.base = base.rstrip("/")
         self.socket_url = str(settings.extra.get("websocket_url")
                               or re.sub(r"^http", "ws", self.base) + "/api/v4/websocket")
         self.token = token
         self.proxy = proxy
-        self.web = Web(f"{self.base}/api/v4", headers={"Authorization": f"Bearer {token}"}, proxy=proxy)
+        self.web = Web(f"{self.base}/api/v4", headers={"Authorization": f"Bearer {token.reveal()}"}, proxy=proxy)
 
         def setting(key: str, name: str) -> Any:   # the variable wins over the block, as in `main`
             value = settings.env(name)
@@ -128,7 +129,7 @@ class MattermostAdapter:
             raise
         try:
             await self._ws.send(json.dumps({"seq": 1, "action": "authentication_challenge",
-                                            "data": {"token": self.token}}))
+                                            "data": {"token": self.token.reveal()}}))
             async for raw in self._ws:
                 try:
                     event = json.loads(raw)
@@ -309,7 +310,7 @@ def _refused(reply: Reply) -> SendResult:
 
 
 def create(settings: PlatformSettings, home: Home) -> MattermostAdapter:
-    token = settings.token or settings.env("MATTERMOST_TOKEN")
+    token = settings.token or settings.secret("MATTERMOST_TOKEN")
     base = str(settings.extra.get("url") or settings.env("MATTERMOST_URL") or "").strip()
     if not token:
         raise Fatal("Mattermost needs MATTERMOST_TOKEN")
