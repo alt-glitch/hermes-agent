@@ -43,16 +43,17 @@ test('classic: SOUL.md is edited in the profile page and saved to the file', asy
     await onDisk('Always cite. You are terse.', 'the Mod+S save in SOUL.md')
     await window.waitFor(`${SAVE}.disabled`, 'Save waiting again after the save')
 
+    // The caret stays where the first edit left it.
     await window.eval(`${EDITOR}.focus()`)
     await window.type('Be kind. ')
     await window.click('.profile-soul .panel-action')
-    await onDisk('Be kind. Always cite. You are terse.', 'the button save in SOUL.md')
+    await onDisk('Always cite. Be kind. You are terse.', 'the button save in SOUL.md')
 
     await window.eval('location.hash = "#/"')
     await window.waitFor(`!document.querySelector('.profile-soul')`, 'the page left')
     await window.eval('location.hash = "#/profiles"')
     await window.waitFor(
-      `${EDITOR}?.innerText.includes('Be kind. Always cite. You are terse.')`,
+      `${EDITOR}?.innerText.includes('Always cite. Be kind. You are terse.')`,
       'the saved text read back',
     )
   })
