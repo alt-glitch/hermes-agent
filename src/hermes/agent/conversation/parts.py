@@ -110,7 +110,23 @@ class Unattached:
     shown_as: str
 
 
-Part = Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached
+@dataclass(frozen=True, slots=True)
+class Earlier:
+    """A row stored without parts (`main`'s, an earlier build's, or one `main` edited), as `legacy`
+    read it once at the store's boundary: its text as the model was sent it (*sent*) and as clients
+    show it (*shown*), both kept byte for byte; the notice *kind* its text opens with, if any;
+    whether a person typed it as a turn's request; and, when it held pictures in `main`'s stored
+    form, the text cut where each stood (*pieces*), so the replay can send them again."""
+
+    sent: str
+    shown: str
+    kind: Kind | None
+    by_person: bool
+    pieces: tuple[str | Image, ...] = ()
+    ref: str | None = None             # what `main`'s form named (a delegation's id)
+
+
+Part = Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached | Earlier
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +152,8 @@ class UserMessage:
     @property
     def words(self) -> str:
         """The person's own words in this row, as typed ("" when it holds none)."""
-        return "\n\n".join(p.text for p in self.parts if isinstance(p, Typed))
+        return "\n\n".join(p.text if isinstance(p, Typed) else p.shown for p in self.parts
+                           if isinstance(p, Typed) or (isinstance(p, Earlier) and p.by_person))
 
     @property
     def kind(self) -> Kind | None:
@@ -144,19 +161,37 @@ class UserMessage:
         for part in self.parts:
             if isinstance(part, Notice | Bare):
                 return part.kind
+            if isinstance(part, Earlier):
+                return part.kind
         return None
 
     @property
     def user_typed(self) -> bool:
         """Typed by a person as a turn's request: words and no notice, or words behind a redirect's
         context. A steer is the person's words too, delivered mid-turn, never a request."""
+        if any(isinstance(p, Earlier) for p in self.parts):
+            return all(p.by_person for p in self.parts if isinstance(p, Earlier))
         kind = self.kind
         return (kind is None or kind is Kind.REDIRECT) and not any(isinstance(p, Relayed) for p in self.parts) \
             and any(isinstance(p, Typed | Image | ImageText) for p in self.parts)
 
     @property
+    def about(self) -> tuple[tuple[Kind, str | None], ...]:
+        """Each notice this row holds, as (kind, ref)."""
+        out: list[tuple[Kind, str | None]] = []
+        for part in self.parts:
+            if isinstance(part, Notice):
+                out.append((part.kind, part.ref))
+            elif isinstance(part, Earlier) and part.kind is not None:
+                out.append((part.kind, part.ref))
+        return tuple(out)
+
+    @property
     def images(self) -> tuple[Image, ...]:
-        return tuple(p for p in self.parts if isinstance(p, Image))
+        """Its pictures, in order (a stored row's included)."""
+        return tuple(i for p in self.parts for i in ((p,) if isinstance(p, Image) else
+                                                      p.pieces if isinstance(p, Earlier) else ())
+                     if isinstance(i, Image))
 
 
 def notices_of(messages: Sequence[UserMessage]) -> tuple[Notice, ...]:

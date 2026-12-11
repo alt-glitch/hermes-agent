@@ -13,10 +13,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from hermes.agent.conversation import wire
+from hermes.agent.conversation import legacy, wire
 from hermes.agent.conversation.codec import encode
 from hermes.agent.conversation.parts import UserMessage
-from hermes.agent.notices import user_typed
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome
@@ -98,8 +97,10 @@ class Transcript:
         # Appended to the system message of each request, never stored (a personality, the
         # user's own system prompt): changing it changes no stored byte.
         self.overlay = ""
-        # Reshapes each request's messages, never the rows (the session's image replay).
-        self.rewire: Callable[[tuple[Mapping[str, Any], ...]], tuple[Mapping[str, Any], ...]] | None = None
+        # Reshapes each request's messages, never the rows (the session's image replay); given each
+        # message's typed form beside it.
+        self.rewire: Callable[[tuple[Mapping[str, Any], ...], tuple[UserMessage | None, ...]],
+                              tuple[Mapping[str, Any], ...]] | None = None
         self._messages: list[dict[str, Any]] = []
         self._uids: list[str] = []        # each row's `messages.message_uid`, minted here when not given
         # Each row's typed message where there is one (a user row appended here); None for the rest.
@@ -109,12 +110,14 @@ class Transcript:
 
     @classmethod
     def restore(cls, system: str, rows: Iterable[Mapping[str, Any]], sink: Sink | None = None,
-                uids: Sequence[str | None] = ()) -> Transcript:
+                uids: Sequence[str | None] = (), typed: Sequence[UserMessage | None] = ()) -> Transcript:
         """A stored conversation, made whole once, here and nowhere else: a round left open (a crash
         or a kill while tools ran) gets "outcome unknown" results where it stood, and a tool row
         answering no open call is dropped. The repair is not stored: the stored rows stay what
         happened, and every load repairs them to the same bytes. *sink* sees only new rows; *uids* are
-        the stored rows' message uids, in order (a row kept keeps its uid)."""
+        the stored rows' message uids, in order (a row kept keeps its uid); *typed* each user row's
+        typed form as the store's boundary decoded it (`conversation.rows`), else read from its text
+        there (`conversation.legacy`)."""
         transcript = cls(system)
         for n, row in enumerate(rows):
             role, uid = row.get("role"), (uids[n] if n < len(uids) else None) or uuid.uuid4().hex
@@ -127,9 +130,12 @@ class Transcript:
             if role == "assistant":
                 transcript._restore_reply(row, uid)
             else:
-                transcript._messages.append({"role": "user", "content": row.get("content") or ""})
+                content = row.get("content") or ""
+                known = typed[n] if n < len(typed) else None
+                transcript._messages.append({"role": "user", "content": content})
                 transcript._uids.append(uid)
-                transcript._typed.append(None)
+                transcript._typed.append(known if known is not None else
+                                         legacy.decode(content) if isinstance(content, str) else None)
         transcript.close_open("the session was interrupted before the tool returned")
         transcript._sink = sink
         return transcript
@@ -147,8 +153,9 @@ class Transcript:
         rows = [dict(row) for row in rows]
         if list(Transcript.restore(system, rows).messages) != rows or len(uids) != len(rows):
             raise IllegalAppend("the compacted rows are not a valid conversation")
+        before = {uid: (row, typed) for uid, row, typed in zip(self._uids, self._messages, self._typed, strict=True)}
+        self._typed = [_kept_or_read(row, before.get(uid)) for uid, row in zip(uids, rows, strict=True)]
         self.system, self._messages, self._uids = system, rows, list(uids)
-        self._typed = [None] * len(rows)
 
     def _restore_reply(self, row: Mapping[str, Any], uid: str) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
@@ -196,7 +203,7 @@ class Transcript:
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
         messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
         typed = (None, *self._typed)
-        return _joined_users(self.rewire(messages) if self.rewire is not None else messages, typed)
+        return _joined_users(self.rewire(messages, typed) if self.rewire is not None else messages, typed)
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
@@ -308,6 +315,16 @@ class Transcript:
             self._sink(message, meta)
 
 
+def _kept_or_read(row: Mapping[str, Any], before: tuple[Mapping[str, Any], UserMessage | None] | None,
+                  ) -> UserMessage | None:
+    """A row compaction or undo kept unchanged keeps its typed form; a user row it wrote is read from
+    its text (compaction's carrier: `legacy`, until compaction hands over parts)."""
+    if before is not None and before[0] == row:
+        return before[1]
+    content = row.get("content")
+    return legacy.decode(content) if row.get("role") == "user" and isinstance(content, str) else None
+
+
 def _joined_users(messages: Sequence[Mapping[str, Any]],
                   typed: Sequence[UserMessage | None]) -> tuple[Mapping[str, Any], ...]:
     """As `main` sends them (`session_rules.turns._merge_consecutive_users`): two user rows in a row
@@ -319,8 +336,7 @@ def _joined_users(messages: Sequence[Mapping[str, Any]],
         previous = joined[-1] if joined else None
         before, now = (previous or {}).get("content"), message.get("content")
         this = typed[n] if n < len(typed) else None
-        was_typed = previous_typed.user_typed if previous_typed is not None else \
-            isinstance(before, str) and user_typed(before)
+        was_typed = previous_typed is not None and previous_typed.user_typed
         if previous is not None and previous.get("role") == "user" and message.get("role") == "user" \
                 and isinstance(before, str) and isinstance(now, str) and was_typed:
             joined[-1] = {**previous, "content": f"{before}\n\n{now}" if before and now else before or now}

@@ -83,7 +83,7 @@ def test_replay_never_writes_into_the_rows_and_keeps_the_prefix(conversation: li
         requests = []
         for end in range(2, len(rows) + 1, 2):
             transcript = Transcript.restore("system", rows[:end])
-            transcript.rewire = lambda messages: replay(messages, keep, root)
+            transcript.rewire = lambda messages, typed: replay(messages, typed, keep, root)
             before = copy.deepcopy(transcript.messages)
             request = transcript.wire()
             assert transcript.messages == before, "building the request changed the transcript's rows"

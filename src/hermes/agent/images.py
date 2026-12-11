@@ -17,11 +17,12 @@ carries them only where the active model still does (`tool_message`); stored, th
 import base64
 import enum
 import hashlib
+import itertools
 import json
 import logging
 import mimetypes
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -77,8 +78,6 @@ _MAGIC: tuple[tuple[tuple[tuple[int, bytes], ...], str], ...] = (
 )
 _SUFFIXES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
              ".webp": "image/webp", ".bmp": "image/bmp"}
-_HINT = re.compile(r"^\[Image attached(?P<local> at)?: (?P<ref>.+)\]$")
-_MARKER = re.compile(r"^\[screenshot(?: detail=(?P<detail>low|high|auto))?\]$")
 _QUOTE = re.compile(r"""[\s()\[\]{}<>"'`]""")
 _MEMORY = (re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>'),
            re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.I),
@@ -232,17 +231,6 @@ def native_parts(text: str, paths: Sequence[Path]) -> tuple[tuple[WirePart, ...]
             attached, skipped)
 
 
-def attached(content: object) -> tuple[str, ...]:
-    """Where the pictures a user message carries natively live, as its text names them."""
-    if not isinstance(content, list | tuple) or not any(
-            isinstance(p, Mapping) and p.get("type") == "image_url" for p in content):
-        return ()
-    lines = "\n".join(str(p.get("text") or "") for p in content
-                      if isinstance(p, Mapping) and p.get("type") == "text").splitlines()
-    refs = (m.group("ref").strip() for line in lines if (m := _HINT.match(line.rstrip())))
-    return tuple(ref for ref in refs if ref)
-
-
 def durable(content: object) -> Any:
     """The stored form of a row's content: a part list as text, each picture a `[screenshot]` line where
     it stood (`[screenshot detail=...]` when the part chose a detail)."""
@@ -378,16 +366,16 @@ class Images:
 
         return _route_request(self._setup.config, self._setup.options)
 
-    def replay(self, messages: tuple[WirePart, ...]) -> tuple[WirePart, ...]:
+    def replay(self, messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None]) -> tuple[WirePart, ...]:
         """The request's messages with the newest stored pictures sent again (only on a turn whose
-        model takes pictures; `vision.replay_recent_images`, default 3, 0 off)."""
-        if not any(m.get("role") == "user" and isinstance(m.get("content"), str) and "[screenshot" in m["content"]
-                   for m in messages):
+        model takes pictures; `vision.replay_recent_images`, default 3, 0 off). *typed*: each
+        message's typed form (None where it has none)."""
+        if not any(m is not None and m.images and all(i.url is None for i in m.images) for m in typed):
             return messages
         keep = replay_window(self._setup.config)
         if keep <= 0 or self.mode() is not Mode.NATIVE:
             return messages
-        return replay(messages, keep, native_root(self._setup.home).resolve())
+        return replay(messages, typed, keep, native_root(self._setup.home).resolve())
 
 
 def _referenced(base: UserMessage, paths: Sequence[Path], emit: EventSink) -> UserMessage:
@@ -450,63 +438,35 @@ def frontier(total: int, keep: int) -> int:
     return (total - keep) // keep * keep if total > keep else 0
 
 
-def replay(messages: tuple[WirePart, ...], keep: int, root: Path) -> tuple[WirePart, ...]:
-    """Each stored user row whose `[screenshot]` lines pair one to one with its `[Image attached at:]`
-    hints gets its kept pictures back (at or past the frontier; a changed or missing file stays text).
-    *root* is the resolved `native-inputs` directory."""
+def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], keep: int,
+           root: Path) -> tuple[WirePart, ...]:
+    """Each stored user row holding pictures (read back from the store: `Image` parts without a URL)
+    gets its kept pictures back (at or past the frontier; a changed or missing file stays text), as
+    `wire.sent` lays the row out. *root* is the resolved `native-inputs` directory."""
+    from hermes.agent.conversation import wire
+
     slots, rows = 0, []
     for index, message in enumerate(messages):
-        content = message.get("content")
         if message.get("role") != "user":
             continue
+        content, kept = message.get("content"), typed[index] if index < len(typed) else None
         if isinstance(content, list | tuple):
             slots += sum(1 for p in content if isinstance(p, Mapping) and p.get("type") in IMAGE_PARTS)
-        elif isinstance(content, str) and (pieces := _pieces(content)) is not None:
-            rows.append((index, pieces, slots))
-            slots += sum(1 for kind, _ in pieces if kind == "image")
+        elif kept is not None and kept.images and all(i.url is None for i in kept.images):
+            rows.append((index, kept, slots))
+            slots += len(kept.images)
     start = frontier(slots, keep)
     out = list(messages)
-    for index, pieces, slot in rows:
-        parts, sent = _rebuilt(pieces, slot, start, root)
-        if sent:
-            out[index] = {**messages[index], "content": parts}
+    for index, kept, slot in rows:
+        counter = itertools.count(slot)
+
+        def fetch(image: Image, counter: Iterator[int] = counter) -> str | None:
+            return _kept(str(image.ref), root) if next(counter) >= start else None
+
+        if isinstance(sent := wire.sent(kept, fetch), list):
+            out[index] = {**messages[index], "content": sent}
     return tuple(out)
 
-
-def _rebuilt(pieces: list[tuple[str, Any]], slot: int, start: int, root: Path) -> tuple[list[WirePart], int]:
-    parts: list[WirePart] = []
-    sent = 0
-    for kind, value in pieces:
-        if kind == "text":
-            parts.append({"type": "text", "text": value})
-            continue
-        ref, detail, line = value
-        url = _kept(ref, root) if slot >= start else None
-        slot += 1
-        if url is None:
-            parts.append({"type": "text", "text": line})
-            continue
-        parts.append({"type": "image_url", "image_url": {"url": url, **({"detail": detail} if detail else {})}})
-        sent += 1
-    return parts, sent
-
-
-def _pieces(content: str) -> list[tuple[str, Any]] | None:
-    lines = content.split("\n")
-    markers = [(i, m.group("detail")) for i, line in enumerate(lines) if (m := _MARKER.match(line))]
-    hints = [m for line in lines if (m := _HINT.match(line))]
-    if not markers or len(hints) != len(markers):
-        return None
-    pieces: list[tuple[str, Any]] = []
-    start = 0
-    for (i, detail), hint in zip(markers, hints, strict=True):
-        if i > start:
-            pieces.append(("text", "\n".join(lines[start:i])))
-        pieces.append(("image", (hint.group("ref") if hint.group("local") else "", detail, lines[i])))
-        start = i + 1
-    if start < len(lines):
-        pieces.append(("text", "\n".join(lines[start:])))
-    return pieces
 
 
 def _kept(ref: str, root: Path) -> str | None:

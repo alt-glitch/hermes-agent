@@ -14,6 +14,7 @@ from typing import assert_never
 
 from hermes.agent.conversation.parts import (
     Bare,
+    Earlier,
     Image,
     ImageText,
     Part,
@@ -47,7 +48,7 @@ def _model_only(part: Part) -> bool:
             return True
         case Notice():
             return part.spec.placement is Placement.MODEL_COPY
-        case Typed() | Relayed() | Bare() | Image() | ImageText() | Unattached():
+        case Typed() | Relayed() | Bare() | Image() | ImageText() | Unattached() | Earlier():
             return False
         case _:
             assert_never(part)
@@ -64,6 +65,8 @@ def _text(part: Part, *, escaped: bool) -> str | None:
             return text
         case ImageText(_, text):
             return text
+        case Earlier(sent, shown):
+            return sent if escaped else shown
         case Image() | Unattached():
             return None
         case _:
@@ -107,9 +110,13 @@ def _picture(image: Image, url: str) -> JsonObject:
 def sent(message: UserMessage, fetch: Callable[[Image], str | None] | None = None) -> str | list[JsonObject]:
     """What the model is sent for *message*: text, or a part list when it carries pictures. *fetch*
     (the replay of a stored row) gives a stored picture's URL again, None to send its marker line."""
+    if len(message.parts) == 1 and isinstance(earlier := message.parts[0], Earlier):
+        return _earlier(earlier, fetch)
     body = tuple(p for p in message.parts if not isinstance(p, Recalled | PluginContext))
     extra = "\n\n".join(p.text for p in message.parts if isinstance(p, Recalled | PluginContext) and p.text)
     images = message.images
+    if images and all(i.url is None for i in images):     # read back from the store
+        return _replayed(message, images, fetch)
     if not images:
         text = _joined(body, escaped=True, pictures=any(isinstance(p, ImageText) for p in body))
         return f"{text}\n\n{extra}" if extra else text
@@ -124,9 +131,50 @@ def sent(message: UserMessage, fetch: Callable[[Image], str | None] | None = Non
     return out
 
 
+def _earlier(row: Earlier, fetch: Callable[[Image], str | None] | None) -> str | list[JsonObject]:
+    """A stored row's text as it was sent; with *fetch* (the replay), cut where its pictures stood and
+    each picture still kept sent again (the text stays whole when none is)."""
+    if fetch is None or not row.pieces:
+        return row.sent
+    out: list[JsonObject] = []
+    again = 0
+    for piece in row.pieces:
+        if isinstance(piece, str):
+            out.append({"type": "text", "text": piece})
+        elif (url := fetch(piece) if piece.ref else None) is not None:
+            out.append(_picture(piece, url))
+            again += 1
+        else:
+            out.append({"type": "text", "text": marker(piece)})
+    return out if again else row.sent
+
+
+def _replayed(message: UserMessage, images: tuple[Image, ...],
+              fetch: Callable[[Image], str | None] | None) -> str | list[JsonObject]:
+    """A stored row with pictures: its stored text, or (the replay, *fetch*) its caption with each
+    picture still kept sent again. A desktop row (references, no hint lines) is never replayed."""
+    row = stored(message).content
+    if fetch is None or any(i.shown_as or not i.hinted for i in images):
+        return row
+    out: list[JsonObject] = []
+    body = tuple(p for p in message.parts if not _model_only(p) and not isinstance(p, Image))
+    if (caption := _caption(body, images, escaped=False)) is not None:
+        out.append({"type": "text", "text": caption})
+    again = 0
+    for image in images:
+        if (url := fetch(image) if image.ref else None) is not None:
+            out.append(_picture(image, url))
+            again += 1
+        else:
+            out.append({"type": "text", "text": marker(image)})
+    return out if again else row
+
+
 def stored(message: UserMessage) -> Stored:
     """The row's columns: `content` what every client shows (the words as typed, without what rides
     on the model's copy only), `api_content` the model's text when it differs."""
+    if len(message.parts) == 1 and isinstance(earlier := message.parts[0], Earlier):
+        return Stored(earlier.shown, earlier.sent if earlier.sent != earlier.shown else None, display_kind(message))
     kept = tuple(p for p in message.parts if not _model_only(p))
     refs = [r for p in kept if isinstance(p, Image | ImageText | Unattached) and (r := p.shown_as)]
     images = tuple(p for p in kept if isinstance(p, Image))
@@ -155,5 +203,7 @@ def display_kind(message: UserMessage) -> DisplayKind | None:
         return None
     for part in message.parts:
         if isinstance(part, Notice | Bare):
+            return POLICY[part.kind].display_kind
+        if isinstance(part, Earlier) and part.kind is not None and not part.by_person:
             return POLICY[part.kind].display_kind
     return None

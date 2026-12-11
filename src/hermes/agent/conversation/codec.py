@@ -16,6 +16,7 @@ from typing import assert_never
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
+    Earlier,
     Image,
     ImageText,
     Part,
@@ -44,9 +45,12 @@ def digest(content: str | None, api_content: str | None) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def encode(message: UserMessage, row: Stored) -> JsonObject:
+def encode(message: UserMessage, row: Stored) -> JsonObject | None:
     """The metadata for *message* stored as *row*. A part the model alone is sent is kept only when the
-    row keeps the model's copy (`api_content`): a stored row holds what its columns hold."""
+    row keeps the model's copy (`api_content`): a stored row holds what its columns hold. A row read
+    from text (`Earlier`) keeps no parts: it is read from its text again."""
+    if any(isinstance(p, Earlier) for p in message.parts):
+        return None
     keep_model_only = row.api_content is not None
     parts: list[JsonValue] = [_part(p) for p in message.parts
                               if keep_model_only or not isinstance(p, Recalled | PluginContext)]
@@ -85,6 +89,8 @@ def _part(part: Part) -> JsonObject:
             return note
         case Unattached(shown_as):
             return {"t": "unattached", "shown_as": shown_as}
+        case Earlier():
+            raise AssertionError("a row read from text keeps no parts")
         case _:
             assert_never(part)
 

@@ -28,6 +28,7 @@ from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
+from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import PluginContext, Recalled, UserMessage
 from hermes.agent.delegation import fork
@@ -51,8 +52,6 @@ from hermes.agent.notices import (
     Notice,
     coalesce,
     notice_ref,
-    recognise,
-    user_typed,
 )
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
@@ -69,7 +68,7 @@ from hermes.core import ids
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
-from hermes.store import ChatColumns, SessionRecord
+from hermes.store import ChatColumns, MessageRecord, SessionRecord
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 from hermes.tools.exec import Notice as ProcessEvent
@@ -199,7 +198,7 @@ class Session:
             self._delegations.recover()
         self._review = BackgroundReview(
             setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
-            prior_turns=sum(map(_typed_by_user, transcript.messages)), window=compaction.policy.context_length,
+            prior_turns=sum(1 for m in transcript.typed if m is not None and m.user_typed), window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
@@ -265,7 +264,8 @@ class Session:
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
         sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
         rows = [_open.wire(m) for m in sent]
-        transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent])
+        typed = [stored_rows.decode(m) if m.role == "user" else None for m in sent]
+        transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
         compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                      rows, [m.token_count for m in stored.messages])
         session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
@@ -540,7 +540,7 @@ class Session:
     def undo(self, turns: int = 1) -> tuple[str, int] | None:
         """Take back exactly the newest *turns* user turns (`/undo N`): the oldest removed message
         (for the composer) and how many rows went, or None when there are not that many."""
-        if sum(map(_typed_by_user, self.transcript.messages)) < turns:
+        if sum(1 for m in self.transcript.typed if m is not None and m.user_typed) < turns:
             return None
         rewound = self.rewind(turns)
         return (rewound.text, rewound.rows) if rewound is not None else None
@@ -557,7 +557,7 @@ class Session:
             raise SessionBusy(self.id)
         try:
             rows, uids = self.transcript.messages, self.transcript.uids
-            users = [i for i, row in enumerate(rows) if _typed_by_user(row)]
+            users = [i for i, m in enumerate(self.transcript.typed) if m is not None and m.user_typed]
             if through is not None:
                 start = next((n for n, i in enumerate(users) if uids[i] == through), None)
                 taken = users[start:] if start is not None else []
@@ -619,7 +619,7 @@ class Session:
         when checkpoints are off or none was taken in those turns."""
         stored = self._setup.store.load(self.id) if self._snapshots is not None else None
         rows = stored.messages if stored is not None else []
-        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        users = _typed_rows(rows)
         if self._snapshots is None or turns < 1 or len(users) < turns:
             return []
         cut = users[-turns]
@@ -646,9 +646,9 @@ class Session:
         """When each stored row of the newest user turn was written; None when there is no turn."""
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
-        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        users = _typed_rows(rows)
         return [m.timestamp for m in rows[users[-1]:]
-                if not _is_kind(str(m.content or ""), Kind.COMPACTION)] if users else None
+                if not (m.role == "user" and stored_rows.decode(m).kind is Kind.COMPACTION)] if users else None
 
     def notices(self) -> list[Notice]:
         """Between turns: the notifications waiting for this conversation, oldest first within each
@@ -675,7 +675,7 @@ class Session:
     def _holds(self, notice: Notice) -> bool:
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
-        return notice_delivery.stored(notice, ((m.role, str(m.content or "")) for m in rows))
+        return notice_delivery.stored(notice, (stored_rows.decode(m) for m in rows if m.role == "user"))
 
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
@@ -789,14 +789,10 @@ def _process_notice(event: ProcessEvent) -> Notice:
             assert_never(event.kind)
 
 
-def _is_kind(text: str, kind: Kind) -> bool:
-    return (hit := recognise(text)) is not None and hit.kind is kind
-
-
-def _typed_by_user(row: Mapping[str, object]) -> bool:
-    """A user row the user typed, not one the agent wrote in their role (a notice in either form: a
-    steer, the wrap-up request at the iteration cap, a continuation, a compaction summary)."""
-    return row.get("role") == "user" and user_typed(str(row.get("content") or ""))
+def _typed_rows(rows: Sequence[MessageRecord]) -> list[int]:
+    """Where the stored user rows a person typed are, not ones the agent wrote in their role (a notice
+    in either form: a steer, the wrap-up request at the iteration cap, a continuation, a summary)."""
+    return [i for i, m in enumerate(rows) if m.role == "user" and stored_rows.decode(m).user_typed]
 
 
 def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:
