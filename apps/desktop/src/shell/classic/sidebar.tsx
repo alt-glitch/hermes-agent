@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
 import { settingsRoute } from '../../settings/tabs'
+import { importProfileArchive } from '../../profiles/import-archive'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useOpenSession, useRowLive } from '../../sessions/open'
@@ -245,7 +246,8 @@ const ProfileRail = ({
   readonly selected: string | null
   readonly onSelect: (profile: string | null) => void
 }) => {
-  const { t, profiles, backends, navigate } = useServices()
+  const services = useServices()
+  const { t, profiles, backends, navigate } = services
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const others = list.filter(profile => profile.name !== backends.home())
   return (
@@ -281,11 +283,10 @@ const ProfileRail = ({
       >
         <Codicon name="add" />
       </button>
-      {/* Importing a profile archive is not built yet: drawn disabled. */}
       <button
         aria-label={t.t('profiles.importProfile')}
         className="classic-section-tool"
-        disabled
+        onClick={() => void importProfileArchive(services)}
         type="button"
       >
         <Codicon name="cloud-download" />

@@ -66,6 +66,7 @@ import { supportOf, WindowLook } from './translucency.ts'
 import { systemProbe, UpdateGate } from './updates/hold.ts'
 import { reportHandoff } from './updates/report.ts'
 import { readJson } from './json-file.ts'
+import { profileArchiveHandlers } from './profile-archive.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -380,6 +381,7 @@ export async function start(
           ...workspace.handlers,
           ...gatewayService.handlers(),
           ...browser.handlers,
+          ...profileArchiveHandlers({ children, locate, env: childEnv }),
           'appearance.translucency': state => look.set(state),
         },
       ),

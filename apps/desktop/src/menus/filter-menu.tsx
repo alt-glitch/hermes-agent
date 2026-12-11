@@ -14,6 +14,7 @@ import { useStore } from '../core/react'
 import type { MessageKey } from '../i18n/types'
 import { DEFAULT_VIEW, isCustomized, isOrdering, type Ordering, type RowState } from '../sessions/view'
 import { Codicon } from '../ui/icon'
+import { importProfileArchive } from '../profiles/import-archive'
 import './menu.css'
 import './filter-menu.css'
 
@@ -75,7 +76,8 @@ export const FilterMenu = ({
   readonly className: string
   readonly children: ReactNode
 }) => {
-  const { t, sessionView, navigate } = useServices()
+  const services = useServices()
+  const { t, sessionView, navigate } = services
   const view = useStore(sessionView)
   const toggleStatus = (state: RowState): void =>
     sessionView.update(v => ({
@@ -178,7 +180,7 @@ export const FilterMenu = ({
               >
                 <span className="menu-label">{t.t('profiles.newProfile')}</span>
               </DropdownMenu.Item>
-              <DropdownMenu.Item className="menu-item" disabled>
+              <DropdownMenu.Item className="menu-item" onSelect={() => void importProfileArchive(services)}>
                 <span className="menu-label">{t.t('profiles.importProfile')}</span>
               </DropdownMenu.Item>
             </Sub>
