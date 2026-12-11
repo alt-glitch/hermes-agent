@@ -37,7 +37,7 @@ BUILT_IN = frozenset(
     __import__("tomllib")
     .loads((HERE.parents[1] / "src/hermes/model/providers.toml").read_text(encoding="utf-8"))
     .keys()
-) | {"copilot", "custom", "openrouter"}
+) | {"custom", "openrouter"}
 
 
 @dataclass(frozen=True)
