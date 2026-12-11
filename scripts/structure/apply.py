@@ -429,15 +429,31 @@ def _children(init: Path) -> set[str]:
 
 
 def _declared(module: ast.Module) -> set[str] | None:
+    """The names `__all__` holds, None when the module has no `__all__`. Reads list and tuple literals and
+    `sorted(TABLE)` / `list(TABLE)` over a module-level dict, list or set literal; any other form counts as
+    present but empty, so the submodules are appended with `+=` and never replace it."""
+    literals: dict[str, set[str]] = {}
     names: set[str] | None = None
     for node in module.body:
         target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else getattr(
             node, "target", None)
-        if isinstance(target, ast.Name) and target.id == "__all__" and isinstance(getattr(node, "value", None),
-                                                                                   ast.List | ast.Tuple):
-            found = {e.value for e in node.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
-            names = (names or set()) | found
+        value = getattr(node, "value", None)
+        if not isinstance(target, ast.Name) or value is None:
+            continue
+        if target.id != "__all__":
+            literals[target.id] = _strings(value)
+            continue
+        found = _strings(value)
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.args and isinstance(
+                value.args[0], ast.Name):
+            found = literals.get(value.args[0].id, set())
+        names = (names or set()) | found
     return names
+
+
+def _strings(value: ast.expr) -> set[str]:
+    elements = value.keys if isinstance(value, ast.Dict) else getattr(value, "elts", [])
+    return {e.value for e in elements if isinstance(e, ast.Constant) and isinstance(e.value, str)}
 
 
 def _defined(module: ast.Module) -> set[str]:
@@ -453,16 +469,25 @@ def _defined(module: ast.Module) -> set[str]:
 
 
 def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
-    """A moved module whose name its package's `__init__` also binds (`from .x import x`, `def x`): then
-    `from package import x` yields the name, not the module, and the rewritten imports break."""
-    for new in sorted(set(rows.values())):
+    """A moved module, or a new subpackage, whose name its package's `__init__` also binds or exports
+    (`from .x import x`, `def x`, `"x"` in `__all__`): once the submodule is imported, the import system sets
+    the package attribute to the module, so `from package import x` stops yielding the name."""
+    children: set[tuple[str, str]] = set()
+    for new in rows.values():
         directory, _, base = new.rpartition("/")
+        if base.endswith(".py") and base != "__init__.py":
+            children.add((directory, base[:-3]))
+        parent, _, name = directory.rpartition("/")
+        if parent and (tree.root / directory / "__init__.py").exists():
+            children.add((parent, name))
+    for directory, stem in sorted(children):
         init = tree.root / directory / "__init__.py"
-        if not base.endswith(".py") or base == "__init__.py" or not init.exists() or not tree.exists(new):
+        if not init.exists() or not (tree.exists(f"{directory}/{stem}.py") or (tree.root / directory / stem).is_dir()):
             continue
         package = dotted(f"{directory}/__init__.py")
-        stem = base[:-3]
-        for node in ast.parse(init.read_text(encoding="utf-8")).body:
+        module = ast.parse(init.read_text(encoding="utf-8"))
+        exported = _declared(module) or set()
+        for node in module.body:
             bound: set[str] = set()
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 bound = {node.name}
@@ -471,9 +496,22 @@ def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
             elif isinstance(node, ast.ImportFrom) and node.module != package:
                 bound = {a.asname or a.name for a in node.names}
             if stem in bound:
-                report.conflicts.append(f"{new}: {directory}/__init__.py also binds `{stem}` (line {node.lineno}); "
-                                        f"give the module another name with --map")
+                report.conflicts.append(f"{directory}/{stem}: {directory}/__init__.py also binds `{stem}` "
+                                        f"(line {node.lineno}); give the module another name with --map")
                 break
+        else:
+            lazy = any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__" for n in module.body)
+            if lazy and stem in exported and not _is_declared_submodule(init, stem):
+                report.conflicts.append(f"{directory}/{stem}: `{stem}` is a name {directory}/__init__.py exports "
+                                        f"lazily; give the module another name with --map")
+
+
+def _is_declared_submodule(init: Path, stem: str) -> bool:
+    """Whether `stem` is in `__all__` as a submodule (the codemod's own block), not as a lazily loaded name."""
+    text = init.read_text(encoding="utf-8")
+    if PUBLIC_MARK not in text:
+        return False
+    return f'"{stem}"' in text.split(PUBLIC_MARK, 1)[1]
 
 
 def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
@@ -493,9 +531,9 @@ def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
             report.rewritten.append(rel)
 
 
-def run(root: Path, extra: dict[str, str], dry: bool) -> Report:
+def run(root: Path, extra: dict[str, str], dry: bool, table_path: Path = TABLE) -> Report:
     tree = Tree(root, dry)
-    table = Table.load(TABLE, extra)
+    table = Table.load(table_path, extra)
     report = Report()
     rows, todo = plan_moves(tree, table, report)
     names = Names.build(rows)
@@ -520,9 +558,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the checkout to convert (default: here)")
     parser.add_argument("--check", action="store_true", help="report what would move; change nothing")
     parser.add_argument("--map", action="append", default=[], metavar="OLD=NEW", help="an extra row for this run")
+    parser.add_argument("--table", type=Path, default=TABLE, help="another layout table (default: layout.toml)")
     args = parser.parse_args(argv)
     extra = dict(item.split("=", 1) for item in args.map)
-    report = run(args.root.resolve(), extra, args.check)
+    report = run(args.root.resolve(), extra, args.check, args.table)
     print(f"moved {len(report.moved)} files, rewrote {len(report.rewritten)}, created {len(report.created)} "
           f"packages, declared submodules in {len(report.declared)}")
     for old, new in report.by_rule:

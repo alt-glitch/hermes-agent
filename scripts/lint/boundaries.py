@@ -16,7 +16,7 @@ Two rules, read from the tree and from `boundaries.toml` beside this file:
 
 Imports are every `import`, every `from ... import`, at any depth and under `TYPE_CHECKING`
 too, and every string that names a module the way the code loads it by name
-(`"hermes.gateway.platforms.slack:create"`, `import_module("hermes.tools.ask")`).
+(`"hermes.gateway.platforms.slack:create"`, `import_module("hermes.tools.questions.types")`).
 
 Known violations are listed by name in `boundaries-baseline.txt`; the check fails on a violation
 not listed there and on a listed one that no longer occurs, so the file only shrinks.
@@ -155,22 +155,36 @@ def _known(dotted: str, modules: dict[str, Module]) -> str:
 
 
 def public_names(module: Module) -> frozenset[str] | None:
-    """A package's `__all__`, read without importing it; None when it declares none."""
+    """A package's `__all__`, read without importing it; None when it declares none.
+
+    Reads list and tuple literals, `+=` of them, and `sorted(TABLE)` / `list(TABLE)` over a module-level dict,
+    list or set literal (`pm`'s lazy table)."""
     tree = ast.parse(module.path.read_text(encoding="utf-8"))
+    literals: dict[str, set[str]] = {}
     names: set[str] | None = None
     for node in tree.body:
-        if isinstance(node, ast.Assign):
-            targets = node.targets
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
         elif isinstance(node, ast.AugAssign | ast.AnnAssign):
-            targets = [node.target]
+            target = node.target
         else:
             continue
-        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets) and node.value is not None:
-            value = node.value
-            if isinstance(value, ast.List | ast.Tuple):
-                found = {e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
-                names = found if names is None or not isinstance(node, ast.AugAssign) else names | found
+        if not isinstance(target, ast.Name) or node.value is None:
+            continue
+        found = _strings(node.value)
+        if target.id != "__all__":
+            literals[target.id] = found
+            continue
+        call = node.value
+        if isinstance(call, ast.Call) and call.args and isinstance(call.args[0], ast.Name):
+            found = literals.get(call.args[0].id, set())
+        names = (names or set()) | found if isinstance(node, ast.AugAssign) else found
     return frozenset(names) if names is not None else None
+
+
+def _strings(value: ast.expr) -> set[str]:
+    elements = value.keys if isinstance(value, ast.Dict) else getattr(value, "elts", [])
+    return {e.value for e in elements if isinstance(e, ast.Constant) and isinstance(e.value, str)}
 
 
 def private_reason(edge: Edge, owner: str, modules: dict[str, Module]) -> str | None:
