@@ -1,0 +1,319 @@
+/* Settings in the portal shell. Sizes are main's: a 584px column centred at 240px from the card's
+   left edge, 40px Oswald title, rows in 15px-round cards that bleed 24px each side. */
+
+.sp-card {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 6px 6px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  border-radius: 15px;
+  background:
+    var(--artwork-stage-noise), linear-gradient(color-mix(in srgb, #fff 80%, transparent)), var(--background);
+  box-shadow: 0 8px 12px rgb(18 20 38 / 0.1);
+  overflow: hidden;
+  font-family: var(--font-sans);
+}
+
+.sp-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 24px;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 19.5px;
+}
+
+.sp-main:focus {
+  outline: none;
+}
+
+.sp-main[data-home='true'] {
+  padding-top: 48px;
+}
+
+.sp-header {
+  display: grid;
+  grid-template-columns: 584px;
+  padding: 0 248px 0 240px;
+  margin-bottom: 24px;
+}
+
+.sp-crumbs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+}
+
+.sp-crumb {
+  display: flex;
+  gap: 6px;
+}
+
+.sp-crumb button {
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.sp-crumb-here {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0;
+  column-gap: 16px;
+}
+
+.sp-title[data-aside='true'] {
+  grid-template-columns: 280px 288px;
+}
+
+.sp-title h1 {
+  font-family: Oswald, var(--font-sans);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 48px;
+  letter-spacing: -1px;
+  white-space: nowrap;
+  padding-right: 4.8px;
+  overflow: clip visible;
+}
+
+.sp-lede {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.sp-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sp-scroll {
+  height: 100%;
+  padding: 0 248px 32px 240px;
+  overflow: auto;
+}
+
+/* Home */
+
+.sp-home-search {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 8px;
+  align-self: center;
+}
+
+.sp-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-search-text {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-search-keys {
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.sp-home {
+  display: grid;
+  gap: 40px;
+  padding-top: 8px;
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+.sp-banner {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 0 -24px;
+  padding: 24px;
+  border-radius: 15px;
+  background: color-mix(in srgb, #0000f2 10%, transparent);
+}
+
+.sp-banner-copy {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.sp-banner-title {
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sp-banner-body {
+  font-size: 12px;
+  line-height: 16px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-banner-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.sp-ghost,
+.sp-outline {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-outline {
+  color: var(--color-foreground);
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+}
+
+.sp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sp-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.sp-group-head h3,
+.sp-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-group-head p {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.sp-list,
+.sp-rows {
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border-radius: 15px;
+  background: rgb(0 0 0 / 0.05);
+  overflow: clip;
+}
+
+.sp-list-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.sp-list-row + .sp-list-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.sp-list-icon {
+  flex: none;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-list-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.sp-list-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-list-desc {
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sp-list-chevron {
+  flex: none;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+/* Pages */
+
+.sp-stack {
+  display: grid;
+  gap: 24px;
+}
+
+.sp-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.sp-tab {
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  line-height: 19.6px;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.sp-tab[aria-selected='true'] {
+  font-weight: 600;
+  color: var(--color-foreground);
+  border-bottom-color: #0000f2;
+}

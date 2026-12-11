@@ -7,10 +7,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
-import { createServices, createWindow, ServicesContext, type AppDeps } from '../app/services'
+import { createServices, createWindow, ServicesContext, type AppDeps, type Services } from '../app/services'
 import { BootRoot } from '../boot/boot'
 import { runBoot } from '../boot/driver'
 import { RemoteSetup } from '../boot/remote'
+import { useStore } from '../core/react'
 import '../ui/base.css'
 
 export const hashLocation = (target: Window): AppDeps['location'] => ({
@@ -24,6 +25,17 @@ export const hashLocation = (target: Window): AppDeps['location'] => ({
   },
 })
 
+/** Hand the services down with the current translator, so a language or shell switch re-renders
+ *  every view in place (nothing remounts, focus stays where it was). */
+const Provide = ({ services }: { readonly services: Services }) => {
+  const t = useStore(services.translator)
+  return (
+    <ServicesContext value={t === services.t ? services : { ...services, t }}>
+      <App />
+    </ServicesContext>
+  )
+}
+
 export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> => {
   const basics = await createWindow(deps)
   const root = document.documentElement
@@ -36,18 +48,19 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   }
   paint()
   basics.look.subscribe(paint)
-  root.lang = basics.t.locale
-  root.dir = basics.t.locale === 'ar' ? 'rtl' : 'ltr'
+  const speak = (): void => {
+    const locale = basics.translator.get().locale
+    root.lang = locale
+    root.dir = locale === 'ar' ? 'rtl' : 'ltr'
+  }
+  speak()
+  basics.translator.subscribe(speak)
   document.title = 'Hermes'
   const boot = runBoot(deps.bridge, () => createServices(deps, basics), deps.clock)
   createRoot(element).render(
     <StrictMode>
       <BootRoot
-        app={services => (
-          <ServicesContext value={services}>
-            <App />
-          </ServicesContext>
-        )}
+        app={services => <Provide services={services} />}
         basics={basics}
         boot={boot}
         remote={back => <RemoteSetup bridge={basics.bridge} onBack={back} t={basics.t} />}

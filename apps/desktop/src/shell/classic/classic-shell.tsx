@@ -58,7 +58,7 @@ const Intro = () => {
 }
 
 const Titlebar = () => {
-  const { t } = useServices()
+  const { t, navigate } = useServices()
   return (
     <>
       <button
@@ -69,7 +69,12 @@ const Titlebar = () => {
         <Codicon name="layout-sidebar-left" />
       </button>
       <div className="classic-titlebar-right">
-        <button aria-label={t.t('titlebar.openSettings')} className="classic-titlebar-button" type="button">
+        <button
+          aria-label={t.t('titlebar.openSettings')}
+          className="classic-titlebar-button"
+          onClick={() => navigate({ kind: 'page', page: 'settings', query: {} })}
+          type="button"
+        >
           <Codicon name="settings-gear" />
         </button>
         <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
@@ -230,7 +235,7 @@ export const ClassicShell = () => {
   const tabTitle = useTabTitle()
   return (
     <div className="classic-shell" data-shell="classic">
-      <Titlebar />
+      {overlay === null && <Titlebar />}
       <ClassicSidebar />
       <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
       <div className="classic-workspace">
@@ -257,6 +262,8 @@ export const ClassicShell = () => {
           <div className="classic-stage classic-stage-chat">
             <OpenChat composer={composer} key={route.session} route={route} />
           </div>
+        ) : route.kind === 'page' ? (
+          <div className="classic-stage" />
         ) : (
           <div className="classic-stage">
             <NewChat

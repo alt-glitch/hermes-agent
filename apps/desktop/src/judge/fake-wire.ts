@@ -30,6 +30,8 @@ import type {
   Session as SeedSession,
 } from '../../../../scripts/contracts/desktop/scenario'
 
+import configSchema from './config-schema.json' with { type: 'json' }
+
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
 const SERVER_STREAM = ''
@@ -141,7 +143,72 @@ export class FakeBackend {
   }
 
   static fromScenario(scenario: Scenario, clock: () => number): FakeBackend {
-    return new FakeBackend(scenario.seed, clock)
+    // The language a scenario runs in is the agent's saved `display.language`, as main's judge
+    // backend serves it (scripts/contracts/desktop/main/backend.ts).
+    const locale = scenario.settings.locale
+    const seed =
+      locale === 'en'
+        ? scenario.seed
+        : { ...scenario.seed, config: { 'display.language': locale, ...scenario.seed.config } }
+    const backend = new FakeBackend(seed, clock)
+    backend.configKey = `hermes-judge-config:${scenario.name}`
+    return backend
+  }
+
+  /**
+   * Config writes survive a page reload, as config.yaml survives the app restarting: they are
+   * kept in the page's session storage under the scenario's name.
+   */
+  private configKey: string | null = null
+
+  private configWrites(): Record<string, Json> {
+    if (this.configKey === null || typeof sessionStorage === 'undefined') return {}
+    const raw = sessionStorage.getItem(this.configKey)
+    return raw === null ? {} : (JSON.parse(raw) as Record<string, Json>)
+  }
+
+  /** Every config key at its value: the schema's default, the seed's, then what was written. */
+  private configFlat(): Map<string, Json> {
+    const flat = new Map<string, Json>()
+    for (const field of configSchema.fields) flat.set(field.key, field.default as Json)
+    for (const [key, value] of Object.entries(this.seed.config)) flat.set(key, value as Json)
+    for (const [key, value] of Object.entries(this.configWrites())) {
+      if (value === null) flat.delete(key)
+      else flat.set(key, value)
+    }
+    return flat
+  }
+
+  private configGet(keys: Json | undefined): unknown {
+    const flat = this.configFlat()
+    if (Array.isArray(keys) && keys.length > 0)
+      return {
+        values: Object.fromEntries(
+          keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
+        ),
+        revision: `r${Object.keys(this.configWrites()).length}`,
+      }
+    const nested: Record<string, Json> = {}
+    for (const [key, value] of flat) {
+      const steps = key.split('.')
+      let node = nested
+      for (const step of steps.slice(0, -1)) {
+        const next = node[step]
+        if (next === null || typeof next !== 'object' || Array.isArray(next)) node[step] = {}
+        node = node[step] as Record<string, Json>
+      }
+      node[steps.at(-1) ?? key] = value
+    }
+    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+  }
+
+  private configSet(changes: Json | undefined): unknown {
+    if (changes === null || typeof changes !== 'object' || Array.isArray(changes))
+      throw new RpcFailure('invalid_params', 'changes must be an object')
+    const writes = { ...this.configWrites(), ...(changes as Record<string, Json>) }
+    if (this.configKey !== null && typeof sessionStorage !== 'undefined')
+      sessionStorage.setItem(this.configKey, JSON.stringify(writes))
+    return this.configGet(Object.keys(changes))
   }
 
   private profileOf(session: SeedSession): string {
@@ -279,7 +346,21 @@ export class FakeBackend {
       case 'models.list':
         return this.catalog()
       case 'config.get':
-        return { values: this.seed.config as Record<string, Json>, revision: 'r1' }
+        return this.configGet(params['keys'])
+      case 'config.set':
+        return this.configSet(params['changes'])
+      case 'gateway.status':
+        return { running: false, pid: null, platforms: [] }
+      case 'memory.get':
+        return { memory: '', user: '' }
+      case 'secrets.list':
+        return { secrets: [] }
+      case 'secrets.set':
+        return { name: params['name'], present: params['value'] !== null, hint: '' }
+      case 'config.schema':
+        return {
+          fields: configSchema.fields.map(field => Object.assign({ secret: false, description: '' }, field)),
+        }
       case 'session.follow':
         return this.follow(connection, params['session'])
       case 'session.unfollow': {
