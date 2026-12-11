@@ -1,0 +1,203 @@
+# The Spotify plugin under plugin API 1. Tool names, descriptions and schemas are the ones the model saw
+# under the previous API (property order kept: it is what the model reads).
+
+[plugin]
+id = "spotify"
+name = "Spotify"
+version = "3.0.0"
+api = 1
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/spotify"
+description = """\
+Spotify for Hermes Agent: seven tools (playback, devices, queue, search, playlists, albums, library) over \
+the Spotify Web API, plus `hermes spotify login|status|logout` (loopback PKCE with your own Spotify \
+developer app) and a `/spotify play|pause|skip|np|queue` slash command. Playback control needs Spotify \
+Premium and an active Spotify Connect device."""
+tags = ["music", "spotify"]
+setup = "auth:setup"
+
+[settings.client_id]
+type = "string"
+default = ""
+env = "HERMES_SPOTIFY_CLIENT_ID"
+label = "Spotify Client ID"
+description = "Client ID of your Spotify developer app (`hermes spotify login` asks for it and saves it)"
+
+[settings.redirect_uri]
+type = "string"
+default = ""
+env = "HERMES_SPOTIFY_REDIRECT_URI"
+label = "Spotify redirect URI"
+description = """\
+Redirect URI allow-listed in your Spotify app (empty: http://127.0.0.1:43827/spotify/callback; set an \
+https:// URI if your dashboard refuses the http form)"""
+
+[settings.default_device_name]
+type = "string"
+default = ""
+label = "Default device"
+description = "Spotify Connect device that playback and queue actions target when they name no device_id"
+
+[settings.api_base_url]
+type = "string"
+default = "https://api.spotify.com/v1"
+env = "HERMES_SPOTIFY_API_BASE_URL"
+label = "Web API base URL"
+description = "Where the Spotify Web API is reached (change only to point at a stand-in)"
+
+[settings.accounts_base_url]
+type = "string"
+default = "https://accounts.spotify.com"
+env = "HERMES_SPOTIFY_ACCOUNTS_BASE_URL"
+label = "Accounts base URL"
+description = "Where Spotify's authorize and token endpoints are reached (change only to point at a stand-in)"
+
+[[cli]]
+name = "spotify"
+help = "Log in to Spotify and check the plugin's auth status"
+description = "Spotify login for the spotify plugin (loopback PKCE; needs your own Spotify app)."
+arguments = "cli:arguments"
+handler = "cli:run"
+
+[[command]]
+name = "spotify"
+description = "Spotify playback in one line: play [query], pause, skip, np (now playing), queue <track>"
+args = "play [query] | pause | skip | np | queue <track>"
+handler = "slash:spotify_command"
+
+[[tool]]
+name = "spotify_playback"
+description = "Control Spotify playback, inspect the active playback state, or fetch recently played tracks."
+handler = "tools:spotify_playback"
+toolset = "spotify"
+emoji = "🎵"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.action = { type = "string", enum = ["get_state", "get_currently_playing", "play", "pause", "next", "previous", "seek", "set_repeat", "set_shuffle", "set_volume", "recently_played"] }
+properties.device_id = { type = "string" }
+properties.market = { type = "string" }
+properties.context_uri = { type = "string" }
+properties.uris = { type = "array", items = { type = "string" } }
+properties.offset = { type = "object" }
+properties.position_ms = { type = "integer" }
+properties.state = { description = "For set_repeat use track/context/off. For set_shuffle use boolean-like true/false.", oneOf = [{ type = "string" }, { type = "boolean" }] }
+properties.volume_percent = { type = "integer" }
+properties.limit = { type = "integer", description = "For recently_played: number of tracks (max 50)" }
+properties.after = { type = "integer", description = "For recently_played: Unix ms cursor (after this timestamp)" }
+properties.before = { type = "integer", description = "For recently_played: Unix ms cursor (before this timestamp)" }
+required = ["action"]
+
+[[tool]]
+name = "spotify_devices"
+description = "List Spotify Connect devices or transfer playback to a different device."
+handler = "tools:spotify_devices"
+toolset = "spotify"
+emoji = "🔈"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.action = { type = "string", enum = ["list", "transfer"] }
+properties.device_id = { type = "string" }
+properties.play = { type = "boolean" }
+required = ["action"]
+
+[[tool]]
+name = "spotify_queue"
+description = "Inspect the user's Spotify queue or add an item to it."
+handler = "tools:spotify_queue"
+toolset = "spotify"
+emoji = "📻"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.action = { type = "string", enum = ["get", "add"] }
+properties.uri = { type = "string" }
+properties.device_id = { type = "string" }
+required = ["action"]
+
+[[tool]]
+name = "spotify_search"
+description = "Search the Spotify catalog for tracks, albums, artists, playlists, shows, or episodes."
+handler = "tools:spotify_search"
+toolset = "spotify"
+emoji = "🔎"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.query = { type = "string" }
+properties.types = { type = "array", items = { type = "string" } }
+properties.type = { type = "string" }
+properties.limit = { type = "integer" }
+properties.offset = { type = "integer" }
+properties.market = { type = "string" }
+properties.include_external = { type = "string" }
+required = ["query"]
+
+[[tool]]
+name = "spotify_playlists"
+description = "List, inspect, create, update, and modify Spotify playlists."
+handler = "tools:spotify_playlists"
+toolset = "spotify"
+emoji = "📚"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.action = { type = "string", enum = ["list", "get", "items", "create", "add_items", "remove_items", "update_details", "upload_cover"] }
+properties.playlist_id = { type = "string" }
+properties.market = { type = "string" }
+properties.limit = { type = "integer", description = "For list and items: page size (max 50). get always returns the first 100 items" }
+properties.offset = { type = "integer", description = "For list and items: index of the first entry. Use items to page past 100 tracks" }
+properties.name = { type = "string" }
+properties.description = { type = "string" }
+properties.public = { type = "boolean" }
+properties.collaborative = { type = "boolean" }
+properties.uris = { type = "array", items = { type = "string" } }
+properties.position = { type = "integer" }
+properties.snapshot_id = { type = "string" }
+properties.image_url = { type = "string", description = "For upload_cover: an http(s) URL or a data: URL with the cover image." }
+required = ["action"]
+
+[[tool]]
+name = "spotify_albums"
+description = "Fetch Spotify album metadata or album tracks."
+handler = "tools:spotify_albums"
+toolset = "spotify"
+emoji = "💿"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.action = { type = "string", enum = ["get", "tracks"] }
+properties.album_id = { type = "string" }
+properties.id = { type = "string" }
+properties.market = { type = "string" }
+properties.limit = { type = "integer" }
+properties.offset = { type = "integer" }
+required = ["action"]
+
+[[tool]]
+name = "spotify_library"
+description = "List, save, or remove the user's saved Spotify tracks or albums. Use `kind` to select which."
+handler = "tools:spotify_library"
+toolset = "spotify"
+emoji = "❤️"
+available = "auth:available"
+
+[tool.parameters]
+type = "object"
+properties.kind = { type = "string", enum = ["tracks", "albums"], description = "Which library to operate on" }
+properties.action = { type = "string", enum = ["list", "save", "remove"] }
+properties.limit = { type = "integer" }
+properties.offset = { type = "integer" }
+properties.market = { type = "string" }
+properties.uris = { type = "array", items = { type = "string" } }
+properties.ids = { type = "array", items = { type = "string" } }
+properties.items = { type = "array", items = { type = "string" } }
+required = ["kind", "action"]
