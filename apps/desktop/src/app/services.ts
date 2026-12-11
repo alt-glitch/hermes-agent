@@ -20,6 +20,7 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
+import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-kit'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
@@ -110,6 +111,8 @@ export interface Services extends WindowBasics {
   readonly toasts: Toasts
   /** What the new-chat composer holds: main names the new chat's tab with it. */
   readonly newChatDraft: Store<string>
+  /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
+  readonly markdown: MarkdownKit
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -270,6 +273,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
     toasts,
     newChatDraft: createStore(''),
+    markdown: createMarkdownKit(),
   }
 }
 

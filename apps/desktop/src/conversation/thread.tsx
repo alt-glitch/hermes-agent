@@ -174,11 +174,16 @@ const ToolLine = ({
   )
 }
 
-const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Timings }) => {
+const ItemView = ({
+  item,
+  timings,
+  live,
+}: {
+  readonly item: Item
+  readonly timings: Timings
+  readonly live: boolean
+}) => {
   const asked = useContext(AskedCalls)
-  const { bridge } = useServices()
-  const openExternal = (url: string): void =>
-    void bridge.invoke('shell.openExternal', { url }).catch(() => false)
   switch (item.kind) {
     case 'reasoning':
       return <ReasoningLine item={item} since={timings.started.get(item.key) ?? null} />
@@ -188,7 +193,7 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
     case 'text':
       return (
         <div className="response-text">
-          <Markdown open={openExternal} text={item.text} />
+          <Markdown live={live} text={item.text} />
         </div>
       )
   }
@@ -312,9 +317,11 @@ const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; reado
       )}
       <div className="response-body">
         {(fold === null ? block.items : open ? fold.work : []).map(item => (
-          <ItemView item={item} key={item.key} timings={timings} />
+          <ItemView item={item} key={item.key} live={block.live} timings={timings} />
         ))}
-        {fold !== null && fold.answer !== null && <ItemView item={fold.answer} timings={timings} />}
+        {fold !== null && fold.answer !== null && (
+          <ItemView item={fold.answer} live={block.live} timings={timings} />
+        )}
         {(hasText || !block.live) && <Footer block={block} live={block.live} />}
       </div>
     </div>
