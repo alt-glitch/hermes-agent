@@ -26,6 +26,7 @@ import type { ChildOptions, ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
 import type { Located } from './locate.ts'
 import type { Logger } from './log.ts'
+import type { UpdateGate, UpdateHold } from './update-hold.ts'
 
 export const DEFAULT_PROFILE = 'default' as ProfileId
 const ENSURE_TIMEOUT_MS = 75_000
@@ -42,10 +43,22 @@ export interface Endpoint {
 
 export type TargetKind = 'local' | 'remote' | 'cloud' | 'ssh'
 
-/** Finds or starts `profile`'s backend on one target; reports its steps as it goes. */
+/** What a dial reports as it goes: a step, or a hold while an update replaces the install. */
+export type Progress = BackendStep | UpdateHold
+
+/**
+ * `recover`: the running server is suspect (it stopped answering, or the renderer saw it run older
+ * code than the install): ask for it to be replaced (`gateway attach --recover`).
+ */
+export interface DialOptions {
+  readonly recover: boolean
+}
+
+/** Finds or starts `profile`'s backend on one target; reports its progress as it goes. */
 export type Dialer = (
   profile: ProfileId,
-  step: (step: BackendStep) => void,
+  step: (progress: Progress) => void,
+  options: DialOptions,
 ) => Promise<Endpoint | BackendFailure>
 
 /** Where a launch's backends live; `key` changes whenever dialing it would mean something else. */
@@ -178,23 +191,26 @@ export interface LocalDeps {
   readonly log: Logger
   readonly locate: () => Located | null
   readonly env: NodeJS.ProcessEnv
+  /** Holds the dial while a `hermes update` replaces the install (`update-hold.ts`). */
+  readonly gate?: Pick<UpdateGate, 'wait'>
 }
 
 /** This device: find `hermes`, then `hermes --profile P gateway attach --start --json`. */
 export function localDialer(deps: LocalDeps): Dialer {
-  return async (profile, step) => {
+  return async (profile, step, options) => {
     step('locate')
     const located = deps.locate()
     if (located === null) {
       return { kind: 'not-installed', message: 'Hermes Agent is not installed yet.', retryable: false }
     }
     deps.log.info('backend', `using hermes from ${located.source}`, { command: located.command })
+    await deps.gate?.wait(hold => step(hold))
     step('ensure')
     const run = await runCaptured(
       deps.children,
       `gateway attach (${profile})`,
       located.command,
-      ['--profile', profile, 'gateway', 'attach', '--start', '--json'],
+      ['--profile', profile, 'gateway', 'attach', options.recover ? '--recover' : '--start', '--json'],
       { env: deps.env, timeoutMs: ENSURE_TIMEOUT_MS },
     )
     if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
@@ -213,7 +229,13 @@ export interface BackendDeps {
   readonly target: Target
   readonly log: Logger
   readonly onStatus: (status: BackendStatus) => void
+  /** A ready backend stopped answering (`main`'s "Backend stopped" toast). */
+  readonly onExit: (profile: ProfileId) => void
 }
+
+/** A ready backend is probed this often; this many misses in a row mean it stopped. */
+const LIVENESS_MS = 5000
+const LIVENESS_MISSES = 3
 
 export class ProfileBackend {
   readonly profile: ProfileId
@@ -221,6 +243,8 @@ export class ProfileBackend {
   #status: BackendStatus = { state: 'idle' }
   #endpoint: Endpoint | null = null
   #inflight: Promise<ConnectResult> | null = null
+  #recover = false
+  #watch: ReturnType<typeof setInterval> | undefined
 
   constructor(profile: ProfileId, deps: BackendDeps) {
     this.profile = profile
@@ -250,14 +274,37 @@ export class ProfileBackend {
     return this.connect()
   }
 
+  /** "Restart Hermes": dial again asking for the running server to be replaced. */
+  recycle(): Promise<ConnectResult> {
+    this.#recover = true
+    this.#endpoint = null
+    this.stop()
+    return this.retry()
+  }
+
+  /** Stops watching (the backend's target was replaced, or the app quits). */
+  stop(): void {
+    clearInterval(this.#watch)
+    this.#watch = undefined
+  }
+
   async #attempt(): Promise<ConnectResult> {
     const known = this.#endpoint
     if (known !== null && known.singleUse !== true && (await answers(known))) return this.#ready(known)
     this.#endpoint = null
+    const recover = this.#recover
+    this.#recover = false
     let outcome: Endpoint | BackendFailure
     try {
-      outcome = await this.#deps.target.dial(this.profile, step =>
-        this.#set({ state: 'starting', step, profile: this.profile }),
+      outcome = await this.#deps.target.dial(
+        this.profile,
+        progress =>
+          this.#set(
+            typeof progress === 'string'
+              ? { state: 'starting', step: progress, profile: this.profile }
+              : { state: 'held', profile: this.profile, hold: progress },
+          ),
+        { recover },
       )
     } catch (error) {
       // A dial that broke (a store it could not read, a spawn that threw) is a failure to show.
@@ -269,6 +316,7 @@ export class ProfileBackend {
   #ready(endpoint: Endpoint): ConnectResult {
     this.#endpoint = endpoint
     this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
+    this.#watchLiveness(endpoint)
     const { wsUrl, httpOrigin, token } = endpoint
     const connection: Connection = { profile: this.profile, wsUrl, httpOrigin, token }
     return { ok: true, connection }
@@ -278,6 +326,32 @@ export class ProfileBackend {
     this.#deps.log.warn('backend', `${this.profile}: ${failure.kind}`, { message: failure.message })
     this.#set({ state: 'failed', profile: this.profile, failure })
     return { ok: false, failure }
+  }
+
+  /** While ready, probe `/health`; when it stops answering, say so once and forget the endpoint. */
+  #watchLiveness(endpoint: Endpoint): void {
+    this.stop()
+    let misses = 0
+    let probing = false
+    this.#watch = setInterval(() => {
+      if (probing) return
+      probing = true
+      void answers(endpoint, 2000).then(up => {
+        probing = false
+        misses = up ? 0 : misses + 1
+        return this.#probed(endpoint, misses)
+      })
+    }, LIVENESS_MS)
+    this.#watch.unref()
+  }
+
+  #probed(endpoint: Endpoint, misses: number): void {
+    if (misses < LIVENESS_MISSES || this.#endpoint !== endpoint) return
+    this.stop()
+    this.#endpoint = null
+    this.#deps.log.warn('backend', `${this.profile}: the backend stopped answering`)
+    this.#set({ state: 'idle' })
+    this.#deps.onExit(this.profile)
   }
 
   #set(status: BackendStatus): void {

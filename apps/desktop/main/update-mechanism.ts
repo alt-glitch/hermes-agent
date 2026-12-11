@@ -8,13 +8,15 @@ import { app, net, shell } from 'electron'
 import type { UpdateStatus } from '@hermes/desktop-ipc'
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { ChildRegistry } from './children.ts'
 import type { Identity } from './identity.ts'
 import type { Logger } from './log.ts'
 import { FeedMechanism } from './update-feed.ts'
 import { HandoffMechanism } from './update-handoff.ts'
 import type { UpdatePlan } from './update-plan.ts'
+import { handoffLog, recordHandoff } from './update-report.ts'
 import { AppInstallerMechanism, StoreMechanism } from './update-windows.ts'
 import type { UpdateMechanism } from './updater.ts'
 
@@ -26,13 +28,30 @@ export interface MechanismDeps {
   readonly emit: (status: UpdateStatus) => void
   /** Quits through the lifecycle; `exit` (when given) replaces the plain exit once children are stopped. */
   readonly quit: (exit?: () => void) => void
+  /** The Hermes home (the hand-off's log goes under its `logs/`) and the user-data folder. */
+  readonly hermesHome: string
+  readonly userData: string
 }
 
 const CHECK_TIMEOUT_MS = 60_000
 
-function detached(command: string, args: readonly string[]): void {
-  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true })
+function detached(command: string, args: readonly string[], log: number | 'ignore' = 'ignore'): void {
+  const child = spawn(command, args, { detached: true, stdio: ['ignore', log, log], windowsHide: true })
   child.unref()
+}
+
+/** `hermes update --desktop-handoff` writing to `logs/desktop-update-handoff.log`, which the report opens. */
+function detachedToLog(home: string) {
+  return (command: string, args: readonly string[]): void => {
+    const path = handoffLog(home)
+    mkdirSync(dirname(path), { recursive: true })
+    const fd = openSync(path, 'a')
+    try {
+      detached(command, args, fd)
+    } finally {
+      closeSync(fd)
+    }
+  }
 }
 
 function runToEnd(
@@ -106,7 +125,8 @@ export async function mechanismFor(plan: UpdatePlan, deps: MechanismDeps): Promi
         current,
         hermes: deps.hermes,
         run: (command, args) => runToEnd(deps.children, command, args),
-        runDetached: detached,
+        runDetached: detachedToLog(deps.hermesHome),
+        recordHandoff: () => recordHandoff(deps.userData, process.pid),
         pid: process.pid,
         relaunch: {
           command: process.env['APPIMAGE'] ?? process.execPath,

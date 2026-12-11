@@ -282,13 +282,24 @@ export function pinOf(stamp: { readonly commit?: unknown } | null): InstallDeps[
 export function runtimeHandlers(
   installer: RuntimeInstaller,
   installed: () => void,
+  bundled: () => boolean,
+  log: Logger,
 ): HandlersOf<typeof runtimeChannels> {
+  const install = async (): Promise<InstallStatus> => {
+    const status = await installer.install()
+    if (status.state === 'done') installed()
+    return status
+  }
   return {
     'runtime.status': () => installer.status,
-    'runtime.install': async () => {
-      const status = await installer.install()
-      if (status.state === 'done') installed()
-      return status
+    'runtime.install': install,
+    'runtime.repair': async () => {
+      if (bundled()) {
+        log.warn('install', 'repair refused on a bundled build; repairing it means reinstalling the app')
+        return { ok: false, error: 'bundled-immutable' }
+      }
+      log.info('install', 'repair requested: running the installer over the existing install')
+      return { ok: true, status: await install() }
     },
     'runtime.cancel': () => installer.cancel(),
   }

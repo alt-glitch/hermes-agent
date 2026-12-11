@@ -32,6 +32,22 @@ afterEach(async () => {
 })
 
 describe('first run', () => {
+  test('Repair runs the installer again over the install and dials again', async () => {
+    app = await App.launch({ env: NO_HERMES })
+    const d = new Driver(app, await app.firstPage())
+    expect((await d.invoke<Status>('runtime.install')).state).toBe('done')
+    await until(
+      async () => ((await d.invoke<{ state: string }>('backend.status')).state === 'ready' ? true : null),
+      20_000,
+      'ready',
+    )
+    const repaired = await d.invoke<{ ok: boolean; status: Status }>('runtime.repair')
+    expect(repaired.ok).toBe(true)
+    expect(repaired.status.state).toBe('done')
+    expect(((await d.pushes('runtime.changed')) as Status[]).filter(s => s.state === 'done')).toHaveLength(2)
+    expect((await d.invoke<{ ok: boolean }>('backend.connect', {})).ok).toBe(true)
+  }, 60_000)
+
   test('no Hermes: not-installed, the install runs every stage, then the backend starts', async () => {
     app = await App.launch({ env: NO_HERMES })
     const d = new Driver(app, await app.firstPage())

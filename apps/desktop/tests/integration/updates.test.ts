@@ -16,6 +16,7 @@ import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import { FileLogger } from '../../main/log.ts'
 import { HandoffMechanism } from '../../main/update-handoff.ts'
 import { AppInstallerMechanism, descriptorVersion } from '../../main/update-windows.ts'
+import { recordHandoff } from '../../main/update-report.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 mkdirSync(TMP, { recursive: true })
@@ -111,6 +112,7 @@ test('hand-off: hermes update checks, then takes over in a process that outlives
           stdio: 'ignore',
           env: { ...process.env, STANDIN_UPDATE_DIR: dir },
         }).unref(),
+      recordHandoff: () => recordHandoff(dir, desktop.pid ?? -1),
       pid: desktop.pid ?? -1,
       relaunch: { command: '/opt/Hermes/hermes', args: ['--profile', 'work'] },
       quit: () => (quits += 1),
@@ -127,6 +129,8 @@ test('hand-off: hermes update checks, then takes over in a process that outlives
     })
     expect((await mechanism.apply()).state).toBe('ready')
     expect(quits).toBe(1)
+    // The next launch learns how it ended from this record.
+    expect(existsSync(join(dir, 'update-handoff.json'))).toBe(true)
     expect(await waitFor(join(dir, 'handoff-args'), 5000)).toBe(true)
     expect(readFileSync(join(dir, 'handoff-args'), 'utf8').trim().split('\n')).toEqual([
       '--desktop-handoff',

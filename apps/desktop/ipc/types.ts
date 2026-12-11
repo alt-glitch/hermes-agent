@@ -4,6 +4,7 @@
  * Main is the trusted side, so these are types only; what the renderer sends is parsed with the
  * schemas in `channels.ts`.
  */
+import type { Translucency, TranslucencySupport } from './features/appearance.ts'
 
 /** A Hermes profile name, the grammar the Python side enforces for `--profile`. */
 export type ProfileId = string & { readonly __brand: 'ProfileId' }
@@ -24,6 +25,11 @@ export interface BootFacts {
   readonly titleBar: 'native' | 'custom'
   /** `--local`: skip saved remote connections; `--fresh-install`: show first-run onboarding. */
   readonly flags: { readonly local: boolean; readonly freshInstall: boolean }
+  /**
+   * What this machine can do with translucency, and the state main created the window under.
+   * Main always sends it; optional so a stand-in bridge without it reads as unsupported.
+   */
+  readonly translucency?: TranslucencySupport & { readonly state: Translucency }
 }
 
 /** Which window a renderer is, and what it shows; each kind is opened by main only. */
@@ -97,6 +103,15 @@ export type BackendStatus =
       readonly target: 'local' | 'remote' | 'cloud' | 'ssh'
     }
   | { readonly state: 'failed'; readonly profile: ProfileId; readonly failure: BackendFailure }
+  /**
+   * A `hermes update` is replacing this computer's Hermes: the local backend starts by itself when
+   * it finishes; `backend.startAnyway` starts it now. `message` is `main`'s boot-screen line.
+   */
+  | {
+      readonly state: 'held'
+      readonly profile: ProfileId
+      readonly hold: { readonly pid: number; readonly message: string; readonly since: number }
+    }
 
 /** Everything the renderer needs to open its own WebSocket to the backend. The token is single-use. */
 export interface Connection {
@@ -158,6 +173,10 @@ export interface DesktopSettings {
   readonly backgroundPrestage: boolean
   /** F12 no longer opens DevTools (Ctrl+Shift+I / Alt+Cmd+I still do); the page gets the key. */
   readonly disableF12: boolean
+  /** Settings > Sessions "Default project directory": where new terminals start; null for none. */
+  readonly projectDir: string | null
+  /** Settings > Chat: the largest file read as a data URL (attachments, previews), in MB (1-4096). */
+  readonly dataUrlReadMaxMb: number
 }
 
 export type UpdateStatus =
