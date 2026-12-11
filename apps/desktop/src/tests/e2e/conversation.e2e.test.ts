@@ -39,8 +39,7 @@ export const guard = async (w: World, window: AppWindow, name: string, run: () =
   }
 }
 
-const textbox = (shell: string): string =>
-  shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+const textbox = (shell: string): string => '[data-composer-input]'
 
 /** Focus the composer, type `text` and press Enter. */
 export const sendPrompt = async (window: AppWindow, shell: string, text: string): Promise<void> => {

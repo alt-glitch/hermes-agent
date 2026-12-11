@@ -278,8 +278,7 @@ run(
   async (w, window, shell) => {
     const file = join(w.dir, 'notes.txt')
     writeFileSync(file, 'attached contents\n')
-    const target =
-      shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+    const target = '[data-composer-input]'
     await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
     const box = await window.eval<{ x: number; y: number }>(
       `(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 } })()`,

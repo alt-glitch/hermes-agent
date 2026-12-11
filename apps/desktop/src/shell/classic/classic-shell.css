@@ -172,7 +172,12 @@
 
 .classic-composer-input {
   flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
   outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .classic-composer-input:empty::before {
