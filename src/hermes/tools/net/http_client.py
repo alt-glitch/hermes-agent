@@ -151,9 +151,11 @@ class Http:
     def request(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                 params: Mapping[str, Any] | None = None, body: bytes | None = None, json_body: Any = None,
                 max_bytes: int = MAX_BODY, redirects: int = 5, timeout: float | None = None,
-                gate: Callable[[str], None] | None = None, raise_for_status: bool = True) -> Response:
+                gate: Callable[[str], None] | None = None, raise_for_status: bool = True,
+                cut: bool = False) -> Response:
         """One request, following up to *redirects* hops (each judged by the policy and *gate*, which
-        raises to refuse). Raises `HttpError` for a non-2xx answer, `Blocked`, `TooLarge`, `OSError`."""
+        raises to refuse). Raises `HttpError` for a non-2xx answer, `Blocked`, `TooLarge`, `OSError`.
+        *cut*: a body over *max_bytes* is cut there instead of refused (a watcher hashing a page)."""
         sent = {"User-Agent": self.user_agent, **(headers or {})}
         if json_body is not None:
             body = json.dumps(json_body, ensure_ascii=False).encode()
@@ -163,7 +165,7 @@ class Http:
                 {k: v for k, v in params.items() if v is not None}, doseq=True)
         for _ in range(redirects + 1):
             self._judge(url, gate)
-            status, reason, got, data = self._once(method, url, sent, body, max_bytes, timeout or self.timeout)
+            status, reason, got, data = self._once(method, url, sent, body, max_bytes, timeout or self.timeout, cut)
             if status in _REDIRECTS and "location" in got and redirects:
                 url = urljoin(url, got["location"])
                 if status == 303 or (status in (301, 302) and method == "POST"):
@@ -196,7 +198,7 @@ class Http:
             gate(url)
 
     def _once(self, method: str, url: str, headers: Mapping[str, str], body: bytes | None, max_bytes: int,
-              timeout: float) -> tuple[int, str, dict[str, str], bytes]:
+              timeout: float, cut: bool = False) -> tuple[int, str, dict[str, str], bytes]:
         parts = urlsplit(url)
         connection, target = self._connection(parts.scheme.lower(), parts.hostname or "", parts.port, url, timeout)
         path = target or ((parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
@@ -205,7 +207,7 @@ class Http:
                 connection.request(method, path, body, dict(headers))
                 response = connection.getresponse()
                 got = {k.lower(): v for k, v in response.getheaders()}
-                data = _read(response, max_bytes)
+                data = _read(response, max_bytes, cut)
             self.cancel.check()
             return response.status, response.reason, got, data
         finally:
@@ -259,14 +261,16 @@ class Http:
         return parts.hostname, parts.port or 80
 
 
-def _read(response: http.client.HTTPResponse, max_bytes: int) -> bytes:
+def _read(response: http.client.HTTPResponse, max_bytes: int, cut: bool = False) -> bytes:
     declared = response.getheader("content-length")
-    if declared and declared.isdigit() and int(declared) > max_bytes:
+    if not cut and declared and declared.isdigit() and int(declared) > max_bytes:
         raise TooLarge(max_bytes)
     out = bytearray()
     while chunk := response.read(_CHUNK):
         out += chunk
         if len(out) > max_bytes:
+            if cut:
+                return bytes(out[:max_bytes])
             raise TooLarge(max_bytes)
     return bytes(out)
 

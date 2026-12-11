@@ -36,3 +36,11 @@
 "hermes --version" = ["tests/differential/test_cli_version_vs_main.py"]
 "hermes tools --summary" = ["tests/differential/test_tools_toolsets_vs_main.py::test_summary_equals_main"]
 "hermes sessions export --format" = ["tests/differential/test_cli_sessions_export_vs_main.py"]
+
+[cron]
+# The targets that are not chats: one job per target, `main`'s gateway against this tree's (the deliver values
+# are built from a list, so the surface's literal reader does not see them).
+"deliver:bot-chat" = ["tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores"]
+"deliver:bot-chat:<profile>" = ["tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores"]
+"deliver:inbox" = ["tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores"]
+"deliver:room:<room_id>" = ["tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores"]

@@ -16,6 +16,7 @@ dependencies = [
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
+  "croniter==6.2.4",  # cron expressions are read and stepped as main read them (main's pin)
   # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
   # standard library has no AES.
   "cryptography==50.0.2",
@@ -48,7 +49,6 @@ hermes = "hermes.cli.entry:main"
 
 [dependency-groups]
 dev = [
-  "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
   "hypothesis==6.173.0",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",

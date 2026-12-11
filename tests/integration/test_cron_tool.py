@@ -69,8 +69,19 @@ def test_concurrent_processes_lose_no_job(home: Path) -> None:
     assert sorted(j["prompt"] for j in _jobs(home)) == sorted(f"w{i}-{n}" for i in range(3) for n in range(8))
 
 
-def test_a_write_waits_for_the_lock_main_takes(home: Path) -> None:
+def test_a_write_waits_for_the_lock_main_takes(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`main` holds `flock` on `cron/.jobs.lock` across its read-modify-write; ours waits for it."""
+    refused = threading.Event()   # the write has tried the lock and found it held
+    real = fcntl.flock
+
+    def flock(fd: Any, operation: int) -> None:
+        try:
+            real(fd, operation)
+        except BlockingIOError:
+            refused.set()
+            raise
+
+    monkeypatch.setattr(fcntl, "flock", flock)
     (home / "cron").mkdir()
     lock = open(home / "cron" / ".jobs.lock", "a+")  # noqa: SIM115
     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -78,7 +89,7 @@ def test_a_write_waits_for_the_lock_main_takes(home: Path) -> None:
     worker = threading.Thread(target=lambda: answers.append(_call(_ctx(home), action="create", schedule="1h",
                                                                   prompt="x")))
     worker.start()
-    time.sleep(0.5)
+    assert refused.wait(10), "the write never tried the lock"
     assert not (home / "cron" / "jobs.json").exists() and not answers
     fcntl.flock(lock, fcntl.LOCK_UN)
     lock.close()

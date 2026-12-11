@@ -48,8 +48,8 @@
   "optional_bag": 2
  },
  "hermes.cron": {
-  "any": 119,
-  "any_map": 85,
+  "any": 59,
+  "any_map": 47,
   "bare_id": 26,
   "bare_path": 0,
   "bare_size": 0,
