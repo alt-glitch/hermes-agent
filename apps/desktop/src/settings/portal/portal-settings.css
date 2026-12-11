@@ -15,6 +15,7 @@
     var(--artwork-stage-noise), linear-gradient(color-mix(in srgb, #fff 80%, transparent)), var(--background);
   box-shadow: 0 8px 12px rgb(18 20 38 / 0.1);
   overflow: hidden;
+  font-family: var(--font-sans);
 }
 
 .sp-main {
@@ -28,6 +29,10 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 19.5px;
+}
+
+.sp-main:focus {
+  outline: none;
 }
 
 .sp-main[data-home='true'] {
@@ -77,7 +82,7 @@
 }
 
 .sp-title h1 {
-  font-family: Oswald, var(--font-sans, sans-serif);
+  font-family: Oswald, var(--font-sans);
   font-size: 40px;
   font-weight: 400;
   line-height: 48px;
@@ -103,7 +108,7 @@
 
 .sp-scroll {
   height: 100%;
-  padding: 0 240px 32px;
+  padding: 0 248px 32px 240px;
   overflow: auto;
 }
 

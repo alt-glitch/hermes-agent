@@ -5,7 +5,6 @@
  * written. Both shells use these; each shell's stylesheet draws them.
  */
 
-import { IconChevronDown } from '@tabler/icons-react'
 import { Select, Switch } from 'radix-ui'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 
@@ -68,13 +67,9 @@ export const Choice = ({
         <Select.Value placeholder={placeholder} />
       </span>
       <Select.Icon asChild>
-        {variant === 'search' ? (
-          <IconChevronDown className="s-choice-icon" size={14} />
-        ) : (
-          <span className="s-choice-icon">
-            <Codicon name="chevron-down" />
-          </span>
-        )}
+        <span className="s-choice-icon">
+          <Codicon name="chevron-down" />
+        </span>
       </Select.Icon>
     </Select.Trigger>
     <Select.Portal>

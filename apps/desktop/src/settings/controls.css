@@ -149,6 +149,7 @@
 }
 
 :root[data-shell='portal'] .s-choice[data-variant='default'] {
+  height: 36px;
   gap: 10px;
   padding: 6px 12px 6px 16px;
   border-color: color-mix(in srgb, var(--color-foreground) 28%, transparent);
@@ -363,4 +364,157 @@
   border-color: color-mix(in srgb, #0846c4 21.9%, transparent);
   background: color-mix(in srgb, #0b42af 12.6%, transparent);
   color: var(--color-foreground);
+}
+
+/* Sections, cards, link rows, buttons (blocks.tsx) */
+
+.s-stack {
+  display: grid;
+  gap: 24px;
+}
+
+.s-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.s-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.s-section-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-section-aside {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+.s-section-head p {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-muted {
+  color: color-mix(in srgb, var(--color-foreground) 63%, transparent);
+}
+
+.s-card {
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border-radius: 15px;
+  background: rgb(0 0 0 / 0.05);
+  overflow: clip;
+}
+
+:root[data-shell='portal'] .s-card > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0;
+}
+
+.s-link-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+.s-link-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.s-link-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-link-desc,
+.s-link-value {
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-empty {
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-add-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 21px;
+  color: inherit;
+}
+
+.s-add-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+}
+
+.s-note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-foreground);
+}
+
+:root[data-shell='portal'] .s-button {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.s-button[data-tone='primary'] {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--background);
+}
+
+:root[data-shell='classic'] .s-button[data-tone='primary'] {
+  color: #fff;
+}
+
+.s-fallbacks {
+  display: grid;
+  gap: 8px;
 }

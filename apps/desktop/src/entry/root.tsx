@@ -4,7 +4,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
-import { createServices, ServicesContext, type AppDeps } from '../app/services'
+import { createServices, ServicesContext, type AppDeps, type Services } from '../app/services'
+import { useStore } from '../core/react'
 import '../ui/base.css'
 
 export const hashLocation = (target: Window): AppDeps['location'] => ({
@@ -18,6 +19,17 @@ export const hashLocation = (target: Window): AppDeps['location'] => ({
   },
 })
 
+/** Hand the services down with the current translator, so a language or shell switch re-renders
+ *  every view in place (nothing remounts, focus stays where it was). */
+const Provide = ({ services }: { readonly services: Services }) => {
+  const t = useStore(services.translator)
+  return (
+    <ServicesContext value={t === services.t ? services : { ...services, t }}>
+      <App />
+    </ServicesContext>
+  )
+}
+
 export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> => {
   const services = await createServices(deps)
   const root = document.documentElement
@@ -28,14 +40,17 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   }
   paint()
   services.look.subscribe(paint)
-  document.documentElement.lang = services.t.locale
-  document.documentElement.dir = services.t.locale === 'ar' ? 'rtl' : 'ltr'
+  const speak = (): void => {
+    const locale = services.translator.get().locale
+    root.lang = locale
+    root.dir = locale === 'ar' ? 'rtl' : 'ltr'
+  }
+  speak()
+  services.translator.subscribe(speak)
   document.title = 'Hermes'
   createRoot(element).render(
     <StrictMode>
-      <ServicesContext value={services}>
-        <App />
-      </ServicesContext>
+      <Provide services={services} />
     </StrictMode>,
   )
 }

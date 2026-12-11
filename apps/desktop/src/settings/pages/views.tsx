@@ -6,10 +6,13 @@
 import type { ComponentType } from 'react'
 
 import type { SettingsTab } from '../tabs'
+import { ModelPage } from './model'
 
 export interface PageViewProps {
   readonly page: string | null
   readonly shell: 'portal' | 'classic'
 }
 
-export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {}
+export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
+  'config:model': ModelPage,
+}

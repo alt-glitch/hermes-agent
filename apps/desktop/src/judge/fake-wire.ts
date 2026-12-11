@@ -139,7 +139,14 @@ export class FakeBackend {
   }
 
   static fromScenario(scenario: Scenario, clock: () => number): FakeBackend {
-    const backend = new FakeBackend(scenario.seed, clock)
+    // The language a scenario runs in is the agent's saved `display.language`, as main's judge
+    // backend serves it (scripts/contracts/desktop/main/backend.ts).
+    const locale = scenario.settings.locale
+    const seed =
+      locale === 'en'
+        ? scenario.seed
+        : { ...scenario.seed, config: { 'display.language': locale, ...scenario.seed.config } }
+    const backend = new FakeBackend(seed, clock)
     backend.configKey = `hermes-judge-config:${scenario.name}`
     return backend
   }

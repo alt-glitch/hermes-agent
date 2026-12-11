@@ -8,6 +8,7 @@
   padding: 48px;
   background: oklab(0 0 0 / 0.22);
   backdrop-filter: blur(2px);
+  font-family: var(--font-sans);
 }
 
 .sc-dialog {
@@ -234,6 +235,7 @@
   left: 50%;
   z-index: 41;
   transform: translateX(-50%);
+  font-family: var(--font-sans);
 }
 
 .sc-search {
