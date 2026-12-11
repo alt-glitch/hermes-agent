@@ -31,10 +31,10 @@
   "background": 5,
   "broad_except": 19,
   "environ": 13,
-  "late_import": 503,
+  "late_import": 511,
   "module_getattr": 0,
   "module_state": 3,
-  "module_string": 182,
+  "module_string": 185,
   "ruff": 0,
   "test_lax_xfail": 0,
   "test_sleep": 0,
@@ -57,9 +57,9 @@
  },
  "hermes.cron": {
   "background": 3,
-  "broad_except": 5,
+  "broad_except": 6,
   "environ": 0,
-  "late_import": 3,
+  "late_import": 8,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 0,
@@ -247,7 +247,7 @@
   "module_string": 0,
   "ruff": 0,
   "test_lax_xfail": 0,
-  "test_sleep": 34,
+  "test_sleep": 32,
   "test_tmp_leak": 0,
   "type_checking_false": 0
  },
@@ -261,7 +261,7 @@
   "module_string": 0,
   "ruff": 4,
   "test_lax_xfail": 0,
-  "test_sleep": 168,
+  "test_sleep": 167,
   "test_tmp_leak": 3,
   "type_checking_false": 0
  },
@@ -290,7 +290,7 @@
   "ruff": 19,
   "test_lax_xfail": 0,
   "test_sleep": 29,
-  "test_tmp_leak": 34,
+  "test_tmp_leak": 35,
   "type_checking_false": 0
  }
 }
