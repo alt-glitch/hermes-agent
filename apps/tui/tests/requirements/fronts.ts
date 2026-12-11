@@ -108,16 +108,22 @@ const TMUX_CONF = [
   'set -s extended-keys always',
 ].join('\n')
 
-/** tmux in front of the program; its pane waits for `go` so `pipe-pane` misses no byte. */
+/**
+ * tmux in front of the program; its pane waits for `go` so `pipe-pane` misses no byte, and keeps the
+ * program's status in a file (tmux 3.4's `pane_dead_status` is sometimes empty for a pane that
+ * exited 0).
+ */
 export class Tmux implements Front {
   readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-tmux-'))
   private readonly socket = join(this.dir, 's')
   private readonly piped = join(this.dir, 'out')
   private readonly go = join(this.dir, 'go')
+  private readonly status = join(this.dir, 'status')
 
   argv(program: readonly string[]): string[] {
     writeFileSync(join(this.dir, 'conf'), `${TMUX_CONF}\n`)
-    const pane = `while [ ! -e ${quote(this.go)} ]; do sleep 0.02; done; exec ${program.map(quote).join(' ')}`
+    const status = quote(this.status)
+    const pane = `while [ ! -e ${quote(this.go)} ]; do sleep 0.02; done; ${program.map(quote).join(' ')}; echo $? > ${status}.tmp; mv ${status}.tmp ${status}`
     return ['tmux', '-S', this.socket, '-f', join(this.dir, 'conf'), 'new-session', '-s', 'ui', pane]
   }
 
@@ -142,15 +148,9 @@ export class Tmux implements Front {
     return existsSync(this.piped) ? readFileSync(this.piped).toString('latin1') : ''
   }
 
-  async exit(): Promise<Exit | null> {
-    const format = '#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}'
-    const { out } = await this.tmux('display', '-p', '-t', 'ui', format)
-    const [dead, status, signal] = out.trim().split('|')
-    if (dead !== '1') return null
-    return {
-      code: status === undefined || status === '' ? null : Number(status),
-      signal: signal === undefined || signal === '' ? null : signal,
-    }
+  exit(): Promise<Exit | null> {
+    if (!existsSync(this.status)) return Promise.resolve(null)
+    return Promise.resolve({ code: Number(readFileSync(this.status, 'utf8').trim()), signal: null })
   }
 
   async close(): Promise<void> {
