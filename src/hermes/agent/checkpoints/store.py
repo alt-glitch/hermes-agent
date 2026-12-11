@@ -328,6 +328,27 @@ class CheckpointStore:
                         return when, True
         return (float(second), False) if second.strip().isdigit() else None
 
+    def changed_since(self, workdir: Path, since: float) -> list[str]:
+        """`/undo`'s hint: the files that differ from the snapshot an undone span started from (the
+        newest at or before *since*, else the oldest kept); [] when no snapshot was taken since
+        *since* (no undone turn wrote through a checkpointing tool). Writes no object, ref or index."""
+        work = workdir.expanduser().resolve()
+        log = self.git.out(["log", ref_name(project_hash(work)), "--format=%T|%at", "-n",
+                            str(self.limits.max_snapshots)], work) if (self.store / "HEAD").exists() else ""
+        rows = [(tree, int(at)) for tree, _, at in (line.partition("|") for line in log.splitlines()) if at.isdigit()]
+        if not any(at >= int(since) for _, at in rows):
+            return []
+        tree, excluded = next((t for t, at in rows if at <= since), rows[-1][0]), _excluding(self._store_paths(work))
+        with tempfile.TemporaryDirectory(prefix="undo-hint-", dir=self.store) as scratch:
+            index = Path(scratch) / "index"
+            if not self.git.run(["read-tree", tree], work, index=index).ok:
+                return []
+            changed = self.git.run(["diff", "--name-only", "-z", *excluded], work, index=index)
+            new = self.git.run(["ls-files", "--others", "--exclude-standard", "-z", *excluded], work, index=index)
+        if not (changed.ok and new.ok):
+            return []
+        return sorted({p for p in f"{changed.out}\x00{new.out}".split("\x00") if p})
+
     def diff(self, workdir: Path, commit: str) -> CheckpointDiff:
         """What changed from snapshot *commit* to the present tree. Raises `CheckpointError`."""
         with self.locked():

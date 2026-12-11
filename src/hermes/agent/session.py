@@ -313,6 +313,20 @@ class Session:
             taken[0] if taken[1] else int(taken[0]) + 1))
         return Rollback(restored, rewind and self.undo(1) is not None)
 
+    def undo_changes(self, turns: int = 1) -> list[str]:
+        """`/undo`'s hint, asked just before `undo(turns)`: the files under this directory that changed
+        since those turns began, so the user knows `/rollback` can bring them back. Best effort: []
+        when checkpoints are off or none was taken in those turns."""
+        stored = self._setup.store.load(self.id) if self._snapshots is not None else None
+        rows = stored.messages if stored is not None else []
+        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        if self._snapshots is None or turns < 1 or len(users) < turns:
+            return []
+        cut = users[-turns]
+        # a message queued while the previous turn ran is stamped before that turn's snapshots
+        since = max([rows[cut].timestamp, *(m.timestamp for m in rows[:cut] if not m.summary)])
+        return self._snapshots.store.changed_since(self._cwd, since)
+
     def _checkpoint_store(self) -> CheckpointStore:
         if self._snapshots is None:
             raise CheckpointsOff(self.id)

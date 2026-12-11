@@ -172,5 +172,18 @@ def test_maintenance_prunes_stale_and_orphan_projects_and_auto_prune_runs_once_p
     assert [p.workdir for p in status(store).projects] == [str(live)] and store.checkpoints(live)
 
 
+def test_undo_names_the_files_the_undone_turns_changed(tmp_path: Path) -> None:
+    write_c = {"tool_calls": [{"name": "write_file", "arguments": {"path": "c.txt", "content": "sea\n"}}]}
+    steps = [WRITE, {"text": "one"}, write_c, {"text": "two"}, {"text": "three"}]
+    with conversation(tmp_path, steps) as (session, _work, _home, _env):
+        session.run_turn("write b")
+        time.sleep(1.1)  # snapshots carry whole git seconds: keep the turns' seconds apart
+        session.run_turn("write c")
+        assert session.undo_changes(1) == ["c.txt"] and session.undo_changes(2) == ["b.txt", "c.txt"]
+        time.sleep(1.1)
+        session.run_turn("say three")
+        assert session.undo_changes(1) == []
+
+
 def _config(data: dict) -> Config:
     return Config(effective(data, lookup=lambda _k: None), data)
