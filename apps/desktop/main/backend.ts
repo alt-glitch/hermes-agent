@@ -27,7 +27,7 @@ import type { ChildOptions, ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
 import type { Located } from './locate.ts'
 import type { Logger } from './log.ts'
-import type { UpdateGate, UpdateHold } from './update-hold.ts'
+import type { UpdateGate, UpdateHold } from './updates/hold.ts'
 
 const ENSURE_TIMEOUT_MS = 75_000
 const MAX_OUTPUT = 1 << 20
@@ -185,7 +185,7 @@ export interface LocalDeps {
   readonly log: Logger
   readonly locate: () => Located | null
   readonly env: NodeJS.ProcessEnv
-  /** Holds the dial while a `hermes update` replaces the install (`update-hold.ts`). */
+  /** Holds the dial while a `hermes update` replaces the install (`updates/hold.ts`). */
   readonly gate?: Pick<UpdateGate, 'wait'>
 }
 

@@ -3,17 +3,17 @@
  * stamp's `updateMechanism`, the platform, whether it runs as an AppImage, and the feed baked in.
  */
 
-import { darwinFeed, feedChannelOf, linuxFeed, windowsFeed } from '../packaging/feed.ts'
-import type { Identity } from './identity.ts'
-import { textOf } from './json-file.ts'
+import { darwinFeed, feedChannelOf, linuxFeed, windowsFeed } from '../../packaging/feed.ts'
+import type { Identity } from '../identity.ts'
+import { textOf } from '../json-file.ts'
 
 export type UpdatePlan =
   | { readonly kind: 'feed'; readonly url: string; readonly channel: string }
-  /** Windows MSIX from an `.appinstaller` feed (`update-windows.ts`). */
+  /** Windows MSIX from an `.appinstaller` feed (`updates/windows.ts`). */
   | { readonly kind: 'app-installer'; readonly descriptorUrl: string }
   /** The Microsoft Store package. */
   | { readonly kind: 'store' }
-  /** An install the installer made: `hermes update` takes over (`update-handoff.ts`). */
+  /** An install the installer made: `hermes update` takes over (`updates/handoff.ts`). */
   | { readonly kind: 'handoff' }
   | { readonly kind: 'none'; readonly reason: string }
 

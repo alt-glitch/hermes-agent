@@ -10,7 +10,7 @@
 
 import type { UpdateStatus } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
-import type { Logger } from './log.ts'
+import type { Logger } from '../log.ts'
 import type { UpdateMechanism } from './updater.ts'
 
 export interface HandoffDeps {
@@ -21,7 +21,7 @@ export interface HandoffDeps {
   readonly run: (command: string, args: readonly string[]) => Promise<{ code: number | null; stdout: string }>
   /** Starts `hermes` with args, detached from the app. */
   readonly runDetached: (command: string, args: readonly string[]) => void
-  /** Notes the hand-off, so the next launch reports how it ended (`update-report.ts`). */
+  /** Notes the hand-off, so the next launch reports how it ended (`updates/report.ts`). */
   readonly recordHandoff: () => void
   readonly pid: number
   /** The executable and arguments that start this app again. */

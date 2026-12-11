@@ -10,7 +10,7 @@ import { afterAll, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FileLogger } from '../../main/log.ts'
-import { handoffLog, recordHandoff, reportHandoff, type ReportDeps } from '../../main/update-report.ts'
+import { handoffLog, recordHandoff, reportHandoff, type ReportDeps } from '../../main/updates/report.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 mkdirSync(TMP, { recursive: true })

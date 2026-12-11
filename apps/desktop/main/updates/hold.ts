@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { errnoCode } from './errors.ts'
+import { errnoCode } from '../errors.ts'
 
 export const MARKER = '.hermes-update-in-progress'
 const STALE_WITHOUT_IDENTITY_MS = 20 * 60_000

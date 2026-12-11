@@ -15,8 +15,8 @@ import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
-import type { Logger } from './log.ts'
-import { readJson, textOf } from './json-file.ts'
+import type { Logger } from '../log.ts'
+import { readJson, textOf } from '../json-file.ts'
 
 const RECORD = 'update-handoff.json'
 /** A hand-off with no receipt after this long never ran (it could not start): forget it. */
