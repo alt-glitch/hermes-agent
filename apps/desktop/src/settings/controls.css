@@ -1801,7 +1801,7 @@
   color: var(--ui-text-tertiary);
 }
 
-:root[data-shell='portal'] .s-input[type='text'] {
+:root[data-shell='portal'] .s-input {
   width: 196px;
   height: 36px;
   padding: 6px 12px;

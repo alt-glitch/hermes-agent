@@ -389,3 +389,7 @@
 .sp-hero ~ :not(.sp-hero-scrim) {
   position: relative;
 }
+
+.sp-rows-next {
+  margin-top: -12px;
+}
