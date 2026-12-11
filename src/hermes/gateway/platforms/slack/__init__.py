@@ -1,4 +1,4 @@
-"""Slack: Socket Mode in, the Web API out, with the standard library and `websockets`.
+"""Slack: Socket Mode in, the Web API out, through slack_sdk (as `main`; the `slack` extra).
 
 Configured by `SLACK_BOT_TOKEN` (`xoxb-`; several, comma-separated, for several workspaces, plus
 the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, Socket Mode). The
@@ -10,7 +10,7 @@ the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, So
 `markdown_blocks`, `reactions`, `typing_status_text`, `proxy_url`; `base_url` points the Web API
 elsewhere (a stand-in). Most have a `SLACK_*` variable (`options.py`).
 
-In: `apps.connections.open`, then a WebSocket (`socket_mode.py`). An event is acknowledged after the
+In: slack_sdk's Socket Mode client (`socket_mode.py`). An event is acknowledged after the
 gateway admitted it, so one lost in between is delivered again (with `retry_attempt`) and the
 ledger drops it by its `ts`. A slash command is acknowledged at once with `main`'s ephemeral
 "Running `/x`…" (Slack shows an error after 3 s and never redelivers one), and its reply replaces
@@ -36,13 +36,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
-from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.options import Options
-from hermes.gateway.platforms.slack.socket_mode import Envelope, Refresh, Socket
+from hermes.gateway.platforms.slack.socket_mode import Envelope, Socket
 from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
@@ -53,6 +54,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -85,7 +87,7 @@ CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True,
 class SlackAdapter:
     caps = CAPS
 
-    def __init__(self, api: Api, bot_tokens: Sequence[str], app_token: str, options: Options, *,
+    def __init__(self, api: Api, bot_tokens: Sequence[Secret], app_token: Secret, options: Options, *,
                  proxy: str | None = None) -> None:
         self.api = api
         self.bot_tokens = tuple(bot_tokens)
@@ -116,7 +118,7 @@ class SlackAdapter:
         primary = next(iter(spaces.values()))
         return Identity(primary.bot_user, primary.name)
 
-    async def _authenticate(self, token: str) -> Workspace:
+    async def _authenticate(self, token: Secret) -> Workspace:
         try:
             found = await self.api.call("auth.test", token)
         except SlackError as error:
@@ -131,29 +133,23 @@ class SlackAdapter:
                          str(found.get("bot_id") or "") or None, str(found.get("user") or "") or None)
 
     async def listen(self, sink: Sink) -> None:
-        while not self._closed.is_set():
-            try:
-                opened = await self.api.call("apps.connections.open", self.app_token)
-            except SlackError as error:
-                if error.code in REJECTED:
-                    raise Fatal(f"Slack app token rejected ({error.code}): create an app-level token (xapp-...) "
-                                "with the connections:write scope and set SLACK_APP_TOKEN.") from None
-                raise
-            self._socket = socket = await Socket.open(str(opened["url"]), self.proxy)
+        # The SDK's connect retries a refused token forever, so the token is checked once first.
+        try:
+            await self.api.call("apps.connections.open", self.app_token)
+        except SlackError as error:
+            if error.code in REJECTED:
+                raise Fatal(f"Slack app token rejected ({error.code}): create an app-level token (xapp-...) "
+                            "with the connections:write scope and set SLACK_APP_TOKEN.") from None
+            raise
+        self._socket = socket = await Socket.open(self.app_token, self.api.client(self.app_token), self.proxy)
+        try:
             if self._closed.is_set():   # closed while the connection was opening
-                await socket.close()
                 return
-            try:
-                async for envelope in socket.envelopes():
-                    await self._envelope(socket, envelope, sink)
-            except Refresh as refresh:
-                log.debug("slack: Slack asked for a new connection (%s)", refresh)
-                continue
-            finally:
-                with contextlib.suppress(Exception):
-                    await socket.close()
-            if not self._closed.is_set():
-                raise ConnectionError("Slack closed the Socket Mode connection")
+            async for envelope in socket.envelopes():
+                await self._envelope(socket, envelope, sink)
+        finally:
+            with contextlib.suppress(Exception):
+                await socket.close()
 
     async def _envelope(self, socket: Socket, envelope: Envelope, sink: Sink) -> None:
         if envelope.kind == "slash_commands":
@@ -257,7 +253,7 @@ class SlackAdapter:
             return thread
         return reply_to if reply_to and _TS.match(reply_to) else None
 
-    async def _write(self, method: str, token: str, args: dict[str, Any]) -> SendResult:
+    async def _write(self, method: str, token: Secret, args: dict[str, Any]) -> SendResult:
         try:
             found = await self.api.call(method, token, args)
         except NotSent as error:
@@ -277,11 +273,11 @@ class SlackAdapter:
         url, channel, user = slash
         text = to_mrkdwn(markdown) or " "
         try:
-            reply = await self.api.web.request("POST", url, timeout=10.0, json_body={
-                "response_type": "ephemeral", "replace_original": True, "text": text})
-            if reply.ok:
+            status = await self.api.respond(url, {"response_type": "ephemeral", "replace_original": True,
+                                                  "text": text})
+            if 200 <= status < 300:
                 return SendResult.ok(None)
-            log.warning("slack: the command's response_url answered HTTP %s; trying chat.postEphemeral", reply.status)
+            log.warning("slack: the command's response_url answered HTTP %s; trying chat.postEphemeral", status)
         except (NotSent, Lost) as error:
             log.warning("slack: the command's response_url failed (%s); trying chat.postEphemeral", error)
         space = await self._space_for(channel)
@@ -313,14 +309,14 @@ class SlackAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Slack replies stream by edits")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         space, channel = await self._place(out.target.chat)
         text = to_mrkdwn(out.text)[:MAX_LEN]
         args: dict[str, Any] = {"channel": channel, "ts": message_id, "text": text} | self._blocks(out, text)
         result = await self._write("chat.update", space.token, args)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         space, channel = await self._place(chat)
         return (await self._write("chat.delete", space.token, {"channel": channel, "ts": message_id})).outcome.value \
             == "ok"
@@ -342,7 +338,7 @@ class SlackAdapter:
         except (SlackError, NotSent, Lost) as error:
             log.debug("slack: the status line could not be set: %s", error)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         if not self.options.reactions:
             return
         space = await self._space_for(chat.chat_id, chat.scope_id)
@@ -443,9 +439,14 @@ def _trim(cache: OrderedDict[Any, Any]) -> None:
         cache.popitem(last=False)
 
 
-def _bot_tokens(raw: str, home: Path) -> list[str]:
-    """The comma-separated tokens, then those saved per workspace in `slack_tokens.json`."""
-    tokens = [t.strip() for t in raw.split(",") if t.strip()]
+_MISSING = ("{name} not configured. Use `hermes gateway setup` or add it to your active profile's ~/.hermes/.env "
+            "file, then restart the gateway.")
+
+
+def _bot_tokens(raw: Secret, home: Path) -> list[Secret]:
+    """The comma-separated tokens, then those saved per workspace in `slack_tokens.json` (the one
+    place a token is read as text: to split it)."""
+    tokens = [Secret(t.strip()) for t in raw.reveal().split(",") if t.strip()]
     saved_file = home / "slack_tokens.json"
     try:
         saved = json.loads(saved_file.read_text(encoding="utf-8-sig")) if saved_file.exists() else {}
@@ -454,18 +455,18 @@ def _bot_tokens(raw: str, home: Path) -> list[str]:
         saved = {}
     for entry in saved.values() if isinstance(saved, dict) else ():
         token = entry.get("token") if isinstance(entry, dict) else None
-        if isinstance(token, str) and token and token not in tokens:
-            tokens.append(token)
+        if isinstance(token, str) and token.strip() and Secret(token.strip()) not in tokens:
+            tokens.append(Secret(token.strip()))
     return tokens
 
 
 def create(settings: PlatformSettings, home: Home) -> SlackAdapter:
-    raw = settings.token or settings.env("SLACK_BOT_TOKEN") or ""
-    app_token = settings.env("SLACK_APP_TOKEN") or str(settings.extra.get("app_token") or "")
-    for name, value in (("SLACK_BOT_TOKEN", raw), ("SLACK_APP_TOKEN", app_token)):
-        if not value:
-            raise Fatal(f"{name} not configured. Use `hermes gateway setup` or add it to your active profile's "
-                        "~/.hermes/.env file, then restart the gateway.")
+    raw = settings.token or settings.secret("SLACK_BOT_TOKEN")
+    app_token = settings.secret("SLACK_APP_TOKEN", "app_token")
+    if raw is None:
+        raise Fatal(_MISSING.format(name="SLACK_BOT_TOKEN"))
+    if app_token is None:
+        raise Fatal(_MISSING.format(name="SLACK_APP_TOKEN"))
     tokens = _bot_tokens(raw, home.path)
     proxy = str(settings.extra.get("proxy_url") or settings.env("HTTPS_PROXY") or "") or None
     base = str(settings.extra.get("base_url") or "https://slack.com/api")

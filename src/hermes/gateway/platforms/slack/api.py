@@ -1,24 +1,31 @@
-"""Slack's Web API over HTTPS with the standard library (`_web.Web`): one method call, one answer.
+"""Slack's Web API through slack_sdk's `AsyncWebClient`, as `main` called it: one method call, one answer.
 
-Every method is a `POST <base>/<method>` with the token as a Bearer header and the arguments as a
-form (objects JSON-encoded, as Slack takes them). Slack answers HTTP 200 with `{"ok": false,
-"error": "<code>"}` for most failures and HTTP 429 with a `Retry-After` header when rate limited;
-both raise `SlackError` carrying the code and the wait. A request that never left raises
-`NotSent`, one whose answer never came raises `Lost` (from `_web`).
+One client per token (several workspaces), pointed at `base` (Slack, or a stand-in), with TLS from
+`hermes.core.tls` and the adapter's proxy. A method Slack refuses raises `SlackError` with its code and, for
+`ratelimited` (HTTP 429), the `Retry-After` wait. A request that never left raises `NotSent`, one whose answer
+never came raises `Lost`. The SDK's own retries are off: whether a write may be sent again is the adapter's call.
 
-Files: an upload is three steps (`files.getUploadURLExternal`, the bytes POSTed to the URL it
-returns, `files.completeUploadExternal`); a download sends the bot token only to Slack's file
-hosts (or the configured API host), never to a host a redirect names (the token would leak).
+Files: an upload is `files_upload_v2` (the SDK's three steps); a download sends the bot token only to Slack's
+file hosts (or the configured API host), never to a host a redirect names (the token would leak), so it follows
+redirects itself over aiohttp. A slash command's `response_url` is a plain POST over aiohttp.
 """
 
+import asyncio
 import json
+import os
 import re
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.gateway.platforms.http_client import Lost, Web
+import aiohttp
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web.async_client import AsyncWebClient
+
+from hermes.core import tls
+from hermes.core.secret import Secret
+from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.types import Wait
 
 _FILE_HOSTS = (".slack.com", ".slack-files.com")
@@ -49,56 +56,95 @@ class Api:
     """Calls to one Slack deployment (`https://slack.com/api`, or a stand-in)."""
 
     def __init__(self, base: str, *, proxy: str | None = None) -> None:
-        self.web = Web(base, proxy=proxy, timeout=30.0)
+        self.base = base.rstrip("/") + "/"
+        self.proxy = proxy
         self.host = (urllib.parse.urlsplit(base).hostname or "").lower()
+        self._clients: dict[str, AsyncWebClient] = {}
 
-    async def call(self, method: str, token: str, args: Mapping[str, Any] | None = None, *,
+    def client(self, token: Secret) -> AsyncWebClient:
+        """The SDK's client for *token*, made on first use."""
+        found = self._clients.get(token.reveal())
+        if found is None:
+            found = self._clients[token.reveal()] = AsyncWebClient(
+                token=token.reveal(), base_url=self.base, proxy=self.proxy, ssl=tls.context(os.environ), timeout=30,
+                retry_handlers=[])
+        return found
+
+    async def call(self, method: str, token: Secret, args: Mapping[str, Any] | None = None, *,
                    timeout: float | None = None) -> dict[str, Any]:
-        reply = await self.web.request("POST", f"/{method}", form=_form(args or {}), timeout=timeout,
-                                       headers={"Authorization": f"Bearer {token}"})
-        body = reply.json()
-        if reply.status == 429:
-            raise SlackError(method, "ratelimited", reply.retry_after or Wait.parse(1))
-        if not isinstance(body, dict):
-            raise SlackError(method, f"http_{reply.status}", reply.retry_after)
-        if not body.get("ok"):
-            code = str(body.get("error") or f"http_{reply.status}")
-            raise SlackError(method, code, reply.retry_after if code == "ratelimited" else None)
-        return body
+        reply = await self._sdk(method, self.client(token).api_call(method, data=_form(args or {})), timeout)
+        return dict(reply.data) if isinstance(reply.data, dict) else {}
 
-    async def upload(self, token: str, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
+    async def upload(self, token: Secret, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
                      comment: str | None) -> dict[str, Any]:
         """One file shared to *channel* (in *thread_ts*) with *comment* as its message."""
-        slot = await self.call("files.getUploadURLExternal", token, {"filename": filename, "length": len(data)})
-        sent = await self.web.request("POST", str(slot["upload_url"]), body=data, timeout=120.0,
-                                      content_type="application/octet-stream")
-        if not sent.ok:
-            raise SlackError("files.upload", f"http_{sent.status}", sent.retry_after if sent.status == 429 else None)
-        done: dict[str, Any] = {"files": [{"id": slot["file_id"], "title": filename}], "channel_id": channel}
-        if thread_ts:
-            done["thread_ts"] = thread_ts
-        if comment:
-            done["initial_comment"] = comment
-        return await self.call("files.completeUploadExternal", token, done)
+        upload = self.client(token).files_upload_v2(filename=filename, title=filename, content=data, channel=channel,
+                                                    thread_ts=thread_ts, initial_comment=comment)
+        reply = await self._sdk("files.upload", upload, 120.0)
+        return dict(reply.data) if isinstance(reply.data, dict) else {}
 
-    async def download(self, url: str, token: str, limit: int) -> bytes:
+    async def respond(self, url: str, body: Mapping[str, Any]) -> int:
+        """POST *body* as JSON to a slash command's `response_url`; its HTTP status."""
+        try:
+            async with self._session() as session, session.post(
+                    url, data=json.dumps(body, ensure_ascii=False).encode(), proxy=self.proxy,
+                    headers={"Content-Type": "application/json"}, timeout=aiohttp.ClientTimeout(total=10.0)) as reply:
+                await reply.read()
+                return reply.status
+        except aiohttp.ClientConnectorError as error:
+            raise NotSent(str(error)) from error
+        except (aiohttp.ClientError, TimeoutError) as error:
+            raise Lost(str(error) or type(error).__name__) from error
+
+    async def download(self, url: str, token: Secret, limit: int) -> bytes:
         """A file's bytes, the token sent only to file hosts; Slack's HTML sign-in page is an error."""
-        for _ in range(_REDIRECTS + 1):
-            if not self._file_url(url):
-                raise ValueError("refusing to send the bot token to a host that is not Slack's file host")
-            reply = await self.web.request("GET", url, headers={"Authorization": f"Bearer {token}"}, limit=limit,
-                                           timeout=60.0)
-            location = reply.headers.get("location")
-            if reply.status in (301, 302, 303, 307, 308) and location:
-                url = urllib.parse.urljoin(url, location)
-                continue
-            if not reply.ok:
-                raise Lost(f"download failed: HTTP {reply.status}")
-            if "text/html" in reply.headers.get("content-type", ""):
-                raise ValueError("Slack answered with a sign-in page instead of the file; check the bot's files:read "
-                                 "scope and the file's permissions")
-            return reply.body
+        async with self._session() as session:
+            for _ in range(_REDIRECTS + 1):
+                if not self._file_url(url):
+                    raise ValueError("refusing to send the bot token to a host that is not Slack's file host")
+                try:
+                    async with session.get(url, headers={"Authorization": f"Bearer {token.reveal()}"}, proxy=self.proxy,
+                                           allow_redirects=False,
+                                           timeout=aiohttp.ClientTimeout(total=60.0)) as reply:
+                        location = reply.headers.get("location")
+                        if reply.status in (301, 302, 303, 307, 308) and location:
+                            url = urllib.parse.urljoin(url, location)
+                            continue
+                        if not 200 <= reply.status < 300:
+                            raise Lost(f"download failed: HTTP {reply.status}")
+                        if "text/html" in reply.headers.get("content-type", ""):
+                            raise ValueError("Slack answered with a sign-in page instead of the file; check the bot's "
+                                             "files:read scope and the file's permissions")
+                        body = await reply.content.read(limit + 1)
+                        if len(body) > limit:
+                            raise ValueError(f"the file is larger than {limit} bytes")
+                        return body
+                except aiohttp.ClientConnectorError as error:
+                    raise NotSent(str(error)) from error
+                except (aiohttp.ClientError, TimeoutError) as error:
+                    raise Lost(str(error) or type(error).__name__) from error
         raise ValueError("too many redirects downloading a Slack file")
+
+    def _session(self) -> aiohttp.ClientSession:
+        return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls.context(os.environ)))
+
+    async def _sdk(self, method: str, call: Any, timeout: float | None) -> Any:
+        """Await one SDK call, its failures told apart as the adapter needs them."""
+        try:
+            async with asyncio.timeout(timeout):
+                return await call
+        except SlackApiError as error:
+            response = error.response
+            data = response.data if isinstance(response.data, dict) else {}
+            wait = _wait(response.headers)
+            if response.status_code == 429:
+                raise SlackError(method, "ratelimited", wait or Wait.parse(1)) from None
+            code = str(data.get("error") or f"http_{response.status_code}")
+            raise SlackError(method, code, wait if code == "ratelimited" else None) from None
+        except aiohttp.ClientConnectorError as error:
+            raise NotSent(str(error)) from error
+        except (aiohttp.ClientError, TimeoutError) as error:
+            raise Lost(str(error) or type(error).__name__) from error
 
     def _file_url(self, url: str) -> bool:
         """An `https` Slack host with a `files-pri`/`files-tmb` path read as Slack reads it
@@ -114,6 +160,10 @@ class Api:
         root, _, rest = path.lstrip("/").partition("/")
         segments = re.sub(r";[^/]*", "", rest).split("/")
         return root in _FILE_ROOTS and any(segments) and not {".", ".."} & set(segments)
+
+
+def _wait(headers: Mapping[str, Any]) -> Wait | None:
+    return Wait.parse(next((v for k, v in headers.items() if k.lower() == "retry-after"), None))
 
 
 def _form(args: Mapping[str, Any]) -> dict[str, str]:

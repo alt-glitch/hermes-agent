@@ -17,7 +17,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import aiohttp
+import discord
+import yarl
+from discord.gateway import DiscordWebSocket
+from discord.http import Route
+
 from hermes.core import tls
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.http_client import Files, Lost, NotSent, Reply
 from hermes.gateway.types import SendResult, Wait
 
@@ -65,36 +72,30 @@ def refusal(reply: Reply) -> Refusal:
 
 
 class Bot:
-    """One bot's `discord.Client`, made and logged in on first use (discord.py is imported only then)."""
+    """One bot's `discord.Client`, made and logged in on first use."""
 
-    def __init__(self, token: str, intents: int, base: str = API, *, proxy: str | None = None) -> None:
+    def __init__(self, token: Secret, intents: int, base: str = API, *, proxy: str | None = None) -> None:
         self.token = token
         self.intents = intents
         self.base = base.rstrip("/")
         self.proxy = proxy
-        self._client: Any = None
+        self._client: discord.Client | None = None
         self._lock = asyncio.Lock()
 
-    async def client(self) -> Any:
+    async def client(self) -> discord.Client:
         """The logged-in client. Raises `discord.LoginFailure` for a token Discord refuses."""
         async with self._lock:
             if self._client is None:
-                import discord
-                from discord.http import Route
-
                 if self.base != API:   # a stand-in; discord.py has one base URL per process
                     Route.BASE = self.base
                 flags = {name: True for bit, name in _FLAGS.items() if self.intents & bit}
                 client = discord.Client(intents=discord.Intents(**flags), proxy=self.proxy, enable_debug_events=True,
                                         max_messages=None, chunk_guilds_at_startup=False,
                                         member_cache_flags=discord.MemberCacheFlags.none())
-                await client.login(self.token)
+                await client.login(self.token.reveal())
                 if self.base != API:
                     # discord.py dials its built-in gateway address; a stand-in names its own, and the real
                     # Discord must never see a stand-in's token.
-                    import yarl
-                    from discord.gateway import DiscordWebSocket
-
                     found = await client.http.request(Route("GET", "/gateway/bot"))
                     DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(str(found["url"]))
                 self._client = client
@@ -115,10 +116,6 @@ class Rest:
                    timeout: float | None = None) -> Reply:
         """Send one request (discord.py waits while its bucket is closed); the answer whatever its status.
         Raises `NotSent` (it never left) or `Lost` (it left and no answer came)."""
-        import aiohttp
-        import discord
-        from discord.http import Route
-
         client = await self.bot.client()
         options: dict[str, Any] = {}
         if files:
@@ -149,8 +146,6 @@ class Cdn:
 
     async def download(self, url: str, limit: int) -> bytes:
         """A file's bytes, following redirects, refusing more than *limit* bytes (`ValueError`)."""
-        import aiohttp
-
         connector = aiohttp.TCPConnector(ssl=tls.context(os.environ))
         try:
             async with aiohttp.ClientSession(connector=connector) as session, session.get(
@@ -167,7 +162,7 @@ class Cdn:
         return data
 
 
-def _reply(error: Any) -> Reply:
+def _reply(error: discord.HTTPException) -> Reply:
     """A refused request as the answer Discord gave: its status, headers and error body."""
     response = error.response
     headers: Mapping[str, str] = {str(k).lower(): str(v) for k, v in getattr(response, "headers", {}).items()}

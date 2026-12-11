@@ -50,9 +50,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
-from hermes.gateway.listener.server import Request, Response
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
+from hermes.gateway.listener.server import Request, Response
 from hermes.gateway.platforms.google_chat.auth import (
     Rejected,
     ServiceAccount,
@@ -61,7 +60,6 @@ from hermes.gateway.platforms.google_chat.auth import (
     UserTokens,
     grant_from,
 )
-from hermes.gateway.platforms.google_chat.markup import render
 from hermes.gateway.platforms.google_chat.id_token import CERTS, Certificates, Verifier
 from hermes.gateway.platforms.google_chat.inbound import (
     PLATFORM,
@@ -72,6 +70,8 @@ from hermes.gateway.platforms.google_chat.inbound import (
     stamp,
     translate,
 )
+from hermes.gateway.platforms.google_chat.markup import render
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -80,6 +80,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
     Wait,
@@ -388,14 +389,14 @@ class GoogleChatAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Google Chat has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return (await self._call("PATCH", f"v1/{_path(message_id)}?updateMask=text",
                                  {"text": self.render(out.text)}))[0]
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return (await self._call("DELETE", f"v1/{_path(message_id)}", None))[0].outcome is Outcome.OK
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model.provider_table import Provider
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowStatus, fingerprint, pool_rows
+from hermes.model.provider_table import Provider
 
 # Seconds a benched row rests when the provider names no reset time (`main`: agent/credential_pool.py).
 TTL_401 = 5 * 60

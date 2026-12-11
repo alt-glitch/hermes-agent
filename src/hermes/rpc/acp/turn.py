@@ -31,10 +31,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from hermes.rpc import events as ev
-from hermes.rpc.transport.codec import decode
-from hermes.rpc.acp import questions as _ask, tool_calls
+from hermes.rpc.acp import questions as _ask
+from hermes.rpc.acp import tool_calls
 from hermes.rpc.acp.jsonrpc import Peer, PeerClosed, RpcError
 from hermes.rpc.methods import Receipt
+from hermes.rpc.transport.codec import decode
 from hermes.rpc.types import (
     Answer,
     ApprovalPrompt,

@@ -16,6 +16,8 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
+import discord
+
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.platforms.discord.rest import Bot
 
@@ -53,8 +55,6 @@ class Socket:
     async def open(self) -> None:
         """Log in and connect; returns once Discord said READY (`ready` holds it). A token Discord refuses,
         or a close no retry fixes, raises `Fatal`."""
-        import discord
-
         if self._task is not None:   # a connection that ended: start over on a fresh client
             await self.close()
             self.ready, self._task = {}, None
@@ -93,8 +93,6 @@ class Socket:
             self._raise(self._task)
 
     def _raise(self, task: asyncio.Task[None]) -> None:
-        import discord
-
         error = None if task.cancelled() else task.exception()
         if error is None:
             return

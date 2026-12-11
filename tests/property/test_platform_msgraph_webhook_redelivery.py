@@ -20,8 +20,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway.listener.server import Request
 from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.listener.server import Request
 from hermes.gateway.platforms.msgraph_webhook import MSGraphWebhookAdapter
 from hermes.gateway.types import Inbound
 

@@ -12,10 +12,20 @@ blocklist, and a standard-library HTTP client that enforces both on every hop an
 """
 
 from hermes.tools.net.address import AddressClass, classify, parse_ip
-from hermes.tools.net.http_client import DIRECT, USER_AGENT, Endpoints, Http, HttpError, Part, Response, TooLarge, multipart
+from hermes.tools.net.blocklist import Block, WebsitePolicy
+from hermes.tools.net.http_client import (
+    DIRECT,
+    USER_AGENT,
+    Endpoints,
+    Http,
+    HttpError,
+    Part,
+    Response,
+    TooLarge,
+    multipart,
+)
 from hermes.tools.net.ssrf import HTTP_SCHEMES, Blocked, Refusal, UrlPolicy, hostname, normalize_url
 from hermes.tools.net.url_secrets import exact_redactor, held_secrets, url_carries_secret
-from hermes.tools.net.blocklist import Block, WebsitePolicy
 
 __all__ = [
     "DIRECT",

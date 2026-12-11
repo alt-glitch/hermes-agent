@@ -17,11 +17,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.store import lineage
-from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store.state_upgrade import plan as upgrade_plan
+from hermes.store import lineage, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import plan as upgrade_plan
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -234,17 +234,36 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
     conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                      [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
     chat = record.chat or ChatColumns()
+    if _fill_reserved(conn, record, prompt_hash, tools_hash, chat):
+        return
     conn.execute(
         "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
         " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
         " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (record.id, record.source, record.source, record.user_id, record.model,
+        (record.id, record.filed_as or record.source, record.source, record.user_id, record.model,
          json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
          record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,
          chat.chat_id, chat.chat_type, chat.thread_id, chat.display_name,
          json.dumps(dict(chat.origin)) if chat.origin else None))
+
+
+def _fill_reserved(conn: sqlite3.Connection, record: SessionRecord, prompt_hash: str, tools_hash: str,
+                   chat: ChatColumns) -> bool:
+    """A row a client reserved before its first turn (`session_rows.reserve`) takes the turn's settings; it
+    keeps its source, title, flags and start time."""
+    cursor = conn.execute(
+        "UPDATE sessions SET user_id = ?, model = ?, model_config = json_patch(COALESCE(model_config, '{}'), ?),"
+        " system_prompt_hash = ?, cwd = ?, billing_provider = ?, billing_base_url = ?, profile_name = ?,"
+        " tool_names = ?, parent_session_id = ?, session_key = ?, chat_id = ?, chat_type = ?, thread_id = ?,"
+        " display_name = ?, origin_json = ? WHERE id = ? AND system_prompt_hash IS NULL"
+        " AND NOT EXISTS (SELECT 1 FROM messages WHERE session_id = ?)",
+        (record.user_id, record.model, json.dumps(dict(record.model_config)), prompt_hash, record.cwd,
+         record.billing_provider, record.billing_base_url, record.profile_name, tools_hash,
+         record.parent_session_id, chat.session_key, chat.chat_id, chat.chat_type, chat.thread_id,
+         chat.display_name, json.dumps(dict(chat.origin)) if chat.origin else None, record.id, record.id))
+    return cursor.rowcount == 1
 
 
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
@@ -291,7 +310,6 @@ _SUMMARY_PREFIXES = (
 _SUMMARY_END = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
 _MERGED_DELIMITER = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
 _PRIOR_HEADER = "[PRIOR CONTEXT — for reference only; not a new message]"
-SKILL_SCAFFOLDS = ("[IMPORTANT: The user has invoked the ", '[IMPORTANT: The "')
 # Hermes' notices (`hermes.agent.notices`, one layer up; `tests/integration/test_agent_notices.py`
 # holds these to its renderer): no notice is the user's typing, except the user's own text that a
 # compaction carrier keeps after its envelope, or inside it after the prior-context line.
@@ -568,8 +586,8 @@ def _typed_text(content: str) -> str | None:
         if prior.startswith(_PRIOR_HEADER):
             prior = prior[len(_PRIOR_HEADER):].lstrip(_WS)
         return prior if prior.strip(_WS) else None
-    if content[:40].lower().startswith(tuple(p.lower() for p in SKILL_SCAFFOLDS)):
-        raise Unsupported("previews of /skill invocations")
+    if skill_turns.scaffolded(content):
+        return skill_turns.excerpt(content)
     return content.replace("\n", " ").replace("\r", " ").lstrip(_WS)[:_PREVIEW_HEAD]
 
 
@@ -585,9 +603,8 @@ def _kept_by_notice(content: str) -> str | None:
 
 def _shape(raw: str) -> str:
     text = raw.strip().replace("\n", " ").replace("\r", " ")
-    if text.startswith(SKILL_SCAFFOLDS):
-        raise Unsupported("previews of /skill invocations")
-    text = text.split("\x1e")[0]  # an excerpt joint: the head is what the user typed
+    described = skill_turns.describe(text)
+    text = described if described is not None else text.split(skill_turns.EXCERPT_JOINT)[0]
     return text[:_PREVIEW_MAX] + "..." if len(text) > _PREVIEW_MAX else text
 
 

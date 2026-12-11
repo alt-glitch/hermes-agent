@@ -335,9 +335,9 @@ def test_command_provider_runs_without_hermes_credentials(tmp_path: Path) -> Non
 
 
 def test_availability_and_render(tmp_path: Path) -> None:
+    from hermes.tools.registry.types import SurfaceContext
     from hermes.tools.specs import RenderContext, family_schemas
     from hermes.tools.specs.media import render_text_to_speech, tts_available
-    from hermes.tools.registry.types import SurfaceContext
 
     def surface(config: str, env: dict[str, str], *installed: str) -> SurfaceContext:
         ctx = context(tmp_path / "home", config, env)

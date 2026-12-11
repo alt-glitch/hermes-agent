@@ -29,8 +29,9 @@ from collections import deque
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway.listener.server import Request, Response, Served, serve
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.listener.server import Request, Response, Served, serve
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -39,9 +40,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -64,17 +67,17 @@ _ACTIVITY_FIELDS = frozenset({
 _BASICS = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "SSL_CERT_FILE")
 
 
-def has_content(value: Any) -> bool:
+def has_content(value: object) -> bool:
     if isinstance(value, dict):
         return any(str(k).strip().lower() in _CONTENT or has_content(v) for k, v in value.items())
     return isinstance(value, list) and any(has_content(item) for item in value)
 
 
-def _safe(value: Any) -> bool:
+def _safe(value: object) -> bool:
     return isinstance(value, str) and 0 < len(value) <= 120 and bool(_SAFE.match(value))
 
 
-def activity(value: Any) -> dict[str, Any]:
+def activity(value: object) -> dict[str, Any]:
     """A `raft-activity.v1` event, checked field by field (`ValueError` says which); long tool
     input or output is cut to 4,096 characters and marked truncated."""
     if not isinstance(value, dict):
@@ -139,7 +142,7 @@ class RaftAdapter:
         self.port = int(extra.get("port") or 0)
         path = str(extra.get("path") or "/wake").strip() or "/wake"
         self.path = path if path.startswith("/") else f"/{path}"
-        self.token = str(extra.get("bridge_token") or "").strip()
+        self.token = settings.secret(None, "bridge_token") or Secret(secrets.token_hex(32))
         self.session = str(extra.get("runtime_session") or "default")
         self.max_body = int(extra.get("max_body_bytes") or 16_384)
         self.activity = Activity()
@@ -149,7 +152,6 @@ class RaftAdapter:
         self._closed = asyncio.Event()
 
     async def connect(self) -> Identity:
-        self.token = self.token or secrets.token_hex(32)
         self._closed = asyncio.Event()
         try:
             self._server = await serve(self._handle, self.host, self.port)
@@ -170,7 +172,7 @@ class RaftAdapter:
             return
         endpoint = f"http://{self.host}:{port}{self.path}"
         env = {name: value for name in _BASICS if (value := self.settings.env(name))}
-        env |= {"RAFT_PROFILE": self.profile, "RAFT_CHANNEL_TOKEN": self.token}
+        env |= {"RAFT_PROFILE": self.profile, "RAFT_CHANNEL_TOKEN": self.token.reveal()}
         try:
             self._bridge = subprocess.Popen(
                 [raft, "--profile", self.profile, "agent", "bridge", "--wake-adapter", "wake-channel",
@@ -208,7 +210,7 @@ class RaftAdapter:
         known = {("POST", self.path), ("POST", "/activity"), ("GET", "/activity/drain")}
         if (request.method, request.path) not in known:
             return Response.json(404, {"ok": False, "error": "not_found"})
-        if not secrets.compare_digest(request.headers.get(TOKEN_HEADER, "").encode(), self.token.encode()):
+        if not secrets.compare_digest(request.headers.get(TOKEN_HEADER, "").encode(), self.token.reveal().encode()):
             return Response.json(401, {"ok": False, "error": "unauthorized"})
         if request.path == "/activity/drain":
             try:
@@ -260,16 +262,16 @@ class RaftAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Raft has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("not supported")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -286,8 +288,9 @@ def wake(payload: dict[str, Any], session: str) -> Inbound:
     """A wake as the fixed notice, keyed by the bridge's id so a redelivered wake acts once."""
     found = next((payload[k] for k in _WAKE_IDS if payload.get(k)), None)
     message_id = str(found) if found is not None else f"raft-wake-{int(time.time() * 1000)}"
-    return Inbound(chat=ChatRef("raft", session, ChatType.DM, name="Raft channel"),
-                   sender=Sender("raft-bridge", "Raft Bridge"), message_id=message_id, text=WAKE, at=time.time())
+    return Inbound(chat=ChatRef("raft", ids.chat_id(session), ChatType.DM, name="Raft channel"),
+                   sender=Sender(ids.user_id("raft-bridge"), "Raft Bridge"),
+                   message_id=ids.platform_message_id(message_id), text=WAKE, at=time.time())
 
 
 def _die_with_parent() -> None:

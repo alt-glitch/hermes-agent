@@ -11,8 +11,11 @@ so two bots on one server, or every WhatsApp profile, shared one lock.
 import asyncio
 from pathlib import Path
 
-from hermes.gateway.process.supervisor import supervise
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.supervisor import supervise
+
+TOKEN = Secret("irc.example:6667")
 
 
 async def _sink(_inbound: object) -> None:
@@ -23,11 +26,11 @@ def _contend(tmp_path: Path, first: str, second: str, lock: str) -> str | None:
     async def scenario() -> str | None:
         one, two = LoopbackAdapter(bot=first), LoopbackAdapter(bot=second)
         held = asyncio.Event()
-        holder = asyncio.create_task(supervise("irc", one, _sink, token="irc.example:6667", locks=tmp_path,
+        holder = asyncio.create_task(supervise("irc", one, _sink, token=TOKEN, locks=tmp_path,
                                                commands=(), connected=lambda _i: held.set(), lock=lock))
         await held.wait()
         try:
-            contender = asyncio.create_task(supervise("irc", two, _sink, token="irc.example:6667", locks=tmp_path,
+            contender = asyncio.create_task(supervise("irc", two, _sink, token=TOKEN, locks=tmp_path,
                                                       commands=(), connected=lambda _i: None, lock=lock))
             done, _ = await asyncio.wait({contender}, timeout=3)
             if not done:

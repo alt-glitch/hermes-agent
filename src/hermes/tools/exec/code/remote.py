@@ -13,9 +13,9 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hermes.tools.exec.backends import Backend, BackendError
 from hermes.tools.exec.code import runner
 from hermes.tools.exec.spawn import Finished
-from hermes.tools.exec.backends import Backend, BackendError
 
 _POLL_S = 0.1
 

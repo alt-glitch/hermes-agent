@@ -23,11 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import assert_never
 
-from hermes.agent import compacting, notice_delivery, images as _images, setup as _open, context_usage, failures
-from hermes.agent.compacting import Compaction
-from hermes.agent.plugin_hooks import Fired
-from hermes.agent.redirect import Live
-from hermes.agent.turn import Turn, run_turn
+from hermes.agent import compacting, context_usage, failures, notice_delivery
+from hermes.agent import images as _images
+from hermes.agent import setup as _open
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -39,6 +37,7 @@ from hermes.agent.checkpoints import (
     Snapshots,
     resolve_ref,
 )
+from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
@@ -68,13 +67,16 @@ from hermes.agent.notices import (
     render,
     user_typed,
 )
+from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.redirect import Live
 from hermes.agent.review import BackgroundReview, ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.turn import Turn, run_turn
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
@@ -139,6 +141,10 @@ class SessionOptions:
     context: str = ""
     user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
     chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
+    filed_as: str | None = None        # `sessions.source` when it is not `source` (`local_chat`)
+    # `sessions.cwd` is stamped with *cwd* (tools run there either way). False: the row has none, as `main`
+    # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
+    record_cwd: bool = True
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
@@ -221,12 +227,14 @@ class Session:
         cwd = cwd.resolve()
         pinned = _open.pin(setup, session_id, cwd, started)
         record = SessionRecord(
-            id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
+            id=session_id, source=options.source, model=setup.route.model, started_at=started,
+            cwd=str(cwd) if options.record_cwd else None,
             profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
+            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
+            filed_as=options.filed_as)
         transcript = Transcript(pinned.prompt)
         compaction = Compaction(setup, session_id, cwd, started, transcript, compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
@@ -270,7 +278,7 @@ class Session:
 
     def run_turn(self, text: str | Notice, on_event: EventSink | None = None, *, uid: str | None = None,
                  images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = (),
-                 ahead: Sequence[Notice] = ()) -> TurnResult:
+                 ahead: Sequence[Notice] = (), display_kind: str | None = None) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
         message uid (minted when None). *images* are local files the user attached: sent as
@@ -278,9 +286,11 @@ class Session:
         `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
         given and stored as *text*. A `Notice` (what `deliver` runs) is sent rendered, its row
         labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike.
-        *ahead*: notices that ride in front of the message (a cron run's), sent and stored with it."""
+        *ahead*: notices that ride in front of the message (a cron run's), sent and stored with it.
+        *display_kind*: the label for a plain-text row a surface writes into the chat itself (the gateway's
+        `internal_notification`); a `Notice` carries its own."""
         notice = text if isinstance(text, Notice) else None
-        display_kind = notice.spec.display_kind if notice is not None else None
+        display_kind = notice.spec.display_kind if notice is not None else display_kind
         typed = render(notice) if notice is not None else str(text)
         # Where outside text enters the model's view: escaped (the user's own words as typed are
         # what is stored and shown); a notice is Hermes' own and goes as rendered.

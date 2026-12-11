@@ -1,0 +1,36 @@
+surface	id	label	where
+pm	pm	hermes pm	pm/cli.py
+pm	pm bundle	stage a payload (repo+store+facts+relocatable venv) into --out	pm/cli.py:1024
+pm	pm bundle --cache	persistent build cache (default: UV_CACHE_DIR or PM's shared cache)	pm/cli.py:1024
+pm	pm bundle --out	--out	pm/cli.py:1024
+pm	pm bundle --ref	git ref for the repo snapshot (default HEAD)	pm/cli.py:1024
+pm	pm doctor	check installed state against the lockfile	pm/cli.py:457
+pm	pm doctor --repair	remove corrupt entries from PM's uv cache so they are fetched again	pm/cli.py:457
+pm	pm env	print composed env of installed packages	pm/cli.py:431
+pm	pm env <names>	names	pm/cli.py:431
+pm	pm environment	make a named side environment current and print its python	pm/cli.py:989
+pm	pm environment --extra	--extra	pm/cli.py:989
+pm	pm environment --requirement	--requirement	pm/cli.py:989
+pm	pm environment <name>	name	pm/cli.py:989
+pm	pm gc	remove store entries nothing references	pm/cli.py:628
+pm	pm install	install packages (default: all required + optional defaults)	pm/cli.py:348
+pm	pm install --extra	enable a declared dependency extra in the venv (repeatable)	pm/cli.py:348
+pm	pm install --target	stage for a cross target (e.g. linux-arm64-bionic on a glibc CI host); requires explicit package names	pm/cli.py:348
+pm	pm install --test-environment	also make this checkout's isolated test environment current (activation). EXTRAS is comma-separated; omitted selects [all]	pm/cli.py:348
+pm	pm install --tools-only	install the tool closure, put it on PATH, and stop before the venv sync	pm/cli.py:348
+pm	pm install --trust-recorded	trust the recorded tool digest instead of re-hashing every entry. shell activation only. a deliberate install re-checks the bytes	pm/cli.py:348
+pm	pm install --without	leave an optional default package (chromium, cua-driver) or a recorded extra outside [all] (matrix, ...) out of this and every later default install and update; `hermes pm install NAME` / `--extra NAME` opts back in (repeatable)	pm/cli.py:348
+pm	pm install <names>	names	pm/cli.py:348
+pm	pm lock	relock uv.lock from pyproject.toml (or --bump a tool pin in pm/lock.json)	pm/cli.py:24
+pm	pm lock --bump	pin tool NAME at VERSION in pm/lock.json instead of relocking uv.lock	pm/cli.py:24
+pm	pm lock <version>	the tool version (only with --bump)	pm/cli.py:24
+pm	pm repair	rebuild the recorded dependency environment without changing its graph	pm/cli.py:943
+pm	pm status	print the latest pm sync receipt (machine-readable)	pm/cli.py:927
+pm	pm update	resolve latest versions and re-pin the lockfile	pm/cli.py:819
+pm	pm update --check	dry-run: print what would change, write nothing (exit 1 if updates exist)	pm/cli.py:819
+pm	pm update --pnpm	also refresh pnpm-lock.yaml (pnpm update)	pm/cli.py:819
+pm	pm update --skip-target	leave TARGET's pins as they are, e.g. linux-arm64-bionic while the termux pool lags upstream (repeatable)	pm/cli.py:819
+pm	pm update --target	resolve for a different target instead of this machine (e.g. win32-arm64)	pm/cli.py:819
+pm	pm update --termux	repin the termux pool archives the pool has retired (the runtime-lib table + the bionic lock rows); --check reports without writing	pm/cli.py:819
+pm	pm update --uv	also refresh uv.lock + venv (uv update + sync)	pm/cli.py:819
+pm	pm update <names>	packages to check/update (default: all with a latest source)	pm/cli.py:819

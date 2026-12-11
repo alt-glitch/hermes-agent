@@ -21,8 +21,8 @@ from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify, limit_resets_at
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
-from hermes.model.wire.sse import Decoder
 from hermes.model.wire.bedrock import converse_events
+from hermes.model.wire.sse import Decoder
 
 MAX_ERROR_BODY = 64 * 1024
 

@@ -43,5 +43,6 @@ __all__ += [
     "records",
     "routes",
     "session_dump",
+    "session_rows",
     "sessions",
 ]
