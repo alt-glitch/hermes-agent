@@ -1,0 +1,81 @@
+.portal-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--artwork-stage-noise), linear-gradient(var(--artwork-veil));
+}
+
+/* main: a new chat's zone takes the lighter stage veil; a conversation keeps its own. */
+.portal-stage:has(> .portal-stage-body:not(.portal-stage-chat)) {
+  --artwork-veil: var(--portal-surface-stage-veil);
+}
+
+.portal-stage-bar {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--portal-stroke-divider);
+}
+
+.portal-tabs {
+  flex: 1;
+  display: flex;
+}
+
+.portal-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: var(--portal-surface-selected);
+  font-weight: 500;
+  min-width: 176px;
+}
+
+.portal-tab-close {
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+
+.portal-stage-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.portal-titlebar-button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.portal-stage-body {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  /* main's landing sits the composer a little above the stage's middle */
+  padding: 0 46px 32px;
+}
+
+.portal-approval-region {
+  position: absolute;
+}
+
+/* An open chat: the thread fills the stage and the composer sits at its foot. */
+.portal-stage-chat {
+  display: flex;
+  flex-direction: column;
+  place-items: stretch;
+  padding: 0 8px 12px;
+  min-height: 0;
+}
+
+.portal-stage-chat .portal-composer {
+  max-width: none;
+  align-self: stretch;
+}

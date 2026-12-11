@@ -1,6 +1,8 @@
 # The JavaScript workspace: the TypeScript apps and their shared packages.
 packages:
   - apps/desktop
+  - apps/desktop/ipc
+  - apps/desktop/src
   - apps/tui
   - packages/*
 

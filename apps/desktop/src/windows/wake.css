@@ -1,0 +1,68 @@
+/* `:root`, not `html`: the window stays see-through over the dark theme's page colour (ui/base.css). */
+:root:has(.wake-cue),
+:root:has(.wake-cue) body,
+:root:has(.wake-cue) #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.wake-cue {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100vw;
+  height: 100vh;
+  padding-top: 5px;
+  pointer-events: none;
+}
+
+.wake-cue-light {
+  width: 120px;
+  height: 28px;
+  border: 1px solid rgb(216 180 254 / 0.82);
+  border-radius: 999px;
+  background: rgb(124 58 237 / 0.62);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow:
+    0 0 10px rgb(124 58 237 / 0.7),
+    0 0 24px rgb(168 85 247 / 0.48);
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity 500ms ease-out,
+    transform 500ms ease-out;
+}
+
+.wake-cue[data-state='capturing'] .wake-cue-light {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.wake-cue[data-state='detected'] .wake-cue-light {
+  animation: wake-cue-breathe 2.5s ease-in-out infinite;
+}
+
+@keyframes wake-cue-breathe {
+  0%,
+  100% {
+    opacity: 0.34;
+    transform: scale(0.96);
+  }
+
+  50% {
+    opacity: 0.94;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wake-cue-light {
+    transition: opacity 200ms ease-out;
+  }
+
+  .wake-cue[data-state='detected'] .wake-cue-light {
+    animation: none;
+    opacity: 0.72;
+    transform: scale(1);
+  }
+}

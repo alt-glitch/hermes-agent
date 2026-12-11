@@ -1,0 +1,210 @@
+/* Scheduled jobs (classic) and Routines (portal). */
+
+.cron-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-inline: 5px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.cron-dot[data-state='paused'] {
+  background: var(--ds-warning);
+}
+
+.cron-dot[data-state='error'] {
+  background: var(--color-destructive);
+}
+
+.cron-list-empty {
+  margin: 0;
+  padding: 16px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--color-muted-foreground);
+}
+
+.cron-blueprints-label {
+  margin-top: 12px;
+  padding: 0 8px;
+}
+
+.panel-row .cron-blueprint-icon {
+  flex-shrink: 0;
+  width: 16px;
+  font-size: 13.6px;
+  color: color-mix(in oklab, var(--color-muted-foreground) 55%, transparent);
+}
+
+.cron-detail-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cron-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cron-detail-name {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cron-detail-name h3 {
+  margin: 0;
+  font-size: 15.2px;
+  font-weight: 600;
+  line-height: 22.8px;
+  letter-spacing: -0.38px;
+}
+
+.cron-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.cron-prompt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cron-prompt-block {
+  max-height: 192px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--color-foreground) 5%, transparent);
+  font-family: var(--font-mono);
+  font-size: 10.88px;
+  line-height: 1.625;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: color-mix(in oklab, var(--color-foreground) 80%, transparent);
+}
+
+.cron-form {
+  display: grid;
+  gap: 14px;
+}
+
+.cron-field {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.cron-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cron-field-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cron-field-optional {
+  font-weight: 400;
+  color: var(--ui-text-tertiary);
+}
+
+.cron-field-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.cron-prompt {
+  min-height: 96px;
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.cron-mono {
+  font-family: var(--font-mono);
+}
+
+.routines-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 4px;
+  background: var(--color-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.routines-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.routines-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-inline: -24px;
+  padding: 16px 24px;
+  border-radius: 15px;
+  background: var(--ui-bg-tertiary);
+}
+
+.routines-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.routines-card-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.routines-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ui-text-tertiary);
+}
+
+.routines-icon:hover {
+  background: var(--ui-row-hover-background);
+  color: var(--color-foreground);
+}
+
+.routines-prompt {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19.5px;
+  color: var(--ui-text-secondary);
+  white-space: pre-wrap;
+}

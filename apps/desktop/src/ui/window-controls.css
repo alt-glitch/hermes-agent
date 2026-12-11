@@ -1,0 +1,29 @@
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  height: 34px;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.window-controls > button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 34px;
+  color: var(--dt-muted-foreground);
+}
+
+.window-controls .codicon.window-controls-12 {
+  font-size: 12px;
+  line-height: 12px;
+}
+
+.window-controls .codicon.window-controls-10 {
+  font-size: 10px;
+  line-height: 10px;
+}

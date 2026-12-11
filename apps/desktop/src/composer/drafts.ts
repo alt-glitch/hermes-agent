@@ -1,0 +1,168 @@
+/**
+ * Saved drafts, shared by every window through storage (T11). One storage key per draft key.
+ * A window writes a draft only when its user acts on it (types, sends, moves a fresh chat to
+ * its session), synchronously, so storage always holds the last user action on each key,
+ * whichever window made it. A window never writes from the copy it shows: a stale window that
+ * closes or thaws writes nothing, so a sent draft cannot come back unless someone types again.
+ */
+
+import type { KeyValue } from '../core/kv'
+import type { Unsubscribe } from '../core/store'
+import { emptyDraft, type Chip, type Draft, type Segment } from './draft'
+
+const PREFIX = 'hermes.desktop.draft.v1:'
+
+export const draftStorageKey = (key: string): string => PREFIX + key
+
+export interface SavedDraft {
+  /** Null once sent (the record stays so `restored` survives the send). */
+  readonly draft: Draft | null
+  /** Submissions whose refused text was put back here: putting it back twice is a no-op (T10). */
+  readonly restored: readonly string[]
+}
+
+export interface Drafts {
+  read(key: string): SavedDraft | null
+  write(key: string, draft: Draft): void
+  /** The draft was sent. */
+  discard(key: string): void
+  /** Put a refused submission's text back in front of what is there, once per submission. */
+  restore(key: string, submission: string, draft: Draft): void
+  /** A fresh chat got its session: the draft moves to the session's key unless one is there. */
+  move(from: string, to: string): void
+  subscribe(key: string, listener: () => void): Unsubscribe
+}
+
+const CHIP_KINDS = new Set(['paste', 'command', 'ref', 'file', 'image', 'url'])
+const CHIP_STATUSES = new Set(['reading', 'ready', 'failed'])
+
+const parseChip = (value: unknown): Chip | null => {
+  if (typeof value !== 'object' || value === null) return null
+  const r = value as Record<string, unknown>
+  const { id, kind, label, text, status, href } = r
+  if (typeof id !== 'string' || typeof label !== 'string') return null
+  if (
+    typeof kind !== 'string' ||
+    !CHIP_KINDS.has(kind) ||
+    typeof status !== 'string' ||
+    !CHIP_STATUSES.has(status)
+  )
+    return null
+  if ((text !== null && typeof text !== 'string') || (href !== null && typeof href !== 'string')) return null
+  return { id, kind: kind as Chip['kind'], label, text, status: status as Chip['status'], href }
+}
+
+/** Parse a stored segment list; anything malformed reads as null. */
+export const parseDraft = (value: unknown): Draft | null => {
+  if (!Array.isArray(value)) return null
+  const segments: Segment[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) return null
+    const r = item as Record<string, unknown>
+    const chip = r['kind'] === 'chip' ? parseChip(r['chip']) : null
+    if (r['kind'] === 'text' && typeof r['text'] === 'string')
+      segments.push({ kind: 'text', text: r['text'] })
+    else if (chip !== null) segments.push({ kind: 'chip', chip })
+    else return null
+  }
+  return { segments }
+}
+
+export const parseSaved = (raw: string | null): SavedDraft | null => {
+  if (raw === null) return null
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const r = value as Record<string, unknown>
+  const draft = r['segments'] === null ? null : parseDraft(r['segments'])
+  if (draft === null && r['segments'] !== null) return null
+  const restored = Array.isArray(r['restored'])
+    ? r['restored'].filter((s): s is string => typeof s === 'string')
+    : []
+  return { draft, restored }
+}
+
+export const createDrafts = (kv: KeyValue): Drafts => {
+  const read = (key: string): SavedDraft | null => parseSaved(kv.get(draftStorageKey(key)))
+  const put = (key: string, saved: SavedDraft): void =>
+    kv.set(
+      draftStorageKey(key),
+      JSON.stringify({ segments: saved.draft?.segments ?? null, restored: saved.restored }),
+    )
+  const restoredOf = (key: string): readonly string[] => read(key)?.restored ?? []
+
+  return {
+    read,
+    write: (key, draft) => put(key, { draft, restored: restoredOf(key) }),
+    discard: key => put(key, { draft: null, restored: restoredOf(key) }),
+    restore: (key, submission, draft) => {
+      const current = read(key)
+      if (current?.restored.includes(submission)) return
+      const kept = current?.draft?.segments ?? []
+      put(key, {
+        draft: { segments: [...draft.segments, ...kept] },
+        restored: [...(current?.restored ?? []), submission],
+      })
+    },
+    move: (from, to) => {
+      const source = read(from)?.draft ?? null
+      if (source === null) return
+      if ((read(to)?.draft ?? null) === null) put(to, { draft: source, restored: restoredOf(to) })
+      put(from, { draft: null, restored: restoredOf(from) })
+    },
+    subscribe: (key, listener) =>
+      kv.subscribe(changed => {
+        if (changed === draftStorageKey(key)) listener()
+      }),
+  }
+}
+
+/** One window's composer view of one draft key. */
+export interface DraftSlot {
+  key(): string
+  shown(): Draft
+  /** The user changed the draft. */
+  edit(next: Draft): void
+  /** The user sent the draft; returns what was sent. */
+  send(): Draft
+  /** The fresh chat this slot shows got its session key. */
+  rehome(to: string): void
+  /** The window or composer closes. Writes nothing (see the module comment). */
+  close(): void
+}
+
+export const createDraftSlot = (drafts: Drafts, initialKey: string): DraftSlot => {
+  let key = initialKey
+  let shown: Draft = drafts.read(key)?.draft ?? emptyDraft
+  const listen = (): Unsubscribe =>
+    drafts.subscribe(key, () => {
+      shown = drafts.read(key)?.draft ?? emptyDraft
+    })
+  let unsubscribe = listen()
+  return {
+    key: () => key,
+    shown: () => shown,
+    edit: next => {
+      shown = next
+      drafts.write(key, next)
+    },
+    send: () => {
+      const sent = shown
+      shown = emptyDraft
+      drafts.discard(key)
+      return sent
+    },
+    rehome: to => {
+      drafts.move(key, to)
+      unsubscribe()
+      key = to
+      shown = drafts.read(key)?.draft ?? emptyDraft
+      unsubscribe = listen()
+    },
+    close: () => unsubscribe(),
+  }
+}

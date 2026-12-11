@@ -1,0 +1,248 @@
+.classic-shell {
+  display: grid;
+  grid-template-columns: 260px 1px 1fr;
+  grid-template-rows: 1fr 20px;
+  height: 100%;
+  background: var(--background);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.classic-titlebar-button {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ui-text-tertiary);
+}
+
+.classic-titlebar-left {
+  position: fixed;
+  top: 8px;
+  left: 98px;
+}
+
+.classic-titlebar-right {
+  position: fixed;
+  top: 4px;
+  right: 140px;
+  display: flex;
+  gap: 0;
+}
+
+.classic-pane-resize {
+  background: var(--ui-stroke-tertiary);
+}
+
+.classic-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.classic-tabs {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--ui-stroke-tertiary);
+}
+
+.classic-tabs > [role='tablist'] {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.classic-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  font-size: 12px;
+  text-transform: uppercase;
+  border-bottom: 2px solid var(--dt-primary);
+}
+
+.classic-tab-dot {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--ui-text-quaternary);
+  border-radius: 50%;
+}
+
+.classic-tab-close {
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+
+.classic-tab-new {
+  width: 24px;
+  color: var(--ui-text-secondary);
+}
+
+.classic-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 16px;
+}
+
+.classic-intro {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-text-tertiary);
+  text-align: center;
+  /* main centres the intro in the thread's viewport, which runs 40px under the composer band. */
+  margin-bottom: -40px;
+}
+
+/* main: the line wraps in a 544px measure, slightly tightened. */
+.classic-intro > p {
+  max-width: 544px;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+}
+
+.brand-wing {
+  position: relative;
+  isolation: isolate;
+  color: #0000f2;
+  width: min(48rem, 100% - 1rem, 80vh);
+  aspect-ratio: 1008.72 / 433.61;
+  margin: 0 auto 12px;
+}
+
+/* The upright wing drawing used as a luminance mask, turned 45° onto its side inside the box,
+   then twice more as green and red fringes, colour-dodged and offset (main's brand art; the
+   geometry is the design's, as shares of the box). */
+.brand-wing > span {
+  position: absolute;
+  top: 45.957%;
+  left: 48.262%;
+  width: 50.142%;
+  aspect-ratio: 78.1 / 156.92;
+  background: currentcolor;
+  mask: url('../../assets/catalog-wing-retro.svg') center / contain no-repeat;
+  mask-mode: luminance;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.brand-wing > span:nth-child(n + 2) {
+  opacity: 0.45;
+  mix-blend-mode: color-dodge;
+}
+
+.brand-wing > span:nth-child(2) {
+  top: calc(45.957% + 1.296%);
+  left: calc(48.262% + 0.558%);
+  background: #79f200;
+  translate: calc(-50% + var(--wing-pull-x, 0px)) calc(-50% + var(--wing-pull-y, 0px));
+}
+
+.brand-wing > span:nth-child(3) {
+  top: calc(45.957% - 0.862%);
+  left: calc(48.262% - 0.928%);
+  background: #f20000;
+  translate: calc(-50% - var(--wing-pull-x, 0px)) calc(-50% - var(--wing-pull-y, 0px));
+}
+
+/* Only the settle back to rest eases; following the pointer is immediate (main). */
+.brand-wing:not([data-pulled]) > span:nth-child(n + 2) {
+  transition: translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.classic-composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--dt-composer-ring);
+  border-radius: 6px;
+}
+
+.classic-composer-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.classic-composer-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--ui-text-tertiary);
+}
+
+.classic-composer-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ui-text-tertiary);
+}
+
+.classic-composer-voice {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ui-text-primary);
+  color: var(--background);
+  display: grid;
+  place-items: center;
+}
+
+.classic-status-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--ui-text-tertiary);
+}
+
+.classic-status-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.classic-status-spacer {
+  flex: 1;
+}
+
+/* An open chat: the thread fills the workspace and the composer sits at its foot. */
+.classic-stage-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 0;
+}
+
+.classic-composer .composer-attachments {
+  flex-basis: 100%;
+}
+
+/* Hide sidebar (titlebar, or the sidebar's own minimize): the workspace takes the width. */
+.classic-shell[data-sidebar='hidden'] {
+  grid-template-columns: 0 0 1fr;
+}
+
+.classic-shell[data-sidebar='hidden'] > .classic-sidebar,
+.classic-shell[data-sidebar='hidden'] > .classic-pane-resize {
+  visibility: hidden;
+  overflow: hidden;
+}
