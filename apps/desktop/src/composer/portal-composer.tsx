@@ -16,6 +16,7 @@ import { PixelIcon } from '../ui/pixel-icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import { DictationStrip, useDictation } from './dictation'
+import { typingElsewhere } from './focus'
 import { QueuePanel } from './queue-panel'
 import { ComposerEditor } from './editor'
 import { CompletionList, useComposer } from './use-composer'
@@ -46,10 +47,10 @@ export const PortalComposer = (props: ComposerProps) => {
   const attachments = useAttachments(null)
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
+  // An opened chat takes the keyboard, as main's does (a row just clicked hands it to the composer);
+  // a field the user is typing in elsewhere (a search box, a dialog) keeps it.
   useEffect(() => {
-    const active = document.activeElement
-    if (active === null || active === document.body) editor.current?.focus()
+    if (!typingElsewhere(document.activeElement)) editor.current?.focus()
   }, [editor])
   const agent = agentName(backends.home())
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''

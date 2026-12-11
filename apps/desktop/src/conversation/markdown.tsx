@@ -8,15 +8,22 @@
  */
 
 import type { Element, ElementContent } from 'hast'
+import { IconCopy } from '@tabler/icons-react'
 import { toText } from 'hast-util-to-text'
 import { Component, createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Streamdown, type Components } from 'streamdown'
 
 import { useServices } from '../app/services'
 import { cn } from '../ui/cn'
+import { ExpandableBlock } from '../ui/expandable-block'
 import { Codicon } from '../ui/icon'
+import { useIconShell } from '../ui/pixel-icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
 import type { MarkdownKit } from './markdown-kit'
+
+/** Main's copy glyph: Tabler's under the classic shell (an image to assistive tech), the codicon's twin under the portal. */
+const CopyGlyph = () =>
+  useIconShell() === 'classic' ? <IconCopy className="size-3" /> : <Codicon name="copy" />
 
 /** The window's kit (highlighter, plugins), handed in by whoever loaded this module. */
 const Kit = createContext<MarkdownKit | null>(null)
@@ -120,17 +127,19 @@ const CodeCard = ({
         title={label}
         type="button"
       >
-        <Codicon name="copy" />
+        <CopyGlyph />
       </button>
       <div
         className="font-mono text-[length:calc(0.7rem*var(--conversation-text-scale,1))] leading-relaxed text-foreground/90 [&_pre]:m-0 [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:font-mono [&_pre]:leading-relaxed"
         data-slot="code-card-body"
       >
-        {live || kit === null ? (
-          <PlainCode code={code} />
-        ) : (
-          <Highlighted code={code} highlighter={kit.highlighter} language={language} />
-        )}
+        <ExpandableBlock collapseLabel={t.t('common.collapse')} expandLabel={t.t('common.expand')}>
+          {live || kit === null ? (
+            <PlainCode code={code} />
+          ) : (
+            <Highlighted code={code} highlighter={kit.highlighter} language={language} />
+          )}
+        </ExpandableBlock>
       </div>
     </div>
   )

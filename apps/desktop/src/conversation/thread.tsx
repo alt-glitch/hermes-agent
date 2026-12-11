@@ -21,11 +21,12 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
-import { derive } from '../core/store'
+import { createStore, derive, type ReadStore, type Store } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import type { Row } from '../transcript/types'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
+import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
 import { PromptCard } from './prompt-card'
@@ -501,12 +502,15 @@ const VirtualBlocks = ({
   timings,
   onStop,
   pin,
+  below,
 }: {
   readonly blocks: readonly Block[]
   readonly scroller: () => HTMLElement | null
   readonly timings: Timings
   readonly onStop: () => void
   readonly pin: PinState | null
+  /** Where the list writes how many messages lie below the viewport (the scroll pill's count). */
+  readonly below: Store<number>
 }) => {
   const [list, setList] = useState<HTMLDivElement | null>(null)
   // Where the list starts inside the scroller (the thread's header sits above it), re-read after
@@ -527,6 +531,12 @@ const VirtualBlocks = ({
     scrollMargin: margin,
   })
   const items = virtualizer.getVirtualItems()
+  const viewportEnd = (virtualizer.scrollOffset ?? 0) + (virtualizer.scrollRect?.height ?? 0)
+  const messagesBelow = virtualizer.measurementsCache.filter(item => {
+    const kind = blocks[item.index]?.kind
+    return item.start >= viewportEnd && (kind === 'prompt' || kind === 'response')
+  }).length
+  useLayoutEffect(() => below.set(messagesBelow))
   const before = (items[0]?.start ?? margin) - margin
   const after = virtualizer.getTotalSize() - ((items.at(-1)?.end ?? margin) - margin)
   return (
@@ -546,6 +556,59 @@ const VirtualBlocks = ({
         )
       })}
     </div>
+  )
+}
+
+/**
+ * Main's jump control (`app/chat/scroll-to-bottom-button.tsx`): shown while the reader is away from
+ * the end, centred above the composer, with how many messages lie below; while a question waits it
+ * says so and jumps to it instead. Hidden from assistive tech while not shown, as main's.
+ */
+const ScrollPill = ({
+  atBottom,
+  below,
+  approval,
+  onJump,
+}: {
+  readonly atBottom: boolean
+  readonly below: ReadStore<number>
+  readonly approval: boolean
+  readonly onJump: () => void
+}) => {
+  const { t } = useServices()
+  const count = useStore(below)
+  const visible = !atBottom
+  const shown = useRef(false)
+  if (visible) shown.current = true
+  const state = visible ? 'in' : shown.current ? 'out' : 'idle'
+  const counted = count > 0 ? t.t('sidebar.messageCount', { count }) : ''
+  const label = approval
+    ? t.t('assistant.approval.jumpToApproval')
+    : counted === ''
+      ? t.t('assistant.thread.scrollToBottom')
+      : `${t.t('assistant.thread.scrollToBottom')} · ${counted}`
+  return (
+    <button
+      aria-hidden={!visible}
+      aria-label={label}
+      className={cn(
+        'thread-jump-button absolute bottom-4 left-1/2 z-20 flex h-8 items-center gap-1.5 rounded-full border bg-(--composer-fill) px-3 text-xs font-medium',
+        visible && 'backdrop-blur-[0.75rem]',
+        approval
+          ? 'border-primary/40 text-primary hover:bg-primary/10'
+          : 'border-border/65 text-muted-foreground hover:text-foreground',
+        !visible && 'pointer-events-none',
+      )}
+      data-state={state}
+      onClick={onJump}
+      tabIndex={visible ? 0 : -1}
+      type="button"
+    >
+      <Codicon name="arrow-down" size="0.875rem" />
+      <span aria-hidden className="whitespace-nowrap tabular-nums">
+        {approval || count <= 0 ? label : counted}
+      </span>
+    </button>
   )
 }
 
@@ -587,7 +650,11 @@ export const Thread = ({
   const stop = (): void => void live.interrupt().catch(() => undefined)
   // The one writer of the scroll position (main's library and settings): follow the end while the reader
   // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
-  const { scrollRef, contentRef } = useStickToBottom({ initial: 'instant', resize: 'instant' })
+  const { scrollRef, contentRef, isAtBottom, scrollToBottom } = useStickToBottom({
+    initial: 'instant',
+    resize: 'instant',
+  })
+  const below = useMemo(() => createStore(0), [])
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
@@ -613,6 +680,7 @@ export const Thread = ({
                     blocks={blocks}
                     onStop={stop}
                     pin={pin}
+                    below={below}
                     scroller={() => scrollRef.current}
                     timings={timings}
                   />
@@ -651,6 +719,18 @@ export const Thread = ({
             </div>
           </div>
         </nav>
+      )}
+      {density === 'full' && (
+        <ScrollPill
+          approval={questions.length > 0}
+          atBottom={isAtBottom}
+          below={below}
+          onJump={() => {
+            const approvals = scrollRef.current?.querySelector('.thread-approvals')
+            if (questions.length > 0 && approvals) approvals.scrollIntoView({ block: 'nearest' })
+            else void scrollToBottom('instant')
+          }}
+        />
       )}
     </div>
   )

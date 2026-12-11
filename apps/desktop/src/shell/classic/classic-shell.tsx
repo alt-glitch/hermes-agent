@@ -25,6 +25,7 @@ import { useRowLive } from '../../sessions/open'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
 import { useDictation } from '../../composer/dictation'
+import { typingElsewhere } from '../../composer/focus'
 import { ComposerEditor } from '../../composer/editor'
 import { CompletionList, useComposer } from '../../composer/use-composer'
 import { CompletionHost } from '../../composer/completion'
@@ -198,10 +199,10 @@ const Composer = (props: ComposerProps) => {
   const effort = useEffort()
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
+  // An opened chat takes the keyboard, as main's does (a row just clicked hands it to the composer);
+  // a field the user is typing in elsewhere (a search box, a dialog) keeps it.
   useEffect(() => {
-    const active = document.activeElement
-    if (active === null || active === document.body) editor.current?.focus()
+    if (!typingElsewhere(document.activeElement)) editor.current?.focus()
   }, [editor])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
