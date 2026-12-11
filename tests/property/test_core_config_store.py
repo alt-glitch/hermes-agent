@@ -156,3 +156,39 @@ def test_a_whole_tree_save_keeps_what_another_writer_saved_since(tmp_path, read,
     ConfigStore(tmp_path).set(tuple(path), value)  # B, another process in real life
     store.save(mine, edited)
     assert parse((tmp_path / "config.yaml").read_text(encoding="utf-8")) == after
+
+
+@given(st.sampled_from(["null", "~", "quick", "full", "off", "on", "yes", "no", "True", " false "]))
+@example("on")
+def test_only_true_and_false_become_booleans_on_a_legacy_boolean_mode(token: str) -> None:
+    """main dc1881825d: `updates.pre_update_backup` is a mode string whose documented values still include the
+    YAML booleans; `config set` writes literal `true`/`false` as booleans and every other word, `on`, `yes`,
+    `off` and `null` included, as the string it is."""
+    from hermes.core.config.schema import parse_value
+
+    word = token.strip().lower()
+    expected = {"true": True, "false": False}.get(word, token)
+    assert parse_value(("updates", "pre_update_backup"), token) == expected
+
+
+WRITE_MODES = """
+import os, sys
+from pathlib import Path
+from hermes.core.config.store import ConfigStore
+os.umask(0o022)
+root = Path(sys.argv[1])
+ConfigStore(root / "fresh").set(("model", "default"), "x")
+(root / "kept").mkdir()
+(root / "kept" / "config.yaml").write_text("a: 1\\n")
+os.chmod(root / "kept" / "config.yaml", 0o640)
+ConfigStore(root / "kept").set(("model", "default"), "x")
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_config_the_store_creates_is_owner_only_and_an_existing_one_keeps_its_mode(tmp_path):
+    """main 757006b903: the first write of config.yaml (which may hold a literal key before routing moves it) is
+    created 0600 whatever the umask; a file that exists keeps its mode (a shared-group home stays shared)."""
+    subprocess.run([sys.executable, "-c", WRITE_MODES, str(tmp_path)], check=True, timeout=60)
+    modes = {name: (tmp_path / name / "config.yaml").stat().st_mode & 0o777 for name in ("fresh", "kept")}
+    assert modes == {"fresh": 0o600, "kept": 0o640}
