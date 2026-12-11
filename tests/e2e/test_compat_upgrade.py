@@ -82,3 +82,36 @@ def test_a_database_from_a_newer_hermes_is_one_line_not_a_traceback(tmp_path: Pa
         lines = [line for line in done.stderr.splitlines() if line.strip()]
         assert len(lines) == 1 and "newer Hermes" in lines[0], done.stderr
     assert (home / "state.db").read_bytes() == before
+
+
+def test_a_retired_wal_capture_beside_state_db_is_neither_tripped_on_nor_touched(tmp_path: Path) -> None:
+    """`main` (d616424571, #105670) keeps a lost WAL generation as `state.db.retired-wal-<utc>-<pid>/`
+    (`manifest.json`, the WAL, the main image) beside the database: an operator's recovery artifact that
+    must never be merged, moved apart or deleted (64fe13a647: backups leave the directory out whole). A real
+    home carries two. Reading, writing, the doctor and a backup run beside it; it stays byte for byte."""
+    from tests.property.test_store_upgrade import main_file
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("_config_version: 57\n")
+    main_file(home / "state.db")
+    capture = home / "state.db.retired-wal-20261111-062952-1008402"
+    capture.mkdir()
+    (capture / "manifest.json").write_text('{"version": 1, "trigger": "halt"}\n')
+    (capture / "state.db").write_bytes((home / "state.db").read_bytes())
+    (capture / "state.db-wal").write_bytes(b"\x37\x7f\x06\x82" + bytes(28))
+
+    def snapshot() -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in sorted(capture.iterdir())}
+
+    before = snapshot()
+    archive = tmp_path / "out.zip"
+    for argv in (("sessions", "list"), ("sessions", "stats"), ("doctor",), ("backup", "-o", str(archive))):
+        done = hermes(home, *argv)
+        assert "Traceback" not in done.stderr + done.stdout, (argv, done.stderr)
+        assert done.returncode in (0, 1), (argv, done.stderr)
+    assert snapshot() == before
+    import zipfile
+
+    with zipfile.ZipFile(archive) as packed:
+        assert not [n for n in packed.namelist() if ".retired-wal-" in n]
