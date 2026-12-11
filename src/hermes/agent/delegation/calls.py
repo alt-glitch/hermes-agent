@@ -18,6 +18,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.agent._images import Mode, decide
 from hermes.agent.delegation import control, entries, frames
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
@@ -158,6 +159,7 @@ class Delegations:
         window = window_of(section(self.family.config).get("child_timeout_seconds"))
         for child in children:
             child.window, child.clock = window, self.clock
+            child.native_images = bool(child.task.images) and self._sees_pictures(child)
         goals = tuple(t.goal for t in tasks)
         unit = Unit(delegation_id, tuple(tasks), children, logs, time.time(), goals, delegation_id, context=context)
         if self.background():
@@ -173,6 +175,14 @@ class Delegations:
         if self.family.depth == 0:
             combined["note"] = text("notes", "no_async")
         return json.dumps(combined, ensure_ascii=False)
+
+    def _sees_pictures(self, child: Child) -> bool:
+        """`agent.image_input_mode`, else whether the child's route takes pictures (the parent's rule)."""
+        config = self.family.config
+        model = config.get("model")
+        requested = str(section(config).get("provider") or (model.get("provider") if isinstance(model, dict) else "")
+                        or "")
+        return decide(config.data, child.session.route, requested) is Mode.NATIVE
 
     def cache(self) -> Any:
         return self.family.home.path / "cache" / "delegation"

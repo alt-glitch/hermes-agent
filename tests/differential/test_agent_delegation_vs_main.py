@@ -89,11 +89,29 @@ BUDGET_WARNING = {
                   {"text": "WARN answer: hi."}],
 }
 
+# A route that sees pictures (`model.supports_vision: true`): a task's images go as parts (a file as a
+# data URL, a URL verbatim, an inline data URL last) after one text part (the brief, then a hint per
+# image). Nine images refuse the call first (at most eight per task). The toolsets are narrowed: on a
+# route that sees pictures `main`'s browser_exec reads differently (the tool surface's, not delegation's).
+TINY_PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMI"
+            "QAAAABJRU5ErkJggg==")
+IMAGES_NATIVE = {
+    "": [{"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+        {"goal": "NINE-GOAL: too many pictures", "images": [str(IMAGE)] * 9}]}}]},
+         {"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+             {"goal": "NATIVE-GOAL: describe the pictures", "context": "NATIVE-CONTEXT: they are tiny",
+              "images": [str(IMAGE), "https://example.com/a.png", TINY_PNG]}]}}]},
+         {"text": "Parent final."}],
+    "NATIVE-GOAL": [{"text": "They are red."}],
+}
+
 CASES = {
     "two_children": (TWO_CHILDREN, "", "Delegate two tasks please."),
     "schema_retry": (SCHEMA_RETRY, "", "Delegate schema tasks."),
     "refused_and_failed": (REFUSED_AND_FAILED, REFUSED_CONFIG, "Delegate failing tasks."),
     "refusals": (REFUSALS, "", "Delegate badly."),
+    "images_native": (IMAGES_NATIVE, "  supports_vision: true\nplatform_toolsets:\n"
+                      "  cli: [delegation, terminal, file]\n", "Delegate the pictures."),
     "budget_warning": (BUDGET_WARNING, "delegation:\n  child_timeout_seconds: 30\n", "Delegate a slow task."),
 }
 

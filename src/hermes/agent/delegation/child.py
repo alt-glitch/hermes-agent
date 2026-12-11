@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent._images import DEFAULT_CAPTION, Part, data_url, durable
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.live import TaskLog
@@ -112,19 +113,38 @@ def _context_files(family: Family) -> str:
     return context_files.render(facts)
 
 
-def first_message(task: Task) -> str:
-    """The brief: context (with the output contract) before the goal, image hints after it."""
-    goal = task.goal
-    if task.images:
-        hints = [text("images", "path").format(path=p) for p in task.images
-                 if not p.startswith(_IMAGE_URL) and os.path.isfile(p)]
-        hints += [text("images", "url").format(url=u) for u in task.images if u.startswith(("http://", "https://"))]
-        if hints:
-            goal = goal + "\n\n" + "\n".join(hints) + text("images", "tail")
+def first_message(task: Task, native: bool = False) -> str | tuple[Part, ...]:
+    """The brief: context (with the output contract) before the goal. A task's images go after it:
+    on a route that sees pictures (*native*) as one text part (the brief, then a hint per image)
+    and one `image_url` part each (a file as a `data:` URL, a URL verbatim); otherwise as hint lines
+    naming files that exist and http(s) URLs for `vision_analyze` (inline `data:` images dropped)."""
     context = schema.with_contract(task.context, task.schema) if task.schema is not None else task.context
-    if not (context and context.strip()):
-        return goal
-    return text("task_message").format(context=context, goal=goal)
+    framed = (lambda goal: text("task_message").format(context=context, goal=goal)) if context and context.strip() \
+        else (lambda goal: goal)
+    inline = [s for s in task.images if s.startswith("data:image/")]
+    urls = [s for s in task.images if s.startswith(_IMAGE_URL) and s not in inline]
+    paths = [s for s in task.images if not s.startswith(_IMAGE_URL)]
+    if task.images and native:
+        brief = framed(task.goal).strip()
+        attached = [(url, text("images", "path").format(path=p)) for p in paths
+                    if os.path.isfile(p) and (url := data_url(Path(p))) is not None]
+        attached += [(u, text("images", "url").format(url=u)) for u in urls]
+        parts: list[Part] = [{"type": "text", "text": f"{brief or DEFAULT_CAPTION}\n\n"
+                              + "\n".join(hint for _, hint in attached)}] if attached else \
+            ([{"type": "text", "text": brief}] if brief else [])
+        parts += [{"type": "image_url", "image_url": {"url": url}} for url, _ in attached]
+        if inline:
+            parts = (parts or [{"type": "text", "text": framed(task.goal)}]) + [
+                {"type": "image_url", "image_url": {"url": u}} for u in inline]
+        if any(part.get("type") == "image_url" for part in parts):
+            return tuple(parts)
+        return framed(task.goal)
+    goal = task.goal
+    hints = [text("images", "path").format(path=p) for p in paths if os.path.isfile(p)]
+    hints += [text("images", "url").format(url=u) for u in urls]
+    if hints:
+        goal = goal + "\n\n" + "\n".join(hints) + text("images", "tail")
+    return framed(goal)
 
 
 def new_subagent_id(index: int) -> str:
@@ -171,6 +191,7 @@ class Child:
     started_at: float = field(default_factory=time.time)
     running: bool = False
     window: float | None = None        # `delegation.child_timeout_seconds`, parsed
+    native_images: bool = False        # the task's images go as pictures (the child's route sees them)
     clock: Clock = field(default_factory=Monotonic)
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
 
@@ -258,7 +279,9 @@ class Child:
 
         if self.log is not None:
             self.log.line("start", self.task.goal[:500])
-        result = self.session.run_turn(self.brief or first_message(self.task), counted)
+        brief = self.brief or first_message(self.task, self.native_images)
+        result = (self.session.run_turn(brief, counted) if isinstance(brief, str)
+                  else self.session.run_turn(str(durable(brief)), counted, parts=brief))
         result, verdict = self._checked(result, counted)
         self.running = False
         outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
