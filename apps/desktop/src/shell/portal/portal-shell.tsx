@@ -8,6 +8,7 @@ import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
 import { Stage } from './stage'
 import { WindowControls } from '../../ui/window-controls'
+import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
 import './portal-shell.css'
 
@@ -33,6 +34,7 @@ export const PortalShell = () => {
         <Stage />
       </div>
       <WindowControls bridge={bridge} t={t} />
+      <SetupLayer />
       <StatusBar />
       {overlay !== null && <PageHost route={overlay} />}
       <section aria-label={t.t('notifications.region')} className="portal-toasts" />

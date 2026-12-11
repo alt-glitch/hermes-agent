@@ -37,13 +37,20 @@ export interface Look {
   readonly theme: 'light' | 'dark'
 }
 
-export interface Services {
+/** What a window has before its backend answers: enough to paint the boot screens. */
+export interface WindowBasics {
   readonly bridge: Bridge
-  readonly backends: Backends
   readonly t: Translator
   readonly look: ReadStore<Look>
   readonly route: ReadStore<Route>
   navigate(route: Route): void
+  readonly clock: () => number
+  /** This machine's renderer storage (localStorage in the app). */
+  readonly kv: KeyValue
+}
+
+export interface Services extends WindowBasics {
+  readonly backends: Backends
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   sessions(profile: string): Resource<SessionPage>
@@ -54,7 +61,6 @@ export interface Services {
   /** The chat panel beside the rail is shown. */
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
-  readonly clock: () => number
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -66,19 +72,31 @@ const lookFrom = (values: Readonly<Record<string, string>>, kind: string): Look 
   theme: values[THEME_KEY] === 'dark' ? 'dark' : 'light',
 })
 
-export const createServices = async (deps: AppDeps): Promise<Services> => {
+/** The window's look, words and route; no backend is needed, so the first paint waits on nothing slow. */
+export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
   const { bridge } = deps
   const prefs = await bridge.invoke('prefs.read')
   const kind = bridge.boot.window.kind
   const look = createStore(lookFrom(prefs.values, kind))
   bridge.on('prefs.changed', snapshot => look.set(lookFrom(snapshot.values, kind)))
-  const [backends, t] = await Promise.all([
-    createBackends(deps.dial, bridge.boot.version),
-    loadTranslator(bridge.boot.locale, look.get().shell),
-  ])
-
+  const t = await loadTranslator(bridge.boot.locale, look.get().shell)
   const route = createStore(parseRoute(deps.location.read()))
   deps.location.subscribe(() => route.set(parseRoute(deps.location.read())))
+  return {
+    bridge,
+    t,
+    look,
+    route,
+    navigate: next => deps.location.write(formatRoute(next)),
+    clock: deps.clock,
+    kv: deps.kv,
+  }
+}
+
+/** The window's services on its backend; throws what `deps.dial` throws when there is none. */
+export const createServices = async (deps: AppDeps, basics?: WindowBasics): Promise<Services> => {
+  const window = basics ?? (await createWindow(deps))
+  const backends = await createBackends(deps.dial, deps.bridge.boot.version)
 
   const home = await backends.client()
   const sessionLists = new Map<string, Resource<SessionPage>>()
@@ -104,12 +122,8 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
   await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
 
   return {
-    bridge,
+    ...window,
     backends,
-    t,
-    look,
-    route,
-    navigate: next => deps.location.write(formatRoute(next)),
     profiles,
     sessions,
     models,
@@ -117,7 +131,6 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     conversations,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
-    clock: deps.clock,
   }
 }
 
