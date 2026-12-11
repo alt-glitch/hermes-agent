@@ -7,7 +7,7 @@
 
 import type { SecretEntry } from '@hermes/wire'
 import { IconChevronDown } from '@tabler/icons-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
 import { Card } from '../blocks'
@@ -67,7 +67,8 @@ const SETTING_KEYS: readonly (readonly [string, boolean])[] = [
 export const keyLabel = (name: string): string =>
   name.replace(/(_API_KEY|_TOKEN|_KEY)$/, '').replaceAll('_', ' ')
 
-const useSecrets = (): [ReadonlyMap<string, SecretEntry>, (name: string, value: string) => void] => {
+/** The scope's credentials (`secrets.list`) and a writer that keeps the list current. */
+export const useSecrets = (): [ReadonlyMap<string, SecretEntry>, (name: string, value: string) => void] => {
   const { backends, settings } = useServices()
   const profile = useScopedConfig()
   const [secrets, setSecrets] = useState<ReadonlyMap<string, SecretEntry>>(new Map())
@@ -99,54 +100,87 @@ const useSecrets = (): [ReadonlyMap<string, SecretEntry>, (name: string, value: 
   return [secrets, set]
 }
 
-const KeyRow = ({
+/**
+ * One credential: its name and a field that saves what is typed (on Enter or when it loses focus).
+ * The row opens to show what the key is for (`details`), as main's credential cards do.
+ */
+export const KeyRow = ({
   name,
+  label = keyLabel(name),
   secret,
   entry,
   onSave,
   shell,
+  placeholder,
+  details,
 }: {
   readonly name: string
+  readonly label?: string
   readonly secret: boolean
   readonly entry: SecretEntry | undefined
   readonly onSave: (value: string) => void
   readonly shell: 'portal' | 'classic'
+  readonly placeholder?: string
+  readonly details?: ReactNode
 }) => {
   const { t } = useServices()
-  const label = keyLabel(name)
   const [draft, setDraft] = useState('')
-  const placeholder =
+  const [open, setOpen] = useState(false)
+  const shown =
     entry?.present === true
       ? `••••${entry.hint}`
-      : name.endsWith('URL')
-        ? 'https://…'
-        : secret
-          ? t.t('settings.credentials.pasteLabelKey', { label })
-          : t.t('settings.credentials.optional')
+      : (placeholder ??
+        (name.endsWith('URL')
+          ? 'https://…'
+          : secret
+            ? t.t('settings.credentials.pasteLabelKey', { label })
+            : t.t('settings.credentials.optional')))
+  const save = (): void => {
+    if (draft.trim() === '') return
+    onSave(draft.trim())
+    setDraft('')
+  }
+  const expandable = details !== undefined
   return (
-    <div className="s-key-row" role="button" tabIndex={-1}>
+    <div
+      aria-expanded={expandable ? open : undefined}
+      className="s-key-row"
+      data-expanded={open || undefined}
+      onClick={() => expandable && setOpen(value => !value)}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget || !expandable) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          setOpen(value => !value)
+        }
+      }}
+      role="button"
+      tabIndex={expandable ? 0 : -1}
+    >
       <div className="s-key-name">
         <span className="s-key-dot" data-set={entry?.present === true} />
         <span className="s-key-label">{label}</span>
         {shell === 'classic' && <IconChevronDown className="s-key-more" size={14} />}
       </div>
-      <div className="s-key-field">
+      <div className="s-key-field" onClick={event => event.stopPropagation()}>
         <input
           autoComplete="off"
           className="s-input s-key-input"
           data-secret={secret}
-          onBlur={() => {
-            if (draft.trim() === '') return
-            onSave(draft.trim())
-            setDraft('')
-          }}
+          onBlur={save}
           onChange={event => setDraft(event.target.value)}
-          placeholder={placeholder}
+          onKeyDown={event => event.key === 'Enter' && save()}
+          placeholder={shown}
           spellCheck={false}
-          type="text"
+          type={secret ? 'password' : 'text'}
           value={draft}
         />
       </div>
+      {open && expandable && (
+        <div className="s-key-details" onClick={event => event.stopPropagation()}>
+          {details}
+        </div>
+      )}
     </div>
   )
 }

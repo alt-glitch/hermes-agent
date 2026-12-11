@@ -31,6 +31,7 @@ import type {
 } from '../../../../scripts/contracts/desktop/scenario'
 
 import configSchema from './config-schema.json' with { type: 'json' }
+import mainOauth from './main-oauth.json' with { type: 'json' }
 
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
@@ -103,6 +104,23 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
     })
   }
   return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
+}
+
+/** One provider of main's recorded `/api/providers/oauth` in the owed `providers.accounts` shape. */
+const oauthAccount = (provider: (typeof mainOauth.providers)[number]) => {
+  const status: { logged_in?: boolean; free_tier?: boolean } = provider.status
+  return {
+    id: provider.id,
+    name: provider.name,
+    flow: provider.flow,
+    logged_in: status.logged_in === true,
+    free_tier: status.free_tier === true,
+    disconnectable: provider.disconnectable,
+    disconnect_command: provider.disconnect_command,
+    disconnect_hint: provider.disconnect_hint,
+    cli_command: provider.cli_command,
+    docs_url: provider.docs_url,
+  }
 }
 
 const preview = (session: SeedSession): string => {
@@ -331,13 +349,16 @@ export class FakeBackend {
           serving: profile,
         }
       case 'sessions.list': {
-        const archived = params['archived'] === true
+        // main's stand-in ignores `archived` and answers the archive with the visible chats,
+        // newest first (scripts/contracts/desktop/main/backend.ts `visibleSessions`).
+        const archive = params['archived'] === true
         const rows = [...this.sessions.values()]
-          .filter(s => this.profileOf(s) === profile && (s.archived ?? false) === archived)
+          .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
           .toSorted(
             (a, b) =>
-              Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
-              seconds(b.updatedAt) - seconds(a.updatedAt),
+              (archive ? 0 : Number(b.pinned ?? false) - Number(a.pinned ?? false)) ||
+              seconds(b.updatedAt) - seconds(a.updatedAt) ||
+              a.id.localeCompare(b.id),
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
@@ -394,6 +415,17 @@ export class FakeBackend {
       }
       case 'turn.interrupt':
         return { turn: null }
+      // Verbs the contract does not list yet (app/owed.ts), answered with what main was given.
+      case 'providers.accounts':
+        return { accounts: mainOauth.providers.map(oauthAccount) }
+      case 'usage.summary':
+        // main's stand-in answers `/api/analytics/usage` with every chat whatever the profile.
+        return { sessions: this.sessions.size, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+      case 'logs.read':
+        // main's recorded `/api/logs`: the agent log, empty.
+        return { lines: [] }
+      case 'gateway.restart':
+        return { running: false, pid: null, platforms: [] }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }
