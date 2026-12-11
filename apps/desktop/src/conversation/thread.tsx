@@ -6,7 +6,7 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
-import { AudioLines, Copy, GitFork, RefreshCw, type LucideIcon } from 'lucide-react'
+import { IconCopy, IconGitFork, IconRefresh, IconWaveSine, type Icon } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -193,17 +193,17 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-/** A reply action's glyph: the codicon in the portal shell; main's classic shell draws lucide's, shown to assistive tech as an image. */
+/** A reply action's glyph: the codicon in the portal shell; main's classic shell draws tabler's, shown to assistive tech as an image. */
 interface ActionIcon {
   readonly codicon: string
-  readonly classic: LucideIcon
+  readonly classic: Icon
 }
 
 const ICONS = {
-  branch: { codicon: 'git-branch', classic: GitFork },
-  copy: { codicon: 'copy', classic: Copy },
-  readAloud: { codicon: 'unmute', classic: AudioLines },
-  refresh: { codicon: 'refresh', classic: RefreshCw },
+  branch: { codicon: 'git-branch', classic: IconGitFork },
+  copy: { codicon: 'copy', classic: IconCopy },
+  readAloud: { codicon: 'unmute', classic: IconWaveSine },
+  refresh: { codicon: 'refresh', classic: IconRefresh },
 } as const satisfies { readonly [name: string]: ActionIcon }
 
 const Action = ({
@@ -222,7 +222,7 @@ const Action = ({
   return (
     <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
       {t.shell === 'classic' ? (
-        <Classic aria-hidden={false} className="response-action-glyph" size={14} />
+        <Classic className="response-action-glyph" size={14} />
       ) : (
         <Codicon name={icon.codicon} />
       )}

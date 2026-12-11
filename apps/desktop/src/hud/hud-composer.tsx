@@ -7,7 +7,8 @@
  */
 
 import type { Attachment } from '@hermes/wire'
-import { AudioLines, ChevronDown, Plus } from 'lucide-react'
+import { IconChevronDown, IconWaveSine } from '@tabler/icons-react'
+import { AudioLines, Plus } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 
@@ -75,8 +76,8 @@ const useVoiceUnavailable = (): (() => void) => {
     })
 }
 
-/** The classic bar's pill chevron, an image to assistive tech as main draws it. */
-const ShownChevron = () => <ChevronDown aria-hidden={false} className="hud-chevron" size={10} />
+/** The classic bar's pill chevron (main's tabler glyph), an image to assistive tech as main draws it. */
+const ShownChevron = () => <IconChevronDown className="hud-chevron" size={10} />
 
 const VoiceMenu = ({ onUnavailable }: { readonly onUnavailable: () => void }) => {
   const { t } = useServices()
@@ -109,7 +110,7 @@ const EngineMenu = ({ onUnavailable }: { readonly onUnavailable: () => void }) =
         className="hud-icon hud-engine"
         type="button"
       >
-        <ChevronDown aria-hidden={false} size={12} />
+        <IconChevronDown size={12} />
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="bottom" sideOffset={6}>
         <DropdownMenu.Item className="menu-item" onSelect={onUnavailable}>
@@ -260,7 +261,7 @@ export const HudComposer = ({
                   type="button"
                 >
                   {/* An image to assistive tech, as main's classic bar draws it. */}
-                  <AudioLines aria-hidden={false} size={14} />
+                  <IconWaveSine size={14} />
                 </button>
                 <EngineMenu onUnavailable={voiceUnavailable} />
               </span>
