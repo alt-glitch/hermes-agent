@@ -19,9 +19,9 @@ from hermes.core.json import JsonObject
 from hermes.core.units import seconds
 from hermes.services.kanban import settings
 from hermes.services.kanban.boards import BoardError, slug_of
-from hermes.services.kanban.listing import Request
 from hermes.services.kanban.dispatcher import TickResult, claimer
 from hermes.services.kanban.host import Pass, one_pass, plan_of, serve
+from hermes.services.kanban.listing import Request
 from hermes.services.kanban.show import stamp
 from hermes.services.kanban.verbs import Flags, _err
 

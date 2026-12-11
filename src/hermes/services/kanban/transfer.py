@@ -21,8 +21,8 @@ from typing import Final
 
 from hermes.core.units import epoch_seconds
 from hermes.services.kanban import Invocation, _request
-from hermes.services.kanban.boards import DEFAULT, Boards, slug_of
 from hermes.services.kanban.board_lifecycle import set_archived
+from hermes.services.kanban.boards import DEFAULT, Boards, slug_of
 from hermes.services.kanban.verbs import Flags
 from hermes.store.kanban import open_board
 from hermes.store.kanban_writes import adopt_import, scrub_export, snapshot

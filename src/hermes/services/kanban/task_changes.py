@@ -11,8 +11,8 @@ from hermes.core.ids import TaskId
 from hermes.core.json import JsonValue
 from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.services.kanban import settings
-from hermes.services.kanban.listing import Request, _open
 from hermes.services.kanban.dispatcher import claimer
+from hermes.services.kanban.listing import Request, _open
 from hermes.services.kanban.reads import _on_disk
 from hermes.services.kanban.spawn import WorkerRefused, workspace_for
 from hermes.services.kanban.verbs import Board, Flags, _bulk, _commented, _err, _id, _metadata, _now, _run

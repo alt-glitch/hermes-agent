@@ -17,10 +17,10 @@ from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.json import JsonObject
 from hermes.services.setup import current
-from hermes.services.setup.files import Files
-from hermes.services.setup.model_setup import Facts
 from hermes.services.setup.changes import Change, DropValue, SetRoute, SetTree, SetValue
+from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Ending, Flow, ask
+from hermes.services.setup.model_setup import Facts
 from hermes.services.setup.steps import Choice, Line, Picked, Tone
 
 DEFAULT = "default"
