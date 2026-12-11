@@ -95,7 +95,7 @@ class Repl:
         self.titler = Titler(conversation.home.path, self._titled)
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
-        self._window: int | None = None
+        self._window: tuple[tuple[str, str, str] | None, int] | None = None   # (route, its window)
         self._clock = clock
         self.session_id = ""
         self._gateway_asked = False
@@ -359,12 +359,22 @@ class Repl:
             activity=self.strings("cli.modern.working"), classic=self.view.classic, prompting=self.prompts.shown)
 
     def _context_length(self) -> int:
-        if self._window is None:
+        """The conversation's window as its compaction counts it: `model.context_length`, else the
+        route's own (the model tables, a window the endpoint stated), as `main`'s gauge shows it.
+        Looked up again when the route changes (`/model`, a fallback)."""
+        route = self.host.session.route if self.host is not None else None
+        key = (route.model, route.provider, route.endpoint.url) if route is not None else None
+        if self._window is None or self._window[0] != key:
             from hermes.agent import CompactionPolicy
             from hermes.core.config.store import Config
+            from hermes.model import cached_windows, context_window
 
-            self._window = CompactionPolicy.from_config(Config(dict(self.conversation.config))).context_length
-        return self._window
+            window = None if route is None else context_window(
+                route.model, route.provider, route.quirks.context_window, base_url=route.endpoint.url,
+                cache=cached_windows(self.conversation.home.path))
+            policy = CompactionPolicy.from_config(Config(dict(self.conversation.config)), window)
+            self._window = key, policy.context_length
+        return self._window[1]
 
     def _rule_top(self) -> StyleAndTextTuples:
         skin = self.view.skin
