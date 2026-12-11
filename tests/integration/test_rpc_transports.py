@@ -15,6 +15,8 @@ import pytest
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
+from hermes.core.home import Home, ProfileId, ProfileRetired
+from hermes.rpc.transport import daemon
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -223,3 +225,19 @@ def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: 
     finally:
         os.kill(record["process"]["pid"], signal.SIGTERM)
         time.sleep(0.2)
+
+
+def test_renamed_profile_stays_gone_for_stale_clients_and_servers(home: Path) -> None:
+    """A window reconnects or a starting gateway publishes its endpoint after a rename."""
+    hermes = str(Path(sys.executable).with_name("hermes"))
+    for argv in (["profile", "create", "scout"], ["profile", "rename", "scout", "ranger"]):
+        subprocess.run([hermes, *argv], env=environ(home), capture_output=True, text=True, timeout=60, check=True)
+    stale = Home.of(home, ProfileId.parse("scout"))
+    for start in (False, True):
+        result = daemon.attach(stale, start=start, timeout=5)
+        assert result["state"] == "inaccessible" and result["reason_code"] == "absent", result
+        assert not stale.path.exists()
+    with pytest.raises(ProfileRetired):
+        daemon.record(stale, "ws://127.0.0.1:1234", "unused")
+    assert not stale.path.exists()
+    assert (home / "profiles" / "ranger").is_dir()

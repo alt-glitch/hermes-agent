@@ -24,22 +24,22 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import MISSING, FileLock, read_json, write_secret
-from hermes.core.home import Home
+from hermes.core.home import Home, ProfileRetired
 from hermes.core.proc import ProcessId, Verdict, verdict
 
 START_TIMEOUT = 30.0
 EXIT_CODES = {"ready": 0, "starting": 5, "inaccessible": 7}
 
 
-def endpoint_path(home: Home) -> Path:
-    return home.path / "rpc" / "endpoint.json"
+def _prepare_endpoint(home: Home) -> Path:
+    """Neither a reconnecting client nor a late server may recreate a retired profile."""
+    return home.mkdir("rpc") / "endpoint.json"
 
 
 def record(home: Home, ws_url: str, token: str) -> None:
     """Called by the server once it listens."""
     origin = "http://" + ws_url.removeprefix("ws://").split("/", 1)[0]
-    path = endpoint_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = _prepare_endpoint(home)
     write_secret(path, json.dumps({"process": ProcessId.current().to_json(), "ws_url": ws_url,
                                    "http_origin": origin, "token": token}))
 
@@ -71,8 +71,10 @@ def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[s
 
 def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
     """The live record (with its token), or a failed verdict."""
-    path = endpoint_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path = _prepare_endpoint(home)
+    except ProfileRetired:
+        return _failed("inaccessible", "absent", f"profile {home.profile.name!r} no longer exists at {home.path}")
     with FileLock.beside(path, timeout=timeout + 5):
         current = _live(path)
         if current is not None:
