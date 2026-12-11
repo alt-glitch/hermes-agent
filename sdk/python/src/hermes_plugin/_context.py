@@ -138,6 +138,16 @@ class Plugin(Protocol):
         an undeclared name raises PluginError."""
         ...
 
+    def auth_state(self, name: str) -> Mapping[str, Any] | None:
+        """(API 1.1) The sign-in state the plugin keeps in Hermes' credential store under *name* (declared in
+        `[plugin] auth`; `auth.json` `providers.<name>`, where `main`'s plugins kept theirs), or None."""
+        ...
+
+    def set_auth_state(self, name: str, state: Mapping[str, Any] | None) -> None:
+        """(API 1.1) Replace (None: remove) that state, in one locked write of the store. An undeclared name
+        raises PluginError."""
+        ...
+
     def set_setting(self, key: str, value: Any) -> None:
         """Save one of the plugin's declared settings (what `hermes plugins config` would save): a `secret`
         setting goes to the profile's `.env`, the others to `config.yaml`. An undeclared key, or a value not of

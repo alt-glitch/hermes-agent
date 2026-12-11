@@ -1,8 +1,8 @@
 # Spotify for Hermes
 
 Seven tools over the Spotify Web API, `hermes spotify login|status|logout`, and a `/spotify` slash command.
-Written against Hermes plugin API 1 (standard library only). Coming from the previous version? Read
-[PORTING.md](PORTING.md): you sign in once more.
+Written against Hermes plugin API 1.1 (standard library only). Coming from the previous version? Your login
+carries over (it stays in `auth.json`, `providers.spotify`); [PORTING.md](PORTING.md) lists what changed.
 
 | Tool | What it does |
 |---|---|
@@ -25,7 +25,8 @@ Spotify requires your own developer app. The first `hermes spotify login` walks 
 app at <https://developer.spotify.com/dashboard> with the redirect URI
 `http://127.0.0.1:43827/spotify/callback` and **Web API** checked, then paste its Client ID (saved as the
 plugin's `client_id` setting). Approve access in the browser; the tokens are kept in
-`<profile>/plugin-data/spotify/tokens.json` (readable only by you) and refreshed automatically.
+Hermes' credential store (`<profile>/auth.json`, `providers.spotify`, readable only by you) and refreshed
+automatically.
 
 If your dashboard refuses the `http://` form, register `https://127.0.0.1:43827/spotify/callback` and set
 it as the redirect URI: the listener then serves https with a self-signed certificate, so the browser warns
