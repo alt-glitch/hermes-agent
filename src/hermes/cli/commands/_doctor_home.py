@@ -16,9 +16,11 @@ from pathlib import Path
 from hermes.cli.commands._doctor_facts import Facts
 from hermes.cli.commands._doctor_host import human_bytes
 from hermes.cli.commands._doctor_report import Report
+from hermes.cli.commands._doctor_statedb import checkpoint_notice, state_db
 from hermes.cli.context import NotBuilt
 
-SIGN_INS = ("nous", "openai-codex", "minimax-oauth", "xai-oauth")
+SIGN_INS = (("nous", "Nous Portal auth"), ("openai-codex", "OpenAI Codex auth"), ("minimax-oauth", "MiniMax OAuth"),
+            ("xai-oauth", "xAI OAuth"))
 CORE_MEMORY = frozenset({"", "default", "builtin", "built-in", "none"})
 UNIT_DIRS = ("~/.config/systemd/user", "/etc/systemd/user", "/etc/systemd/system", "/usr/lib/systemd/user",
              "/usr/lib/systemd/system", "/lib/systemd/system")
@@ -28,43 +30,24 @@ HOG_BYTES = 1 << 30
 
 
 def refuse_unbuilt(f: Facts) -> None:
-    from hermes.core.scalars import parse_bool
-
-    for snapshot in _auth_snapshots(f):
-        stored = snapshot.data.get("providers")
-        if any((isinstance(stored, dict) and stored.get(p)) or snapshot.rows(p) for p in SIGN_INS):
-            raise NotBuilt("hermes doctor (with a stored sign-in: the Auth Providers rows)")
-    if (f.path / "state.db").exists():
-        raise NotBuilt("hermes doctor (with a state.db: its health and stats rows)")
     if (f.path / "cache" / "scratch" / ".prune_stuck.json").exists():
         raise NotBuilt("hermes doctor (with scratch entries the prune skips)")
-    checkpoints = f.section("checkpoints")
-    if parse_bool(checkpoints.get("enabled", False), False):
-        raise NotBuilt("hermes doctor (with checkpoints enabled: their footprint row)")
-    sessions = f.section("dashboard").get("sessions")
-    if (sessions is not None and str(sessions).strip().lower() != "gateway") or _gateway_config(f).get("webapp"):
-        raise NotBuilt("hermes doctor (with dashboard.sessions or webapp configured)")
     if _unit_files(f):
         raise NotBuilt("hermes doctor (with a serve or dashboard service installed)")
-    if str(f.section("memory").get("provider") or "").strip().lower() not in CORE_MEMORY:
-        raise NotBuilt("hermes doctor (with an external memory provider)")
     plugins = f.section("plugins")
     enabled, disabled = plugins.get("enabled"), plugins.get("disabled")
     if plugins.get("disabled_by_update") or (isinstance(enabled, list) and isinstance(disabled, list)
                                              and set(map(str, enabled)) & set(map(str, disabled))):
         raise NotBuilt("hermes doctor (with plugins turned off: the plugin loader's rows)")
-    if _named_profiles(f):
-        raise NotBuilt("hermes doctor (with named profiles: the Profiles rows)")
 
 
-def _auth_snapshots(f: Facts) -> list:
-    """This home's `auth.json`, and the root's for a named profile (main falls back to it)."""
-    from hermes.model import AuthStore
-
-    found = [f.auth]
-    if f.home.root != f.path:
-        found.append(AuthStore.at(f.home.root).read())
-    return found
+def selector(f: Facts) -> str:
+    """main's `profile_cli_selector`: the `-p NAME ` a copied command needs to reach this home: a
+    named profile's own name; `-p default ` for the root only while another profile is sticky."""
+    if not f.home.profile.is_default:
+        return f"-p {f.home.profile.name} "
+    sticky = f.home.store.read_sticky()
+    return "-p default " if sticky and sticky != "default" else ""
 
 
 def _gateway_config(f: Facts) -> dict:
@@ -91,26 +74,46 @@ def _unit_files(f: Facts) -> bool:
     return False
 
 
-def _named_profiles(f: Facts) -> bool:
-    profiles = f.home.root / "profiles"
-    try:
-        return any(entry.is_dir() for entry in profiles.iterdir())
-    except OSError:
-        return False
-
-
 def auth_providers(r: Report, f: Facts) -> None:
+    """One row per sign-in provider, from the model package's read-only view: a login a turn would
+    send (or refresh first, or that is only benched for now) is logged in."""
     from hermes.core.platform import Search, which
+    from hermes.model import CredentialState, inventory
 
     r.section("Auth Providers")
-    r.warn("Nous Portal auth", "(not logged in)")
-    r.warn("OpenAI Codex auth", "(not logged in)")
-    r.info("No Codex credentials stored. Run `hermes auth add openai-codex --type oauth` to authenticate.")
-    if not which("codex", Search.parse(f.environ.get("PATH", ""), f.environ.get("PATHEXT"))):
-        r.info("codex CLI not installed (optional — only required to import tokens from an existing Codex CLI login)")
-    r.warn("MiniMax OAuth", "(not logged in)")
-    r.warn("xAI OAuth", "(not logged in)")
-    r.info("No xAI OAuth credentials stored. Select xAI Grok OAuth (SuperGrok / Premium+) in `hermes model`.")
+    try:
+        views = inventory(f.path, f.config, f.env)
+    except (ValueError, OSError) as error:
+        r.warn("Auth provider status", f"(could not check: {error})")
+        return
+    held = (CredentialState.READY, CredentialState.REFRESH_DUE, CredentialState.COOLING)
+    sel = selector(f)
+    for provider, label in SIGN_INS:
+        view = views.get(provider)
+        if view is not None and view.state in held and not view.source.startswith("env:"):
+            r.ok(label, _logged_in_detail(f, provider))
+            continue
+        r.warn(label, "(not logged in)")
+        expired = view is not None and view.state is CredentialState.SIGN_IN_AGAIN
+        if provider == "openai-codex":
+            login = f"hermes {sel}auth add openai-codex --type oauth"
+            r.info(f"Codex sign-in was rejected or revoked. Run `{login}` to re-authenticate." if expired
+                   else f"No Codex credentials stored. Run `{login}` to authenticate.")
+            if not which("codex", Search.parse(f.environ.get("PATH", ""), f.environ.get("PATHEXT"))):
+                r.info("codex CLI not installed (optional — only required to import tokens from an existing Codex CLI "
+                       "login)")
+        elif provider == "xai-oauth":
+            r.info("xAI OAuth sign-in was rejected or revoked. Re-authenticate with `hermes model`." if expired else
+                   "No xAI OAuth credentials stored. Select xAI Grok OAuth (SuperGrok / Premium+) in `hermes model`.")
+
+
+def _logged_in_detail(f: Facts, provider: str) -> str:
+    if provider != "minimax-oauth":
+        return "(logged in)"
+    stored = f.auth.data.get("providers")
+    state = stored.get(provider) if isinstance(stored, dict) else None
+    region = state.get("region", "global") if isinstance(state, dict) else "global"
+    return f"(logged in, region={region})"
 
 
 def directory_structure(r: Report, f: Facts) -> None:
@@ -139,8 +142,9 @@ def directory_structure(r: Report, f: Facts) -> None:
                 r.ok(f"{name} exists ({len((memories / name).read_text(encoding='utf-8-sig').strip())} chars)")
             else:
                 r.info(f"{name} not created yet (will be created when the agent first writes a memory)")
-    r.info(f"{shown}/state.db not created yet (will be created on first session)")
+    state_db(r, f, selector(f))
     _cron(r, f)
+    checkpoint_notice(r, f)
 
 
 def _exists(r: Report, path: Path, ok: str, missing: str) -> None:
@@ -223,10 +227,19 @@ def _root_free(path: Path) -> int:
 
 def web_surface(r: Report, f: Facts) -> None:
     r.section("Web Surface & Sessions")
+    """Who owns this home's chat sessions. This build has neither the gateway Webapp nor a
+    standalone serve/dashboard, so the gateway always does; a setting asking for either is named."""
     if f.environ.get("HERMES_HOSTING", "").strip().lower() == "nous_cloud":
         r.ok("Hermes Cloud manages the web surface")
-    else:
-        r.ok("gateway owns sessions")
+        return
+    r.ok("gateway owns sessions")
+    sessions = f.section("dashboard").get("sessions")
+    if sessions is not None and str(sessions).strip().lower() != "gateway":
+        r.info("dashboard.sessions asks a standalone serve/dashboard to keep sessions; this build has none, so the "
+               "gateway keeps them")
+    webapp = _gateway_config(f).get("webapp")
+    if isinstance(webapp, dict) and webapp.get("enabled") is True:
+        r.warn("gateway Webapp not served", "(webapp.enabled is true; this build's gateway has no Webapp yet)")
 
 
 def skills_hub(r: Report, f: Facts) -> None:
@@ -267,8 +280,21 @@ def _gh_signed_in(f: Facts) -> bool:
 
 
 def memory_provider(r: Report, f: Facts) -> None:
+    """An external provider is a plugin; none is written for this build's plugin API yet, so a turn
+    uses built-in memory and the row says so (main: `<name> provider active`)."""
     r.section("Memory Provider")
-    r.ok("Built-in memory active", "(no external provider configured — this is fine)")
+    memory = f.section("memory") if f.config_exists else {}
+    name = str(memory.get("provider") or "").strip()
+    if name.lower() in CORE_MEMORY:
+        r.ok("Built-in memory active", "(no external provider configured — this is fine)")
+        return
+    disabled = f.section("plugins").get("disabled")
+    if isinstance(disabled, list) and name in map(str, disabled):
+        r.warn(f"{name} is turned off", "(plugins.disabled lists it, so built-in memory is used)")
+        r.manual.append(f"Memory provider '{name}' is turned off — run: hermes plugins enable {name}")
+        return
+    r.warn(f"{name} configured but not available",
+           "(no memory provider plugin is written for this build's plugin API yet; built-in memory is used)")
 
 
 def relay_plugins(r: Report, f: Facts) -> None:
