@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.cli.repl.display.view import View
+from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:

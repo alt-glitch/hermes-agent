@@ -12,12 +12,12 @@ import json
 import re
 from typing import Any
 
-from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Secret, SecretReply
 from hermes.tools.browser import session
-from hermes.tools.browser.vault import page as _vault_page
 from hermes.tools.browser.session import BrowserState, Kind
+from hermes.tools.browser.vault import page as _vault_page
 from hermes.tools.browser.vault.page import Page, PageError
 from hermes.tools.browser.vault.store import Item, VaultError, VaultStore, totp
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Secret, SecretReply
 from hermes.tools.registry.types import ToolContext
 
 _PHONE = re.compile(r"(?:\(\s*)?\+?[\d\s().-]+")

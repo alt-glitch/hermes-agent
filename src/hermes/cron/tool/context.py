@@ -9,7 +9,8 @@ from typing import Any
 from hermes.core import clock, scalars
 from hermes.cron import jobs as _store
 from hermes.cron.jobs import Store
-from hermes.cron.tool import arguments, schedule as _schedule
+from hermes.cron.tool import arguments
+from hermes.cron.tool import schedule as _schedule
 from hermes.tools.registry.types import ToolContext
 
 # Arguments the model may pass. Per-job model, provider and endpoint pins are the user's to set,

@@ -14,8 +14,8 @@ from typing import Any
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, Sender
-from hermes.gateway.process.assembly import start, stop
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.assembly import start, stop
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import ApprovalPrompt, Message, MessageId, TextPart
 from hermes.store.records import MessageRecord, SessionRecord

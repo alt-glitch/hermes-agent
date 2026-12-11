@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway.adapter import Adapter, Listener
     from hermes.gateway.api.openai import Api
     from hermes.gateway.inbound.media import Heard, Transcriber
     from hermes.gateway.process.runtime import Platform, Runtime
-    from hermes.gateway.adapter import Adapter, Listener
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
 
@@ -105,11 +105,11 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                  engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
                  listener: Listener | None = None) -> Runtime:
     from hermes.gateway import platforms
+    from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.inbound.ledger import Ledger
     from hermes.gateway.inbound.routing import Router
-    from hermes.gateway.process.runtime import Forward, Runtime
-    from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.keys import KeyPolicy
+    from hermes.gateway.process.runtime import Forward, Runtime
     from hermes.rpc.host import start
     from hermes.store.routes import Routes
 
@@ -185,12 +185,12 @@ def _platform_of(source: str) -> str | None:
 
 def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
              user: Mapping[str, Any]) -> Platform | None:
-    from hermes.gateway.delivery import display
-    from hermes.gateway.inbound.access import Access
-    from hermes.gateway.delivery.writes import Lane
-    from hermes.gateway.process.runtime import Platform
     from hermes.gateway.adapter import Fatal
+    from hermes.gateway.delivery import display
+    from hermes.gateway.delivery.writes import Lane
+    from hermes.gateway.inbound.access import Access
     from hermes.gateway.pairing import PairingStore
+    from hermes.gateway.process.runtime import Platform
 
     try:
         adapter = given if given is not None else spec.load()(configured, home)

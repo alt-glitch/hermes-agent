@@ -23,7 +23,7 @@ from typing import Any
 
 from baseline import requires_baseline, run_baseline
 
-from hermes.gateway.platforms.webhook import signatures, chat_id
+from hermes.gateway.platforms.webhook import chat_id, signatures
 from hermes.gateway.platforms.webhook.payload import Filters, render, render_extra
 
 _CODE = r"""

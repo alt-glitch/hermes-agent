@@ -15,6 +15,8 @@
 - `files/`, `exec/`, `skills/`, `todo/`, `memory/`: the handler families.
 """
 
+from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
+from hermes.tools.knowledge.todo.handler import restore_from as restore_todos
 from hermes.tools.questions.types import (
     Approval,
     ApprovalReply,
@@ -32,10 +34,8 @@ from hermes.tools.questions.types import (
 )
 from hermes.tools.registry.dispatch import normalize
 from hermes.tools.registry.dispatch import run as run_tool
-from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.surface import build as build_surface
-from hermes.tools.knowledge.todo.handler import restore_from as restore_todos
 from hermes.tools.registry.types import (
     ConversationState,
     Mutation,

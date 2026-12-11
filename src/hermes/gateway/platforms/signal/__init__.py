@@ -35,8 +35,8 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.signal.markup import plain, to_signal
 from hermes.gateway.platforms.signal.inbound import MAX_FILE, Memory, Policy, as_map, translate
+from hermes.gateway.platforms.signal.markup import plain, to_signal
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

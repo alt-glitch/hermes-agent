@@ -13,8 +13,8 @@ Check = tuple[bool, str, str]
 def check(path: Path) -> list[Check]:
     from hermes_plugin import API_VERSION, ManifestError, load_manifest
 
-    from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS
     from hermes.plugins.installation.fetch import FetchError, contained
+    from hermes.plugins.runtime.discover import PREVIOUS_MANIFESTS
 
     if not path.is_dir():
         return [(False, "plugin directory", f"{path} is not a directory")]

@@ -26,9 +26,9 @@ from hypothesis import strategies as st
 from tests.e2e import fake_provider
 
 from hermes.agent import Compacted, CompactionStarted, EndReason, Event, Retrying, RouteChanged, Session
-from hermes.agent.turn import AGENT_STEPS, agent_step
 from hermes.agent.compaction import stated_window
 from hermes.agent.compaction.policy import FALLBACK_CONTEXT_LENGTH
+from hermes.agent.turn import AGENT_STEPS, agent_step
 from hermes.core.home import Home
 from hermes.model import CALLER_STEPS, Action, Reason, classify
 from hermes.model.errors import REASON_LADDERS

@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.transport.codec import encode
 from hermes.rpc.handlers.records import message_of, session_of
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import Cursor, Message, MessageId, SearchHit, SearchRole, Session, SessionId
 
 if TYPE_CHECKING:

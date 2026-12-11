@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main, venv
 
-from hermes.store import SchemaMismatch, state_upgrade, open_state
+from hermes.store import SchemaMismatch, open_state, state_upgrade
 from hermes.store.migrate import Plan, Step, upgrade
 
 pytestmark = requires_main

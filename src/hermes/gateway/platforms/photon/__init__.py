@@ -30,10 +30,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, url_only, wake_words
 from hermes.gateway.platforms.photon.sidecar_process import Launch, Sidecar, folder_for
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

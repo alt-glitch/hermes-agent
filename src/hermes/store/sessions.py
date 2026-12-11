@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store import lineage, skill_turns
-from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import plan as upgrade_plan
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

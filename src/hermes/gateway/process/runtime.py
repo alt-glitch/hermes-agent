@@ -17,17 +17,17 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway import texts as texts
+from hermes.gateway.adapter import Command
+from hermes.gateway.config import GatewaySettings, PlatformSettings
+from hermes.gateway.delivery.display import Display
+from hermes.gateway.delivery.feed import Feed, Retarget, Say
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.inbound.access import Access, Verdict
 from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
-from hermes.gateway.delivery.display import Display
-from hermes.gateway.delivery.writes import Lane
-from hermes.gateway.delivery.feed import Feed, Retarget, Say
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router
-from hermes.gateway.adapter import Command
-from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send

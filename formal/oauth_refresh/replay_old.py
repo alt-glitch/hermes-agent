@@ -60,6 +60,7 @@ def _server_call(token: str) -> tuple[int, dict]:
 
 def _install_fake_endpoint() -> None:
     import urllib.parse
+
     import httpx
     from hermes_cli import auth_codex
 
@@ -101,8 +102,8 @@ def worker() -> None:
     import logging
     logging.disable(logging.CRITICAL)
     _install_fake_endpoint()
-    from hermes_cli.auth import AuthError, _save_codex_tokens, resolve_codex_runtime_credentials
     from agent.credential_pool import load_pool
+    from hermes_cli.auth import AuthError, _save_codex_tokens, resolve_codex_runtime_credentials
     pool = None
     for line in sys.stdin:
         cmd = json.loads(line)

@@ -15,9 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from hermes.core.endpoint import provider_id
-from hermes.services.setup import model_setup, current
-from hermes.services.setup.files import Files
+from hermes.services.setup import current, model_setup
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
+from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Ending, Flow, Interrupted, ask, sections
 from hermes.services.setup.steps import (
     Choice,

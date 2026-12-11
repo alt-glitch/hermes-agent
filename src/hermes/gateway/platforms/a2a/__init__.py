@@ -32,10 +32,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Web
 from hermes.gateway.platforms.a2a import guard as guard
 from hermes.gateway.platforms.a2a import wire as wire
 from hermes.gateway.platforms.a2a.task_store import Limiter, Logs, Task, Tasks, Turns
+from hermes.gateway.platforms.http_client import Lost, NotSent, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
