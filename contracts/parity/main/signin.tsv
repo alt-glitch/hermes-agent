@@ -1,0 +1,12 @@
+surface	id	label	where
+signin	bedrock:aws_sdk	AWS Bedrock: aws_sdk	plugins/model-providers/bedrock
+signin	flow:anthropic-pkce	anthropic-pkce	hermes_cli/auth_oauth_pkce_plugin.py
+signin	flow:codex-browser	codex-browser	hermes_cli/auth_codex_browser.py
+signin	flow:nous-anonymous	nous-anonymous	hermes_cli/anon_sign_in.py
+signin	flow:openrouter-pkce	openrouter-pkce	hermes_cli/auth_openrouter.py
+signin	minimax-oauth:oauth_minimax	MiniMax (OAuth · minimax.io): oauth_minimax	hermes_cli/auth.py:200
+signin	nous:oauth_device_code	Nous Portal: oauth_device_code	plugins/model-providers/nous
+signin	openai-codex:oauth_external	OpenAI Codex: oauth_external	plugins/model-providers/openai-codex
+signin	qwen-oauth:oauth_external	Qwen OAuth: oauth_external	plugins/model-providers/qwen-oauth
+signin	vertex:vertex	Google Vertex AI: vertex	plugins/model-providers/vertex
+signin	xai-oauth:oauth_external	xAI Grok OAuth (SuperGrok / Premium+): oauth_external	hermes_cli/auth.py:185

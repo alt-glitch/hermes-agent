@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main, venv
+from tests.differential.intended import as_intended
 
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config
@@ -28,6 +29,7 @@ from hermes.core.home import Home
 from hermes.cron.host import Config as CronConfig
 from hermes.cron.host import Work
 from hermes.cron.ledger import Owner, Status
+from hermes.cron.prompt import Message
 from hermes.cron.record import Job, decode
 from hermes.cron.run import Result, deliver
 from hermes.store.cron import Execution
@@ -48,7 +50,7 @@ else:
     out = {"ok": ok, "doc": doc, "delivered": content if not (ok and s._is_cron_silence_response(content)) else ""}
 print(json.dumps(out))
 """
-MASKS = [(re.compile(r"\[CURRENT RUN TIME: [^\]]*\]"), "<T>"), (re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"), "<TS>")]
+MASKS = [(re.compile(r"Current run time: [^\n]*"), "<T>"), (re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"), "<TS>")]
 DATA_HASH = hashlib.sha256(b"disk: 91% on /var\nload: 2.0").hexdigest()
 SCRIPTS = {
     "data.sh": "echo 'disk: 91% on /var'\necho 'load: 2.0'\n",
@@ -104,7 +106,7 @@ def _main(home: Path, job: dict[str, Any]) -> dict[str, Any]:
                               "HERMES_CRON_SCRIPT_TIMEOUT": "1"})
     assert run.returncode == 0, run.stderr[-3000:]
     got = json.loads(run.stdout.strip().splitlines()[-1])
-    return {k: _mask(v, home) if isinstance(v, str) else v for k, v in got.items()} | _after(home)
+    return {k: _mask(as_intended(v), home) if isinstance(v, str) else v for k, v in got.items()} | _after(home)
 
 
 class Courier:
@@ -115,7 +117,7 @@ class Courier:
         from hermes.cron.deliver import Target
         return {"telegram": Target("telegram", "1")}
 
-    def send(self, target, text):
+    def send(self, target, text, report=None):
         from hermes.cron.deliver import Sent
         self.sent.append(text)
         return Sent(True)
@@ -127,8 +129,8 @@ def _ours(home: Path, job: dict[str, Any]) -> dict[str, Any]:
     assert isinstance(decoded, Job), decoded
     sent: list[str] = []
 
-    def turn(_job: Job, message: str, _env: object, _lost: object) -> Result:
-        sent.append(message)
+    def turn(_job: Job, message: Message, _env: object, _lost: object) -> Result:
+        sent.append(message.shown())
         return Result(True, "ok")
 
     environ = {"HOME": str(home.parent), "PATH": "/usr/bin:/bin", "HERMES_CRON_SCRIPT_TIMEOUT": "1"}

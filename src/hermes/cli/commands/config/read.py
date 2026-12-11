@@ -117,7 +117,7 @@ class Profile:
 # --- reading --------------------------------------------------------------------------------
 
 
-def load(ctx: Context) -> Profile:
+def load(ctx: Context[object]) -> Profile:
     home, environ = ctx.home, ctx.environ
     store = ConfigStore(home.path)
     # A profile a plugin runs elsewhere has its home written by that backend: its .env is not read.

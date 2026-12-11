@@ -10,9 +10,9 @@
 - `openrouter`: PKCE that yields an API key.
 """
 
-from hermes.model.credentials.login.flow import Console, LoginFailed, transport
+from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed, transport
 
-__all__ = ["Console", "LoginFailed", "transport"]
+__all__ = ["Cancelled", "Console", "LoginFailed", "transport"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["anthropic", "codex", "minimax", "nous", "openrouter", "qwen", "xai"]

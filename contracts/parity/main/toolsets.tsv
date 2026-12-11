@@ -1,0 +1,50 @@
+surface	id	label	where
+toolsets	bot_room	Verified text-only Group Chat turn capabilities	toolsets.py
+toolsets	browser	Browser automation: drive a real browser with Python over CDP (navigate, click, type, extract, screenshots), raw CDP, dialogs and vault logins	toolsets.py
+toolsets	catalog	Desktop catalog plugin/skill install requests through the approval card (GUI sessions only)	toolsets.py
+toolsets	clarify	Ask the user clarifying questions (multiple-choice or open-ended)	toolsets.py
+toolsets	code_execution	Run Python scripts that call tools programmatically (reduces LLM round trips)	toolsets.py
+toolsets	coding	Coding-focused toolset: files, terminal, search, web docs, skills, todo, delegate, vision, browser	toolsets.py
+toolsets	computer_use	Background desktop control via cua-driver (macOS/Windows/Linux) — screenshots, mouse, keyboard, scroll, drag. Does NOT steal the user's cursor or keyboard focus. Works with any tool-capable model.	toolsets.py
+toolsets	connections	Remote connector discovery, execution, and account authorization	toolsets.py
+toolsets	context_engine	Runtime tools exposed by the active context engine	toolsets.py
+toolsets	cronjob	Cronjob management tool - create, list, update, pause, resume, remove, and trigger scheduled tasks	toolsets.py
+toolsets	debugging	Debugging and troubleshooting toolkit	toolsets.py
+toolsets	delegation	Spawn subagents with isolated context for complex subtasks	toolsets.py
+toolsets	desktop_ui	Desktop GUI affordances — in-app terminal/browser panes, pane focus, reactions, appearance (GUI sessions only)	toolsets.py
+toolsets	discord	Discord read and participate tools (fetch messages, search members, create threads)	toolsets.py
+toolsets	discord_admin	Discord server management (list channels/roles, pin messages, assign roles)	toolsets.py
+toolsets	file	File manipulation tools: read, write, patch (with fuzzy matching), and search (content + files)	toolsets.py
+toolsets	hermes-acp	Editor integration (VS Code, Zed, JetBrains) — coding-focused tools without messaging, audio, or clarify UI	toolsets.py
+toolsets	hermes-api-server	OpenAI-compatible API server — full agent tools accessible via HTTP (no interactive UI tools like clarify or send_message)	toolsets.py
+toolsets	hermes-bluebubbles	BlueBubbles iMessage bot toolset - Apple iMessage via local BlueBubbles server	toolsets.py
+toolsets	hermes-cli	Full interactive CLI toolset - all default tools plus cronjob management	toolsets.py
+toolsets	hermes-cron	Default cron toolset - same core tools as hermes-cli; gated by `hermes tools`	toolsets.py
+toolsets	hermes-discord	Discord bot toolset - full access (terminal has safety checks via dangerous command approval)	toolsets.py
+toolsets	hermes-email	Email bot toolset - interact with Hermes via email (IMAP/SMTP)	toolsets.py
+toolsets	hermes-gateway	Gateway toolset - union of all messaging platform tools	toolsets.py
+toolsets	hermes-matrix	Matrix bot toolset - decentralized encrypted messaging (full access)	toolsets.py
+toolsets	hermes-mattermost	Mattermost bot toolset - self-hosted team messaging (full access)	toolsets.py
+toolsets	hermes-signal	Signal bot toolset - encrypted messaging platform (full access)	toolsets.py
+toolsets	hermes-slack	Slack bot toolset - full access for workspace use (terminal has safety checks)	toolsets.py
+toolsets	hermes-sms	SMS bot toolset - interact with Hermes via SMS (Twilio)	toolsets.py
+toolsets	hermes-telegram	Telegram bot toolset - full access for personal use (terminal has safety checks)	toolsets.py
+toolsets	hermes-webhook	Webhook toolset - receive and process external webhook events	toolsets.py
+toolsets	hermes-whatsapp	WhatsApp bot toolset - similar to Telegram (personal messaging, more trusted)	toolsets.py
+toolsets	image_gen	Creative generation tools (images)	toolsets.py
+toolsets	kanban	Kanban multi-agent coordination — only active when the agent is spawned by the kanban dispatcher (HERMES_KANBAN_TASK env set). The dispatcher runs inside the gateway by default; see `kanban.dispatch_in_gateway` in config.yaml. Lets workers mark tasks done with structured handoffs, enter first-class review (request_review — not a block), return review changes, block for human input, heartbeat during long ops, comment on threads, attach files, and (for orchestrators) list, unblock, and fan out tasks.	toolsets.py
+toolsets	memory	Persistent memory across sessions (personal notes + user profile)	toolsets.py
+toolsets	onboarding	First-run onboarding cards; folded in only for the onboarding chat (tui_gateway/methods_onboarding.py)	toolsets.py
+toolsets	project	Desktop Projects — create/switch named workspaces (GUI sessions only)	toolsets.py
+toolsets	safe	Safe toolkit without terminal access	toolsets.py
+toolsets	search	Web search only (no content extraction/scraping)	toolsets.py
+toolsets	session_search	Search and recall past conversations with summarization	toolsets.py
+toolsets	skills	Access, create, edit, and manage skill documents with specialized instructions and knowledge	toolsets.py
+toolsets	terminal	Terminal/command execution and process management tools	toolsets.py
+toolsets	todo	Task planning and tracking for multi-step work	toolsets.py
+toolsets	tts	Text-to-speech: convert text to audio with Edge TTS (free), ElevenLabs, OpenAI, or xAI	toolsets.py
+toolsets	video	Video analysis and understanding tools (opt-in, not in default toolset)	toolsets.py
+toolsets	video_gen	Video generation tools. Single ``video_generate`` tool covers text-to-video (prompt only) and image-to-video (prompt + image_url), plus reference-to-video. Provider-specific edit/extend workflows may appear as separate tools. Configure via ``hermes tools`` → Video Generation.	toolsets.py
+toolsets	vision	Image analysis and vision tools	toolsets.py
+toolsets	web	Web research and content extraction tools	toolsets.py
+toolsets	x_search	Search X (Twitter) posts and threads via xAI's built-in x_search Responses tool. Read-only public X discovery; use the xurl skill for authenticated X API reads and account actions. Available when xAI credentials are configured (SuperGrok OAuth or XAI_API_KEY). Off by default; enable in `hermes tools` → X (Twitter) Search.	toolsets.py

@@ -30,7 +30,7 @@ from hermes.cron.record import Job
 from hermes.cron.schedule import Cron, next_after
 from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
 from hermes.store.cron import Incident, Incidents, open_executions
-from hermes.tools.exec.child_env import child_environ
+from hermes.tools.exec import child_environ
 
 log = logging.getLogger("hermes.cron")
 
@@ -109,7 +109,7 @@ class Work:
         return script.Runner(self.home.path / "scripts", env, self.config.script_timeout)
 
     def message(self, job: Job, now: Instant, manual: bool, data: prompt.Block | None = None,
-                watched: str | None = None) -> str:
+                watched: str | None = None) -> prompt.Message:
         load = skills.loader(self.home, self.profile, self.environ, job.name) if job.skills else None
         parts = prompt.Parts(
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
@@ -126,7 +126,8 @@ class Work:
             result, doc = self._agent(job, now, execution.scheduled is None, lost)
         written = turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
         return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, result.failure,
-                       manual=execution.scheduled is None, document=str(written))
+                       manual=execution.scheduled is None, document=str(written), execution=execution.id,
+                       session=result.session)
 
     def _no_agent(self, job: Job, name: str, now: Instant, lost: threading.Event) -> tuple[turns.Result, str]:
         """The script is the job: its output is what is delivered; no model is called."""
@@ -208,9 +209,9 @@ class Work:
             if not written:
                 return None
             text = archive.answer(max(written, key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8")) or ""
-            return Outcome(Status.COMPLETED, None, text)
+            return Outcome(Status.COMPLETED, None, text, execution=row.id)
         return Outcome(Status.FAILED, row.error, "", Failure(Cause.ERROR, row.error or "the run failed"),
-                       manual=row.scheduled is None)
+                       manual=row.scheduled is None, execution=row.id)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
         """The result to its targets; a failure to exactly one verdict (`failure.decide`): a silent
@@ -218,7 +219,8 @@ class Work:
         now = self.clock()
         if outcome.status is Status.COMPLETED:
             self._recovered(job, now)
-            got = turns.deliver(job, turns.Result(True, outcome.text), self.courier, self.config.wrap_response)
+            result = turns.Result(True, outcome.text, session=outcome.session)
+            got = turns.deliver(job, result, self.courier, self.config.wrap_response, execution=outcome.execution)
             return got.outcome, got.errors
         failed = outcome.failure or Failure(Cause.ERROR, outcome.error or "the run failed")
         natural = next_after(job.schedule, job.zone, now, job.phase)
@@ -241,8 +243,9 @@ class Work:
             case failure.Alert(text, key, held):
                 if held is not None:
                     self._patch(job, {"quota_hold_until": held.at(job.zone).isoformat()})
-                result = turns.Result(False, "", outcome.error, failed)
-                got = turns.deliver(job, result, self.courier, self.config.wrap_response, notice=text)
+                result = turns.Result(False, "", outcome.error, failed, outcome.session)
+                got = turns.deliver(job, result, self.courier, self.config.wrap_response, notice=text,
+                                    execution=outcome.execution)
                 if key is not None and self.books is not None and got.outcome in (Delivery.DELIVERED,
                                                                                   Delivery.NOT_CONFIGURED):
                     self.books.incidents.alerted(key, self.clock())

@@ -38,6 +38,7 @@ HANDLERS: Handlers = {
     "status": ("hermes.slash.reports:status", ("facts", "environ")),
     "config": ("hermes.slash.reports:config", ("facts", "environ")),
     "usage": ("hermes.slash.reports:usage", ("facts",)),
+    "context": ("hermes.slash.reports:context", ("context_breakdown",)),
     "verbose": ("hermes.slash.settings:verbose", ()),
     "statusbar": ("hermes.slash.settings:statusbar", ()),
     "timestamps": ("hermes.slash.settings:timestamps", ()),

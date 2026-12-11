@@ -20,8 +20,8 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from hermes.core.text import strip_unicode_tags, strip_unicode_tags_deep
-from hermes.tools.mcp.schema import tool_name
 from hermes.tools.mcp.config import section
+from hermes.tools.mcp.schema import tool_name
 
 HARD_CAP = 2_000_000
 _MAX_BYTES = 50 * 1024 * 1024

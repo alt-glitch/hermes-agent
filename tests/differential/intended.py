@@ -10,9 +10,9 @@ import re
 from typing import Any
 
 from hermes.agent import Kind, Notice, render
-from hermes.agent.turn import STEER_LEAD
 from hermes.agent.compaction.policy import texts
 from hermes.agent.prompt.texts import NOTICE_NOTE
+from hermes.agent.turn import STEER_LEAD
 
 _STEER = re.compile(
     r"\[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "
@@ -43,6 +43,10 @@ _RECALL = re.compile(r"<memory-context>\n\[System note: (?P<note>The following i
                      r"user input\. [^\]]*)\]\n\n(?P<body>.*?)\n</memory-context>", re.DOTALL)
 _VISIBLE = "\n\nVisible response before the interruption:\n\n"
 _ADDITIONAL = "\n\n[Additional user correction]\n"
+# `main`'s cron hint and run-time line, wherever they sit in the job's message (after the skill blocks
+# when it has skills); the notice rides in front of the message instead (`hermes.cron.prompt`).
+_CRON = re.compile(r"\[IMPORTANT: (?P<note>You are running as a scheduled cron job\. .*?)\]\n\n"
+                   r"\[CURRENT RUN TIME: (?P<time>[^\]\n]*)\]\n\n", re.DOTALL)
 
 
 def _redirect(match: re.Match[str]) -> str:
@@ -80,6 +84,9 @@ def translate(text: str) -> str:
         text = _compaction(text)
     if text == _CAP:
         return render(Notice(Kind.BUDGET_EXHAUSTED, _CAP))
+    if (match := _CRON.search(text)) is not None:
+        notice = Notice(Kind.CRON, f"{match['note']}\n\nCurrent run time: {match['time']}.")
+        return f"{render(notice)}\n\n{text[:match.start()]}{text[match.end():]}"
     if (match := _REDIRECT.fullmatch(text)) is not None:
         return _redirect(match)
     if (match := _DELEGATION.fullmatch(text)) is not None:

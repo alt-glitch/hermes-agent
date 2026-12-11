@@ -8,9 +8,9 @@ tip the user turned off is never offered, and agent reactions are opt-in."""
 from typing import Any
 
 from hermes.core.scalars import parse_bool
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability, family_schemas
 from hermes.tools.specs.browser import with_vault_note
-from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.desktop"
 _H = "hermes.tools.desktop"

@@ -1,28 +1,59 @@
-"""This profile's cron jobs, run by its gateway (`main`'s gateway is what ticks cron).
+"""A served profile's cron jobs, run by the gateway that serves it (`main`'s gateway is what ticks cron).
 
-The scheduler (`hermes.cron.host.serve`) runs on a thread of its own; the gateway is its courier:
-it names each connected platform's home channel and writes a result to a chat through that
-platform's lane, on the gateway's loop, reporting whether every part was shown.
+One `Scheduler` per served profile, started with the profile and stopped with it (parked, re-scanned,
+unserved, the process stopping): `hermes.cron.host.serve` runs on a thread of its own, and this side
+watches `cron/jobs.json`, waking the loop when any writer (the CLI, the `cronjob` tool, the desktop, a
+webhook) changed it, so a run-now request or a new job is taken at once instead of at the next pass.
+Its state (`running`, `stopped`, `failed`) is what `gateway_state.json` and `hermes gateway status`
+show for the profile.
+
+The gateway is the scheduler's courier (`Courier`): it names each connected platform's home channel
+and writes a result to a chat through that platform's lane on the gateway's loop. A target that is
+not a chat (`bot-chat`, `inbox`, `room:`) goes to the handler registered for its name in `Courier.lanes`
+(`hermes.gateway.bots.lanes`), with the run's `Report` instead of the chat text.
 """
 
 import asyncio
+import contextlib
+import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from hermes.cron.deliver import Sent, Target
+from hermes.cron.deliver import Report, Sent, Target
 
 if TYPE_CHECKING:
+    from hermes.core.home import Home
     from hermes.gateway.process.runtime import Runtime
 
+log = logging.getLogger("hermes.gateway.run")
+
 SEND_TIMEOUT = 300.0
+WATCH_EVERY = 1.0
+JOIN_TIMEOUT = 5.0
+
+type Lane = Callable[[Target, Report], Awaitable[Sent]]
+"""Delivers a run's report to a target that is not a platform's chat."""
+
+
+class State(StrEnum):
+    STARTING = "starting"
+    RUNNING = "running"
+    STOPPED = "stopped"
+    FAILED = "failed"
 
 
 class Courier:
-    def __init__(self, runtime: Runtime, loop: asyncio.AbstractEventLoop) -> None:
+    """`hermes.cron.deliver.Courier` over one profile's runtime; *lanes*: the targets that are not a
+    platform's chats, by name."""
+
+    def __init__(self, runtime: Runtime, loop: asyncio.AbstractEventLoop, lanes: Mapping[str, Lane]) -> None:
         self.runtime = runtime
         self.loop = loop
+        self.lanes = lanes
 
     def homes(self) -> Mapping[str, Target]:
         return asyncio.run_coroutine_threadsafe(self._homes(), self.loop).result(timeout=SEND_TIMEOUT)
@@ -35,34 +66,88 @@ class Courier:
                 out[name] = Target(name, home.chat_id, home.thread_id)
         return out
 
-    def send(self, target: Target, text: str) -> Sent:
-        return asyncio.run_coroutine_threadsafe(self._send(target, text), self.loop).result(timeout=SEND_TIMEOUT)
+    def send(self, target: Target, text: str, report: Report) -> Sent:
+        return asyncio.run_coroutine_threadsafe(self._send(target, text, report),
+                                                self.loop).result(timeout=SEND_TIMEOUT)
 
-    async def _send(self, target: Target, text: str) -> Sent:
+    async def _send(self, target: Target, text: str, report: Report) -> Sent:
         from hermes.gateway.delivery.writes import Reply
-        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget, ids
 
+        if (lane := self.lanes.get(target.platform)) is not None:
+            return await lane(target, report)
         served = self.runtime.platforms.get(target.platform)
         if served is None:
             return Sent(False, f"{target.platform} is not connected to this gateway")
-        chat = ChatRef(target.platform, target.chat_id, ChatType.DM, thread_id=target.thread_id)
+        chat = ChatRef(target.platform, ids.chat_id(target.chat_id), ChatType.DM,   # cron's target, parsed here
+                       thread_id=ids.thread_id(target.thread_id) if target.thread_id is not None else None)
         reply = Reply(served.lane, ReplyTarget(chat), key=f"cron:{time.monotonic_ns()}")
         shown = await reply.show(text, final=True)
         return Sent(shown, None if shown else "the platform did not confirm the message")
 
 
-async def host(runtime: Runtime, environ: Mapping[str, str], tree: Mapping[str, Any]) -> None:
-    """Serve the profile's jobs until cancelled."""
-    from hermes.cron.host import serve
+@dataclass(slots=True)
+class Scheduler:
+    """One served profile's cron loop; `run` serves it with that profile's runtime as its courier."""
 
-    stop, wake = threading.Event(), threading.Event()
-    courier = Courier(runtime, asyncio.get_running_loop())
-    worker = threading.Thread(target=serve, args=(runtime.home, environ, tree, courier, stop, wake),
-                              name=f"cron-{runtime.home.profile.name}", daemon=True)
-    worker.start()
+    home: Home
+    environ: Mapping[str, str]
+    tree: Mapping[str, Any]
+    lanes: Mapping[str, Lane] = field(default_factory=dict)
+    state: State = State.STARTING
+    error: str | None = None
+    stop_event: threading.Event = field(default_factory=threading.Event)
+    wake: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+
+    async def run(self, runtime: Runtime) -> None:
+        """Serve the profile's jobs until cancelled; then stop the loop and wait for it briefly."""
+        from hermes.cron.host import serve
+
+        courier = Courier(runtime, asyncio.get_running_loop(), self.lanes)
+        home = self.home
+
+        def loop() -> None:
+            try:
+                serve(home, self.environ, self.tree, courier, self.stop_event, self.wake)
+            except Exception as error:   # the profile keeps chatting; status says cron is down and why
+                log.exception("cron for profile %s stopped", home.profile.name)
+                self.state, self.error = State.FAILED, f"{type(error).__name__}: {error}"
+
+        self.thread = threading.Thread(target=loop, name=f"cron-{home.profile.name}", daemon=True)
+        self.thread.start()
+        self.state = State.RUNNING
+        jobs, seen = home.path / "cron" / "jobs.json", _stamp(home.path / "cron" / "jobs.json")
+        try:
+            while self.thread.is_alive():
+                await asyncio.sleep(WATCH_EVERY)
+                now = _stamp(jobs)
+                if now != seen:
+                    seen = now
+                    self.wake.set()
+        finally:
+            self.stop_event.set()
+            self.wake.set()
+            thread = self.thread
+            with contextlib.suppress(Exception):
+                await asyncio.shield(asyncio.to_thread(thread.join, JOIN_TIMEOUT))
+            if self.state is not State.FAILED:
+                self.state = State.STOPPED
+
+    def fire(self, ref: str, context: str) -> str | None:
+        """A webhook's `cron_job` route: run job *ref* (id or name) now with *context* as this run's
+        extra prompt (`main`'s `execute_job_for_event`); None when queued, else why not."""
+        from hermes.cron.trigger import request_run
+
+        refused = request_run(self.home, self.environ, self.tree, ref, context)
+        if refused is None:
+            self.wake.set()
+        return refused
+
+
+def _stamp(path: Any) -> tuple[int, int]:
     try:
-        while worker.is_alive():
-            await asyncio.sleep(1.0)
-    finally:
-        stop.set()
-        wake.set()
+        stat = path.stat()
+    except OSError:
+        return (0, -1)
+    return (stat.st_mtime_ns, stat.st_size)

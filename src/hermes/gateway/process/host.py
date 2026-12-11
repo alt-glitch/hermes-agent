@@ -29,13 +29,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import Lease
-    from hermes.gateway.process.assembly import Running
     from hermes.gateway.listener.server import Request, Response, Stream
+    from hermes.gateway.process.assembly import Running
+    from hermes.gateway.process.runtime import Platform, Runtime
+    from hermes.gateway.process.supervisor import PlatformState
+    from hermes.gateway.types import Inbound
+    from hermes.rpc.host import App
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -55,7 +60,7 @@ class Scope:
     lease: Lease | None                 # None: the launch profile, whose lock the process holds
     signature: tuple[float, ...]
     restart_seen: float
-    states: dict[str, str] = field(default_factory=dict)
+    states: dict[str, PlatformState] = field(default_factory=dict)
 
 
 def signature(home: Home) -> tuple[float, ...]:
@@ -100,6 +105,7 @@ class Host:
         self.reason = reason              # why this process serves one profile only (None: it serves all)
         self.restart = restart
         self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
+        self.routes: tuple[ProfileRoute, ...] = ()   # the launch profile's `gateway.profile_routes`
         self._watch: asyncio.Task[None] | None = None
         self._notices: asyncio.Task[None] | None = None
 
@@ -146,7 +152,7 @@ class Host:
         """After a restart: "restarted" to the chat that asked, "online" to each home channel that
         wants restart notices (`main`'s `gateway_restart_notification`, default on)."""
         from hermes.gateway import texts as texts
-        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget, ids
 
         requester = pending.get("requester") if isinstance(pending.get("requester"), Mapping) else None
         for name, scope in list(self.scopes.items()):
@@ -160,8 +166,10 @@ class Host:
                     continue
                 asked = None
                 if requester and requester.get("profile") == name and requester.get("platform") == platform:
-                    asked = ChatRef(platform, str(requester["chat_id"]), ChatType(requester.get("chat_type", "dm")),
-                                    thread_id=requester.get("thread_id"))
+                    thread = requester.get("thread_id")   # the restart request's file, parsed here
+                    asked = ChatRef(platform, ids.chat_id(str(requester["chat_id"])),
+                                    ChatType(requester.get("chat_type", "dm")),
+                                    thread_id=ids.thread_id(str(thread)) if thread is not None else None)
                     await runtime.say(None, ReplyTarget(asked), texts.RESTARTED)
                 home = served.settings.home_channel
                 if home is not None and served.settings.restart_notice and (asked is None or
@@ -250,13 +258,13 @@ class Host:
             lease = held
         environ = profile_environ(home, self.environ)
         tree, user = load_config(home, environ, quiet=not launch)
-        states: dict[str, str] = {}
+        states: dict[str, PlatformState] = {}
         sign, restart_seen = signature(home), _mtime(home.path / RESTART)
         launch_scope = self.scopes.get(self.launch.profile.name)
         routing = Routing() if launch_scope is None else Routing(
             launch_scope.running.runtime.app.services.state, str((self.launch.path / "sessions").resolve()))
 
-        def report(platform: str, state: str) -> None:
+        def report(platform: str, state: PlatformState) -> None:
             states[platform] = state
             if name in self.scopes:
                 self.publish(self)
@@ -267,10 +275,18 @@ class Host:
             with bind(home):   # its tasks (and turn threads, `carry`) log into this profile's own logs/
                 running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
                                       routing=routing, skip=self._duplicate(name),
-                                      listener=ProfileListener(self.mounts, name, shared=not launch))
+                                      listener=ProfileListener(self.mounts, name, shared=not launch),
+                                      peers=self._peer)
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
+            if launch:
+                from hermes.gateway.inbound import profile_routes
+
+                self.routes = profile_routes.of_config(tree)
+            if self.multiplex:
+                running.runtime.dispatch = self._dispatcher(name)
+                running.runtime.lend = self._lender(name)
         except Exception:
             if lease is not None:
                 lease.release()
@@ -284,6 +300,41 @@ class Host:
         if not launch:
             log.info("[MULTIPLEX] Now serving profile '%s' (%d adapter(s))", name, len(running.runtime.platforms))
 
+    def _peer(self, name: str) -> App | None:
+        """A served profile's rpc app (cron's `bot-chat:<profile>`, `room:<id>@<profile>` reach it)."""
+        scope = self.scopes.get(name)
+        return scope.running.runtime.app if scope is not None else None
+
+    def _dispatcher(self, name: str) -> Callable[[str, Inbound], Runtime | None]:
+        """Which served runtime runs a message *name*'s bot received (`gateway.profile_routes`)."""
+        from hermes.gateway.inbound.profile_routes import Refused, decide
+
+        def dispatch(_platform: str, inbound: Inbound) -> Runtime | None:
+            if not self.routes:
+                own = self.scopes.get(name)
+                return own.running.runtime if own is not None else None
+            decided = decide(self.routes, inbound.chat, inbound.sender, name, self.scopes)
+            if isinstance(decided, Refused):
+                log.warning("Rejecting profile route %r: target profile %r is not served", decided.route.name,
+                            decided.route.profile)
+                return None
+            scope = self.scopes.get(decided.profile)
+            return scope.running.runtime if scope is not None else None
+        return dispatch
+
+    def _lender(self, name: str) -> Callable[[str], Platform | None]:
+        """The bot a route lends profile *name* on a platform where it has none of its own: the
+        receiving bot of the first route that sends that platform's chats to *name*."""
+        def lend(platform: str) -> Platform | None:
+            for route in self.routes:
+                if route.enabled and route.profile == name and route.platform == platform:
+                    owner = self.scopes.get(route.bot_profile or self.launch.profile.name)
+                    served = owner.running.runtime.platforms.get(platform) if owner is not None else None
+                    if served is not None:
+                        return served
+            return None
+        return lend
+
     def _duplicate(self, name: str) -> Callable[[str, Any], str | None]:
         def skip(platform: str, settings: Any) -> str | None:
             from hermes.gateway.platforms import BY_NAME
@@ -291,10 +342,10 @@ class Host:
             spec = BY_NAME.get(platform)
             if spec is not None and spec.lock != "token":   # named by its identity: the token lock settles it
                 return None
-            token = settings.env(spec.lock_env) if spec is not None and spec.lock_env else settings.token
+            token = settings.secret(spec.lock_env) if spec is not None and spec.lock_env else settings.token
             if not token:
                 return None
-            key = (platform, hashlib.sha256(token.encode()).hexdigest())
+            key = (platform, hashlib.sha256(token.reveal().encode()).hexdigest())
             owner = self.claimed.setdefault(key, name)
             if owner == name:
                 return None
@@ -339,12 +390,21 @@ class Host:
 
     # --- what the process reports and serves -----------------------------------------------------
 
-    def platform_states(self) -> dict[str, str]:
+    def platform_states(self) -> dict[str, PlatformState]:
+        """Every served platform's state, a named profile's as `<profile>:<platform>`."""
         launch = self.launch.profile.name
-        states: dict[str, str] = {}
+        states: dict[str, PlatformState] = {}
         for name, scope in self.scopes.items():
             for platform, state in scope.states.items():
                 states[platform if name == launch else f"{name}:{platform}"] = state
+        return states
+
+    def cron_states(self) -> dict[str, str]:
+        """Each served profile's scheduler: `running`, `stopped`, or `failed: <why>`."""
+        states: dict[str, str] = {}
+        for name in self.served():
+            scheduler = self.scopes[name].running.scheduler
+            states[name] = (f"failed: {scheduler.error}" if scheduler.error else scheduler.state.value)
         return states
 
     def runtimes(self) -> list[Any]:

@@ -101,6 +101,8 @@ class Outcome:
     failure: Failure | None = None   # FAILED: why, typed
     manual: bool = False      # a run-now: never silently re-run
     document: str = ""        # the run document it wrote
+    execution: str | None = None   # the execution row's id and the run's session: a delivery's identity
+    session: str | None = None
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
@@ -304,7 +306,7 @@ class Scheduler:
             outcome = runner(current, row, lost)
         except Exception as error:  # a runner bug must still end the occurrence
             log.exception("cron: job %s crashed", fire.job.id)
-            outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}")
+            outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}", execution=row.id)
         finally:
             done.set()
             beat.join()

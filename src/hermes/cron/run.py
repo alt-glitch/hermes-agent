@@ -1,7 +1,7 @@
 """One occurrence's work: the agent turn the job asks for, its run document, and its delivery.
 
-The model is sent `main`'s cron user message: the cron hint, the run's wall time in the job's zone,
-then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a fresh session on the
+The model is sent the run's `prompt.Message`: its `cron-run` notice (`main`'s cron hint and the run's
+wall time in the job's zone) in front of the job's text (`cron/scheduler_prompt.py:274-375`). The turn runs in a fresh session on the
 `cron` surface, joined to its delegated children, with nobody to answer questions. The document goes
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
@@ -19,6 +19,7 @@ from hermes.core.home import Home
 from hermes.cron import deliver as delivery
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
+from hermes.cron.prompt import Message
 from hermes.cron.record import Job
 from hermes.model.errors import Classified
 
@@ -35,10 +36,11 @@ class Result:
     text: str
     error: str | None = None
     failure: Failure | None = None   # why it failed, typed (None when ok)
+    session: str | None = None    # the run's own conversation (the Inbox files it)
 
 
-Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
-"""(job, user message, the session's environment, lost) -> the turn's result."""
+Turn = Callable[[Job, Message, Mapping[str, str], threading.Event], Result]
+"""(job, the run's message, the session's environment, lost) -> the turn's result."""
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:
@@ -57,7 +59,7 @@ def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery
 def agent_turn(home: Home, cwd: Path) -> Turn:
     """The turn as `hermes.agent` runs it."""
 
-    def turn(job: Job, message: str, environ: Mapping[str, str], lost: threading.Event) -> Result:
+    def turn(job: Job, message: Message, environ: Mapping[str, str], lost: threading.Event) -> Result:
         from hermes.agent import EndReason, Session, SessionOptions
 
         options = SessionOptions(
@@ -70,16 +72,17 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         with Session.open(home, environ=environ, cwd=where, options=options) as session:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
-            result = session.run_turn(message)
+            result = session.run_turn(message.text, ahead=(message.notice,))
+            ran = session.id
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
             if text.lstrip().startswith("[CRON_FAILURE]"):
                 said = text.lstrip()[len("[CRON_FAILURE]"):].strip() or "the run reported [CRON_FAILURE]"
-                return Result(False, text, said, Failure(Cause.DECLARED, said))
-            return Result(True, text)
+                return Result(False, text, said, Failure(Cause.DECLARED, said), ran)
+            return Result(True, text, session=ran)
         error = result.error or f"the turn ended: {result.reason.value}"
-        return Result(False, result.text or "", error, classify(result.reason.value, result.api_calls, result.failure,
-                                                                 error))
+        cause = classify(result.reason.value, result.api_calls, result.failure, error)
+        return Result(False, result.text or "", error, cause, ran)
 
     return turn
 
@@ -103,10 +106,10 @@ def _interrupt_when(lost: threading.Event, session: Any) -> None:
         session.interrupt("cron claim lost")
 
 
-def document(job: Job, message: str, result: Result, now: Instant) -> str:
+def document(job: Job, message: Message, result: Result, now: Instant) -> str:
     stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
     shown = job.display or "N/A"
-    prompt = _lf(message)
+    prompt = _lf(message.shown())
     if result.ok:
         answer = _lf(result.text or NO_RESPONSE)
         return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Schedule:** {shown}\n\n"
@@ -151,9 +154,10 @@ class Delivered:
 
 
 def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool,
-            notice: str = "") -> Delivered:
+            notice: str = "", execution: str | None = None) -> Delivered:
     """Send the answer where the job asked; a failed run sends *notice* (the failure verdict's text)
-    to `failure_deliver`, wrapped as `main` wraps every cron message."""
+    to `failure_deliver`, wrapped as `main` wraps every cron message. *execution*: the run's execution
+    id, which makes a lane delivery's identity."""
     homes = courier.homes() if courier is not None else {}
     targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok)
     if result.ok:
@@ -168,6 +172,8 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
         quiet = result.ok and not job.wants_delivery
         return Delivered(Delivery.FAILED if skipped else Delivery.SUPPRESSED if quiet else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
-    outcome, errors = delivery.send_all(courier, targets, text)
+    output = result.text if result.ok else notice or result.error or "the run failed"
+    report = delivery.Report(job.id, job.name, execution, result.session, output, failure=not result.ok)
+    outcome, errors = delivery.send_all(courier, targets, text, report)
     return Delivered(outcome, (*skipped, *errors))
 

@@ -35,8 +35,8 @@ from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
-from hermes.gateway.platforms.matrix.message_html import content
 from hermes.gateway.platforms.matrix.inbound import Reader
+from hermes.gateway.platforms.matrix.message_html import content
 from hermes.gateway.platforms.matrix.options import Options
 from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
 

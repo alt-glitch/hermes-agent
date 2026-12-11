@@ -16,8 +16,8 @@ from hermes.model import Cancel
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
-    from hermes.tools.questions.types import Asker
     from hermes.tools.mcp import Hub
+    from hermes.tools.questions.types import Asker
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]

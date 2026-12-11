@@ -24,8 +24,8 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.knowledge.skills import load_catalog
-from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.knowledge.skills.manage import skill_manage
+from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")

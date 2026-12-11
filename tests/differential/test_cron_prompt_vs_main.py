@@ -1,9 +1,12 @@
-"""The message a cron run sends the model is `main`'s, byte for byte, for every part a job can add.
+"""The message a cron run sends the model is `main`'s, byte for byte, for every part a job can add,
+through the intended translation (`intended.py`: `main`'s cron hint and run-time line become the run's
+`cron-run` notice, in front of the message).
 
 Each case is a home (skills, scripts, earlier run documents, config) and a job record as `main`
 stores it. `main` assembles the message with its own `_build_job_prompt` in its environment, over a
 copy of the home; the rewrite with `hermes.cron.host.Work.message` over another copy. The only text
-masked is the run-time line, which reads each side's clock.
+masked is the run-time line, which reads each side's clock. Ours is the `prompt.Message` value as the
+model reads it (`Message.shown`, the notice rendered in front of the text, as `run_turn(ahead=)` sends it).
 """
 import json
 import os
@@ -15,6 +18,7 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main, venv
+from tests.differential.intended import as_intended
 
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config
@@ -34,7 +38,7 @@ from cron.scheduler_prompt import _build_job_prompt
 job = _apply_skill_fields(json.load(sys.stdin))   # as the due scan hands a job to the run
 print(json.dumps({"prompt": _build_job_prompt(job)}))
 """
-TIME = re.compile(r"\[CURRENT RUN TIME: [^\]]*\]")
+TIME = re.compile(r"Current run time: [^\n]*")
 
 
 def _skill(home: Path, where: str, name: str, body: str, front: str = "") -> None:
@@ -114,7 +118,7 @@ def _ours(home: Path, job: dict[str, Any]) -> str:
     try:
         work = Work(Home.at(home), {"HOME": str(home)}, CronConfig.of(tree, {}), None,
                     lambda *_: Result(True, ""), Config(tree), Books(ledger, Incidents(ledger.db)))
-        return work.message(decoded, Instant.now(), manual=False)
+        return work.message(decoded, Instant.now(), manual=False).shown()
     finally:
         ledger.close()
 
@@ -149,6 +153,6 @@ def test_the_message_is_mains(case: str, tmp_path: Path) -> None:
     theirs_home = _home(tmp_path / "main")
     ours_home = tmp_path / "ours" / "home"
     shutil.copytree(theirs_home, ours_home)
-    theirs = _main(theirs_home, job).replace(str(theirs_home), "<HOME>")
+    theirs = as_intended(_main(theirs_home, job)).replace(str(theirs_home), "<HOME>")
     ours = _ours(ours_home, job).replace(str(ours_home), "<HOME>")
     assert TIME.sub("<T>", ours) == TIME.sub("<T>", theirs)

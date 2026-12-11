@@ -16,15 +16,15 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods
-from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.handlers.records import session_of
+from hermes.rpc.live.streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
@@ -109,10 +109,10 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them."""
-    from hermes.rpc.live.busy import SessionLeases
-    from hermes.rpc.live.sessions import Live
     from hermes.rpc.handlers import table
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.live.busy import SessionLeases
+    from hermes.rpc.live.sessions import Live
     from hermes.store.admissions import Admissions
     from hermes.store.catalog import Catalog
     from hermes.store.sessions import open_state

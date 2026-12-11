@@ -21,8 +21,8 @@ UNLISTED = frozenset()
 
 
 def menu(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth.add import ask
     from hermes.cli.commands.auth import list_pools
+    from hermes.cli.commands.auth.add import ask
 
     print("Credential Pool Status")
     print("=" * 50)
@@ -104,8 +104,8 @@ def _add(auth: pool.Auth) -> None:
 def _remove(auth: pool.Auth) -> None:
     import time
 
-    from hermes.cli.commands.auth.add import ask
     from hermes.cli.commands.auth import remove
+    from hermes.cli.commands.auth.add import ask
 
     provider = _pick(auth, "Provider to remove credential from", stored=True)
     rows = pool.load(auth, provider)

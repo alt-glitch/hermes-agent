@@ -8,13 +8,13 @@ row per listing so a match ranks where `main` would report it.
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hermes.tools.approval.detect.matchers import Hit
 from hermes.tools.approval.detect.rules import exec as exe
 from hermes.tools.approval.detect.rules import floor as floor
 from hermes.tools.approval.detect.rules import hermes_ops as ops
-from hermes.tools.approval.detect.rules import words as text
 from hermes.tools.approval.detect.rules import programs as tools
 from hermes.tools.approval.detect.rules import windows as win
-from hermes.tools.approval.detect.matchers import Hit
+from hermes.tools.approval.detect.rules import words as text
 from hermes.tools.approval.detect.view import View
 
 

@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from pm.disk.fs import atomic_write, decode_json, locked
 from pm.artifacts.target import Target
+from pm.disk.fs import atomic_write, decode_json, locked
 
 SCHEMA: Final = 1
 ANY: Final = "any"

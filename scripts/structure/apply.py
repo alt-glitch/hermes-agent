@@ -61,6 +61,8 @@ TEXT_SUFFIXES = {
 }
 # Logs record what was true when they were written; golden files are never edited; the table names old paths.
 SKIP = ("contracts/", "DECISIONS.md", "decisions.tsv", "scripts/structure/layout.toml", "uv.lock", "pnpm-lock.yaml")
+# ...but the reasons beside the golden files name code, and must follow it.
+PROSE = ("contracts/intended/REASONS.md",)
 PUBLIC_MARK = "# The submodules other packages may import (scripts/lint/boundaries.py checks it)."
 
 
@@ -632,7 +634,7 @@ def drop_future_annotations(rel: str, text: str) -> str:
 
 def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
     for rel in tree.tracked():
-        if rel.startswith(SKIP) or rel in SKIP or Path(rel).suffix not in TEXT_SUFFIXES:
+        if (rel.startswith(SKIP) and rel not in PROSE) or rel in SKIP or Path(rel).suffix not in TEXT_SUFFIXES:
             continue
         path = tree.root / rel
         if not path.is_file():

@@ -103,7 +103,7 @@ class Courier:
     def homes(self):
         return {"telegram": Target("telegram", "home")}
 
-    def send(self, target: Target, text: str) -> Sent:
+    def send(self, target: Target, text: str, report: object = None) -> Sent:
         self.sent.append((target, text))
         return Sent(True)
 

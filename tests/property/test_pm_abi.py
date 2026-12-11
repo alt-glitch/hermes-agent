@@ -16,8 +16,8 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from pm.layout import install_key
 from pm.environments.venv import child_env, current_abi
+from pm.layout import install_key
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 CHECKOUT = SRC.parent

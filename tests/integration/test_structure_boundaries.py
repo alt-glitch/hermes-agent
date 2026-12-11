@@ -51,8 +51,8 @@ BASE = {
     "src/hermes/core/__init__.py": '"""Kernel."""\n\n__all__ = ["home", "Home"]\n\nclass Home: ...\n',
     "src/hermes/core/home.py": "WHERE = 1\n_SECRET = 2\n",
     "src/hermes/core/locks.py": "HELD = 1\n",
-    "src/hermes/tools/__init__.py": '"""Tools."""\n\n__all__ = ["registry"]\n',
-    "src/hermes/tools/registry/__init__.py": "TABLE = {}\n",
+    "src/hermes/tools/__init__.py": '"""Tools."""\n\n__all__ = ["toolbox"]\n',
+    "src/hermes/tools/toolbox.py": "TABLE = {}\n",
     "src/hermes/tools/runner.py": "RUN = 1\n",
     "src/hermes/agent/__init__.py": '"""Agent."""\n',
 }
@@ -65,7 +65,7 @@ def test_imports_through_the_surface_pass(tmp_path: Path) -> None:
             **BASE,
             "src/hermes/agent/turn.py": (
                 "from hermes.core import Home, home\nfrom hermes.core.home import WHERE\n"
-                "import hermes.tools.registry\nHANDLER = 'hermes.tools.registry:TABLE'\n"
+                "import hermes.tools.toolbox\nHANDLER = 'hermes.tools.toolbox:TABLE'\n"
             ),
         },
     )
@@ -97,13 +97,13 @@ def test_an_upward_import_is_reported_and_a_launch_is_not(tmp_path: Path) -> Non
         {
             **BASE,
             "src/hermes/core/clock.py": (
-                "def later():\n    from hermes.tools import registry\n    return registry\n\n"
+                "def later():\n    from hermes.tools import toolbox\n    return toolbox\n\n"
                 "ARGV = ['python', '-m', 'hermes.agent']\n"
             ),
         },
     )
     assert {v.key for v in boundaries.violations(root, _config())} == {
-        "layer hermes.core.clock -> hermes.tools.registry"
+        "layer hermes.core.clock -> hermes.tools.toolbox"
     }
 
 

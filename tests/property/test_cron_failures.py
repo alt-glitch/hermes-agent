@@ -58,7 +58,7 @@ class Courier:
     def homes(self):
         return {"telegram": Target("telegram", "home")}
 
-    def send(self, target: Target, text: str) -> Sent:
+    def send(self, target: Target, text: str, report: object = None) -> Sent:
         if self.refuse:
             return Sent(False, "chat not found")
         self.sent.append(text)

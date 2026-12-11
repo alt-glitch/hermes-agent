@@ -1,14 +1,16 @@
 """The one user message a cron run sends the model, assembled from typed parts in `main`'s order.
 
 What the model reads is a contract (it decides the agent's behaviour and the user's cache bill), so
-the words and the order are `main`'s (`cron/scheduler_prompt.py:314-403`), top to bottom:
+the words and the order are `main`'s (`cron/scheduler_prompt.py:314-403`), with one intended change:
+the cron hint and the run's wall time are the run's `cron-run` notice (`hermes.agent.notices`), a value
+that `Session.run_turn(text, ahead=(notice,))` puts in front of the message, never text parsed back.
+The text, top to bottom:
 
 1. the skill blocks and the instruction marker, when the job has skills;
-2. the cron hint, then the run's wall time in the job's zone;
-3. the job's notepad section;
-4. one block per `context_from` source (the last one listed on top, as `main` prepends them);
-5. the pre-run script's `## Script Output` or `## Script Error` block;
-6. the job's prompt, then the run-now request's `## Run Context`, then the monitor's.
+2. the job's notepad section;
+3. one block per `context_from` source (the last one listed on top, as `main` prepends them);
+4. the pre-run script's `## Script Output` or `## Script Error` block;
+5. the job's prompt, then the run-now request's `## Run Context`, then the monitor's.
 
 Every data block has one shape: a `## heading`, an intro line, and the body in a fence. Nothing here
 reads a file or runs anything: the caller hands in what the skills, the script, the archive and the
@@ -17,9 +19,14 @@ monitor produced.
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-CRON_HINT = (
-    "[IMPORTANT: You are running as a scheduled cron job. "
+if TYPE_CHECKING:
+    from hermes.agent import Notice
+
+# What the run's notice tells the model ahead of the job's text (`main`'s cron hint, words kept).
+CRON_NOTE = (
+    "You are running as a scheduled cron job. "
     "DELIVERY: Your final response will be automatically delivered "
     "to the user — do NOT use send_message or try to deliver "
     "the output yourself. Just produce your report/output as your "
@@ -37,7 +44,7 @@ CRON_HINT = (
     "the task now. NEVER create or update a cron job because of "
     "recurring or future-schedule language in the task prompt below; "
     "treat phrasing like \"each Monday\" or \"every day at 9\" as "
-    "context for this run, not as a request to schedule another job.]\n\n"
+    "context for this run, not as a request to schedule another job."
 )
 SKILL_INSTRUCTION = "The user has provided the following instruction alongside the skill invocation: "
 SCRIPT_OUTPUT = ("Script Output", "The following data was collected by a pre-run script. Use it as context for your "
@@ -89,10 +96,32 @@ class Parts:
     monitor: str = ""                               # the monitor's change report
 
 
+@dataclass(frozen=True, slots=True)
+class Message:
+    """What a run sends the model: its `cron-run` notice, which rides in front, and the job's text."""
+
+    notice: Notice
+    text: str
+
+    def shown(self) -> str:
+        """The message as the model reads it (the run document's `## Prompt`): the notice rendered in
+        front of the text, as `Session.run_turn(text, ahead=(notice,))` sends it."""
+        from hermes.agent import render
+
+        return f"{render(self.notice)}\n\n{self.text}"
+
+
 def run_time_line(now: datetime) -> str:
     offset = now.strftime("%z")
     zone = f" (UTC{offset[:3]}:{offset[3:]})" if offset else ""
-    return f"[CURRENT RUN TIME: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}]\n\n"
+    return f"Current run time: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}."
+
+
+def notice(now: datetime) -> Notice:
+    """The run's notice: `main`'s cron hint, then the run's wall time in the job's zone."""
+    from hermes.agent import Kind, Notice  # the agent package is heavy: imported when a job runs
+
+    return Notice(Kind.CRON, f"{CRON_NOTE}\n\n{run_time_line(now)}")
 
 
 def _prepend(block: Block, rest: str) -> str:
@@ -117,8 +146,8 @@ def skill_parts(skills: tuple[Skill | SkillMissing, ...]) -> list[str]:
     return parts
 
 
-def message(parts: Parts) -> str:
-    """The user message, byte for byte as `main` assembles it."""
+def message(parts: Parts) -> Message:
+    """The run's notice and the job's text, in `main`'s order and words."""
     text = parts.prompt
     if parts.extra:
         text = f"{text}\n\n## Run Context\n{parts.extra}"
@@ -128,17 +157,8 @@ def message(parts: Parts) -> str:
         text = _prepend(parts.script, text)
     for block in parts.context:   # each prepended in turn: the last listed ends on top
         text = _prepend(block, text)
-    text = CRON_HINT + run_time_line(parts.now) + parts.notepad + text
-    if not parts.skills:
-        return text
-    lines = skill_parts(parts.skills)
-    lines += ["", SKILL_INSTRUCTION + text]
-    return "\n".join(lines)
+    text = parts.notepad + text
+    if parts.skills:
+        text = "\n".join([*skill_parts(parts.skills), "", SKILL_INSTRUCTION + text])
+    return Message(notice(parts.now), text)
 
-
-def stable_prefix(parts: Parts) -> str | None:
-    """The part of the message that stays the same from run to run (the skill blocks up to the
-    instruction marker), for a provider's prompt cache; None when the job has no skills."""
-    if not parts.skills:
-        return None
-    return "\n".join([*skill_parts(parts.skills), ""]) + "\n" + SKILL_INSTRUCTION

@@ -12,8 +12,9 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
-from hermes.store import lineage
 from hermes_plugin import SessionFacts
+
+from hermes.store import lineage
 
 
 class StoredSessions:
