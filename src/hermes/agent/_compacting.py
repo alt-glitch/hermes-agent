@@ -251,7 +251,8 @@ class TurnCompactor:
     def before(self, request: ChatRequest, site: str) -> ToolSurface | None:
         owner, policy = self.owner, self.owner.policy
         system = str(request.messages[0].get("content") or "")
-        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy.threshold, policy.image_cost)
+        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy,
+                                     turn_start=site == "preflight")
         if tokens is None or tokens < policy.threshold or self.attempts >= policy.max_attempts:
             return None
         if owner.warn_blocked(tokens, self.emit):
