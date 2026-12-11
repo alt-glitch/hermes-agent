@@ -53,13 +53,35 @@
   src: url('../fonts/JetBrainsMono-Italic.woff2') format('woff2');
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  border: 0 solid var(--dt-border);
+/* The reset sits in the base layer, under Tailwind's utilities (the kit's class lists), as main's
+   preflight does; unlayered rules still win over it. */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid var(--dt-border);
+  }
+
+  ::placeholder {
+    opacity: 1;
+    color: color-mix(in oklab, currentcolor 50%, transparent);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+    background: none;
+  }
+
+  button {
+    cursor: default;
+  }
 }
 
 html,
@@ -78,11 +100,6 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-::placeholder {
-  opacity: 1;
-  color: color-mix(in oklab, currentcolor 50%, transparent);
-}
-
 html.dark {
   background: #111111;
 }
@@ -98,15 +115,3 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
-  background: none;
-}
-
-button {
-  cursor: default;
-}
