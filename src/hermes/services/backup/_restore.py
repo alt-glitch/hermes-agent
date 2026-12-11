@@ -106,12 +106,12 @@ def plan(names: list[str], prefix: str, live_profile: Callable[[str], bool]) -> 
     out = []
     for name in names:
         if name.startswith(EXTERNAL):
-            rest = name[len(EXTERNAL):]
+            rest = name[len(EXTERNAL) :]
             if rest:
                 parts = safe_parts(rest)
                 out.append(Member(name, name, parts or (), Fate.RESTORE if parts else Fate.BLOCKED, external=True))
             continue
-        rel = name[len(prefix):] if prefix and name.startswith(prefix) else name
+        rel = name[len(prefix) :] if prefix and name.startswith(prefix) else name
         if not rel:
             continue
         parts = safe_parts(rel)
@@ -195,7 +195,7 @@ def _tightened(name: str, mode: int) -> int:
 def _inside(path: Path, base: Path) -> bool:
     try:
         return path.resolve().is_relative_to(base.resolve())
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         return False
 
 
@@ -252,8 +252,9 @@ def publish(member: Member, staged: Path, base: Path, zf: zipfile.ZipFile, outco
 def _into_live_database(member: Member, staged: Path, live: Path, outcome: Outcome) -> None:
     problem = _sqlite.check(staged) if _sqlite.is_database(staged) else "not a SQLite database"
     if problem is not None:
-        raise OSError(f"the archived database failed its integrity check ({problem}); the existing database "
-                      "was left untouched.")
+        raise OSError(
+            f"the archived database failed its integrity check ({problem}); the existing database was left untouched."
+        )
     before = _sqlite.tally(live)
     _sqlite.restore_into(staged, live)
     after = _sqlite.tally(staged)

@@ -43,8 +43,9 @@ def pause_all(raw: bytes, now: datetime) -> tuple[bytes, list[str]]:
             continue
         if not record.get("id"):  # older writers left it out; a pause is addressed by id
             record["id"] = record.pop("job_id", None) or uuid.uuid4().hex[:12]
-        record.update({"enabled": False, "state": "paused", "paused_at": stamp, "paused_reason": REASON,
-                       SKIP_MISSED: True})
+        record.update(
+            {"enabled": False, "state": "paused", "paused_at": stamp, "paused_reason": REASON, SKIP_MISSED: True}
+        )
         names.append(str(record.get("name") or record["id"]))
     if not names:
         return raw, names

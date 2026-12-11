@@ -16,7 +16,6 @@ from typing import Any
 from hermes.core.config.migrations import CONFIG_VERSION
 from hermes.core.config.store import ConfigStore
 
-
 _ENDPOINT_FIELDS = ("api_key", "api", "key_env", "api_key_env")
 
 

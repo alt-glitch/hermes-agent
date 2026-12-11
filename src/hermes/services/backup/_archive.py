@@ -153,8 +153,14 @@ def _add_entry(zf: zipfile.ZipFile, entry: Entry, stage: Path, report: Report, r
     report.original += info.file_size
 
 
-def write(root: Path, out: Path, entries: list[Entry], *, routines_paused: bool = False,
-          on_progress: Callable[[int], None] = lambda _i: None) -> Report:
+def write(
+    root: Path,
+    out: Path,
+    entries: list[Entry],
+    *,
+    routines_paused: bool = False,
+    on_progress: Callable[[int], None] = lambda _i: None,
+) -> Report:
     """Archive *entries* to *out*, published whole. Read errors are listed in the report and the
     archive keeps the rest; any other failure leaves *out* as it was."""
     report = Report(out, files=len(entries))
@@ -201,9 +207,18 @@ def prune(folder: Path, keep: int) -> int:
     """Remove the oldest `hermes-backup-*.zip` in *folder* beyond the newest *keep*; how many went.
     Hand-made zips and salvaged incomplete ones are never touched."""
     try:
-        names = sorted((p for p in folder.iterdir() if p.name.startswith(PREFIX) and p.suffix.lower() == ".zip"
-                        and not p.name.lower().endswith(INCOMPLETE) and p.is_file()), key=lambda p: p.name,
-                       reverse=True)
+        names = sorted(
+            (
+                p
+                for p in folder.iterdir()
+                if p.name.startswith(PREFIX)
+                and p.suffix.lower() == ".zip"
+                and not p.name.lower().endswith(INCOMPLETE)
+                and p.is_file()
+            ),
+            key=lambda p: p.name,
+            reverse=True,
+        )
     except OSError:
         return 0
     removed = 0

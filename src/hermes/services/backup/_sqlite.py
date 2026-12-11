@@ -17,8 +17,10 @@ HEADER = b"SQLite format 3\x00"
 BUSY_SECONDS = 10.0
 _BUSY = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 # Tables that say what a database holds, and what a restore over it would take away.
-COUNTED = (("sessions", "messages", ("session(s)", "message(s)"), "Session data"),
-           ("tasks", "task_events", ("task(s)", "event(s)"), "Kanban board data"))
+COUNTED = (
+    ("sessions", "messages", ("session(s)", "message(s)"), "Session data"),
+    ("tasks", "task_events", ("task(s)", "event(s)"), "Kanban board data"),
+)
 
 
 class CopyFailed(Exception):

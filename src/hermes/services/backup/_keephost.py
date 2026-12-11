@@ -37,12 +37,38 @@ from hermes.core.config import yaml
 from hermes.services.backup import _archive, _routines, _rules
 from hermes.services.backup._restore import Fate, Member
 
-HOST_CONFIG_KEYS = ("model", "providers", "fallback_providers", "fallback", "auxiliary", "nous", "auth", "web",
-                    "image_gen", "video_gen", "tts", "stt", "dashboard", "webapp", "cron", "max_concurrent_sessions",
-                    "max_live_sessions")
+HOST_CONFIG_KEYS = (
+    "model",
+    "providers",
+    "fallback_providers",
+    "fallback",
+    "auxiliary",
+    "nous",
+    "auth",
+    "web",
+    "image_gen",
+    "video_gen",
+    "tts",
+    "stt",
+    "dashboard",
+    "webapp",
+    "cron",
+    "max_concurrent_sessions",
+    "max_live_sessions",
+)
 _HOST_ENV_PREFIXES = ("NOUS_", "HERMES_", "TOOL_GATEWAY_")
-_RUNTIME = frozenset({"logs", "state", "runtime", ".local", "spawn-ledger.json", "channel_directory.json",
-                      "gateway-starts.log", "plugin-update-checks"})
+_RUNTIME = frozenset(
+    {
+        "logs",
+        "state",
+        "runtime",
+        ".local",
+        "spawn-ledger.json",
+        "channel_directory.json",
+        "gateway-starts.log",
+        "plugin-update-checks",
+    }
+)
 _RUNTIME_FILES = frozenset({("cron", "ticker_last_success"), ("cron", "ticker_heartbeat")})
 _AGENT_DOTFILES = frozenset({".env", ".op.env", ".anthropic_oauth.json", ".hermes_history"})
 _NOT_BOTS = frozenset({"api_server", "webhook", "msgraph_webhook", "local", "loopback"})
@@ -71,6 +97,7 @@ def _env_name(line: str) -> str:
 def merge_env(archive: str, host: str) -> str:
     """The archive's `.env` with each host-owned name on this home's line (in place), dropped when this
     home lacks it, and this home's other host-owned lines appended; unchanged when both agree."""
+
     def host_lines(text: str) -> list[str]:
         return [line for line in text.splitlines() if host_env(_env_name(line))]
 
@@ -192,8 +219,12 @@ class KeepHost:
             if m.external or m.fate is Fate.BLOCKED:
                 continue
             self.rels.add("/".join(m.parts))
-            if len(m.parts) >= 3 and m.parts[0] == "profiles" and not m.parts[1].startswith(".") \
-                    and not self.skips(m.parts):
+            if (
+                len(m.parts) >= 3
+                and m.parts[0] == "profiles"
+                and not m.parts[1].startswith(".")
+                and not self.skips(m.parts)
+            ):
                 self.profiles.add(m.parts[1])
         if self.had is not None:  # a profile the agent did not have then came with the transfer
             self.created = _profile_names(self.home) - self.had - self.profiles
@@ -201,9 +232,12 @@ class KeepHost:
     def skips(self, parts: tuple[str, ...]) -> bool:
         """Members this home keeps its own copy of."""
         inner = _rules.home_relative(parts)
-        return (parts[-2:] == ("shared", "nous_auth.json") or parts in (("install_id",), (PROFILES_MANIFEST,))
-                or (len(parts) > 1 and parts[0] == "webapp")
-                or (parts[-1].endswith(".lock") and inner[0] not in ("skills", "plugins")))
+        return (
+            parts[-2:] == ("shared", "nous_auth.json")
+            or parts in (("install_id",), (PROFILES_MANIFEST,))
+            or (len(parts) > 1 and parts[0] == "webapp")
+            or (parts[-1].endswith(".lock") and inner[0] not in ("skills", "plugins"))
+        )
 
     def linked_folder(self) -> str | None:
         folders = {Path(rel).parent for rel in self.rels}
@@ -221,9 +255,11 @@ class KeepHost:
         env = _live(self.home / ".env").decode("utf-8", "replace")
         names = sorted({n for n in map(_env_name, env.splitlines()) if n and host_env(n)})
         signed_in = NOUS in (store.get("providers") or {})
-        return [f"  config.yaml: {', '.join(k for k in HOST_CONFIG_KEYS if k in cfg) or '(none set here)'}",
-                f"  .env: {', '.join(names) or '(none set here)'}",
-                f"  auth.json: {'its Nous Portal sign-in' if signed_in else '(not signed in to Nous Portal)'}"]
+        return [
+            f"  config.yaml: {', '.join(k for k in HOST_CONFIG_KEYS if k in cfg) or '(none set here)'}",
+            f"  .env: {', '.join(names) or '(none set here)'}",
+            f"  auth.json: {'its Nous Portal sign-in' if signed_in else '(not signed in to Nous Portal)'}",
+        ]
 
     # --- the undo point -------------------------------------------------------------------------
 
@@ -242,8 +278,9 @@ class KeepHost:
             self.undo = reused or self._undo_point(backups)
             fs.atomic_write(marker, str(self.undo), mode=0o600)
         except OSError as error:
-            raise Refused(f"could not back up this agent first (the undo point): {error}; nothing was restored") \
-                from error
+            raise Refused(
+                f"could not back up this agent first (the undo point): {error}; nothing was restored"
+            ) from error
         if reused:
             print("  An earlier transfer into this agent did not finish; its undo point still applies.")
         print(f"Undo point: {self.undo}\n  To put this agent back: hermes import {self.undo} --force --keep-host")
@@ -328,13 +365,17 @@ class KeepHost:
         if not errors and not problems and self.messaging_off:
             problems = self._profiles_without_config()
         self._report()
-        left = sorted(p.name for p in (self.home / "profiles").glob("*")
-                      if p.is_dir() and not p.name.startswith(".") and p.name not in self.profiles | self.created)
+        left = sorted(
+            p.name
+            for p in (self.home / "profiles").glob("*")
+            if p.is_dir() and not p.name.startswith(".") and p.name not in self.profiles | self.created
+        )
         if left:
             print(f"  Left as they are (not in this backup): profile(s) {', '.join(left)}")
         if errors or problems:
-            print("\n  The restore did not finish. To put this agent back: "
-                  f"hermes import {self.undo} --force --keep-host")
+            print(
+                f"\n  The restore did not finish. To put this agent back: hermes import {self.undo} --force --keep-host"
+            )
             return problems
         problems = self._remove_created()
         if problems:
@@ -369,8 +410,12 @@ class KeepHost:
     def _clear_absent_host_files(self) -> list[str]:
         """A host file the archive does not carry keeps only its host-owned part."""
         problems = []
-        steps = [("auth.json",), *(("profiles", n, "auth.json") for n in sorted(self.profiles)),
-                 ("config.yaml",), (".env",)]
+        steps = [
+            ("auth.json",),
+            *(("profiles", n, "auth.json") for n in sorted(self.profiles)),
+            ("config.yaml",),
+            (".env",),
+        ]
         for parts in steps:
             rel, target = "/".join(parts), self.home.joinpath(*parts)
             if rel in self.rels or not _live(target):
@@ -387,8 +432,9 @@ class KeepHost:
                         fs.atomic_write(target, merge_env("", _live(target).decode("utf-8")).encode(), mode=0o600)
                 else:
                     with fs.FileLock(target.resolve().with_suffix(".lock")):
-                        fs.write_secret(target, (json.dumps(merge_auth({}, _auth(_live(target))), indent=2) + "\n")
-                                        .encode())
+                        fs.write_secret(
+                            target, (json.dumps(merge_auth({}, _auth(_live(target))), indent=2) + "\n").encode()
+                        )
             except (OSError, ValueError) as error:
                 problems.append(f"  {rel}: {error}")
         return problems
@@ -403,16 +449,23 @@ class KeepHost:
         if parts[0] in ("workspace", "home") or (parts[0].startswith(".") and parts[0] not in _AGENT_DOTFILES):
             return False
         inner = _rules.home_relative(parts)
-        return not (parts in (("config.yaml",), (".env",), ("auth.json",)) or _is_auth(parts) or self.skips(parts)
-                    or inner[0] in _RUNTIME or inner in _RUNTIME_FILES
-                    or parts[-1].endswith((".db", *_rules.SIDECARS)) or _rules.import_skip(parts) is not None)
+        return not (
+            parts in (("config.yaml",), (".env",), ("auth.json",))
+            or _is_auth(parts)
+            or self.skips(parts)
+            or inner[0] in _RUNTIME
+            or inner in _RUNTIME_FILES
+            or parts[-1].endswith((".db", *_rules.SIDECARS))
+            or _rules.import_skip(parts) is not None
+        )
 
     def _prune(self) -> int:
         """Remove what the archive does not carry. The walk is the backup's: it never enters a linked
         folder and yields regular files only, so nothing behind a link is touched."""
         entries, _excluded = _archive.walk(self.home, self.home / "backups" / "none.zip")
-        stale = [e.path for e in entries
-                 if e.arcname not in self.rels and self._replaceable(tuple(e.arcname.split("/")))]
+        stale = [
+            e.path for e in entries if e.arcname not in self.rels and self._replaceable(tuple(e.arcname.split("/")))
+        ]
         for path in stale:
             path.unlink()
         keep = {self.home, self.home / "profiles", *(self.home / "profiles" / n for n in self.profiles)}
@@ -450,8 +503,11 @@ def _profile_names(home: Path) -> set[str]:
 
 def _prune_undo(backups: Path) -> None:
     try:
-        points = sorted((p for p in backups.iterdir() if p.name.startswith(UNDO_PREFIX) and p.suffix == ".zip"),
-                        key=lambda p: p.name, reverse=True)
+        points = sorted(
+            (p for p in backups.iterdir() if p.name.startswith(UNDO_PREFIX) and p.suffix == ".zip"),
+            key=lambda p: p.name,
+            reverse=True,
+        )
     except OSError:
         return
     for path in points[UNDO_KEEP:]:
@@ -468,6 +524,3 @@ def had_profiles(members: list[Member], staged: dict[str, Path]) -> set[str] | N
     except ValueError as error:
         raise Refused(f"the undo point's profile list is unreadable ({error}); nothing was restored") from error
     return {str(n) for n in names} if isinstance(names, list) else None
-
-
-

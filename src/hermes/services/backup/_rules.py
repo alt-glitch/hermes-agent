@@ -24,28 +24,45 @@ class Left(Enum):
 
 # Directory names left out at any depth (`hermes-agent` only at the root: the code checkout).
 _ANY_DEPTH_DIRS = {
-    "__pycache__": Left.REGENERABLE, "node_modules": Left.REGENERABLE, ".venv": Left.REGENERABLE,
-    "venv": Left.REGENERABLE, "site-packages": Left.REGENERABLE, ".cache": Left.REGENERABLE,
-    ".tox": Left.REGENERABLE, ".nox": Left.REGENERABLE, ".pytest_cache": Left.REGENERABLE,
-    ".mypy_cache": Left.REGENERABLE, ".ruff_cache": Left.REGENERABLE, ".git": Left.REGENERABLE,
+    "__pycache__": Left.REGENERABLE,
+    "node_modules": Left.REGENERABLE,
+    ".venv": Left.REGENERABLE,
+    "venv": Left.REGENERABLE,
+    "site-packages": Left.REGENERABLE,
+    ".cache": Left.REGENERABLE,
+    ".tox": Left.REGENERABLE,
+    ".nox": Left.REGENERABLE,
+    ".pytest_cache": Left.REGENERABLE,
+    ".mypy_cache": Left.REGENERABLE,
+    ".ruff_cache": Left.REGENERABLE,
+    ".git": Left.REGENERABLE,
     "checkpoints": Left.REGENERABLE,
-    "backups": Left.NESTED_BACKUP, "state-snapshots": Left.NESTED_BACKUP,
+    "backups": Left.NESTED_BACKUP,
+    "state-snapshots": Left.NESTED_BACKUP,
     # Chromium profiles: locked SQLite while the browser runs, and a copy of the user's cookies.
-    "browser-profiles": Left.MACHINE, "browser-profile": Left.SECRET_CACHE,
+    "browser-profiles": Left.MACHINE,
+    "browser-profile": Left.SECRET_CACHE,
 }
 # Entries at a profile home's top level.
 _HOME_TOP = {
-    "models": Left.MACHINE, "runtimes": Left.MACHINE, "node": Left.MACHINE, "installs": Left.MACHINE,
-    "tools": Left.MACHINE, "browser_profiles": Left.SECRET_CACHE,
-    "bws_cache.json": Left.SECRET_CACHE, "bws_cache.enc.json": Left.SECRET_CACHE,
-    "op_cache.json": Left.SECRET_CACHE, "photon-sidecar.json": Left.SECRET_CACHE,
+    "models": Left.MACHINE,
+    "runtimes": Left.MACHINE,
+    "node": Left.MACHINE,
+    "installs": Left.MACHINE,
+    "tools": Left.MACHINE,
+    "browser_profiles": Left.SECRET_CACHE,
+    "bws_cache.json": Left.SECRET_CACHE,
+    "bws_cache.enc.json": Left.SECRET_CACHE,
+    "op_cache.json": Left.SECRET_CACHE,
+    "photon-sidecar.json": Left.SECRET_CACHE,
 }
 # Entries at the Hermes root only.
 _ROOT_TOP = {"hermes-agent": Left.MACHINE, "portal-recovery": Left.HOST, "lost+found": Left.HOST}
 # `cache/` keeps the media the bots exchanged and the citations ledger; the rest is rebuilt.
 KEPT_CACHE = frozenset({"images", "audio", "videos", "documents", "screenshots", "citations", "generated"})
-_BRIDGE_LOGS = frozenset((*parent, name) for parent in (("platforms", "whatsapp"), ("whatsapp",))
-                         for name in ("bridge.log", "bridge.log.1"))
+_BRIDGE_LOGS = frozenset(
+    (*parent, name) for parent in (("platforms", "whatsapp"), ("whatsapp",)) for name in ("bridge.log", "bridge.log.1")
+)
 _FILE_NAMES = {".backup.lock": Left.MACHINE, "gateway.pid": Left.MACHINE, "cron.pid": Left.MACHINE}
 _FILE_PREFIXES = ("state.db.pre-update-emergency-", "state.db.replaced-")
 SIDECARS = (".db-wal", ".db-shm", ".db-journal")
@@ -61,8 +78,9 @@ def home_relative(parts: tuple[str, ...]) -> tuple[str, ...]:
 
 def _staging(parts: tuple[str, ...]) -> bool:
     """A profile create's or import's unpublished tree, or a backup's own staging."""
-    return (len(parts) >= 2 and parts[0] == "profiles" and parts[1].startswith(".") and ".staging-" in parts[1]) \
-        or any(p.startswith(STAGE_PREFIX) for p in parts)
+    return (len(parts) >= 2 and parts[0] == "profiles" and parts[1].startswith(".") and ".staging-" in parts[1]) or any(
+        p.startswith(STAGE_PREFIX) for p in parts
+    )
 
 
 def _home_tree(parts: tuple[str, ...]) -> Left | None:

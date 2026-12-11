@@ -108,13 +108,16 @@ def _full(ctx: Invocation, root: Path) -> int:
     count = len(entries)
     print(f"Backing up {count} files ...")
     paused = bool(getattr(args, "routines_paused", False))
-    report = _archive.write(root, out, entries, routines_paused=paused,
-                            on_progress=lambda i: print(f"  {i}/{count} files ..."))
-    print(f"\nBackup {'incomplete' if report.errors else 'complete'}: {out}\n"
-          f"  Files:       {count}\n"
-          f"  Original:    {size_text(report.original)}\n"
-          f"  Compressed:  {size_text(out.stat().st_size)}\n"
-          f"  Time:        {report.seconds:.1f}s")
+    report = _archive.write(
+        root, out, entries, routines_paused=paused, on_progress=lambda i: print(f"  {i}/{count} files ...")
+    )
+    print(
+        f"\nBackup {'incomplete' if report.errors else 'complete'}: {out}\n"
+        f"  Files:       {count}\n"
+        f"  Original:    {size_text(report.original)}\n"
+        f"  Compressed:  {size_text(out.stat().st_size)}\n"
+        f"  Time:        {report.seconds:.1f}s"
+    )
     if excluded:
         print("\n  Excluded directories:\n" + "\n".join(f"    {d}/" for d in sorted(excluded)))
     if report.errors:
@@ -122,8 +125,12 @@ def _full(ctx: Invocation, root: Path) -> int:
     else:
         print(f"\nRestore with: hermes import {out.name}")
     keep = int(getattr(args, "keep", 0) or 0)
-    if keep and not report.errors and out.name.startswith(_archive.PREFIX) and \
-            (pruned := _archive.prune(out.parent, keep)):
+    if (
+        keep
+        and not report.errors
+        and out.name.startswith(_archive.PREFIX)
+        and (pruned := _archive.prune(out.parent, keep))
+    ):
         print(f"  Pruned {pruned} older {_archive.PREFIX}*.zip (keeping {keep}).")
     if paused:
         print(f"\nRoutines paused: {report.paused}")
@@ -150,8 +157,10 @@ def _quick(ctx: Invocation) -> int:
     if snap.failed:
         print("  ⚠ CRITICAL: could not snapshot DB file(s): " + ", ".join(snap.failed))
     print(f"State snapshot created: {snap.id}")
-    print(f"  {min(len(_snapshot.listed(home)), _snapshot.KEEP)} snapshot(s) stored in "
-          f"{shown(home, ctx.environ)}/state-snapshots/")
+    print(
+        f"  {min(len(_snapshot.listed(home)), _snapshot.KEEP)} snapshot(s) stored in "
+        f"{shown(home, ctx.environ)}/state-snapshots/"
+    )
     print(f"  Restore with: /backup snapshot restore {snap.id}")
     return 0
 
@@ -195,7 +204,7 @@ def _confirm() -> bool | None:
     print()
     try:
         answer = input("Continue? [y/N] ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError, KeyboardInterrupt:
         print("\nAborted.")
         return None
     if answer not in ("y", "yes"):
@@ -224,29 +233,38 @@ def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str,
         need = _restore.needed_bytes(zf, members)
         free = shutil.disk_usage(home).free
         if need > free:
-            print(f"Error: the backup needs {size_text(need)} of free space next to {shown(home, ctx.environ)}, "
-                  f"and {size_text(free)} is free; nothing was restored.")
+            print(
+                f"Error: the backup needs {size_text(need)} of free space next to {shown(home, ctx.environ)}, "
+                f"and {size_text(free)} is free; nothing was restored."
+            )
             return 1
         stage.mkdir(mode=0o700)
         try:
             staged = _restore.stage(zf, members, stage)
         except _restore.Damaged as damaged:
-            _capped(f"Error: backup archive is damaged ({len(damaged.bad)} member(s) fail to decompress or fail "
-                    "their CRC); nothing was restored:", damaged.bad, "  ")
+            _capped(
+                f"Error: backup archive is damaged ({len(damaged.bad)} member(s) fail to decompress or fail "
+                "their CRC); nothing was restored:",
+                damaged.bad,
+                "  ",
+            )
             return 1
         except OSError as error:
             print(f"Error: could not unpack the backup ({error}); nothing was restored.")
             return 1
         print(f"\nImporting {len(names)} files ...")
-        if not getattr(args, "keep_host", False) and (getattr(args, "messaging_off", False)
-                                                     or getattr(args, "routines_paused", False)):
+        if not getattr(args, "keep_host", False) and (
+            getattr(args, "messaging_off", False) or getattr(args, "routines_paused", False)
+        ):
             flag = "--messaging-off" if getattr(args, "messaging_off", False) else "--routines-paused"
             print(f"\nImport refused; no files restored: {flag} needs --keep-host")
             return 1
         with ExitStack() as held:
             if (owner := _hold_homes(home, members, held)) is not None:
-                print(f"\nImport refused; no files restored: Exclusive maintenance refused: Gateway runtime already "
-                      f"owns profile {owner}. Drain and stop the gateway, then retry.")
+                print(
+                    f"\nImport refused; no files restored: Exclusive maintenance refused: Gateway runtime already "
+                    f"owns profile {owner}. Drain and stop the gateway, then retry."
+                )
                 return 1
             policy = None
             if getattr(args, "keep_host", False):
@@ -263,8 +281,11 @@ def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str,
 def _hold_homes(home: Path, members: list[_restore.Member], held: ExitStack) -> Path | None:
     """Hold the gateway lock of every profile home the import writes into where a gateway has run, for
     the whole import, so none runs on files being replaced; the home a running gateway holds, or None."""
-    homes = {home} | {home / "profiles" / m.parts[1] for m in members if len(m.parts) >= 3
-                      and m.parts[0] == "profiles" and not m.parts[1].startswith(".") and not m.external}
+    homes = {home} | {
+        home / "profiles" / m.parts[1]
+        for m in members
+        if len(m.parts) >= 3 and m.parts[0] == "profiles" and not m.parts[1].startswith(".") and not m.external
+    }
     for path in sorted(homes):
         lock = path / "gateway.lock"
         if (path / "gateway.lock.lease").exists():  # this build's gateway: a kernel lease
@@ -280,17 +301,24 @@ def _hold_homes(home: Path, members: list[_restore.Member], held: ExitStack) -> 
     return None
 
 
-def _keep_host(home: Path, members: list[_restore.Member], staged: dict[str, Path], args: Any,
-               source: Path) -> _keephost.KeepHost | None:
+def _keep_host(
+    home: Path, members: list[_restore.Member], staged: dict[str, Path], args: Any, source: Path
+) -> _keephost.KeepHost | None:
     from hermes.services.backup import _keephost
 
     try:
-        policy = _keephost.KeepHost(home, members, messaging_off=bool(getattr(args, "messaging_off", False)),
-                                    routines_paused=bool(getattr(args, "routines_paused", False)),
-                                    had=_keephost.had_profiles(members, staged))
+        policy = _keephost.KeepHost(
+            home,
+            members,
+            messaging_off=bool(getattr(args, "messaging_off", False)),
+            routines_paused=bool(getattr(args, "routines_paused", False)),
+            had=_keephost.had_profiles(members, staged),
+        )
         if (folder := policy.linked_folder()) is not None:
-            raise _keephost.Refused(f"{folder} is a linked folder; nothing was restored. Replace the link with a "
-                                    "real folder, or import without --keep-host")
+            raise _keephost.Refused(
+                f"{folder} is a linked folder; nothing was restored. Replace the link with a "
+                "real folder, or import without --keep-host"
+            )
         print("\nKeeping what this host set up (--keep-host):")
         print("\n".join(policy.summary()))
         policy.begin(source)
@@ -300,16 +328,23 @@ def _keep_host(home: Path, members: list[_restore.Member], staged: dict[str, Pat
     return policy
 
 
-def _publish_all(ctx: Invocation, zf: zipfile.ZipFile, members: list[_restore.Member], staged: dict[str, Path],
-                 home: Path, policy: _keephost.KeepHost | None) -> int:
+def _publish_all(
+    ctx: Invocation,
+    zf: zipfile.ZipFile,
+    members: list[_restore.Member],
+    staged: dict[str, Path],
+    home: Path,
+    policy: _keephost.KeepHost | None,
+) -> int:
     started = datetime.now()
     outcome = _restore.Outcome()
     user_home = _user_home(ctx.environ)
     new_mode = _restore.umask_mode()
     total, names = len(members), {m.name for m in members}
     for member in members:
-        if member.fate is _restore.Fate.SKIP or (policy is not None and not member.external
-                                                  and policy.skips(member.parts)):
+        if member.fate is _restore.Fate.SKIP or (
+            policy is not None and not member.external and policy.skips(member.parts)
+        ):
             outcome.preserved.append(member.shown)
             continue
         if member.fate is _restore.Fate.SILENT:
@@ -341,12 +376,12 @@ def _publish_all(ctx: Invocation, zf: zipfile.ZipFile, members: list[_restore.Me
 def _summary(ctx: Invocation, outcome: _restore.Outcome, home: Path, seconds: float) -> None:
     where = shown(home, ctx.environ)
     print()
-    print(f"Import {'incomplete' if outcome.errors else 'complete'}: {outcome.restored} files restored in "
-          f"{seconds:.1f}s")
+    print(
+        f"Import {'incomplete' if outcome.errors else 'complete'}: {outcome.restored} files restored in {seconds:.1f}s"
+    )
     print(f"  Target: {where}")
     if outcome.external:
-        print(f"\n  Restored {outcome.external} memory-provider file(s) to their original location(s) outside "
-              f"{where}.")
+        print(f"\n  Restored {outcome.external} memory-provider file(s) to their original location(s) outside {where}.")
     if outcome.errors:
         _capped(f"\n  Warnings ({len(outcome.errors)} files skipped):", outcome.errors, "")
     for index, (_parent, _child, units, title) in enumerate(_sqlite.COUNTED):
@@ -356,24 +391,36 @@ def _summary(ctx: Invocation, outcome: _restore.Outcome, home: Path, seconds: fl
         print(f"\n  ⚠ {title} replaced by older backup contents:")
         for rel, before, after in rows:
             print(f"    {rel}: {before[0]} {units[0]} / {before[1]} {units[1]} -> {after[0]} / {after[1]}")
-        print("    Anything recorded after the backup was taken is not in it. To restore a newer snapshot, start "
-              "`hermes` in a terminal and run `/backup snapshot list`, then `/backup snapshot restore <id>` "
-              "(CLI only).")
+        print(
+            "    Anything recorded after the backup was taken is not in it. To restore a newer snapshot, start "
+            "`hermes` in a terminal and run `/backup snapshot list`, then `/backup snapshot restore <id>` "
+            "(CLI only)."
+        )
     if outcome.preserved:
-        _capped(f"\n  Preserved {len(outcome.preserved)} runtime state file(s) (kept this machine's, not the "
-                "backup's):", sorted(outcome.preserved), "    ")
+        _capped(
+            f"\n  Preserved {len(outcome.preserved)} runtime state file(s) (kept this machine's, not the backup's):",
+            sorted(outcome.preserved),
+            "    ",
+        )
     _profiles_and_gateway(home)
     if outcome.errors:
-        print(f"Import incomplete: {len(outcome.errors)} file(s) were not restored (see Warnings above). "
-              "Fix the cause and re-run the import.")
+        print(
+            f"Import incomplete: {len(outcome.errors)} file(s) were not restored (see Warnings above). "
+            "Fix the cause and re-run the import."
+        )
     else:
         print("Done. Your Hermes configuration has been restored.")
 
 
 def _profiles_and_gateway(home: Path) -> None:
     profiles = home / "profiles"
-    restored = sorted(p.name for p in profiles.iterdir() if p.is_dir()
-                      and ((p / "config.yaml").exists() or (p / ".env").exists())) if profiles.is_dir() else []
+    restored = (
+        sorted(
+            p.name for p in profiles.iterdir() if p.is_dir() and ((p / "config.yaml").exists() or (p / ".env").exists())
+        )
+        if profiles.is_dir()
+        else []
+    )
     print()
     if not (home / "hermes-agent").is_dir():
         print("Note: The hermes-agent codebase was not included in the backup.")
@@ -383,4 +430,3 @@ def _profiles_and_gateway(home: Path) -> None:
         for name in restored:
             print(f"  hermes -p {name} gateway install")
     print("\nStart the gateway to activate cron jobs and messaging:\n  hermes gateway run")
-
