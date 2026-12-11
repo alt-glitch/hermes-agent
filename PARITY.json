@@ -1,29 +1,28 @@
 {
  "meta": {
   "main": "770108ef16",
-  "results": "/home/dev/workspaces/_refs/tmp/shards (run on 02ae2bd8ae)",
-  "homes": "and real-home reports /home/dev/workspaces/_refs/tmp/compat/r2c/report.json"
+  "results": "/home/dev/workspaces/_refs/tmp/shards-stack (run on e4115c6a771bc56e90a4ae9c32fa1d851354a5c7)",
+  "homes": "(no real-home report)"
  },
  "surfaces": {
   "cli": {
-   "built": 67,
-   "absent": 291,
-   "proven": 58,
-   "failing": 24,
+   "built": 71,
+   "absent": 287,
+   "proven": 66,
+   "failing": 16,
    "out by decision": 3,
    "different on purpose": 10
   },
   "cli-flags": {
-   "built": 515,
+   "built": 524,
    "out by decision": 24,
-   "failing": 3,
-   "absent": 664,
-   "proven": 2
+   "proven": 3,
+   "absent": 657
   },
   "slash": {
-   "absent": 173,
-   "built": 68,
-   "failing": 5
+   "absent": 166,
+   "built": 74,
+   "proven": 6
   },
   "tools": {
    "absent": 27,
@@ -66,9 +65,8 @@
    "out by decision": 5
   },
   "acp": {
-   "proven": 5,
-   "built": 4,
-   "failing": 3
+   "proven": 8,
+   "built": 4
   },
   "browser-backends": {
    "built": 5,
@@ -215,13 +213,20 @@
    "id": "hermes auth list",
    "label": "List pooled credentials",
    "where": "hermes_cli/main.py:1603",
-   "state": "failing",
+   "state": "proven",
    "owner": "model",
    "evidence": [
-    "home mac: auth list differs",
-    "home mac: auth list differs",
-    "home mac: auth list differs",
-    "home zephyr: auth list differs"
+    "tests/differential/test_model_auth_logins_vs_main.py::test_nous_device_login",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_nous_refresh",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_codex_device_login_twice",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_anthropic_pkce_login_and_refresh",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_xai_device_login",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_qwen_adopts_the_cli_login",
+    "tests/differential/test_model_auth_logins_vs_main.py::test_minimax_login",
+    "tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main",
+    "tests/differential/test_model_auth_vs_main.py::test_api_key_prompt_matches_main",
+    "tests/differential/test_model_auth_vs_main.py::test_files_main_wrote_load_in_the_rewrite_and_back",
+    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main"
    ],
    "rewrite_where": "hermes.cli.commands.auth:auth"
   },
@@ -305,11 +310,7 @@
     "tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main",
     "tests/differential/test_model_login_states_vs_main.py",
     "tests/differential/test_model_login_states_vs_main.py::test_a_login_state_reads_as_main_reads_it",
-    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main",
-    "home mac: auth status",
-    "home mac: auth status",
-    "home mac: auth status",
-    "home zephyr: auth status"
+    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main"
    ],
    "rewrite_where": "hermes.cli.commands.auth:auth"
   },
@@ -433,8 +434,8 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_agent_compaction_vs_main.py failed",
-    "tests/differential/test_cli_repl_vs_main.py failed"
+    "tests/differential/test_cli_repl_vs_main.py failed",
+    "tests/differential/test_cli_session_rows_vs_main.py failed"
    ],
    "rewrite_where": "hermes.cli.commands.chat:main"
   },
@@ -726,18 +727,7 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "home mac: config check differs",
-    "home mac: config check differs",
-    "home mac: config check differs",
-    "home mac: config check <bak-1880> differs",
-    "home mac: config check <bak-8052> differs",
-    "home mac: config check <bak-5098> differs",
-    "home zephyr: config check differs",
-    "home zephyr: config check <bak-6440> differs",
-    "home zephyr: config check <bak-9483> differs",
-    "home zephyr: config check <bak-7618> differs",
-    "home zephyr: config check <bak-4495> differs",
-    "home zephyr: config check <bak-7674> differs"
+    "tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main failed"
    ],
    "rewrite_where": "hermes.cli.commands.config.check:check"
   },
@@ -781,10 +771,10 @@
    "id": "hermes config migrate",
    "label": "Update config with new options",
    "where": "hermes_cli/main.py:1955",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_config_migrate_vs_main.py failed"
+    "tests/differential/test_cli_config_migrate_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.config.check:migrate"
   },
@@ -797,12 +787,7 @@
    "owner": "cli",
    "evidence": [
     "tests/differential/test_cli_entry_vs_main.py::test_paths_match_main_across_homes_and_profiles",
-    "home mac: config path",
-    "home mac: config path",
-    "home mac: config path",
-    "home mac: config path (after use <p0>)",
-    "home mac: config path (after use <p1>)",
-    "home zephyr: config path"
+    "tests/differential/test_config_upgrade_vs_main.py::test_upgrade_matches_main"
    ],
    "rewrite_where": "hermes.cli.commands.config.locations:config_path"
   },
@@ -811,10 +796,10 @@
    "id": "hermes config set",
    "label": "Set a configuration value",
    "where": "hermes_cli/main.py:1955",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_config_write_vs_main.py"
+    "tests/differential/test_cli_config_write_vs_main.py failed"
    ],
    "rewrite_where": "hermes.cli.commands.config.write:set_value"
   },
@@ -827,18 +812,7 @@
    "owner": "cli",
    "evidence": [
     "tests/differential/test_cli_config_vs_main.py",
-    "home mac: config show",
-    "home mac: config show",
-    "home mac: config show",
-    "home mac: config show <bak-1880>",
-    "home mac: config show <bak-8052>",
-    "home mac: config show <bak-5098>",
-    "home zephyr: config show",
-    "home zephyr: config show <bak-6440>",
-    "home zephyr: config show <bak-9483>",
-    "home zephyr: config show <bak-7618>",
-    "home zephyr: config show <bak-4495>",
-    "home zephyr: config show <bak-7674>"
+    "tests/differential/test_config_upgrade_vs_main.py::test_upgrade_matches_main"
    ],
    "rewrite_where": "hermes.cli.commands.config:show"
   },
@@ -847,10 +821,10 @@
    "id": "hermes config unset",
    "label": "Remove a configuration value",
    "where": "hermes_cli/main.py:1955",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main"
+    "tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main failed"
    ],
    "rewrite_where": "hermes.cli.commands.config.write:unset_value"
   },
@@ -1000,11 +974,7 @@
    "state": "proven",
    "owner": "cron",
    "evidence": [
-    "tests/differential/test_cron_tool_vs_main.py::test_cronjob_manage_answers_and_writes_as_main",
-    "home mac: cron list",
-    "home mac: cron list",
-    "home mac: cron list",
-    "home zephyr: cron list"
+    "tests/differential/test_cron_tool_vs_main.py::test_cronjob_manage_answers_and_writes_as_main"
    ],
    "rewrite_where": "hermes.cli.commands.cron:cron_list"
   },
@@ -1088,11 +1058,7 @@
    "state": "proven",
    "owner": "cron",
    "evidence": [
-    "tests/differential/test_cron_cli_vs_main.py::test_transcript",
-    "home mac: cron status",
-    "home mac: cron status",
-    "home mac: cron status",
-    "home zephyr: cron status"
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
    ],
    "rewrite_where": "hermes.cli.commands.cron:cron_status"
   },
@@ -1390,14 +1356,9 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py failed",
     "tests/integration/test_compat_doctor_config.py failed",
     "tests/integration/test_compat_doctor_home.py failed",
-    "tests/integration/test_compat_doctor_host.py failed",
-    "home mac: doctor differs",
-    "home mac: doctor differs",
-    "home mac: doctor differs",
-    "home zephyr: doctor differs"
+    "tests/integration/test_compat_doctor_host.py failed"
    ],
    "rewrite_where": "hermes.cli.commands.doctor:main"
   },
@@ -1406,10 +1367,10 @@
    "id": "hermes dump",
    "label": "Dump setup summary for support/debugging",
    "where": "hermes_cli/main.py:1603",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_dump_vs_main.py failed"
+    "tests/differential/test_cli_dump_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.dump:main"
   },
@@ -1628,14 +1589,9 @@
    "id": "hermes gateway list",
    "label": "List all profiles and their gateway status",
    "where": "hermes_cli/main.py:1575",
-   "state": "proven",
+   "state": "built",
    "owner": "gateway",
-   "evidence": [
-    "home mac: gateway list",
-    "home mac: gateway list",
-    "home mac: gateway list",
-    "home zephyr: gateway list"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.gateway.commands:gateways"
   },
   {
@@ -1663,9 +1619,11 @@
    "id": "hermes gateway restart",
    "label": "Restart gateway service",
    "where": "hermes_cli/main.py:1575",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_gateway_takeover_from_main.py"
+   ],
    "rewrite_where": "hermes.gateway.commands:restart"
   },
   {
@@ -1673,9 +1631,11 @@
    "id": "hermes gateway run",
    "label": "Run gateway in foreground (recommended for WSL and Docker)",
    "where": "hermes_cli/main.py:1575",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_gateway_takeover_from_main.py"
+   ],
    "rewrite_where": "hermes.gateway.commands:run"
   },
   {
@@ -1716,10 +1676,7 @@
    "state": "proven",
    "owner": "gateway",
    "evidence": [
-    "home mac: gateway status",
-    "home mac: gateway status",
-    "home mac: gateway status",
-    "home zephyr: gateway status"
+    "tests/differential/test_gateway_takeover_from_main.py"
    ],
    "rewrite_where": "hermes.gateway.commands:status"
   },
@@ -1730,7 +1687,9 @@
    "where": "hermes_cli/main.py:1575",
    "state": "built",
    "owner": "gateway",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_gateway_update_crossing.py::test_a_gateway_main_started_is_restarted_onto_this_tree_after_the_update not run"
+   ],
    "rewrite_where": "hermes.gateway.commands:stop"
   },
   {
@@ -1820,10 +1779,12 @@
    "id": "hermes insights",
    "label": "Show usage insights and analytics",
    "where": "hermes_cli/main_agent_cmds.py:120",
-   "state": "absent",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_services_insights_vs_main.py"
+   ],
+   "rewrite_where": "hermes.services.insights:insights_command"
   },
   {
    "surface": "cli",
@@ -2204,14 +2165,9 @@
    "id": "hermes kanban list",
    "label": "List tasks (alias: ls)",
    "where": "hermes_cli/main.py:1603",
-   "state": "proven",
+   "state": "built",
    "owner": "services",
-   "evidence": [
-    "home mac: kanban list",
-    "home mac: kanban list",
-    "home mac: kanban list",
-    "home zephyr: kanban list"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.services.kanban:list_command"
   },
   {
@@ -2381,10 +2337,10 @@
    "id": "hermes kanban stats",
    "label": "Per-status + per-assignee counts + oldest-ready age",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "services",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.services.kanban:stats_command"
   },
   {
    "surface": "cli",
@@ -2902,11 +2858,9 @@
    "id": "hermes pairing list",
    "label": "Show pending + approved users",
    "where": "hermes_cli/main.py:1603",
-   "state": "failing",
+   "state": "built",
    "owner": "cli",
-   "evidence": [
-    "home mac: pairing list differs"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.gateway.commands:pairing"
   },
   {
@@ -3426,10 +3380,10 @@
    "id": "hermes profile alias",
    "label": "Manage wrapper scripts",
    "where": "hermes_cli/profile_cmd.py:637",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original failed"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:alias_profile"
   },
@@ -3438,10 +3392,13 @@
    "id": "hermes profile create",
    "label": "Create a new profile",
    "where": "hermes_cli/profile_cmd.py:637",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_create_wrapper_names_the_hermes_on_path failed"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_create_matches_original",
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_create_wrapper_names_the_hermes_on_path",
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_clone_matches_original",
+    "tests/differential/test_cli_profile_vs_main.py::test_clone_forms_not_built_say_so_and_write_nothing"
    ],
    "rewrite_where": "hermes.cli.commands.profile.create:create_profile"
   },
@@ -3450,12 +3407,10 @@
    "id": "hermes profile delete",
    "label": "Delete a profile",
    "where": "hermes_cli/profile_cmd.py:637",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original",
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_identity_settles_like_original",
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_delete_leaves_its_own_state_db_alone"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original failed"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:delete_profile"
   },
@@ -3464,10 +3419,10 @@
    "id": "hermes profile describe",
    "label": "Read or set a profile's description (used by the kanban orchestrator)",
    "where": "hermes_cli/profile_cmd.py:637",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original failed"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:describe_profile"
   },
@@ -3481,7 +3436,6 @@
    "evidence": [
     "tests/differential/test_cli_profile_vs_main.py::test_profile_export_matches_original",
     "tests/differential/test_cli_profile_vs_main.py::test_profile_export_skips_a_fifo",
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_export_masks_a_vendor_key_under_a_secret_field",
     "tests/differential/test_cli_profile_vs_main.py::test_profile_round_trip_matches_original"
    ],
    "rewrite_where": "hermes.cli.commands.profile.archive:export_profile"
@@ -3561,7 +3515,7 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_rename_with_a_state_db_of_another_version_is_not_built failed"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original failed"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:rename_profile"
   },
@@ -3570,12 +3524,10 @@
    "id": "hermes profile show",
    "label": "Show profile details",
    "where": "hermes_cli/profile_cmd.py:637",
-   "state": "proven",
+   "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original",
-    "home mac: profile show <p0>",
-    "home mac: profile show <p1>"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original failed"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:show_profile"
   },
@@ -3597,12 +3549,7 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_use_matches_original",
-    "home mac: profile use <p0>",
-    "home mac: profile (after use <p0>)",
-    "home mac: profile use <p1>",
-    "home mac: profile (after use <p1>)",
-    "home mac: profile use default"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_use_matches_original"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:use_profile"
   },
@@ -4063,10 +4010,13 @@
    "id": "hermes sessions export",
    "label": "Export sessions to JSONL, Markdown, or QMD",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_sessions_export_vs_main.py failed"
+    "tests/differential/test_cli_sessions_export_vs_main.py",
+    "tests/differential/test_cli_sessions_export_vs_main.py::test_no_state_db_matches_original",
+    "tests/differential/test_cli_sessions_export_vs_main.py::test_dry_run_past_one_hundred_matches_original",
+    "tests/differential/test_cli_sessions_export_vs_main.py::test_selection_forms_match_original"
    ],
    "rewrite_where": "hermes.cli.commands.sessions:export"
   },
@@ -4088,11 +4038,7 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_core_session_in_main.py",
-    "home mac: sessions list",
-    "home mac: sessions list",
-    "home mac: sessions list",
-    "home zephyr: sessions list"
+    "tests/differential/test_core_session_in_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.sessions:list_sessions"
   },
@@ -4241,11 +4187,9 @@
    "id": "hermes sessions stats",
    "label": "Show session store statistics",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "failing",
+   "state": "built",
    "owner": "cli",
-   "evidence": [
-    "home mac: sessions stats differs"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.cli.commands.sessions:stats"
   },
   {
@@ -4275,10 +4219,10 @@
    "id": "hermes skills",
    "label": "Search, install, configure, and manage skills",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "failing",
+   "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/differential/test_cli_skills_vs_main.py failed"
+    "tests/differential/test_cli_skills_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.skills:usage"
   },
@@ -4310,11 +4254,7 @@
    "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/integration/test_compat_skills_check.py",
-    "home mac: skills check",
-    "home mac: skills check",
-    "home mac: skills check",
-    "home zephyr: skills check"
+    "tests/integration/test_compat_skills_check.py"
    ],
    "rewrite_where": "hermes.cli.commands.skills.check:check"
   },
@@ -4333,10 +4273,10 @@
    "id": "hermes skills diff",
    "label": "Show how your copy of a bundled skill differs from the stock version",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "failing",
+   "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original failed"
+    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original"
    ],
    "rewrite_where": "hermes.cli.commands.skills:diff"
   },
@@ -4365,14 +4305,9 @@
    "id": "hermes skills list",
    "label": "List installed skills",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "proven",
+   "state": "built",
    "owner": "tools",
-   "evidence": [
-    "home mac: skills list",
-    "home mac: skills list",
-    "home mac: skills list",
-    "home zephyr: skills list"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.cli.commands.skills:list_skills"
   },
   {
@@ -4380,10 +4315,10 @@
    "id": "hermes skills list-modified",
    "label": "List bundled skills you've edited (which `hermes update` keeps)",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "failing",
+   "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original failed"
+    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original"
    ],
    "rewrite_where": "hermes.cli.commands.skills:list_modified"
   },
@@ -4502,10 +4437,10 @@
    "id": "hermes skills tap list",
    "label": "List configured taps",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "failing",
+   "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original failed"
+    "tests/differential/test_cli_skills_vs_main.py::test_skills_read_forms_match_original"
    ],
    "rewrite_where": "hermes.cli.commands.skills:tap_list"
   },
@@ -4632,14 +4567,11 @@
    "id": "hermes status",
    "label": "Show status of all components",
    "where": "hermes_cli/main.py:1603",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py failed",
-    "home mac: status differs",
-    "home mac: status differs",
-    "home mac: status differs",
-    "home zephyr: status differs"
+    "tests/differential/test_cli_status_vs_main.py",
+    "tests/differential/test_model_login_states_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.status:main"
   },
@@ -4648,10 +4580,11 @@
    "id": "hermes tools",
    "label": "Configure which tools are enabled per platform",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py failed"
+    "tests/differential/test_cli_status_vs_main.py",
+    "tests/differential/test_cli_tools_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.tools:main"
   },
@@ -4660,34 +4593,35 @@
    "id": "hermes tools disable",
    "label": "Disable toolsets or MCP tools",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_tools_toolsets_vs_main.py::test_tools_commands_equal_main"
+   ],
+   "rewrite_where": "hermes.cli.commands.tools:disable"
   },
   {
    "surface": "cli",
    "id": "hermes tools enable",
    "label": "Enable toolsets or MCP tools",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_tools_toolsets_vs_main.py::test_tools_commands_equal_main"
+   ],
+   "rewrite_where": "hermes.cli.commands.tools:enable"
   },
   {
    "surface": "cli",
    "id": "hermes tools list",
    "label": "Show all tools and their enabled/disabled status",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py::test_read_form_matches_main failed",
-    "home mac: tools list differs",
-    "home mac: tools list differs",
-    "home mac: tools list differs",
-    "home zephyr: tools list differs"
+    "tests/differential/test_cli_status_vs_main.py::test_read_form_matches_main",
+    "tests/differential/test_tools_toolsets_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.tools:list_toolsets"
   },
@@ -4719,7 +4653,7 @@
    "state": "proven",
    "owner": "services",
    "evidence": [
-    "tests/differential/test_services_update_bridge.py"
+    "tests/differential/test_gateway_takeover_from_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.update:main"
   },
@@ -5188,10 +5122,10 @@
    "id": "hermes --version",
    "label": "Show version and exit",
    "where": "hermes_cli/main.py:3166",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_version_vs_main.py failed"
+    "tests/differential/test_cli_version_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.chat:main"
   },
@@ -9060,20 +8994,20 @@
    "id": "hermes insights --days",
    "label": "Number of days to analyze (default: 30)",
    "where": "hermes_cli/main_agent_cmds.py:120",
-   "state": "absent",
+   "state": "built",
    "owner": "services",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.services.insights:insights_command"
   },
   {
    "surface": "cli-flags",
    "id": "hermes insights --source",
    "label": "Filter by platform (cli, telegram, discord, etc.)",
    "where": "hermes_cli/main_agent_cmds.py:120",
-   "state": "absent",
+   "state": "built",
    "owner": "services",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.services.insights:insights_command"
   },
   {
    "surface": "cli-flags",
@@ -11000,10 +10934,10 @@
    "id": "hermes kanban stats --json",
    "label": "--json",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "services",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.services.kanban:stats_command"
   },
   {
    "surface": "cli-flags",
@@ -11330,14 +11264,9 @@
    "id": "hermes logs --lines",
    "label": "Number of lines to show (default: 50)",
    "where": "hermes_cli/main.py:2445",
-   "state": "failing",
+   "state": "built",
    "owner": "cli",
-   "evidence": [
-    "home mac: logs --lines 5 differs",
-    "home mac: logs --lines 5 differs",
-    "home mac: logs --lines 5 differs",
-    "home zephyr: logs --lines 5 differs"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.cli.commands.logs:main"
   },
   {
@@ -14525,10 +14454,10 @@
    "id": "hermes sessions export --format",
    "label": "Export format (default: jsonl). 'trace' emits Claude Code JSONL for the Hugging Face Agent Trace Viewer",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_sessions_export_vs_main.py failed"
+    "tests/differential/test_cli_sessions_export_vs_main.py"
    ],
    "rewrite_where": "hermes.cli.commands.sessions:export"
   },
@@ -14807,14 +14736,9 @@
    "id": "hermes sessions list --limit",
    "label": "Max sessions to show",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "proven",
+   "state": "built",
    "owner": "cli",
-   "evidence": [
-    "home mac: sessions list --limit 5",
-    "home mac: sessions list --limit 5",
-    "home mac: sessions list --limit 5",
-    "home zephyr: sessions list --limit 5"
-   ],
+   "evidence": [],
    "rewrite_where": "hermes.cli.commands.sessions:list_sessions"
   },
   {
@@ -16104,40 +16028,40 @@
    "id": "hermes tools disable --platform",
    "label": "Platform to apply to (default: cli)",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.tools:disable"
   },
   {
    "surface": "cli-flags",
    "id": "hermes tools disable <names>",
    "label": "Toolset name (e.g. web) or MCP tool in server:tool form",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.tools:disable"
   },
   {
    "surface": "cli-flags",
    "id": "hermes tools enable --platform",
    "label": "Platform to apply to (default: cli)",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.tools:enable"
   },
   {
    "surface": "cli-flags",
    "id": "hermes tools enable <names>",
    "label": "Toolset name or MCP tool in server:tool form",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.tools:enable"
   },
   {
    "surface": "cli-flags",
@@ -17564,10 +17488,10 @@
    "id": "/config@cli",
    "label": "Show current configuration",
    "where": "hermes_cli/commands.py:182",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_slash_vs_main.py failed"
+    "tests/differential/test_cli_slash_vs_main.py"
    ],
    "rewrite_where": "hermes.slash.reports:config"
   },
@@ -17586,30 +17510,32 @@
    "id": "/context@cli",
    "label": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_cli_slash_vs_main.py"
+   ],
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
    "id": "/context@desktop",
    "label": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
    "id": "/context@gateway",
    "label": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
@@ -17636,30 +17562,30 @@
    "id": "/ctx@cli",
    "label": "alias of /context",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
    "id": "/ctx@desktop",
    "label": "alias of /context",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
    "id": "/ctx@gateway",
    "label": "alias of /context",
    "where": "hermes_cli/commands.py:171",
-   "state": "absent",
+   "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.slash.reports:context"
   },
   {
    "surface": "slash",
@@ -18006,10 +17932,10 @@
    "id": "/insights@cli",
    "label": "Show usage insights and analytics",
    "where": "hermes_cli/commands.py:315",
-   "state": "absent",
+   "state": "built",
    "owner": "cli",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.services.insights:slash_insights"
   },
   {
    "surface": "slash",
@@ -18766,10 +18692,10 @@
    "id": "/retry@cli",
    "label": "Retry the last message (resend to agent)",
    "where": "hermes_cli/commands.py:103",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_slash_vs_main.py failed"
+    "tests/differential/test_cli_slash_vs_main.py"
    ],
    "rewrite_where": "hermes.slash.session:retry"
   },
@@ -19008,10 +18934,10 @@
    "id": "/status@cli",
    "label": "Show session, model, token, and context info",
    "where": "hermes_cli/commands.py:169",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_slash_vs_main.py failed"
+    "tests/differential/test_cli_slash_vs_main.py"
    ],
    "rewrite_where": "hermes.slash.reports:status"
   },
@@ -19300,10 +19226,10 @@
    "id": "/undo@cli",
    "label": "Back up N user turns and re-prompt (default 1)",
    "where": "hermes_cli/commands.py:106",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_slash_vs_main.py failed"
+    "tests/differential/test_cli_slash_vs_main.py"
    ],
    "rewrite_where": "hermes.slash.session:undo"
   },
@@ -19352,10 +19278,10 @@
    "id": "/usage@cli",
    "label": "Show token usage and rate limits; `reset` redeems a banked Codex limit reset",
    "where": "hermes_cli/commands.py:309",
-   "state": "failing",
+   "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_slash_vs_main.py failed"
+    "tests/differential/test_cli_slash_vs_main.py"
    ],
    "rewrite_where": "hermes.slash.reports:usage"
   },
@@ -20212,7 +20138,7 @@
    "state": "failing",
    "owner": "tools",
    "evidence": [
-    "tests/differential/test_agent_compaction_vs_main.py failed",
+    "tests/differential/test_cli_session_rows_vs_main.py failed",
     "tests/integration/test_compat_doctor_host.py failed"
    ],
    "rewrite_where": "hermes.tools:terminal"
@@ -24594,10 +24520,10 @@
    "id": "compression.progress_notices",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/core/config/table.py"
   },
   {
    "surface": "config",
@@ -25014,10 +24940,10 @@
    "id": "cron.script_timeout_seconds",
    "label": "default 3600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -33137,7 +33063,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/write.py:303"
+   "rewrite_where": "src/hermes/cli/commands/config/write.py:304"
   },
   {
    "surface": "env",
@@ -33297,7 +33223,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
+   "rewrite_where": "src/hermes/core/profiles/channels.py"
   },
   {
    "surface": "env",
@@ -34407,7 +34333,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/context.py:48"
+   "rewrite_where": "src/hermes/cli/context.py:52"
   },
   {
    "surface": "env",
@@ -34707,7 +34633,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:159"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:160"
   },
   {
    "surface": "env",
@@ -34897,7 +34823,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:369"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:370"
   },
   {
    "surface": "env",
@@ -35067,7 +34993,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/entry.py:165"
+   "rewrite_where": "src/hermes/cli/entry.py:171"
   },
   {
    "surface": "env",
@@ -35137,7 +35063,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:369"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:370"
   },
   {
    "surface": "env",
@@ -35227,7 +35153,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/entry.py:165"
+   "rewrite_where": "src/hermes/cli/entry.py:171"
   },
   {
    "surface": "env",
@@ -35317,7 +35243,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cron/host.py:38"
+   "rewrite_where": "src/hermes/cron/trigger.py:27"
   },
   {
    "surface": "env",
@@ -35387,7 +35313,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/create.py:135"
+   "rewrite_where": "src/hermes/cli/commands/profile/create.py:130"
   },
   {
    "surface": "env",
@@ -35707,7 +35633,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/entry.py:167"
+   "rewrite_where": "src/hermes/cli/entry.py:173"
   },
   {
    "surface": "env",
@@ -36341,7 +36267,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:179"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:200"
   },
   {
    "surface": "env",
@@ -36621,7 +36547,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/container.py:79"
+   "rewrite_where": "src/hermes/gateway/ondemand.py:248"
   },
   {
    "surface": "env",
@@ -37191,7 +37117,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/adapter.py"
+   "rewrite_where": "src/hermes/gateway/config.py"
   },
   {
    "surface": "env",
@@ -37281,7 +37207,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:153"
+   "rewrite_where": "src/hermes/slash/reports.py:155"
   },
   {
    "surface": "env",
@@ -37321,7 +37247,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:140"
+   "rewrite_where": "src/hermes/slash/reports.py:142"
   },
   {
    "surface": "env",
@@ -37351,7 +37277,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:151"
+   "rewrite_where": "src/hermes/slash/reports.py:153"
   },
   {
    "surface": "env",
@@ -37361,7 +37287,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:151"
+   "rewrite_where": "src/hermes/slash/reports.py:153"
   },
   {
    "surface": "env",
@@ -37371,7 +37297,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:150"
+   "rewrite_where": "src/hermes/slash/reports.py:152"
   },
   {
    "surface": "env",
@@ -37381,7 +37307,7 @@
    "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:142"
+   "rewrite_where": "src/hermes/slash/reports.py:144"
   },
   {
    "surface": "env",
@@ -37601,7 +37527,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/write.py:304"
+   "rewrite_where": "src/hermes/cli/commands/config/write.py:305"
   },
   {
    "surface": "env",
@@ -37641,7 +37567,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:309"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:332"
   },
   {
    "surface": "env",
@@ -37681,7 +37607,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/webhook.py"
+   "rewrite_where": "src/hermes/gateway/config.py"
   },
   {
    "surface": "env",
@@ -40419,7 +40345,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:355"
+   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:358"
   },
   {
    "surface": "plugins",
@@ -40429,7 +40355,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:334"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:336"
   },
   {
    "surface": "plugins",
@@ -40439,7 +40365,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:569"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:571"
   },
   {
    "surface": "plugins",
@@ -40449,7 +40375,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:509"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:512"
   },
   {
    "surface": "plugins",
@@ -40459,7 +40385,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:422"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:427"
   },
   {
    "surface": "plugins",
@@ -40469,7 +40395,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:565"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:566"
   },
   {
    "surface": "plugins",
@@ -40479,7 +40405,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/irc.py:260"
+   "rewrite_where": "src/hermes/gateway/platforms/irc.py:264"
   },
   {
    "surface": "plugins",
@@ -40489,7 +40415,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:389"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:391"
   },
   {
    "surface": "plugins",
@@ -40499,7 +40425,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:590"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:593"
   },
   {
    "surface": "plugins",
@@ -40509,7 +40435,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:310"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:315"
   },
   {
    "surface": "plugins",
@@ -40519,7 +40445,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:166"
+   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:170"
   },
   {
    "surface": "plugins",
@@ -40529,7 +40455,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:211"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:214"
   },
   {
    "surface": "plugins",
@@ -40539,7 +40465,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/raft.py:312"
+   "rewrite_where": "src/hermes/gateway/platforms/raft.py:315"
   },
   {
    "surface": "plugins",
@@ -40549,7 +40475,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:330"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:331"
   },
   {
    "surface": "plugins",
@@ -40559,7 +40485,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:479"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:483"
   },
   {
    "surface": "plugins",
@@ -40569,7 +40495,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:462"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:469"
   },
   {
    "surface": "plugins",
@@ -40579,7 +40505,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/sms.py:195"
+   "rewrite_where": "src/hermes/gateway/platforms/sms.py:200"
   },
   {
    "surface": "plugins",
@@ -40589,7 +40515,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:312"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:313"
   },
   {
    "surface": "plugins",
@@ -40599,7 +40525,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:299"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:304"
   },
   {
    "surface": "plugins",
@@ -40609,7 +40535,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:251"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:252"
   },
   {
    "surface": "plugins",
@@ -40619,7 +40545,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:392"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:397"
   },
   {
    "surface": "plugins",
@@ -40808,10 +40734,10 @@
    "id": "session/cancel",
    "label": "notification",
    "where": "acp_adapter/gateway_server.py:448",
-   "state": "failing",
+   "state": "proven",
    "owner": "rpc",
    "evidence": [
-    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled"
    ],
    "rewrite_where": "src/hermes/rpc/acp/verbs.py:83"
   },
@@ -40857,10 +40783,12 @@
    "id": "session/new",
    "label": "request",
    "where": "acp_adapter/gateway_server.py:271",
-   "state": "failing",
+   "state": "proven",
    "owner": "rpc",
    "evidence": [
-    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+    "tests/e2e/test_rpc_acp.py::test_a_tool_turn_streams_its_updates_before_the_end_turn_reply",
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled",
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session"
    ],
    "rewrite_where": "src/hermes/rpc/acp/verbs.py:63"
   },
@@ -40869,10 +40797,13 @@
    "id": "session/prompt",
    "label": "request",
    "where": "acp_adapter/gateway_server.py:655",
-   "state": "failing",
+   "state": "proven",
    "owner": "rpc",
    "evidence": [
-    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+    "tests/e2e/test_rpc_acp.py::test_a_tool_turn_streams_its_updates_before_the_end_turn_reply",
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled",
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session",
+    "tests/e2e/test_rpc_acp.py::test_a_session_the_editor_does_not_hold_is_refused"
    ],
    "rewrite_where": "src/hermes/rpc/acp/verbs.py:65"
   },
@@ -41032,7 +40963,7 @@
    "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": "src/hermes/cron/deliver.py:97"
+   "rewrite_where": "src/hermes/cron/deliver.py:124"
   },
   {
    "surface": "cron",
@@ -41044,7 +40975,7 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:87"
+   "rewrite_where": "src/hermes/cron/deliver.py:114"
   },
   {
    "surface": "cron",
@@ -41056,7 +40987,7 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:85"
+   "rewrite_where": "src/hermes/cron/deliver.py:112"
   },
   {
    "surface": "cron",
@@ -41098,7 +41029,7 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:78"
+   "rewrite_where": "src/hermes/cron/deliver.py:102"
   },
   {
    "surface": "cron",
@@ -41108,7 +41039,7 @@
    "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": "src/hermes/cron/deliver.py:80"
+   "rewrite_where": "src/hermes/cron/deliver.py:107"
   },
   {
    "surface": "cron",
@@ -41648,7 +41579,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:111"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:113"
   },
   {
    "surface": "gateway-api",
@@ -41680,7 +41611,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:140"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:144"
   },
   {
    "surface": "gateway-api",
@@ -41762,7 +41693,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_health_is_open_and_everything_else_needs_the_key"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:113"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:115"
   },
   {
    "surface": "gateway-api",
@@ -41774,7 +41705,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:130"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:132"
   },
   {
    "surface": "gateway-api",
@@ -41794,7 +41725,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:113"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:115"
   },
   {
    "surface": "gateway-api",
@@ -41806,7 +41737,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_health_is_open_and_everything_else_needs_the_key"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:120"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:122"
   },
   {
    "surface": "gateway-api",
@@ -41818,7 +41749,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:128"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:130"
   },
   {
    "surface": "gateway-api",
@@ -41840,7 +41771,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:138"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:140"
   },
   {
    "surface": "gateway-api",
@@ -41852,7 +41783,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:134"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:136"
   },
   {
    "surface": "gateway-api",
@@ -41952,7 +41883,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/host.py:367"
+   "rewrite_where": "src/hermes/gateway/process/host.py:427"
   },
   {
    "surface": "gateway-api",
@@ -42017,7 +41948,7 @@
     "tests/e2e/test_gateway_api.py::test_idempotency_key_replays_and_refuses_another_body",
     "tests/e2e/test_gateway_api.py::test_over_the_cap_answers_429"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:124"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:126"
   },
   {
    "surface": "gateway-api",
@@ -42029,7 +41960,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:126"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:128"
   },
   {
    "surface": "gateway-api",
@@ -42081,7 +42012,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:132"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:134"
   },
   {
    "surface": "gateway-api",
@@ -42133,7 +42064,7 @@
    "evidence": [
     "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
    ],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:136"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:138"
   },
   {
    "surface": "installers",
@@ -42395,7 +42326,7 @@
    "evidence": [
     "tests/differential/test_platform_a2a_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:355"
+   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:358"
   },
   {
    "surface": "platforms",
@@ -42417,7 +42348,7 @@
    "evidence": [
     "tests/differential/test_platform_bluebubbles_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:334"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:336"
   },
   {
    "surface": "platforms",
@@ -42477,7 +42408,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42487,7 +42418,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42497,7 +42428,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42507,7 +42438,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42517,7 +42448,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42529,7 +42460,7 @@
    "evidence": [
     "tests/differential/test_platform_buzz_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:569"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:571"
   },
   {
    "surface": "platforms",
@@ -42539,7 +42470,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42549,7 +42480,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42599,7 +42530,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42609,7 +42540,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42619,7 +42550,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42629,7 +42560,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42639,7 +42570,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   },
   {
    "surface": "platforms",
@@ -42651,7 +42582,7 @@
    "evidence": [
     "tests/differential/test_platform_discord_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:509"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:512"
   },
   {
    "surface": "platforms",
@@ -42661,7 +42592,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42671,7 +42602,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42681,7 +42612,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42691,7 +42622,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:201"
   },
   {
    "surface": "platforms",
@@ -42701,7 +42632,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:201"
   },
   {
    "surface": "platforms",
@@ -42711,7 +42642,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:201"
   },
   {
    "surface": "platforms",
@@ -42721,7 +42652,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:201"
   },
   {
    "surface": "platforms",
@@ -42731,7 +42662,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:201"
   },
   {
    "surface": "platforms",
@@ -42751,7 +42682,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42761,7 +42692,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42771,7 +42702,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42781,7 +42712,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42791,7 +42722,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42801,7 +42732,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42811,7 +42742,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -42833,7 +42764,7 @@
    "evidence": [
     "tests/differential/test_platform_email_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:422"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:427"
   },
   {
    "surface": "platforms",
@@ -42843,7 +42774,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:386"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:391"
   },
   {
    "surface": "platforms",
@@ -42853,7 +42784,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:386"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:391"
   },
   {
    "surface": "platforms",
@@ -42863,7 +42794,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:69"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -42873,7 +42804,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:69"
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -42886,7 +42817,7 @@
     "tests/differential/test_platform_google_chat_idtoken_vs_main.py",
     "tests/differential/test_platform_google_chat_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:565"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:566"
   },
   {
    "surface": "platforms",
@@ -42896,7 +42827,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -42906,7 +42837,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -42916,7 +42847,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:178"
   },
   {
    "surface": "platforms",
@@ -42926,7 +42857,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:178"
   },
   {
    "surface": "platforms",
@@ -42936,7 +42867,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:178"
   },
   {
    "surface": "platforms",
@@ -42946,7 +42877,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:178"
   },
   {
    "surface": "platforms",
@@ -42966,7 +42897,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -42976,7 +42907,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -42986,7 +42917,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -42996,7 +42927,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -43006,7 +42937,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -43018,7 +42949,7 @@
    "evidence": [
     "tests/differential/test_platform_irc_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/irc.py:260"
+   "rewrite_where": "src/hermes/gateway/platforms/irc.py:264"
   },
   {
    "surface": "platforms",
@@ -43030,7 +42961,7 @@
    "evidence": [
     "tests/differential/test_platform_line_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:389"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:391"
   },
   {
    "surface": "platforms",
@@ -43040,7 +42971,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:91"
   },
   {
    "surface": "platforms",
@@ -43050,7 +42981,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:91"
   },
   {
    "surface": "platforms",
@@ -43080,7 +43011,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:91"
   },
   {
    "surface": "platforms",
@@ -43090,7 +43021,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:91"
   },
   {
    "surface": "platforms",
@@ -43100,7 +43031,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43110,7 +43041,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43120,7 +43051,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43130,7 +43061,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43142,7 +43073,7 @@
    "evidence": [
     "tests/differential/test_platform_matrix_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:590"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:593"
   },
   {
    "surface": "platforms",
@@ -43152,7 +43083,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43162,7 +43093,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43222,7 +43153,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43232,7 +43163,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43242,7 +43173,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43252,7 +43183,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43262,7 +43193,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43272,7 +43203,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43282,7 +43213,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
@@ -43294,7 +43225,7 @@
    "evidence": [
     "tests/differential/test_platform_mattermost_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:310"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:315"
   },
   {
    "surface": "platforms",
@@ -43304,7 +43235,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43314,7 +43245,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:192"
   },
   {
    "surface": "platforms",
@@ -43324,7 +43255,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:192"
   },
   {
    "surface": "platforms",
@@ -43334,7 +43265,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:192"
   },
   {
    "surface": "platforms",
@@ -43344,7 +43275,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43354,7 +43285,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43364,7 +43295,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43374,7 +43305,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43384,7 +43315,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
@@ -43396,7 +43327,7 @@
    "evidence": [
     "tests/differential/test_platform_msgraph_webhook_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py:263"
+   "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py:265"
   },
   {
    "surface": "platforms",
@@ -43406,7 +43337,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:166"
+   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:170"
   },
   {
    "surface": "platforms",
@@ -43418,7 +43349,7 @@
    "evidence": [
     "tests/differential/test_platform_photon_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:211"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:214"
   },
   {
    "surface": "platforms",
@@ -43478,7 +43409,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43488,7 +43419,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43498,7 +43429,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43508,7 +43439,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43518,7 +43449,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43528,7 +43459,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:78"
   },
   {
    "surface": "platforms",
@@ -43540,7 +43471,7 @@
    "evidence": [
     "tests/differential/test_platform_raft_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/raft.py:312"
+   "rewrite_where": "src/hermes/gateway/platforms/raft.py:315"
   },
   {
    "surface": "platforms",
@@ -43672,7 +43603,7 @@
    "evidence": [
     "tests/differential/test_platform_signal_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:330"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:331"
   },
   {
    "surface": "platforms",
@@ -43682,7 +43613,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:179"
   },
   {
    "surface": "platforms",
@@ -43692,7 +43623,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:179"
   },
   {
    "surface": "platforms",
@@ -43702,7 +43633,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:179"
   },
   {
    "surface": "platforms",
@@ -43712,7 +43643,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:179"
   },
   {
    "surface": "platforms",
@@ -43722,7 +43653,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43732,7 +43663,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43742,7 +43673,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43752,7 +43683,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43762,7 +43693,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43772,7 +43703,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:64"
   },
   {
    "surface": "platforms",
@@ -43784,7 +43715,7 @@
    "evidence": [
     "tests/differential/test_platform_simplex_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:479"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:483"
   },
   {
    "surface": "platforms",
@@ -43794,7 +43725,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:115"
   },
   {
    "surface": "platforms",
@@ -43804,7 +43735,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:115"
   },
   {
    "surface": "platforms",
@@ -43814,7 +43745,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:115"
   },
   {
    "surface": "platforms",
@@ -43824,7 +43755,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:201"
   },
   {
    "surface": "platforms",
@@ -43834,7 +43765,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:201"
   },
   {
    "surface": "platforms",
@@ -43844,7 +43775,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:201"
   },
   {
    "surface": "platforms",
@@ -43854,7 +43785,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:201"
   },
   {
    "surface": "platforms",
@@ -43866,7 +43797,7 @@
    "evidence": [
     "tests/differential/test_platform_slack_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:462"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:469"
   },
   {
    "surface": "platforms",
@@ -43876,7 +43807,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43886,7 +43817,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43906,7 +43837,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43916,7 +43847,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:394"
   },
   {
    "surface": "platforms",
@@ -43926,7 +43857,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:394"
   },
   {
    "surface": "platforms",
@@ -43936,7 +43867,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:394"
   },
   {
    "surface": "platforms",
@@ -43946,7 +43877,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:394"
   },
   {
    "surface": "platforms",
@@ -43956,7 +43887,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43966,7 +43897,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43976,7 +43907,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43986,7 +43917,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -43996,7 +43927,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -44006,7 +43937,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -44016,7 +43947,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:80"
   },
   {
    "surface": "platforms",
@@ -44026,7 +43957,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/sms.py:195"
+   "rewrite_where": "src/hermes/gateway/platforms/sms.py:200"
   },
   {
    "surface": "platforms",
@@ -44038,7 +43969,7 @@
    "evidence": [
     "tests/differential/test_platform_teams_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:312"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:313"
   },
   {
    "surface": "platforms",
@@ -44048,7 +43979,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44058,7 +43989,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:134"
   },
   {
    "surface": "platforms",
@@ -44068,7 +43999,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:134"
   },
   {
    "surface": "platforms",
@@ -44078,7 +44009,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:134"
   },
   {
    "surface": "platforms",
@@ -44088,7 +44019,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:134"
   },
   {
    "surface": "platforms",
@@ -44098,7 +44029,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44108,7 +44039,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44118,7 +44049,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44128,7 +44059,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44138,7 +44069,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44150,7 +44081,7 @@
    "evidence": [
     "tests/differential/test_gateway_telegram_render_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:299"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:304"
   },
   {
    "surface": "platforms",
@@ -44160,7 +44091,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44170,7 +44101,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44180,7 +44111,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44190,7 +44121,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44200,7 +44131,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44210,7 +44141,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44220,7 +44151,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44240,7 +44171,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44250,7 +44181,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44260,7 +44191,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
   },
   {
    "surface": "platforms",
@@ -44280,7 +44211,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44290,7 +44221,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44300,7 +44231,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44310,7 +44241,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44320,7 +44251,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44330,7 +44261,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44340,7 +44271,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
   },
   {
    "surface": "platforms",
@@ -44352,7 +44283,7 @@
    "evidence": [
     "tests/differential/test_platform_webhook_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/webhook/__init__.py:344"
+   "rewrite_where": "src/hermes/gateway/platforms/webhook/__init__.py:366"
   },
   {
    "surface": "platforms",
@@ -44364,7 +44295,7 @@
    "evidence": [
     "tests/differential/test_platform_whatsapp_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:251"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:252"
   },
   {
    "surface": "platforms",
@@ -44374,7 +44305,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44454,7 +44385,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44464,7 +44395,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44474,7 +44405,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44484,7 +44415,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44494,7 +44425,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:71"
   },
   {
    "surface": "platforms",
@@ -44506,7 +44437,7 @@
    "evidence": [
     "tests/differential/test_platform_whatsapp_cloud_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:392"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:397"
   },
   {
    "surface": "platforms",
@@ -44516,7 +44447,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
@@ -44566,7 +44497,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
@@ -44576,7 +44507,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
@@ -44586,7 +44517,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
@@ -44596,7 +44527,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
@@ -44606,7 +44537,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "pm",
@@ -45527,7 +45458,7 @@
   {
    "surface": "env",
    "id": "HERMES_OPTIONAL_SKILLS",
-   "where": "src/hermes/cli/commands/skills/check.py:61"
+   "where": "src/hermes/cli/commands/skills/check.py:62"
   },
   {
    "surface": "env",
@@ -45667,67 +45598,67 @@
   {
    "surface": "platforms",
    "id": "loopback",
-   "where": "src/hermes/gateway/platforms/loopback.py:245"
+   "where": "src/hermes/gateway/platforms/loopback.py:307"
   },
   {
    "surface": "platforms",
    "id": "loopback:buttons",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:delete",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:drafts",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:edit",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:outbound:document",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:outbound:image",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:outbound:sticker",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:outbound:video",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:outbound:voice",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:reactions",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:threads",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
    "id": "loopback:typing",
-   "where": "src/hermes/gateway/platforms/loopback.py:83"
+   "where": "src/hermes/gateway/platforms/loopback.py:96"
   },
   {
    "surface": "platforms",
@@ -45737,27 +45668,27 @@
   {
    "surface": "platforms",
    "id": "whatsapp_cloud:outbound:sticker",
-   "where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+   "where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:84"
   },
   {
    "surface": "platforms",
    "id": "mattermost:threads",
-   "where": "src/hermes/gateway/platforms/mattermost.py:61"
+   "where": "src/hermes/gateway/platforms/mattermost.py:64"
   },
   {
    "surface": "platforms",
    "id": "matrix:delete",
-   "where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+   "where": "src/hermes/gateway/platforms/matrix/__init__.py:97"
   },
   {
    "surface": "platforms",
    "id": "google_chat:threads",
-   "where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+   "where": "src/hermes/gateway/platforms/google_chat/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "buzz:threads",
-   "where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+   "where": "src/hermes/gateway/platforms/buzz/__init__.py:62"
   }
  ],
  "unowned": [
