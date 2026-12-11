@@ -60,9 +60,9 @@ class Create:
     slug: ProjectSlug
     folders: tuple[FolderPath, ...]
     primary: FolderPath | None
-    description: str | None
-    icon: str | None
-    color: str | None
+    description: str  # "" when not given (stored as NULL)
+    icon: str
+    color: str
     board: ProjectSlug | None
     use: bool
 
@@ -164,4 +164,5 @@ def _create(args: Any, environ: Mapping[str, str]) -> Create:
     if primary is None and folders:
         primary = folders[0]
     board = parse_slug(args.board) if args.board else None
-    return Create(name, slug, tuple(folders), primary, args.description, args.icon, args.color, board, bool(args.use))
+    return Create(name, slug, tuple(folders), primary, args.description or "", args.icon or "", args.color or "", board,
+                  bool(args.use))

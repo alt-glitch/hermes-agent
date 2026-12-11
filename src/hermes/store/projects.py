@@ -42,9 +42,9 @@ class NewProject:
     slug: ProjectSlug               # the wish: made unique (`-2`, `-3`, ...) when written
     folders: tuple[FolderPath, ...]  # distinct; the primary one included
     primary: FolderPath | None
-    description: str | None = None
-    icon: str | None = None
-    color: str | None = None
+    description: str = ""  # "" is stored as NULL, as `main` stores an absent one
+    icon: str = ""
+    color: str = ""
     board: ProjectSlug | None = None
 
 
@@ -142,8 +142,8 @@ class ProjectStore:
                 raise DuplicatePrimary(existing)
             c.execute("INSERT INTO projects (id, slug, name, description, icon, color, board_slug, primary_path, "
                       "created_at, archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                      (pid, _unique_slug(c, new.slug), new.name, new.description, new.icon, new.color, new.board,
-                       new.primary, stamp))
+                      (pid, _unique_slug(c, new.slug), new.name, new.description or None, new.icon or None,
+                       new.color or None, new.board, new.primary, stamp))
             c.executemany("INSERT INTO project_folders (project_id, path, label, is_primary, added_at) "
                           "VALUES (?, ?, NULL, ?, ?)",
                           [(pid, path, int(path == new.primary), stamp) for path in new.folders])
@@ -192,7 +192,7 @@ class ProjectStore:
                 after = c.execute("SELECT path FROM project_folders WHERE project_id = ? ORDER BY added_at ASC "
                                   "LIMIT 1", (pid,)).fetchone()
                 if after and after[0]:
-                    _make_primary(c, pid, after[0])
+                    _make_primary(c, pid, FolderPath(after[0]))
                 else:
                     c.execute("UPDATE projects SET primary_path = NULL WHERE id = ?", (pid,))
             return True
@@ -248,7 +248,7 @@ def _with_primary(c: sqlite3.Connection, path: FolderPath) -> Project | None:
     return None
 
 
-def _make_primary(c: sqlite3.Connection, pid: ProjectId, path: str) -> None:
+def _make_primary(c: sqlite3.Connection, pid: ProjectId, path: FolderPath) -> None:
     c.execute("UPDATE project_folders SET is_primary = 0 WHERE project_id = ?", (pid,))
     c.execute("UPDATE project_folders SET is_primary = 1 WHERE project_id = ? AND path = ?", (pid, path))
     c.execute("UPDATE projects SET primary_path = ? WHERE id = ?", (path, pid))
