@@ -148,9 +148,9 @@ export const NotificationsPage = ({ shell, page }: PageViewProps) => {
       })
       .catch(() => undefined)
   return (
-    <div className="s-stack">
-      <p className="s-note">{t.t('settings.notifications.intro')}</p>
-      <div className="sc-rows">
+    <div>
+      <p className="s-note s-lead">{t.t('settings.notifications.intro')}</p>
+      <div className="sc-rows" data-flush>
         <AlertRows kinds={[...COMMON, ...MORE]} />
         <SettingRow
           control={null}
@@ -158,7 +158,7 @@ export const NotificationsPage = ({ shell, page }: PageViewProps) => {
           label={t.t('settings.notifications.phonePresence.title')}
         />
       </div>
-      <div className="s-toolbar s-toolbar-start">
+      <div className="s-toolbar s-toolbar-start s-after-rows">
         <button className="s-button" onClick={test} type="button">
           <IconBell size={14} />
           {t.t('settings.notifications.test')}

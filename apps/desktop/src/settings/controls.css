@@ -1187,3 +1187,13 @@
 .s-status-line {
   padding: 12px 0;
 }
+
+/* A short lead line above a page's rows, and what follows them. */
+
+.s-note.s-lead {
+  margin: 0 0 8px;
+}
+
+.s-after-rows {
+  margin: 24px 0 12px;
+}
