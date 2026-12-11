@@ -116,3 +116,16 @@ def test_a_conversation_from_the_terminal_ui_is_filed_as_mains_local_chat(stdio:
         row = conn.execute("SELECT source, created_source, user_id, session_key, chat_id, chat_type, cwd"
                            " FROM sessions WHERE id = ?", (sid,)).fetchone()
     assert row == ("local", "cli", f"uid:{os.getuid()}", f"agent:main:local:dm:{sid}", sid, "dm", str(home))
+
+
+def test_a_providers_credential_reaches_the_picker_as_its_state(stdio: Any) -> None:
+    """§12 on the wire: each catalogue provider carries its credential state (`ready`, `refresh_due`, `cooling`
+    with `until`, `sign_in_again`, `missing`), not only `configured`; the fake provider's custom endpoint is ready,
+    a provider with nothing set is missing."""
+    peer, _log = stdio([])
+    providers = {p["id"]: p for p in peer.call("models.list")["providers"]}
+    states = {ident: p["credential"]["state"] for ident, p in providers.items() if p.get("credential")}
+    assert states and set(states.values()) <= {"ready", "refresh_due", "cooling", "sign_in_again", "missing"}
+    assert "missing" in states.values()
+    assert all((p["credential"]["state"] != "missing") == p["configured"] or ident == "custom"
+               for ident, p in providers.items() if p.get("credential"))

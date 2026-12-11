@@ -16,6 +16,7 @@ from hermes.model import Cancel
 if TYPE_CHECKING:
     from hermes.core.background import Process
     from hermes.core.config.store import Config
+    from hermes.core.delegation import Delegation
     from hermes.core.home import Home
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
@@ -179,6 +180,10 @@ class ConversationState:
     observe_process: Callable[[Process], None] | None = None
     """Told each background process's value when it starts, when it ends and at each watch match: the host that
     shows the conversation (the rpc server) sets it; None: nobody is watching."""
+    delegations: dict[str, Delegation] = field(default_factory=dict)
+    """The newest value of each delegation this conversation made (`hermes.agent.delegation.tree`)."""
+    observe_delegation: Callable[[Delegation], None] | None = None
+    """Told a delegation's whole value each time one of its children starts, changes tool or ends."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

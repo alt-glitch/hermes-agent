@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from hermes.core.background import Process
+from hermes.core.delegation import Delegation
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Epoch,
@@ -33,6 +34,7 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     ToolCallId,
+    ToolEnd,
     ToolLabel,
     TurnId,
     TurnPhase,
@@ -121,6 +123,10 @@ class ToolFinished:
     is_error: bool
     result: MessageId
     """The stored `tool` row holding the result (sent in `message.committed`)."""
+    end: ToolEnd = "succeeded"
+    """How it ended (`is_error` is true for every end but `succeeded`)."""
+    duration_s: float | None = None
+    """How long it ran (server clock), on every end; None when the server did not see it start."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -163,6 +169,13 @@ class PromptClosed:
     kind: Literal["prompt.closed"] = "prompt.closed"
     prompt: PromptId
     outcome: Literal["answered", "withdrawn", "expired"]
+    reason: WithdrawReason | None = None
+    """Why a withdrawn question went away: its turn ended or was stopped (`turn_ended`); the asking tool stopped
+    waiting (`cancelled`), gave up waiting (`timed_out`) or could not reach anyone (`undelivered`); or an answer came
+    after it had closed (`late`). None when answered or expired."""
+
+
+type WithdrawReason = Literal["turn_ended", "cancelled", "timed_out", "undelivered", "late"]
 
 
 type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "truncated"]
@@ -210,6 +223,16 @@ class ProcessChanged:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DelegationChanged:
+    """A delegation this session made (`delegate_task`) changed: a child started, began a tool, or ended (exactly
+    once: `succeeded`, `failed`, `interrupted` or `timed_out`). The whole tree each time; a child that delegates
+    has its own value, whose `parent` is the child's session."""
+
+    kind: Literal["delegation.changed"] = "delegation.changed"
+    delegation: Delegation
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class HistoryRewound:
     """The end of the stored transcript was taken back (`sessions.rewind`, `/undo`, `/retry`): the
     messages in `removed` left the conversation; `last_message` is now the newest stored one."""
@@ -251,7 +274,7 @@ type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged
+    | ProcessChanged | DelegationChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,
