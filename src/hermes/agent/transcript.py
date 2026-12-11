@@ -168,12 +168,15 @@ class Transcript:
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
 
-    def append_user(self, text: str, *, uid: str | None = None) -> None:
+    def append_user(self, text: str, *, uid: str | None = None, shown: str | None = None,
+                    display_kind: str | None = None) -> None:
+        """*text* is what the model is sent; *shown*, when given, what the store keeps for a client."""
         if self.pending():
             raise IllegalAppend("a user message cannot follow unanswered tool calls")
-        self._append({"role": "user", "content": text}, RowMeta(uid=uid))
+        self._append({"role": "user", "content": text}, RowMeta(uid=uid, shown=shown, display_kind=display_kind))
 
-    def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None) -> tuple[ToolCall, ...]:
+    def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None, shown: str | None = None,
+                         display_kind: str | None = None) -> tuple[ToolCall, ...]:
         """Store the reply; its tool calls open a round. Returns the calls to run."""
         if self.pending():
             raise IllegalAppend("an assistant message cannot follow unanswered tool calls")
@@ -195,8 +198,9 @@ class Transcript:
         # The round opens before the row is stored: if storing fails, the turn's exit still
         # finds the calls open and answers each one.
         self._round = _Round(turn.tool_calls) if turn.tool_calls else None
-        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage, uid=uid,
-                                      reasoning=turn.reasoning or None))
+        self._append(message, RowMeta(finish=turn.finish.value if shown is None else None, usage=turn.usage,
+                                      uid=uid, reasoning=turn.reasoning or None, shown=shown,
+                                      display_kind=display_kind))
         return turn.tool_calls
 
     def start(self, call_id: str) -> None:

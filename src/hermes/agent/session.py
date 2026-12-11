@@ -24,6 +24,7 @@ from pathlib import Path
 
 from hermes.agent import _compacting, _open
 from hermes.agent._compacting import Compaction
+from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
@@ -101,6 +102,7 @@ class Session:
         self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
+        self._live: Live | None = None
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
@@ -181,6 +183,7 @@ class Session:
         emit = self._emit = _serialized(on_event) if on_event else _ignore
         try:
             cancel = self._cancel = Cancel()
+            live = self._live = Live(cancel)
             asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
                       if self._ask is not None else None)
             self._turns += 1
@@ -190,7 +193,7 @@ class Session:
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
-                        system_prefix=self._system_prefix)
+                        system_prefix=self._system_prefix, live=live)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             result = run_turn(turn, text, uid)
@@ -198,10 +201,11 @@ class Session:
             self.route = self._caller.route
         finally:
             result_steers = self._inbox.close()
-            self._cancel = None
+            returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
+            self._cancel = self._live = None
             self._emit = _ignore
             self._lock.release()
-        result = replace(result, unsent_steers=result_steers)
+        result = replace(result, unsent_steers=(*returned, *result_steers))
         emit(TurnEnded(result))
         return result
 
@@ -223,6 +227,17 @@ class Session:
         exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
         (send it as a turn of its own)."""
         return self._inbox.put(text)
+
+    def redirect(self, text: str, *, uid: str | None = None) -> bool:
+        """`main`'s redirect, from any thread: during a model request only that request is cut, its
+        visible text kept, *text* joins the conversation as the user's row (under *uid*) and the
+        turn asks again; while tools run it is `steer(text)`. False when no turn runs, *text* is
+        blank, the turn is being stopped, or it stands between a reply and its tools (run *text*
+        as the next turn instead)."""
+        live, cleaned = self._live, text.strip()
+        if live is None or not cleaned:
+            return False
+        return live.redirect(cleaned, uid, lambda words, _uid: self.steer(words))
 
     def set_personality(self, name: str) -> str:
         """Use personality *name* (none/default/neutral: no overlay) from the next request on; returns

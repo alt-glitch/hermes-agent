@@ -55,10 +55,17 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
             headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
     connection = _connect(target, request.timeout.read, environ)
+    sockets: list[socket.socket] = []
     try:
-        with cancel.on_cancel(lambda: _cut(connection)):
+        with cancel.on_cancel(lambda: _cut(connection, sockets)):
             try:
                 connection.request(request.method, _target(target, connection), data, headers)
+                if connection.sock is not None:
+                    # A response that closes the connection takes the socket over (`getresponse` drops
+                    # it from the connection): a cancel must still reach it.
+                    sockets.append(connection.sock)
+                    if cancel.is_set:
+                        _cut(connection, sockets)
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
@@ -79,10 +86,9 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
         connection.close()
 
 
-def _cut(connection: http.client.HTTPConnection) -> None:
+def _cut(connection: http.client.HTTPConnection, sockets: list[socket.socket]) -> None:
     """Unblock a read in another thread: shutting the socket down makes its recv return."""
-    sock = connection.sock
-    if sock is not None:
+    for sock in {id(s): s for s in (connection.sock, *sockets) if s is not None}.values():
         with contextlib.suppress(OSError):  # already closed by the other side
             sock.shutdown(socket.SHUT_RDWR)
 
