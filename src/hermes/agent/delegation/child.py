@@ -34,6 +34,7 @@ from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
     from hermes.agent._hooks import Fired
+    from hermes.agent.memory import Memory
     from hermes.agent.session import Session, SessionOptions
 
 # What a child may never call (main's DELEGATE_BLOCKED_TOOLS, by toolset). An orchestrator keeps
@@ -57,6 +58,7 @@ class Family:
     depth: int                         # the parent's depth (0: a conversation of the user's)
     packages: Provisioner
     hooks: Fired | None = None         # the parent's plugin `subagent.*` hooks
+    memory: Memory | None = None       # the parent's memory provider: told each child's result
 
 
 def section(config: Config) -> Mapping[str, Any]:

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.agent._images import durable
 from hermes.agent._turn import Limits
-from hermes.agent.memory import Memory
+from hermes.agent.memory import Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
@@ -77,6 +77,7 @@ class Setup:
     options: SessionOptions
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
+    memory_notice: str = ""            # the configured provider is unavailable: what the user is told
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,11 +102,10 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = ConfigStore(home.path).load(lookup=environ.get)
     route = (options.child.route if options.child is not None and options.child.route is not None
              else _route(config, options, environ, AuthStore.at(home.path).read()))
-    memory = None
-    if options.memory is not None and options.child is None and options.memory.is_available():
-        memory = Memory(options.memory, "")
+    provider, notice = joining(options.memory if options.child is None else None, home)
+    memory = Memory(provider, "", options.platform) if provider is not None else None
     return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
-                 _plugins(home, environ, options))
+                 _plugins(home, environ, options), notice)
 
 
 def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) -> Plugins | None:

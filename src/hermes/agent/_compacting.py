@@ -117,7 +117,9 @@ class Compaction:
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
-        result = compact(self.transcript.messages, self.policy, self._place(), self._summarizer(cancel), focus=focus)
+        before, memory = self.transcript.messages, self.setup.memory
+        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus,
+                         memory=memory.pre_compress(before) if memory is not None else "")
         now = time.time()
         if result.outcome is Outcome.NOTHING:
             self.guard.nothing(now, len(self.transcript.messages))
@@ -136,6 +138,8 @@ class Compaction:
         self._save_guard()
         if result.outcome not in (Outcome.COMPACTED, Outcome.FALLBACK):
             return result, surface
+        if memory is not None:  # the rows that leave are, to the provider, a conversation that ended
+            memory.ended(before)
         return result, self._commit(result, tokens, emit)
 
     def _place(self) -> Place:

@@ -247,6 +247,11 @@ class Delegations:
                 entry["subagent_id"] = child.subagent_id
         cap = knob(self.family.config, "max_summary_chars", entries.DEFAULT_MAX_SUMMARY_CHARS, floor=0)
         entries.apply_summary_budget(results, cap, self.cache())
+        if (memory := self.family.memory) is not None:  # each child's result, as the parent will read it
+            for entry in results:
+                index, child = entry["task_index"], by_index.get(entry["task_index"])
+                memory.delegated(unit.goals[index] if 0 <= index < len(unit.goals) else "",
+                                 str(entry.get("summary") or ""), child.session.id if child is not None else "")
         for entry in results:
             index = entry["task_index"]
             if (log := unit.logs.logs[index] if index < len(unit.logs.logs) else None) is not None:
