@@ -1,1 +1,109 @@
 pattern	group	label
+# Judgment merges over the mechanical groups (namespace / REST segment / feature directory). `group:<g>` moves a whole mechanical group, `<kind>:<glob>` single operations. Later rows win.		
+group:prompt	turn	send a message and watch the reply: submit, queue, steer, cancel, background, side question
+group:message	turn	-
+group:reasoning	turn	-
+group:thinking	turn	-
+group:btw	turn	-
+group:background	turn	-
+group:todo	turn	-
+group:moa	turn	-
+group:error	turn	-
+group:request	turn	-
+group:reaction	turn	-
+group:status	turn	-
+event:tool.*	turn	-
+group:approval	prompts	the agent asks the user: approvals, clarify questions, sudo, secrets
+group:clarify	prompts	-
+group:sudo	prompts	-
+group:secret	prompts	-
+group:session	session	sessions: list, search, open, resume, history, title, archive, branch, compress, export, delete
+group:handoff	session	-
+group:slash	commands	slash commands: catalog, completion, dispatch
+group:command	commands	-
+group:complete	commands	-
+group:client	client	the connection itself: handshake, capabilities, ping, health, the socket
+group:ping	client	-
+group:runtime	client	-
+group:ws	client	-
+group:health	client	-
+rest:GET /api/status	client	-
+group:webapp	client	-
+group:auth	client	-
+group:root	client	-
+group:image	attachments	attachments: images and files into a message, uploads, media
+group:file	attachments	-
+group:chat	attachments	-
+group:media	attachments	-
+group:fs	host-files	files on the agent's host: read, write, rename, download, default folder
+group:git	host-files	-
+group:host-terminal	host-files	-
+group:config	config	config.yaml: read, write, schema, defaults, issues
+group:ui-preference	config	-
+group:env	credentials	API keys and credentials in .env: list, set, reveal, delete
+group:model	model	models: options, default, auxiliary, mixture of agents
+group:delegation	model	-
+group:local-model	local-models	local models: hardware, catalog, download jobs, runtime
+group:audio	voice	voice: speak, transcribe, live voice, wake word
+group:wake	voice	-
+group:cron	cron	cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs
+group:skill	skills	skills: list, view, edit, toggle, hub search, install, update; curator
+group:curator	skills	-
+rest:* /api/tools*	toolsets	toolsets: list, enable, configure, terminal backend, computer use
+group:mcp	mcp	MCP servers: list, add, auth, reload
+rpc:reload.mcp	mcp	-
+group:connector	connectors	connectors: catalog, connect, accounts, policy
+group:plugin	plugins	plugins: catalog, install, manage, plugin pages and cards
+group:desktop-plugin	plugins	-
+group:profile	profiles	profiles: list, create, rename, delete, export, import, soul, assets
+group:project	projects	projects: folders, repos, worktrees, the project tree
+group:memory	memory	memory: read, reset, memory providers
+group:learning	memory	-
+group:messaging	messaging	messaging platforms: setup, relay, pairing, webhooks, gateway restart
+group:webhook	messaging	-
+group:pairing	messaging	-
+group:platform	messaging	-
+group:gateway	messaging	-
+group:gateway-connection	messaging	-
+group:bot-relay	hermes-bots	Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery
+group:hermes-bots	hermes-bots	-
+group:billing	billing	billing and subscription: state, charge, auto-reload, plans
+group:subscription	billing	-
+group:free-tier	onboarding	first run: onboarding steps, setup checks, free tier
+group:onboarding	onboarding	-
+group:setup	onboarding	-
+group:setup-beat	onboarding	-
+group:herme	updates	updating Hermes: check, apply, cancel, channel
+group:hermes	updates	-
+group:ops	maintenance	backup, import, doctor, debug share, security audit, logs, diagnostics
+group:log	maintenance	-
+group:diagnostic	maintenance	-
+group:shared-metric	telemetry	shared metrics the desktop reports
+group:analytic	usage	usage analytics
+group:theme	app-control	the agent drives the app: theme, tour, panes, windows, terminal reads, skin
+group:skin	app-control	-
+group:tour	app-control	-
+group:pane	app-control	-
+group:window	app-control	-
+group:terminal	app-control	-
+group:tip	app-control	-
+group:notice	notifications	notices and notifications pushed to the app
+group:notification	notifications	-
+group:preview	preview	the in-app browser preview: open, close, read, act, restart
+group:browser	preview	-
+group:device	device	computer use on this device: authorize, exec, release
+group:subagent	subagents	subagents: spawn tree, progress, roster, tail
+group:agent	subagents	-
+group:process	processes	background processes: list, stop, kill
+group:rollback	checkpoints	filesystem checkpoints: list, diff, restore
+group:pet	pet	pets: gallery, hatch, generate, rename, export
+group:vault	vault	password vault: unlock, list, add, fill, sources
+group:cloud	cloud	Hermes cloud: agents, machines, connect
+group:portal	cloud	-
+group:webapp-access	cloud	-
+group:inbox	inbox	inbox: list, read
+group:i18n	i18n	languages and the catalog
+group:llm	llm	one-shot model calls the app makes
+group:linear	embeds	link embeds: Linear issues, GitHub PRs
+group:action	actions	action status
+group:connection	connections	connection requests from other devices

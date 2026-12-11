@@ -1,1 +1,77 @@
 main_op	new_op	note
+session.list	sessions.list	plan, The seam
+session.resume	session.follow	plan, The seam
+session.history	sessions.messages	plan, The seam
+session.interrupt	turn.interrupt	plan, The seam
+session.steer	turn.send	plan: turn.send mode=steer
+session.redirect	turn.send	plan: turn.send mode=redirect
+prompt.submit	turn.send	plan, The seam
+prompt.steer_queued	turn.send	turn.send mode=steer
+prompt.cancel	turn.unqueue	drops a queued prompt
+approval.respond	turn.respond	plan, The seam
+clarify.respond	turn.respond	plan, The seam
+approval	prompt.opened	server request -> prompt event on the new wire
+clarify	prompt.opened	server request -> prompt event on the new wire
+sudo	prompt.opened	server request -> prompt event
+secret	prompt.opened	server request -> prompt event
+approval.cancelled	prompt.closed	event
+slash.exec	commands.run	plan, The seam
+command.dispatch	commands.run	same job
+commands.catalog	commands.list	same job
+complete.slash	commands.list	completion reads the command list
+complete.path	files.complete	plan, The seam
+image.attach_bytes	attachments.put	plan, The seam
+image.attach	attachments.add_path	attach by path
+file.attach	attachments.add_path	attach by path
+cron.manage	cron.save	plan: cron.manage -> cron.*
+GET /api/cron/jobs	cron.list	
+POST /api/cron/jobs	cron.save	
+PUT /api/cron/jobs/{job_id}	cron.save	
+DELETE /api/cron/jobs/{job_id}	cron.delete	
+POST /api/cron/jobs/{job_id}/trigger	cron.run	
+cron.changed		no event yet: cron.list is re-read
+GET /api/sessions	sessions.list	
+GET /api/sessions/search	sessions.search	
+GET /api/sessions/{session_id}	sessions.get	
+GET /api/sessions/{session_id}/messages	sessions.messages	
+PATCH /api/sessions/{session_id}	sessions.update	
+DELETE /api/sessions/{session_id}	sessions.delete	
+session.title	sessions.update	rename
+session.archive	sessions.update	archive flag
+session.branch	sessions.branch	
+session.export	sessions.export	
+session.info	session.info	
+session.close	session.unfollow	
+GET /api/profiles	profiles.list	
+POST /api/profiles	profiles.create	
+DELETE /api/profiles/{name}	profiles.delete	
+PATCH /api/profiles/{name}	profiles.rename	
+POST /api/profiles/active	profiles.activate	
+GET /api/config	config.get	
+PUT /api/config	config.set	
+GET /api/config/schema	config.schema	
+GET /api/env	secrets.list	
+PUT /api/env	secrets.set	
+GET /api/skills	skills.list	
+GET /api/skills/content	skills.view	
+PUT /api/skills/toggle	skills.enable	
+GET /api/tools/toolsets	tools.list	
+PUT /api/tools/toolsets/{name}	tools.enable	
+GET /api/model/options	models.list	
+model.options	models.list	
+POST /api/model/set	models.set_default	
+GET /api/memory	memory.get	
+POST /api/audio/speak	voice.speak	
+POST /api/audio/transcribe	voice.transcribe	
+GET /api/plugins/kanban/board	kanban.board	
+GET /api/status	gateway.status	
+client.hello	hello	
+message.start	message.started	
+message.delta	text.delta	
+message.complete	message.committed	
+tool.start	tool.started	
+tool.complete	tool.finished	
+session.title	session.updated	event (the rpc row above wins for the method)
+session.usage	session.updated	event
+plugin.card	plugin.event	
+notification.show	notice	
