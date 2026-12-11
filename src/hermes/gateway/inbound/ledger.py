@@ -31,8 +31,10 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+from typing import Final
 
 from hermes.core.proc import ProcessId
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.gateway.types import (
     ChatRef,
     ChatType,
@@ -46,6 +48,7 @@ from hermes.gateway.types import (
 )
 
 KEEP_DAYS = 14
+HOUR: Final = seconds(3600.0)   # an input whose turn never began is resent for this long, then dropped
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbound (
     platform TEXT NOT NULL,
@@ -156,25 +159,25 @@ class Ledger:
         with self._lock:
             self._conn.execute("UPDATE inbound SET body = NULL WHERE request = ? AND body IS NOT NULL", (request,))
 
-    def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound]]:
+    def unsent(self, max_age: Seconds = HOUR) -> list[tuple[str, str, str | None, Inbound]]:
         """(platform, request, session, message) of each kept message whose turn never began,
         oldest first; older than *max_age* seconds it is dropped (the user has moved on)."""
-        wall, mono = time.time(), self._mono()
+        wall, mono = epoch_seconds(time.time()), self._mono()
         with self._lock:
             rows = self._conn.execute("SELECT platform, request, session, body, admitted_at, admitted_mono, boot"
                                       " FROM inbound WHERE body IS NOT NULL ORDER BY rowid").fetchall()
-            stale = [row[1] for row in rows if self._age(wall, mono, row[4], row[5], row[6]) > max_age]
+            stale = [row[1] for row in rows if self._age(wall, mono, epoch_seconds(row[4]), row[5], row[6]) > max_age]
             self._conn.executemany("UPDATE inbound SET body = NULL WHERE request = ?", [(r,) for r in stale])
         return [(platform, request, session, decode_inbound(body)) for platform, request, session, body, *_ in rows
                 if request not in stale]
 
-    def _age(self, wall: float, mono: float, admitted_at: float, admitted_mono: float | None,
-             boot: str | None) -> float:
+    def _age(self, wall: EpochSeconds, mono: float, admitted_at: EpochSeconds, admitted_mono: float | None,
+             boot: str | None) -> Seconds:
         """Seconds since a row was admitted: on the monotonic clock when it was read in this boot
         (and, where the boot has no id, when that clock has not gone back), else on the wall."""
         if admitted_mono is not None and boot == self._boot and mono >= admitted_mono:
-            return mono - admitted_mono
-        return wall - admitted_at
+            return seconds(mono - admitted_mono)
+        return seconds(wall - admitted_at)
 
     def source(self, request: str) -> PlatformMessageId | None:
         """The platform message id *request* came from."""

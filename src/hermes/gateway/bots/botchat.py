@@ -16,6 +16,7 @@ import contextlib
 import hashlib
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, NewType
 
 from hermes.core import ids
@@ -79,12 +80,12 @@ def ensure(db: Database) -> SessionId:
     return found
 
 
-def admit(app: App, request: DeliveryId, text: str, cwd: str) -> Admitted:
+def admit(app: App, request: DeliveryId, text: str, cwd: Path) -> Admitted:
     """Admit *text* into the Bot Chat of *app*'s profile under *request*; its agent answers it as it
     answers any message. Raises the registry's refusals (`BusyElsewhere`, `Reused`, shutting down)."""
     services = app.services
     session = ensure(services.state)
     send = Send(session=session, request=RequestId(request), text=text, mode="queue",
-                create=NewSession(source=SOURCE, cwd=cwd), notice=True)
+                create=NewSession(source=SOURCE, cwd=str(cwd)), notice=True)
     receipt = services.live.send(send, lambda key: services.catalog.get(key) is not None)
     return Admitted(session, receipt.duplicate)

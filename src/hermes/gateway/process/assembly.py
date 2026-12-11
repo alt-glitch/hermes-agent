@@ -78,7 +78,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
                            down)
     own = home.profile.name
     scheduler.lanes = lanes(home, lambda name: runtime.app if name == own else peers(name) if peers else None,
-                            environ.get("HOME") or str(Path.home()))
+                            Path(environ.get("HOME") or Path.home()))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
     if port is not None:

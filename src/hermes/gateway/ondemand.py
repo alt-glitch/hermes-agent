@@ -138,9 +138,10 @@ def resume_paused(root: Home, environ: Mapping[str, str]) -> GatewayStart:
             continue
         units = units or bool(token.get("posix_units"))
         for entry in token.get("unmapped") or []:
-            path = entry.get("home") if isinstance(entry, dict) else None
-            if isinstance(path, str) and path and all(h.path != _resolved(path) for h in homes):
-                homes.append(HomeValue.at(_resolved(path)))
+            named = entry.get("home") if isinstance(entry, dict) else None
+            where = Path(named).expanduser().resolve() if isinstance(named, str) and named else None
+            if where is not None and all(h.path != where for h in homes):
+                homes.append(HomeValue.at(where))
     if not records:
         return GatewayStart(StartOutcome.NOT_RUNNING)
     lines: list[str] = []
@@ -178,10 +179,6 @@ def _token(record: Path, *, resumable: bool = True) -> dict[str, Any] | None:
     if not isinstance(token, dict):
         return None
     return token if not resumable or token.get("resume_needed") is not False else None
-
-
-def _resolved(path: str) -> Path:
-    return Path(path).expanduser().resolve()
 
 
 def legacy_holder(home: Home) -> int | None:

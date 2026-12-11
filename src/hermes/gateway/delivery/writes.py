@@ -32,6 +32,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from hermes.core.text import split_message
+from hermes.core.units import seconds
 from hermes.gateway.adapter import Adapter
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
@@ -41,7 +42,7 @@ log = logging.getLogger("hermes.gateway.egress")
 INLINE_WAIT = 60.0
 ATTEMPTS = 3
 RETRY_GAPS = (1.0, 4.0)   # before the second and the third attempt of a refusal that names no wait
-HOLD = 86400.0            # how long a write waits for its platform to reconnect (`main`'s ledger kept a day)
+HOLD = seconds(86400.0)           # how long a write waits for its platform to reconnect (`main`'s ledger kept a day)
 DEAD_FOR = 3600.0
 POSSIBLE_DUPLICATE = "(possible duplicate) "
 _INDICATOR = re.compile(r" \(\d+/\d+\)$")
