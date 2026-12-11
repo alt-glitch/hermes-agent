@@ -115,7 +115,9 @@ class Task:
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Task:
-        get = lambda name, default=None: _text(row[name]) if name in row.keys() else default  # noqa: E731, SIM118 (a Row is not a dict)
+        def get(name: str, default: Any = None) -> Any:
+            return _text(row[name]) if name in row.keys() else default  # noqa: SIM118 (a Row is not a dict)
+
         skills = _json(get("skills"))
         return cls(
             id=get("id"), title=get("title"), body=get("body"), assignee=get("assignee"), status=get("status"),
@@ -457,7 +459,9 @@ def park_deadline(reason: str | None, zone: datetime.tzinfo | None = None) -> in
     date alone is midnight; an instant without offset is read in *zone* (None: this machine's)."""
     text = reason or ""
     token = _MARKER.search(text)
-    separator = _SEPARATOR.match(text[token.end():]) if token else None
+    if token is None:
+        return None
+    separator = _SEPARATOR.match(text[token.end():])
     if separator is None:
         return None
     value = text[token.end() + separator.end():].lstrip("`'\"([<{")

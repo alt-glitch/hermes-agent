@@ -46,7 +46,7 @@ class SchemaTooNew(UpgradeRefused):
 class Step:
     name: str                                       # stable: it is the ledger key
     needed: Callable[[sqlite3.Connection], bool]    # reads only
-    apply: Callable[[sqlite3.Connection], None]     # runs inside the step's transaction
+    apply: Callable[[sqlite3.Connection], object]   # runs inside the step's transaction; its result is unused
     # A chunked step does a bounded part of its work per transaction and runs again while it is
     # still needed, so a large file never holds the write lock for one long rewrite.
     chunked: bool = False

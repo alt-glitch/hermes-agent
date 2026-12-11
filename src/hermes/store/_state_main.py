@@ -24,7 +24,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from functools import cache
 from pathlib import Path
 
@@ -223,7 +223,7 @@ def _heal_inactive(conn: sqlite3.Connection) -> None:
 # --- data migrations, gated on the version that introduced them -----------------------------------
 
 @contextlib.contextmanager
-def _best_effort() -> Iterator[None]:
+def _best_effort() -> Generator[None]:
     """`main` skips a data statement SQLite refuses (malformed JSON in one row) and still advances."""
     with contextlib.suppress(sqlite3.OperationalError):
         yield
