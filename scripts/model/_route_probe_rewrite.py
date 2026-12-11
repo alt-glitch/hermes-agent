@@ -12,7 +12,7 @@ from _route_names import emit, homes_of, names, scrub
 
 
 def record(role: str, route, home: str, environ) -> None:
-    secret = route.api_key.value if route.api_key else ""
+    secret = route.api_key.reveal() if route.api_key else ""
     emit(
         {
             "role": role,
