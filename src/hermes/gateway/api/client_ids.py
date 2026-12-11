@@ -1,4 +1,6 @@
-"""The one parser of a session id a client of the API names (a header, a request body): `main`'s rule.
+"""What crosses the API boundary from a client or to it: a client's session id parsed once, a turn's error masked.
+
+The one parser of a session id a client of the API names (a header, a request body) follows `main`'s rule.
 
 `main` refuses, before anything is read or written under it, an id that could leave the sessions directory once
 it is a file name, and one over 256 characters (its security fix ea1372d2af, the API boundary of #13437). Every
@@ -9,6 +11,7 @@ import re
 
 from hermes.core import ids
 from hermes.core.ids import SessionId
+from hermes.core.redact import Mode, Redactor
 
 _CONTROL = re.compile(r"[\r\n\x00]")
 
@@ -32,3 +35,11 @@ def client_session_id(raw: str) -> SessionId:
     if len(text) > ids.MAX_ID_CHARS:
         raise BadSessionId("Session ID too long")
     return ids.stored_session_id(text)
+
+
+def agent_error(text: str | None) -> str | None:
+    """A turn's error text as the API may show it: secrets masked, whatever the profile's redaction setting (`main`
+    passes every agent error through `_redact_api_error_text` before the HTTP boundary, dbbd1d0f48)."""
+    if not text:
+        return text
+    return str(Redactor().redact(text, Mode(force=True, egress=True)))

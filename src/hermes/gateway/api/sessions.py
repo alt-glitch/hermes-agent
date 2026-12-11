@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Literal
 from hermes.core import ids
 from hermes.core.clock import Instant
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
-from hermes.gateway.api.client_ids import BadSessionId, client_session_id
+from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.types import Usage
@@ -404,6 +404,7 @@ class Sessions:
                 case ev.TextDelta(message=message, text=delta):
                     texts.setdefault(message, []).append(delta)
                 case ev.TurnFinished(outcome=done, error=failure, usage=spent):
+                    failure = agent_error(failure)
                     outcome, error, usage = done, failure, spent
                 case _:
                     pass
@@ -447,6 +448,7 @@ class Sessions:
                     yield run.frame("tool.failed" if failed else "tool.completed", {
                         "message_id": run.message, "tool_name": turn.tools.get(call), "preview": None, "args": None})
                 case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                    error = agent_error(error)
                     for frame in self._finish(run, texts, outcome, error, usage, runtime, before):
                         yield frame
                 case None:
