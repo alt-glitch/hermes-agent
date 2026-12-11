@@ -1449,6 +1449,22 @@
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
 
+:root[data-shell='portal'] .s-subhead {
+  margin-bottom: 6px;
+  padding: 16px 0 0;
+  font-size: 10px;
+  line-height: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-card > .s-subhead,
+:root[data-shell='portal'] .s-card > .s-subhead + *,
+:root[data-shell='portal'] .s-card > .s-op + .s-op {
+  border-top: 0;
+}
+
 .s-status-line {
   padding: 12px 0;
 }
@@ -1837,4 +1853,147 @@
 
 :root[data-shell='portal'] .s-key-input[type='text'] {
   width: 280px;
+}
+
+/* System (portal): the machine's status card and the troubleshooting rows (global-settings). */
+
+.s-sys {
+  padding: 16px 0;
+}
+
+:root[data-shell='portal'] .s-card > .s-sys + *,
+:root[data-shell='portal'] .s-card > * + .s-sys {
+  border-top: 0;
+}
+
+.s-sys-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.s-sys-name {
+  font-weight: 600;
+}
+
+.s-sys .s-facts {
+  display: block;
+  margin: 0 0 12px;
+}
+
+.s-sys .s-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.s-sys .s-facts > div + div {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-sys .s-facts dt {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-sys .s-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--portal-status-online);
+}
+
+.s-fact-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.s-sys-line {
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-sys-meta {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-sys-activity {
+  margin: 12px 0;
+}
+
+.s-sys-activity .s-sys-meta {
+  margin: 0;
+}
+
+.s-sys-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+
+.s-sys-links {
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-sys-link {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 24px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-op {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.s-op-title {
+  font-weight: 600;
+}
+
+.s-op-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-op-run {
+  flex: none;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
 }
