@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol, assert_never
 
 if TYPE_CHECKING:
-    from hermes.core.background import Process
+    from hermes.core.background import Process, ProcId
     from hermes.core.config.store import Config
     from hermes.core.home import Home
     from hermes.model import Cancel
@@ -287,6 +287,8 @@ class ConversationState:
     observe_process: Callable[[Process], None] | None = None
     """Told each background process's value when it starts, when it ends and at each watch match: the host that
     shows the conversation (the rpc server) sets it; None: nobody is watching."""
+    observe_output: Callable[[ProcId], None] | None = None
+    """Told a background process printed more: a host with a follower then reads `follow_process`."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

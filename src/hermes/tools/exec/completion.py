@@ -7,11 +7,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.core.background import Finished, Process, ProcId, StopSource
+from hermes.core.background import Finished, OutputChunk, Process, ProcId, Stdin, StopSource
 from hermes.core.units import Seconds
 
 if TYPE_CHECKING:
-    from hermes.tools.exec.processes import Processes
+    from hermes.tools.exec.processes import Proc, Processes
     from hermes.tools.registry.types import ConversationState
 
 PROCESSES_KEY = "exec.processes"     # where the conversation's `Processes` lives in `ConversationState.extra`
@@ -107,6 +107,26 @@ def process_values(state: ConversationState) -> tuple[Process, ...]:
     """The conversation's background processes as values, oldest first, finished ones included."""
     procs = _processes(state)
     return () if procs is None else tuple(procs.value(proc) for proc in procs.all())
+
+
+def _exact(state: ConversationState, process: ProcId) -> tuple[Processes, Proc] | None:
+    procs = _processes(state)
+    proc = None if procs is None else procs.find(process)
+    return None if procs is None or proc is None or proc.id != process else (procs, proc)
+
+
+def follow_process(state: ConversationState, process: ProcId, after: int) -> OutputChunk | None:
+    """What the process printed after offset *after* (a surface following it live, `processes.follow`); None when
+    the conversation has no process with exactly this id."""
+    found = _exact(state, process)
+    return None if found is None else found[0].follow(found[1], after)
+
+
+def send_to_process(state: ConversationState, process: ProcId, text: str, *, eof: bool = False) -> Stdin | None:
+    """*text* to the process's stdin, then end of file when *eof* (a person typing into it, `processes.send`); None
+    when the conversation has no process with exactly this id."""
+    found = _exact(state, process)
+    return None if found is None else found[0].send(found[1], text, eof=eof)
 
 
 def stop_process(state: ConversationState, process: ProcId, stopped_by: StopSource) -> Process | None:

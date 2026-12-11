@@ -13,6 +13,8 @@ from typing import Any
 from hermes.core import units
 from hermes.core.background import (
     Finished,
+    NotSent,
+    Sent,
     Signalled,
     completion_reason,
     exit_code,
@@ -257,22 +259,24 @@ _ACTIONS = {"poll": _poll, "log": _log, "wait": _wait, "kill": _kill}
 
 
 def _stdin(procs: Processes, target: Proc | _Receipt, action: str, data: str) -> dict[str, Any]:
-    if isinstance(target, _Receipt) or procs.settle(target) is not None:
-        has_stdin = isinstance(target, Proc) and target.job.stdin is not None
-        return {"status": "already_exited",
-                "error": "Process has already finished" if has_stdin else FINISHED_NO_STDIN}
-    if target.job.stdin is None:
-        return {"status": "error", "error": NO_STDIN if target.backend == "local" else REMOTE_STDIN}
+    if isinstance(target, _Receipt):
+        return {"status": "already_exited", "error": FINISHED_NO_STDIN}
     pty = target.job.stdin == "pty"
-    try:
-        if action == "close":
-            target.job.close_stdin()
+    text = "" if action == "close" else data + (("\r" if pty else "\n") if action == "submit" else "")
+    match procs.send(target, text, eof=action == "close"):
+        case Sent(closed=True):
             return {"status": "ok", "message": "EOF sent" if pty else "stdin closed"}
-        text = data + (("\r" if pty else "\n") if action == "submit" else "")
-        target.job.write(text.encode("utf-8", "surrogateescape"))
-        return {"status": "ok", "bytes_written": len(text)}
-    except OSError as exc:
-        return {"status": "error", "error": str(exc)}
+        case Sent(written=written):
+            return {"status": "ok", "bytes_written": written}
+        case NotSent(reason="finished"):
+            return {"status": "already_exited",
+                    "error": "Process has already finished" if target.job.stdin is not None else FINISHED_NO_STDIN}
+        case NotSent(reason="no_stdin"):
+            return {"status": "error", "error": NO_STDIN}
+        case NotSent(reason="remote"):
+            return {"status": "error", "error": REMOTE_STDIN}
+        case NotSent(detail=detail):
+            return {"status": "error", "error": detail}
 
 
 def _quiet_policy(proc: Proc, action: str, result: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:

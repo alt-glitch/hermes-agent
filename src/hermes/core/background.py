@@ -147,6 +147,49 @@ class Process:
         return not isinstance(self.state, Running)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OutputChunk:
+    """What a running process printed after a follower's offset (`processes.follow`), redacted. Offsets count the
+    characters it printed (`Output.seen`), so a follower asks again with `after=next`."""
+
+    process: ProcId
+    offset: int
+    """Where *text* starts. Above the asked offset when the older output was already dropped (`gap`)."""
+    next: int
+    """Where the next ask starts (what it has printed so far)."""
+    text: str
+    gap: bool
+    """Output between the asked offset and *offset* was dropped before anyone read it."""
+    done: bool
+    """The process has finished: nothing will follow *next*."""
+
+
+StdinRefusal = Literal["finished", "no_stdin", "remote", "error"]
+"""Why text did not reach a process's stdin: it has finished; it was started without stdin (a background command
+without a pty); it runs where no live stdin reaches (a non-local backend, or recovered after a restart); writing
+failed."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Sent:
+    """Text reached the process's stdin (`processes.send`); *closed*: its stdin was closed after it (end of file)."""
+
+    process: ProcId
+    written: int
+    closed: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NotSent:
+    process: ProcId
+    reason: StdinRefusal
+    detail: str = ""
+    """The error's words, for `error`."""
+
+
+Stdin = Sent | NotSent
+
+
 # `main`'s words for a finished state, where the model and `processes.json`'s readers see them (the tool's JSON
 # fields `exit_code`, `completion_reason`, `termination_source`). Rendered here, read nowhere.
 

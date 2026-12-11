@@ -6,16 +6,18 @@ Each test cites the `main` fix whose behaviour it holds (`plans/product.md`, "Fi
 
 import json
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from hermes.core.background import Exited, Signalled
+from hermes.core.background import Exited, NotSent, Sent, Signalled, proc_id
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.exec import completions, process_values
+from hermes.core.units import seconds
+from hermes.tools.exec import completions, follow_process, process_values, send_to_process
 from hermes.tools.exec.environment import existing_processes
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
@@ -105,3 +107,50 @@ def test_the_values_tail_is_redacted_before_it_is_cut(ctx: ToolContext) -> None:
     _manage(ctx, action="wait", session_id=sid, timeout=10)
     [value] = process_values(ctx.state)
     assert value.output.seen == len(SECRET) + pad and SECRET[-12:] not in value.output.tail
+
+
+def _printed(ctx: ToolContext) -> threading.Event:
+    """Set each time a background process prints more (the host's `observe_output`)."""
+    arrived = threading.Event()
+    ctx.state.observe_output = lambda _process: arrived.set()
+    return arrived
+
+
+def _settled(ctx: ToolContext, sid: str) -> None:
+    procs = existing_processes(ctx.state)
+    proc = procs.find(sid) if procs is not None else None
+    assert proc is not None and proc.completion.wait(seconds(10)) is not None
+
+
+def test_a_follower_reads_what_a_running_process_prints_by_offset_and_types_into_it(ctx: ToolContext) -> None:
+    """The live stream and stdin a surface needs (`plans/product.md` §5 `process.follow`, `processes.send`): what was
+    printed after the follower's offset, nothing twice, the rest after the person's line reached the process."""
+    arrived = _printed(ctx)
+    sid = proc_id(_start(ctx, "printf 'one\\n'; read line; printf 'got:%s\\n' \"$line\"", pty=True))
+    first = follow_process(ctx.state, sid, 0)
+    while first is not None and "one" not in first.text:
+        assert arrived.wait(10), first
+        arrived.clear()
+        first = follow_process(ctx.state, sid, 0)
+    assert first is not None and not first.done and not first.gap and first.offset == 0
+    assert send_to_process(ctx.state, sid, "hello\n") == Sent(process=sid, written=6)
+    _settled(ctx, sid)
+    rest = follow_process(ctx.state, sid, first.next)
+    assert rest is not None and rest.done and rest.offset == first.next and "got:hello" in rest.text
+    assert "one" not in rest.text
+    again = follow_process(ctx.state, sid, rest.next)
+    assert again is not None and (again.text, again.offset, again.done) == ("", rest.next, True)
+    assert send_to_process(ctx.state, sid, "late\n") == NotSent(process=sid, reason="finished")
+    assert follow_process(ctx.state, proc_id("proc_000000000000"), 0) is None
+
+
+def test_stdin_is_refused_by_reason_and_dropped_output_is_a_gap(ctx: ToolContext) -> None:
+    """A background command without a pty has no stdin (the person is told why, as the model is); output older than
+    what the registry keeps is reported as a gap from the offset where the kept text starts, never invented."""
+    quiet = proc_id(_start(ctx, "sleep 30"))
+    assert send_to_process(ctx.state, quiet, "x\n") == NotSent(process=quiet, reason="no_stdin")
+    loud = proc_id(_start(ctx, "head -c 300000 /dev/zero | tr '\\0' 'y'"))
+    _settled(ctx, loud)
+    chunk = follow_process(ctx.state, loud, 0)
+    assert chunk is not None and chunk.gap and chunk.next == 300_000 and chunk.offset == 300_000 - len(chunk.text)
+    assert chunk.done and set(chunk.text) == {"y"}

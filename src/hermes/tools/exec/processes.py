@@ -29,12 +29,16 @@ from hermes.core.background import (
     TAIL_CHARS,
     Finished,
     Lost,
+    NotSent,
     Output,
+    OutputChunk,
     Process,
     ProcId,
     Running,
+    Sent,
     Signalled,
     StartedBy,
+    Stdin,
     StopSource,
     Watch,
     completion_reason,
@@ -132,10 +136,12 @@ class Processes:
 
     def __init__(self, *, home: Path, owner: str, redact_as: Callable[[str, str], str],
                  redact_command: Callable[[str], str], grace: float,
-                 observe: Callable[[Process], None] | None = None) -> None:
+                 observe: Callable[[Process], None] | None = None,
+                 printed: Callable[[ProcId], None] | None = None) -> None:
         self.home, self.owner, self.redact_as, self.grace = home, owner, redact_as, grace
         self.redact_command = redact_command
         self.observe = observe              # told the value at start, at the end, at each watch match
+        self.printed = printed              # told a process printed more (a follower then asks `follow`)
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
@@ -246,6 +252,36 @@ class Processes:
             if not chunk:
                 return
             self._watch_lines(proc, proc.tail.feed(chunk))
+            if self.printed is not None:
+                self.printed(proc.id)
+
+    def follow(self, proc: Proc, after: int) -> OutputChunk:
+        """What *proc* printed after offset *after* (characters printed, `Output.seen`), redacted; reads it first.
+        What was dropped before anyone asked is a `gap`, never invented."""
+        finished = self.settle(proc)
+        with proc.lock:
+            held, seen = proc.tail.text, proc.tail.total
+        start = max(after, seen - len(held), 0)
+        text = self.redact_as(held[len(held) - (seen - start):] if seen > start else "", proc.launch.command)
+        return OutputChunk(process=proc.id, offset=start, next=seen, text=text, gap=start > after,
+                           done=finished is not None)
+
+    def send(self, proc: Proc, text: str, *, eof: bool = False) -> Stdin:
+        """*text* to *proc*'s stdin, then its end of file when *eof* (`process_manage write/submit/close`, a
+        surface's `processes.send`). Refused, never raised: finished, no stdin, not local, or the write failed."""
+        if self.settle(proc) is not None:
+            return NotSent(process=proc.id, reason="finished")
+        if proc.job.stdin is None:
+            return NotSent(process=proc.id, reason="no_stdin" if proc.backend == "local" else "remote")
+        data = text.encode("utf-8", "surrogateescape")
+        try:
+            if data:
+                proc.job.write(data)
+            if eof:
+                proc.job.close_stdin()
+        except OSError as error:
+            return NotSent(process=proc.id, reason="error", detail=str(error))
+        return Sent(process=proc.id, written=len(text), closed=eof)
 
     def _publish(self, proc: Proc, state: Finished) -> None:
         proc.completion.set_once(state)
