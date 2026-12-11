@@ -212,14 +212,18 @@ def _credentialed(route: Route) -> bool:
     """The route carries a key, or needs none: a local endpoint, the managed runtime, AWS's own chain, a
     plugin provider's own code (it signs in its own way)."""
     return bool(route.api_key.reveal()) or route.local_runtime or is_local(route.endpoint) \
-        or route.api_mode is ApiMode.BEDROCK or route.quirks.transport is not None
+        or route.provider == "bedrock" or route.api_mode is ApiMode.BEDROCK \
+        or route.quirks.transport is not None
 
 
 def _source(entry: _Entry, route: Route, auth: AuthSnapshot) -> str:
-    """Where the key came from, in `main`'s words: `explicit` (the entry's own), the pool row's source, an
-    `env:` variable, a named endpoint's `custom_provider:<name>`."""
+    """Where the key came from, in `main`'s words: `explicit` (the entry's own key or URL), the pool row's
+    source, an `env:` variable, a named endpoint's `custom_provider:<name>`, a bare URL's `direct-alias`, AWS's
+    `aws-sdk-default-chain`, a keyless local server's `default`."""
     if entry.request.api_key:
         return "explicit"
+    if route.provider == "bedrock" and not route.api_key.reveal():
+        return "aws-sdk-default-chain"
     found = route.credential
     if found is not None:
         if found.row_id is not None:
@@ -229,7 +233,11 @@ def _source(entry: _Entry, route: Route, auth: AuthSnapshot) -> str:
     provider = str(entry.fields.get("provider") or "").strip()
     if route.provider == "custom" and provider.lower() != "custom":
         return f"custom_provider:{provider}"
-    return "direct-alias" if route.provider == "custom" else ""
+    if route.provider == "custom":
+        return "direct-alias"
+    if entry.fields.get("base_url"):
+        return "explicit"
+    return "default" if is_local(route.endpoint) else ""
 
 
 # -- live ---------------------------------------------------------------------------------------------------

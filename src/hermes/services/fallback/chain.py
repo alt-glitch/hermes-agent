@@ -13,7 +13,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.json import JsonValue
 from hermes.model import catalog
 from hermes.model.fallback import chain_entries, dropped_entries
-from hermes.services.setup.changes import DropValue, SetTree
+from hermes.services.setup.changes import DropValue, SetTree, Stamp
 from hermes.services.setup.files import Files
 
 Entry = Mapping[str, object]
@@ -41,9 +41,16 @@ def read(home: Path, environ: Mapping[str, str]) -> Read:
 
 
 def write(home: Path, chain: Sequence[Entry]) -> None:
-    """The chain, whole, as `fallback_providers`; `fallback_model` goes (one key holds the chain)."""
+    """The chain, whole, as `fallback_providers`; `fallback_model` goes (one key holds the chain). An empty
+    chain is written only where the file already holds a list or a value there (`main`'s save keeps a default
+    only at a path the person wrote); otherwise the key goes too."""
+    files = Files(home)
+    held = files.store.user().get("fallback_providers", {})
+    if not chain and isinstance(held, Mapping):
+        files.apply(DropValue(("fallback_providers",)), DropValue(("fallback_model",)), Stamp())
+        return
     value: JsonValue = [plain(entry) for entry in chain]
-    Files(home).apply(SetTree(("fallback_providers",), value), DropValue(("fallback_model",)))
+    files.apply(SetTree(("fallback_providers",), value), DropValue(("fallback_model",)))
 
 
 def plain(value: object) -> JsonValue:
