@@ -71,6 +71,13 @@ google-chat = [
   "requests==2.34.2",
   "urllib3>=2.8.0,<3",
 ]
+# Matrix: the client-server API client (main's [matrix] pins, Linux as main gates it; aiohttp is in the base) and
+# aiohttp-socks for a SOCKS MATRIX_PROXY. main's aiosqlite/asyncpg serve only mautrix's E2EE crypto store: E2EE is
+# not built here (plans/deps.md).
+matrix = [
+  "mautrix==0.21.1; sys_platform == 'linux'",
+  "aiohttp-socks==0.12.0; sys_platform == 'linux'",
+]
 
 [project.scripts]
 hermes = "hermes.cli.entry:main"
