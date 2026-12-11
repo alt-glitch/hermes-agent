@@ -177,12 +177,13 @@ class Adapters:
         self._matrix_ready = True
 
     def slack_reader(self) -> Any:
+        from hermes.core.secret import Secret
         from hermes.gateway.platforms.slack._api import Api
         from hermes.gateway.platforms.slack._inbound import Reader, Workspace
 
         if self._slack is None:
             adapter = self.adapters["slack"]
-            token = self.environ["SLACK_BOT_TOKEN"]
+            token = Secret(self.environ["SLACK_BOT_TOKEN"])
             # What `auth.test` answered `main` (the stand-in's workspace); no API call reaches anything.
             space = Workspace(slack_standin.TEAM, token, slack_standin.BOT_USER, slack_standin.BOT_ID)
             self._slack = Reader(Api("http://127.0.0.1:9"), adapter.options, {space.team: space}, adapter.memory)
