@@ -152,9 +152,16 @@ A scenario is renderer-neutral domain data (types and vocabulary: `scripts/contr
   page's `viewport` and `transparent` ("Window sizes").
 - `steps`: `navigate` (route path), `reload`, `click`/`hover`/`type`/`press` (targets by ARIA role and
   accessible name, or by visible text; never CSS or test ids), `push` (backend events: turn started,
-  text delta with turn, segment and offset, reasoning delta, tool started/progress/completed,
-  approval requested/resolved, clarify requested, turn completed, session title, sessions changed),
-  `advance` (page clock), `capture`, `open` and `focus` ("Several windows").
+  text delta with turn, segment and offset, reasoning delta, tool started/progress/completed (with
+  a file edit's diff), approval requested/resolved, clarify requested, turn completed or
+  interrupted, session title, sessions changed), `advance` (page clock), `scroll` (the mouse wheel
+  over the pane that holds a target), `wait`, `capture`, `open` and `focus` ("Several windows").
+- `wait` (`until`: `math` or `highlight`, `count`): KaTeX and shiki load on first use in both apps,
+  on network and promise time, not on timers. The step polls in real time with the page clock
+  still until the page shows `count` KaTeX formulas (`.katex`) or shiki-tokenized blocks (innermost
+  `pre` with coloured token spans), up to 10 s; a run whose wait ran out logs `wait timed out`, and
+  `capture` refuses it. The counts are what `main` draws (`main` highlights only fences near the
+  visible part of the transcript, so a count depends on the scroll position).
 
 ## Window sizes
 
@@ -230,7 +237,7 @@ before it, which no other renderer reproduces. So:
 
 ## Coverage
 
-46 scenarios, 223 captures, every one in both shells (`portal`, the default redesign, and
+64 scenarios, 290 captures, every one in both shells (`portal`, the default redesign, and
 `classic`, chosen through the persisted key `hermes.desktop.agentShell.v1`). `index.json` lists each
 capture with its route, shell, locale, theme, window kind, viewport, noise flag and a one-line
 description.
@@ -253,6 +260,10 @@ description.
 | `theme-dark-*` | dark theme (`hermes-desktop-mode-v1` = `dark`, OS dark): chat route, a chat, settings home, command palette |
 | `windows-{light,dark}-*` | every auxiliary window kind at its real size and transparency, opened beside the main window |
 | `relay-*` | between windows: a Quick Entry prompt becomes a new chat in the main window, and its reply; the HUD on that chat while the main window's next prompt streams; a chat row's New window opens the session pop-out |
+| `reply-math-*` | a stored reply with 22 formulas (inline and display: sums, fractions, a matrix, aligned), at its end and scrolled to its start |
+| `reply-code-*`, `reply-code-dark-*` | a stored reply with fences in python (long), typescript, rust, bash, json, diff and an unknown language, at three scroll positions, light and dark |
+| `reply-long-stream-*` | a reply streamed in 88 small deltas: a half-written table, an open fence, scrolled up while it streams, done |
+| `tool-states-*` | tool cards running, done, failed, with a diff, with long output, the turn settled, awaiting approval, stopped by the user, and one expanded |
 
 Everything else a user sees in `main` and these scenarios do not reach is listed in "What the judge
 does not cover" below.
