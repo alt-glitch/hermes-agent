@@ -216,6 +216,8 @@ interface LiveTurn {
   current: MessageId | null
   /** The newest tool call that has not finished: what an approval is about. */
   running: ToolCallId | null
+  /** Questions the turn asked that are still open: the server withdraws them when the turn ends. */
+  readonly prompts: Set<Prompt['id']>
 }
 
 export class FakeBackend {
@@ -620,6 +622,7 @@ export class FakeBackend {
       case 'turn.respond': {
         const session = typeof params['session'] === 'string' ? params['session'] : null
         const prompt = params['prompt'] as Prompt['id']
+        this.settled(prompt)
         if (session !== null) this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered' })
         return { accepted: true }
       }
@@ -722,6 +725,7 @@ export class FakeBackend {
         bodies: new Map(),
         current: null,
         running: null,
+        prompts: new Set(),
       }
       this.turns.set(key, live)
     }
@@ -735,6 +739,11 @@ export class FakeBackend {
       live.bodies.set(message, body)
     }
     return body
+  }
+
+  /** A question was answered: no turn withdraws it when it ends. */
+  private settled(prompt: Prompt['id']): void {
+    for (const live of this.turns.values()) live.prompts.delete(prompt)
   }
 
   private segment(live: LiveTurn, index: number): MessageId {
@@ -866,10 +875,12 @@ export class FakeBackend {
           choices: ['once', 'session', 'always', 'deny'],
           expires_at: null,
         }
+        live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
       case 'approval.resolved':
+        this.settled(push.id as Prompt['id'])
         this.emit(session, { kind: 'prompt.closed', prompt: push.id as Prompt['id'], outcome: 'answered' })
         return
       case 'clarify.requested': {
@@ -880,6 +891,7 @@ export class FakeBackend {
           call: null,
           questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
         }
+        live?.prompts.add(prompt.id)
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
@@ -910,6 +922,9 @@ export class FakeBackend {
           this.store(session, stored)
           this.emit(session, { kind: 'message.committed', message: stored, turn: push.turn as TurnId })
         }
+        for (const prompt of finished.prompts)
+          this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'withdrawn' })
+        finished.prompts.clear()
         this.emit(session, {
           kind: 'turn.finished',
           turn: push.turn as TurnId,

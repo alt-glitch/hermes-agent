@@ -228,6 +228,36 @@
     {
       "do": "push",
       "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 3,
+        "offset": 0,
+        "text": "Fixed: the threshold is "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 3,
+        "offset": 24,
+        "text": "0.65 and all 48 tests "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 3,
+        "offset": 46,
+        "text": "pass."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
         "type": "turn.completed",
         "turn": "t1",
         "text": "Fixed: the threshold is 0.65 and all 48 tests pass."

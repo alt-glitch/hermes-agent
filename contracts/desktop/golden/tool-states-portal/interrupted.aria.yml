@@ -65,9 +65,9 @@
 - button "Edit message": The compression threshold test fails. Fix it and run the tests.
 - time: 12:00 PM
 - button "Restore checkpoint"
-- button "Worked for 6s"
+- button "Worked for 7s"
 - paragraph: "Fixed: the threshold is 0.65 and all 48 tests pass."
-- text: ⏱ 6s
+- text: ⏱ 7s
 - time: 12:00 PM
 - button "Branch in new chat"
 - button "Copy"
