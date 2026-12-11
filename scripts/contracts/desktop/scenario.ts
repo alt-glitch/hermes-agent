@@ -45,9 +45,51 @@ export interface Settings {
    * Which window kind the page is. `main` is the app window; the others are the auxiliary windows
    * main's renderer serves from the same bundle (`?win=`). Default `main`.
    */
-  window?: 'main' | 'quick' | 'secondary' | 'wake' | 'hud' | 'browser' | 'overlay'
+  window?: WindowKind
   /** First-run state: true shows onboarding (the first-task setup) when the app supports it. */
   firstRun?: boolean
+  /**
+   * The first page's size in CSS pixels; default 1280x800. A window kind's real size is in
+   * WINDOW_FRAMES; a scenario about a window at its real size copies it from there.
+   */
+  viewport?: Viewport
+  /**
+   * The window has no backdrop of its own (Electron `transparent: true`): the page is shot without
+   * the browser's default white, so what the renderer leaves unpainted is transparent in the PNG.
+   */
+  transparent?: boolean
+}
+
+export type WindowKind = 'main' | 'quick' | 'secondary' | 'wake' | 'hud' | 'browser' | 'overlay'
+
+export interface Viewport {
+  width: number
+  height: number
+}
+
+/**
+ * Each window kind as main's Electron process opens it: its first size and whether the window is
+ * transparent. Read from main's main process (`apps/desktop/electron/`); the rewrite's own table is
+ * `apps/desktop/main/geometry.ts` and `main/windows/kinds.ts`.
+ *
+ * - main: `window-state.ts` WINDOW_SIZES.normal, 88 % of the work area clamped to 1280x820..1760x1100;
+ *   opaque (macOS vibrancy and Windows backdrop material are native, see README).
+ * - secondary (session pop-out): `session-windows.ts` SESSION_WINDOW_MIN_WIDTH/HEIGHT, opened at its
+ *   minimum 420x620 (main.ts `spawnSecondaryWindow`); opaque.
+ * - browser (browser pop-out): `browser-windows.ts` BROWSER_WINDOW_WIDTH/HEIGHT 960x720; opaque.
+ * - hud: `hud-geometry.ts` HUD_WIDTH/HEIGHT 620x320 (`defaultHudBounds`); frameless, transparent.
+ * - quick (Quick Entry): `quick-entry.ts` QUICK_ENTRY_WINDOW_WIDTH/HEIGHT 640x168; frameless, transparent.
+ * - wake (wake cue): `wake-indicator.ts` WAKE_INDICATOR_WINDOW_WIDTH/HEIGHT 176x52; frameless, transparent.
+ * - overlay (pet): main.ts `spawnPetOverlayWindow`, the renderer's bounds or 220x220; frameless, transparent.
+ */
+export const WINDOW_FRAMES: Readonly<Record<WindowKind, Viewport & { transparent: boolean }>> = {
+  browser: { height: 720, transparent: false, width: 960 },
+  hud: { height: 320, transparent: true, width: 620 },
+  main: { height: 820, transparent: false, width: 1280 },
+  overlay: { height: 220, transparent: true, width: 220 },
+  quick: { height: 168, transparent: true, width: 640 },
+  secondary: { height: 620, transparent: false, width: 420 },
+  wake: { height: 52, transparent: true, width: 176 }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -173,6 +215,16 @@ export type Step =
   | { do: 'push'; event: Push }
   | { do: 'advance'; ms: number }
   | { do: 'capture'; name: string; description: string }
+  /**
+   * Open another window of the app as a second page in the same browser context (same origin and
+   * storage, as Electron's windows share one session) against the same backend, and act on it from
+   * here on. `page` names it for `focus`. Without `path`, the page opens at the route of the oldest
+   * window request of this kind the app made (main's renderer asking its process for a session
+   * pop-out, say); the run fails if there is none.
+   */
+  | { do: 'open'; page: string; window: WindowKind; path?: string; viewport?: Viewport; transparent?: boolean }
+  /** Act on (and capture) another open page. The first page is named after its window kind. */
+  | { do: 'focus'; page: string }
 
 /**
  * An element located the way a user finds it: by ARIA role and accessible name, or by visible text.
@@ -228,8 +280,12 @@ export interface CaptureEntry {
   shell: Settings['shell']
   locale: string
   theme: Settings['theme']
-  window: NonNullable<Settings['window']>
+  window: WindowKind
+  /** The page the capture was taken on, when the scenario opened more than one. */
+  page?: string
   viewport: { width: number; height: number; deviceScaleFactor: number }
+  /** The page was shot without a backdrop (Settings.transparent). */
+  transparent?: boolean
   noisy: boolean
   noise?: string
   description: string

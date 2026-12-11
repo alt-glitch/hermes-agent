@@ -1,0 +1,52 @@
+{
+  "name": "theme-dark-classic",
+  "description": "Dark theme (hermes-desktop-mode-v1 = dark, OS dark): the main window at rest, a chat, settings and the command palette. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "dark"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route, no chat open, dark."
+    },
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "session",
+      "description": "A chat open (Release checklist), dark."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings"
+    },
+    {
+      "do": "capture",
+      "name": "settings",
+      "description": "Settings home, dark."
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "press",
+      "key": "Control+k"
+    },
+    {
+      "do": "capture",
+      "name": "command-palette",
+      "description": "Command palette (Ctrl+K), dark."
+    }
+  ]
+}

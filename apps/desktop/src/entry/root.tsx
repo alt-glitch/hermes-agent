@@ -31,6 +31,8 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
     const look = basics.look.get()
     root.dataset['shell'] = look.shell
     root.dataset['theme'] = look.theme
+    // Native controls (a select's menu, scrollbars) take the same appearance, as main sets it.
+    root.style.colorScheme = look.theme
   }
   paint()
   basics.look.subscribe(paint)

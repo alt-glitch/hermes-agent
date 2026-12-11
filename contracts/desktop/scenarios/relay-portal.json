@@ -1,0 +1,186 @@
+{
+  "name": "relay-portal",
+  "description": "What one window does that another shows: a Quick Entry prompt lands in the main window as a new chat; the HUD follows that chat while it streams; a chat row's New window opens the session pop-out. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "open",
+      "page": "quick",
+      "window": "quick",
+      "path": "/",
+      "viewport": {
+        "width": 640,
+        "height": 168
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "quick-ready",
+      "description": "Quick Entry, its target list published by the main window."
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Quick Entry"
+      },
+      "text": "Draft the release notes"
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "focus",
+      "page": "main"
+    },
+    {
+      "do": "capture",
+      "name": "main-took-prompt",
+      "description": "The main window took the Quick Entry prompt: a new chat with it sent."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t1"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 0,
+        "text": "Here is a first draft"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t1",
+        "text": "Here is a first draft of the release notes."
+      }
+    },
+    {
+      "do": "capture",
+      "name": "main-replied",
+      "description": "The reply to the Quick Entry prompt, in the main window."
+    },
+    {
+      "do": "open",
+      "page": "hud",
+      "window": "hud",
+      "path": "/s-new-1",
+      "viewport": {
+        "width": 620,
+        "height": 320
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "hud-on-chat",
+      "description": "The HUD opened on that chat."
+    },
+    {
+      "do": "focus",
+      "page": "main"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "Add the changelog too"
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t2"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t2",
+        "segment": 0,
+        "offset": 0,
+        "text": "Adding the changelog"
+      }
+    },
+    {
+      "do": "focus",
+      "page": "hud"
+    },
+    {
+      "do": "capture",
+      "name": "hud-busy",
+      "description": "The HUD while the main window's second prompt streams."
+    },
+    {
+      "do": "focus",
+      "page": "main"
+    },
+    {
+      "do": "capture",
+      "name": "main-busy",
+      "description": "The main window while its second prompt streams."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t2",
+        "text": "Adding the changelog now."
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Chat actions: Release checklist"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "menuitem",
+        "name": "New window"
+      }
+    },
+    {
+      "do": "open",
+      "page": "popout",
+      "window": "secondary",
+      "viewport": {
+        "width": 420,
+        "height": 620
+      }
+    },
+    {
+      "do": "capture",
+      "name": "popout",
+      "description": "The session pop-out the row's New window asked for, at its real size."
+    }
+  ]
+}

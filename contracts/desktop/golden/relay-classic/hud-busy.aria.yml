@@ -1,0 +1,31 @@
+- button "Edit message": Draft the release notes
+- time: 12:00 PM
+- button "Stop"
+- paragraph: Here is a first draft of the release notes.
+- paragraph: Adding the changelog
+- time: 12:00 PM
+- button "Branch in new chat":
+  - img
+- button "Copy":
+  - img
+- button "Copy full response":
+  - img
+- 'button "Read aloud (Shift-click: read the full response)"':
+  - img
+- button "Refresh" [disabled]:
+  - img
+- region "Approval needed"
+- button "Add context"
+- textbox "Message": Ask anything
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice"
+- button "Stop"
+- button "Reset HUD size and position"
+- button "Exit HUD mode"
+- region "Notifications"
+- region "Notifications"
