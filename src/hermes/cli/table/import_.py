@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('import',),
+      handler='hermes.services.backup:import_command',
       help='Restore a Hermes backup from a zip file',
       description='Extract a previously created Hermes backup into your Hermes home directory, restoring configuration, skills, sessions, and data',
       arguments=(
