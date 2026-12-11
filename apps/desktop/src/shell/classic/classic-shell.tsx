@@ -297,13 +297,27 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
           <Codicon name="arrow-up" />
         </button>
       ) : (
-        <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
+        // Voice conversation waits on `voice.speak` (tools lead): drawn disabled.
+        <button
+          aria-label={t.t('composer.startVoice')}
+          className="classic-composer-voice"
+          disabled
+          type="button"
+        >
           <IconWaveSine size={14} />
         </button>
       )}
-      <button aria-label={t.t('composer.voiceEngine')} className="classic-composer-icon" type="button">
-        <IconChevronDown size={12} />
-      </button>
+      {/* Main draws the voice engine menu only beside Start voice (an empty composer). */}
+      {!route.payload && !busy && (
+        <button
+          aria-label={t.t('composer.voiceEngine')}
+          className="classic-composer-icon"
+          disabled
+          type="button"
+        >
+          <IconChevronDown size={12} />
+        </button>
+      )}
     </div>
   )
 }

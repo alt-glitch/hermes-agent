@@ -192,14 +192,32 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-const action = (label: string, icon: string, run?: () => void, disabled?: boolean) => (
-  <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
-    <Codicon name={icon} />
+/** One footer button; the classic shell's icons are images to assistive tech, as main's are. */
+const action = (
+  shell: 'portal' | 'classic',
+  label: string,
+  icon: string,
+  run: (() => void) | null,
+  disabled: boolean,
+) => (
+  <button
+    aria-label={label}
+    className="response-action"
+    disabled={disabled}
+    onClick={run ?? undefined}
+    type="button"
+  >
+    {shell === 'classic' ? (
+      <span className={`codicon codicon-${icon}`} role="img" />
+    ) : (
+      <Codicon name={icon} />
+    )}
   </button>
 )
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t, clock, bridge } = useServices()
+  const { t, clock, bridge, look } = useServices()
+  const shell = useStore(look, current => current.shell)
   const branch = useContext(BranchFrom)
   const rerun = useContext(RerunContext)
   const prompt = block.prompt
@@ -215,12 +233,24 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
-            {action(t.t('assistant.thread.branchNewChat'), 'git-branch', () => branch(block.through), live)}
-            {action(t.t('assistant.thread.copy'), 'copy', () =>
-              bridge.send('clipboard.writeText', { text: block.copy }),
-            )}
-            {action(t.t('assistant.thread.readAloud'), 'unmute')}
             {action(
+              shell,
+              t.t('assistant.thread.branchNewChat'),
+              'git-branch',
+              () => branch(block.through),
+              live,
+            )}
+            {action(
+              shell,
+              t.t('assistant.thread.copy'),
+              'copy',
+              () => bridge.send('clipboard.writeText', { text: block.copy }),
+              false,
+            )}
+            {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
+            {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
+            {action(
+              shell,
               t.t('assistant.thread.refresh'),
               'refresh',
               () => {

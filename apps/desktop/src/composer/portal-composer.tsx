@@ -150,6 +150,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
         <button
           aria-label={t.t('composer.voiceOptions')}
           className="portal-composer-icon portal-composer-chevron"
+          disabled
           type="button"
         >
           <Codicon name="chevron-down" />
@@ -195,7 +196,13 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
             <Codicon name="arrow-up" />
           </button>
         ) : (
-          <button aria-label={t.t('composer.talkToHermes')} className="portal-composer-voice" type="button">
+          // Talk to Hermes waits on `voice.speak` (tools lead): drawn disabled.
+          <button
+            aria-label={t.t('composer.talkToHermes')}
+            className="portal-composer-voice"
+            disabled
+            type="button"
+          >
             <Codicon name="pulse" />
           </button>
         )}
