@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
     from hermes.tools.mcp import Hub
+    from hermes.tools.skills.plugin_skills import PluginSkill
 
 log = logging.getLogger(__name__)
 
@@ -257,6 +258,19 @@ def _plugin_mcp(setup: Setup) -> dict[str, dict[str, Any]]:
     return out
 
 
+def plugin_skills(setup: Setup) -> tuple[PluginSkill, ...]:
+    """The enabled plugins' skills (`[plugin] skills`), as `plugin:skill`; the first plugin to claim a name wins."""
+    if setup.plugins is None:
+        return ()
+    from hermes.tools.skills.plugin_skills import found
+
+    out: dict[str, PluginSkill] = {}
+    for entry, folder in setup.plugins.each_enabled(lambda m: (m.skills,) if m.skills else ()):
+        for skill in found(entry.id, entry.path / folder):
+            out.setdefault(skill.name, skill)
+    return tuple(out.values())
+
+
 def _plugin_providers(setup: Setup) -> frozenset[str]:
     if setup.providers is None:
         return frozenset()
@@ -314,7 +328,7 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
-               plugin_sections=_plugin_sections(setup, session_id, cwd)))
+               plugin_sections=_plugin_sections(setup, session_id, cwd), plugin_skills=plugin_skills(setup)))
 
 
 def _disabled(config: Config) -> tuple[str, ...]:
@@ -339,7 +353,7 @@ def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=setup.options.platform,
                        state=state, packages=setup.packages, oneshot=setup.options.oneshot,
-                       hooks=_tool_hooks(setup), mcp=mcp_hub(setup))
+                       hooks=_tool_hooks(setup), mcp=mcp_hub(setup), plugin_skills=plugin_skills(setup))
 
 
 def _tool_hooks(setup: Setup) -> ToolHooks | None:

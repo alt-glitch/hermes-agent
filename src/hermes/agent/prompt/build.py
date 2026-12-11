@@ -11,6 +11,7 @@ AGENTS.md stays inside the longest common prefix across worktrees.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hermes.agent.prompt import _coding as coding
 from hermes.agent.prompt import _context_files as context_files
@@ -22,6 +23,9 @@ from hermes.agent.prompt import environment
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant
+
+if TYPE_CHECKING:
+    from hermes.tools.skills.plugin_skills import PluginSkill
 
 _SKILL_TOOLS = ("skills_list", "skill_view", "skill_manage")
 
@@ -44,6 +48,7 @@ class Extras:
     toolchain: str | None = None      # a precomputed `environment.toolchain_line(environ)`
     memory_provider: str = ""          # an external memory provider's block, after the built-in memory
     plugin_sections: tuple[tuple[str, str], ...] = ()   # (name, text) from enabled plugins, after memory
+    plugin_skills: tuple[PluginSkill, ...] = ()          # enabled plugins' skills, in the skills index
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -57,7 +62,7 @@ def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
 
 def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
     soul = identity.soul(facts)
-    skills = _skills_index(facts)
+    skills = _skills_index(facts, extras.plugin_skills)
     posture = coding.posture(facts)
     after_workspace = [("operator_instructions", posture.trailing),
                        ("toolchain", environment.toolchain(facts, extras.toolchain)),
@@ -83,13 +88,13 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
                  if text and text.strip())
 
 
-def _skills_index(facts: Facts) -> str:
+def _skills_index(facts: Facts, plugin_skills: tuple[PluginSkill, ...] = ()) -> str:
     if not any(name in facts.names for name in _SKILL_TOOLS):
         return ""
     from hermes.tools.skills.index import render_index  # catalog scan only when skills are on
     i = facts.inputs
     return render_index(i.home, i.config, i.environ, cwd=i.cwd, platform=i.platform, tool_names=facts.names,
-                        toolsets=facts.toolsets, oneshot=facts.oneshot)
+                        toolsets=facts.toolsets, oneshot=facts.oneshot, plugin_skills=plugin_skills)
 
 
 def _meta(facts: Facts) -> dict[str, str]:

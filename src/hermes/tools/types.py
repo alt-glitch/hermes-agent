@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hermes.model import Cancel
     from hermes.tools.ask import Asker
     from hermes.tools.mcp import Hub
+    from hermes.tools.skills.plugin_skills import PluginSkill
 
 def _cancel() -> Cancel:
     # The model layer costs ~80 ms to import; a ToolContext is made long after start-up, the module is read at it.
@@ -327,6 +328,7 @@ class ToolContext:
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
+    plugin_skills: tuple[PluginSkill, ...] = ()   # enabled plugins' skills (`plugin:skill`), read-only
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
 
