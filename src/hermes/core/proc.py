@@ -491,7 +491,10 @@ def _read_record(real: str) -> LeaseRecord | None:
     return value if isinstance(value, LeaseRecord) else None
 
 
-def lease_holder(path: str | os.PathLike[str], *, timeout: Seconds = Seconds(5.0)) -> Held | None:
+_LOOK_WAIT: Final = Seconds(5.0)
+
+
+def lease_holder(path: str | os.PathLike[str], *, timeout: Seconds = _LOOK_WAIT) -> Held | None:
     """Whether someone holds the lease named by *path* now (`Held`, with what the holder
     published), judged without taking the lease and without creating a file. The probe runs under
     the publish lock, as an acquirer's does, so a holder starting at that moment never sees the

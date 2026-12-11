@@ -60,7 +60,7 @@
   "type_checking_false": 0
  },
  "hermes.cron": {
-  "background": 3,
+  "background": 0,
   "broad_except": 6,
   "config_read": 0,
   "environ": 0,
@@ -308,7 +308,7 @@
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 0,
-  "ruff": 19,
+  "ruff": 17,
   "test_lax_xfail": 0,
   "test_sleep": 29,
   "test_tmp_leak": 35,
