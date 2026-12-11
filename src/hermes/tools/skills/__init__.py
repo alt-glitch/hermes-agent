@@ -4,7 +4,8 @@
 - `_settings`: the `skills:` config and host facts parsed once (`SkillSettings`), offer-time gates.
 - `_catalog`: roots, the directory walk, name resolution (`load_catalog`, `Catalog`, `SkillEntry`).
 - `sync`: `ensure_bundled(home)` keeps the repo's bundled skills in step with `.bundled_manifest`.
-- `index`: `render_index(...)`, the system prompt's skills block.
+- `index`: `render_index(...)`, the system prompt's skills block. `_snapshot`: its cache of parsed
+  records in `<home>/.skills_prompt_snapshot.json`, reused while each SKILL.md's stat stamp holds.
 - `view`: what skill_view adds (linked files, readiness, preprocessing, `deps:`).
 - `_usage`: the `.usage.json` counters and the per-conversation repeat-view stub.
 - `tools`: the `skills_list` and `skill_view` handlers.
