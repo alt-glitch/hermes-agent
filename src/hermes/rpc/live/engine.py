@@ -57,6 +57,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.core import ids as core_ids
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
@@ -251,7 +252,7 @@ class AgentEngine:
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
                               ignore_user_config=create.ignore_user_config)
         if source == "cli":  # bare `hermes`'s terminal UI: filed as `main` files a chat at this terminal
-            options = local_chat(options, key, filed_as="local")
+            options = local_chat(options, core_ids.session_id(key), filed_as="local")  # wire brand: product change 2
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
