@@ -25,8 +25,6 @@ branches that both ran it have made the same edits:
 It prints every file it moved by rule and every `__file__` use it could not adjust; those need a person.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import builtins
@@ -615,8 +613,8 @@ def _is_declared_submodule(init: Path, stem: str) -> bool:
 # branch runs, because a line at the top of a thousand files cannot be deleted by a merge without a
 # conflict beside every import a branch touched. `pyproject.toml` bans it from then on (TID251).
 FUTURE_LINE = "from __future__ import annotations\n"
-# May be started by whatever Python a machine has, before the installer has provided 3.14.
-FUTURE_KEPT = ("src/pm/",)
+# Shipped skill scripts run on whatever Python the user's machine has; they are not this tree's code.
+FUTURE_KEPT = ("skills/", "optional-skills/")
 
 
 def drop_future_annotations(rel: str, text: str) -> str:
