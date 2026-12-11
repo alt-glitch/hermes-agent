@@ -318,3 +318,73 @@
   color: var(--color-foreground);
   border-bottom-color: var(--portal-surface-brand);
 }
+
+/* Page heroes (main's page-hero.css): one baked image per theme, multiplied over light and screened
+   over dark, with the page's own surface faded back in behind the title. */
+
+.sp-main {
+  position: relative;
+}
+
+.sp-hero {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: max(100%, var(--hero-min-width));
+  height: var(--hero-height);
+  background: var(--hero-art) left top / 100% 100% no-repeat;
+  mix-blend-mode: multiply;
+  border-start-end-radius: var(--portal-radius-frame);
+  pointer-events: none;
+}
+
+:root[data-theme='dark'] .sp-hero {
+  mix-blend-mode: screen;
+}
+
+.sp-hero[data-art='stream'] {
+  --hero-min-width: 53.75rem;
+  --hero-height: 20.5rem;
+  --hero-art: url('../../assets/page-hero-stream-light.avif');
+}
+
+.sp-hero[data-art='veil'] {
+  --hero-min-width: 53.75rem;
+  --hero-height: 30rem;
+  --hero-art: url('../../assets/page-hero-veil-light.avif');
+  inset-inline: auto 0;
+  width: var(--hero-min-width);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in srgb, var(--portal-raw-black) 35%, transparent) 35%,
+    var(--portal-raw-black) 68%
+  );
+}
+
+:root[data-theme='dark'] .sp-hero[data-art='stream'] {
+  --hero-art: url('../../assets/page-hero-stream-dark.avif');
+}
+
+:root[data-theme='dark'] .sp-hero[data-art='veil'] {
+  --hero-art: url('../../assets/page-hero-veil-dark.avif');
+}
+
+.sp-hero-scrim {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: calc(var(--portal-page-top) + var(--portal-page-title-block));
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--portal-page-background) 90%, transparent) 0%,
+    color-mix(in srgb, var(--portal-page-background) 70%, transparent) 65%,
+    transparent 100%
+  );
+  border-start-end-radius: var(--portal-radius-frame);
+  pointer-events: none;
+}
+
+.sp-hero ~ :not(.sp-hero-scrim) {
+  position: relative;
+}

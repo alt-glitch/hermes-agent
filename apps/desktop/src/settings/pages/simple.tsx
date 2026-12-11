@@ -153,15 +153,28 @@ export const BillingPage = ({ shell }: PageViewProps) => {
       ))}
     </div>
   )
+  const rows = (
+    <Card>
+      {(['balance', 'plan', 'autoRefill'] as const).map(key => (
+        <SettingRow
+          control={<span className="s-value">—</span>}
+          key={key}
+          label={t.t(`settings.billing.summary.${key}`)}
+        />
+      ))}
+    </Card>
+  )
   return (
     <div className="s-stack">
       <div className="s-notice">
-        <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>
-        <span>{t.t('settings.billing.state.notice.loggedOut.message')}</span>
-        <Button tone="primary">{t.t('settings.backup.signIn')}</Button>
+        <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>{' '}
+        <span className="s-notice-text">{t.t('settings.billing.state.notice.loggedOut.message')}</span>
+        <Button size="sm" tone={shell === 'portal' ? 'default' : 'primary'}>
+          {t.t('settings.backup.signIn')}
+        </Button>
       </div>
       {shell === 'portal' ? (
-        <Section title={t.t('features.settingsPages.account.planCredits')}>{summary}</Section>
+        <Section title={t.t('features.settingsPages.account.planCredits')}>{rows}</Section>
       ) : (
         summary
       )}

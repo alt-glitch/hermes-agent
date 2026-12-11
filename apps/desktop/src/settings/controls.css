@@ -766,6 +766,44 @@
   background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
 }
 
+:root[data-shell='portal'] .s-notice {
+  display: block;
+  margin: 0 -24px;
+  padding: 16px 24px;
+  border-radius: 15px;
+}
+
+:root[data-shell='portal'] .s-notice > .s-block-title {
+  display: block;
+  font-weight: 600;
+}
+
+:root[data-shell='portal'] .s-notice-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-notice .s-button {
+  display: inline-flex;
+  height: 24px;
+  margin-top: 12px;
+  padding: 4px 10px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.s-value {
+  font-size: 14px;
+  line-height: 21px;
+}
+
 .s-summary {
   display: flex;
   gap: 32px;
@@ -1402,4 +1440,135 @@
   line-height: 16px;
   text-decoration: underline;
   color: var(--ui-text-tertiary);
+}
+
+/* Portal Machines (gateway-settings): four mode tiles, each with its art across the top fading out
+   by the title; the chosen one ringed in the brand colour. Dark lays the art over the tile with
+   lighten; light paints the brand colour through the art's luminance. */
+
+:root[data-shell='portal'] .s-mode-cards {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 20px;
+  margin: 0 -24px;
+}
+
+:root[data-shell='portal'] .s-mode-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 200px;
+  overflow: hidden;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--portal-radius-tile);
+  background: var(--portal-settings-card);
+  color: var(--ui-text-primary);
+}
+
+:root[data-shell='portal'] .s-mode-card[aria-pressed='true'] {
+  background: var(--portal-settings-card);
+}
+
+:root[data-shell='portal'] .s-mode-card::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+:root[data-shell='portal'] .s-mode-card[aria-pressed='true']::after {
+  box-shadow:
+    inset 0 0 0 2px var(--portal-surface-brand),
+    inset 0 0 0 4px var(--portal-choice-rim);
+}
+
+.s-mode-card[data-mode='cloud'] {
+  --mode-art: url('../assets/gateway-mode-cloud.avif');
+}
+
+.s-mode-card[data-mode='remote'] {
+  --mode-art: url('../assets/gateway-mode-remote.avif');
+}
+
+.s-mode-card[data-mode='ssh'] {
+  --mode-art: url('../assets/gateway-mode-ssh.avif');
+}
+
+.s-mode-card[data-mode='local'] {
+  --mode-art: url('../assets/gateway-mode-local.avif');
+}
+
+.s-mode-art {
+  position: relative;
+  z-index: -1;
+  flex: none;
+  height: 64px;
+}
+
+.s-mode-art::before {
+  position: absolute;
+  top: -17.18px;
+  left: -18.36px;
+  width: calc(100% + 36.72px);
+  aspect-ratio: 279 / 194;
+  background: var(--mode-art) 0 0 / 100% 100% no-repeat;
+  mix-blend-mode: lighten;
+  content: '';
+}
+
+:root:not([data-theme='dark']) .s-mode-art::before {
+  background: var(--portal-surface-brand);
+  mask: var(--mode-art) 0 0 / 100% 100% no-repeat luminance;
+  mix-blend-mode: normal;
+}
+
+:root[data-shell='portal'] .s-mode-card .s-block-title {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19.6px;
+}
+
+.s-mode-help {
+  display: grid;
+  margin-top: 4px;
+  margin-inline-start: auto;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-card .s-mode-desc {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-save {
+  gap: 16px;
+}
+
+:root[data-shell='portal'] .s-mode-save .s-button[data-tone='ghost'] {
+  height: 24px;
+  padding: 4px 0;
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-stroke-secondary);
+  text-underline-offset: 4px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-save .s-button[data-size='sm'] {
+  height: 24px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
 }

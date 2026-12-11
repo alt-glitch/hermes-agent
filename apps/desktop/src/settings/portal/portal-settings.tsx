@@ -22,9 +22,12 @@ const Frame = ({
   lede,
   ledeTag = 'div',
   aside,
+  hero,
   children,
 }: {
   readonly crumb: string | null
+  /** The band of artwork main draws behind the top of some pages. */
+  readonly hero?: 'veil' | 'stream' | undefined
   readonly title: string
   readonly lede?: string | null
   readonly ledeTag?: 'div' | 'p' | undefined
@@ -40,6 +43,12 @@ const Frame = ({
   return (
     <div className="sp-card">
       <main className="sp-main" data-home={crumb === null} ref={main} tabIndex={-1}>
+        {hero !== undefined && (
+          <>
+            <div aria-hidden className="sp-hero" data-art={hero} />
+            <div aria-hidden className="sp-hero-scrim" />
+          </>
+        )}
         <header className="sp-header">
           <div className="sp-header-inner">
             {crumb !== null && (
@@ -163,6 +172,9 @@ const LEDES: Partial<Record<SettingsTab, { readonly key: MessageKey; readonly ta
   system: { key: 'commandCenter.sectionEntries.system.detail', tag: 'p' },
 }
 
+/** Main's page heroes: Machines wears the veil, Account & Plan's overview the stream. */
+const HEROES: Partial<Record<SettingsTab, 'veil' | 'stream'>> = { gateway: 'veil', billing: 'stream' }
+
 export const PortalSettings = ({ place }: { readonly place: SettingsPlace }) => {
   const { t } = useServices()
   if (place.view === 'home') return <Home />
@@ -170,7 +182,13 @@ export const PortalSettings = ({ place }: { readonly place: SettingsPlace }) => 
   const title = say(t, def.portalTitle ?? def.label)
   const lede = LEDES[place.view]
   return (
-    <Frame crumb={title} lede={lede === undefined ? null : t.t(lede.key)} ledeTag={lede?.tag} title={title}>
+    <Frame
+      crumb={title}
+      hero={HEROES[place.view]}
+      lede={lede === undefined ? null : t.t(lede.key)}
+      ledeTag={lede?.tag}
+      title={title}
+    >
       <PortalPageBody def={def} page={place.page} title={title} />
     </Frame>
   )

@@ -14,6 +14,7 @@ import {
   IconCloud,
   IconDeviceDesktop,
   IconFileText,
+  IconHelpCircle,
   IconServer,
   IconTerminal2,
   IconUser,
@@ -157,6 +158,7 @@ const ModeCard = ({
   onPick,
   shell,
   more,
+  kind,
 }: {
   readonly title: string
   readonly description: string
@@ -165,19 +167,29 @@ const ModeCard = ({
   readonly onPick: () => void
   readonly shell: 'portal' | 'classic'
   readonly more: boolean
-}) => (
-  <button
-    aria-pressed={shell === 'portal' ? pressed : undefined}
-    className="s-mode-card"
-    onClick={onPick}
-    type="button"
-  >
-    {shell === 'classic' && icon}
-    <span className="s-block-title">{title}</span>
-    {shell === 'classic' && more && <IconChevronRight size={14} />}
-    {shell === 'portal' ? <span className="s-mode-desc">{description}</span> : <p>{description}</p>}
-  </button>
-)
+  readonly kind: Kind
+}) =>
+  shell === 'portal' ? (
+    <button aria-pressed={pressed} className="s-mode-card" data-mode={kind} onClick={onPick} type="button">
+      <span aria-hidden className="s-mode-art" />
+      <span className="s-block-title">
+        {title}
+        {(kind === 'remote' || kind === 'ssh') && (
+          <span aria-hidden className="s-mode-help">
+            <IconHelpCircle size={14} />
+          </span>
+        )}
+      </span>{' '}
+      <span className="s-mode-desc">{description}</span>
+    </button>
+  ) : (
+    <button className="s-mode-card" onClick={onPick} type="button">
+      {icon}
+      <span className="s-block-title">{title}</span>
+      {more && <IconChevronRight size={14} />}
+      <p>{description}</p>
+    </button>
+  )
 
 export const GatewayPage = ({ shell, page }: PageViewProps) => {
   const { t, bridge } = useServices()
@@ -264,6 +276,7 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
             description={card.description}
             icon={card.icon}
             key={card.kind}
+            kind={card.kind}
             more={card.kind !== 'cloud'}
             onPick={() => setPicked(card.kind)}
             pressed={mode === card.kind}
@@ -272,9 +285,11 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
           />
         ))}
       </div>
-      <div className="s-toolbar">
-        <Button onClick={() => save(false)}>{t.t('settings.gateway.saveForRestart')}</Button>
-        <Button onClick={() => save(true)} tone="primary">
+      <div className="s-toolbar s-mode-save">
+        <Button onClick={() => save(false)} tone={portal ? 'ghost' : 'default'}>
+          {t.t('settings.gateway.saveForRestart')}
+        </Button>
+        <Button onClick={() => save(true)} size="sm" tone="primary">
           {t.t('settings.gateway.saveAndReconnect')}
         </Button>
       </div>
