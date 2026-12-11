@@ -39,6 +39,7 @@ import concurrent.futures
 import contextlib
 import difflib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -47,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -79,6 +81,9 @@ READ = [  # (argv, allowed exit codes)
     (["webhook", "list"], {0, 1}),  # main: 1 when the webhook platform is off
     (["memory", "status"], {0}),
     (["insights"], {0}),
+    (["insights", "--days", "7"], {0}),
+    (["insights", "--source", "cli"], {0}),
+    (["insights", "--days", "365", "--source", "telegram"], {0}),
     (["logs", "--lines", "5"], {0, 1}),  # main: 1 when the profile has no agent.log yet
 ]
 CONFIG = [(["config", "check"], {0, 1}), (["config", "show"], {0}), (["dump"], {0})]
@@ -177,7 +182,7 @@ _RULES = [
 # Differences with a name, removed before comparing (each is either `main` talking about its own install, or
 # a recorded intended difference). Applied to normalized text, so a stored run can be compared again
 # (`--recompare`) as rows are added. (name, pattern, replacement)
-NAMED: list[tuple[str, re.Pattern[str], str]] = [
+NAMED: list[tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     # main's own install: a marker its updater left says its running gateways predate its code.
     ("main-stale-update-banner", re.compile(
         r"^\n?⚠ A previous `hermes update` pulled new code but did not restart running gateways\.\n"
@@ -193,13 +198,35 @@ NAMED: list[tuple[str, re.Pattern[str], str]] = [
 ]
 
 
+def _tied_tools(match: re.Match[str]) -> str:
+    """The `insights` Top Tools rows with tools of equal count in name order, and the names of the
+    rows tied with the last shown one blanked when some are cut (`... and N more tools`): which tied
+    tool `main` lists first, or keeps in the top 15, follows set iteration and changes run to run
+    (agent/insights.py `_get_tool_usage`, `set(...) | set(...)` under hash randomization)."""
+    rows = [(line, int(line.split()[-2].replace(",", ""))) for line in match.group("rows").splitlines(True)]
+    cut = match.group("more") is not None
+    out = []
+    for count, group in itertools.groupby(rows, key=lambda row: row[1]):
+        lines = sorted(line for line, _ in group)
+        if cut and count == rows[-1][1]:
+            lines = ["  " + "<tied>".ljust(28) + line[2 + max(28, len(line.split()[0])):] for line in lines]
+        out += lines
+    return match.group("head") + "".join(out) + (match.group("more") or "")
+
+
+NAMED.append(("main-tool-tie-order", re.compile(
+    r"(?P<head>^  🔧 Top Tools\n  ─+\n  Tool .*\n)(?P<rows>(?:  \S+ +[\d,]+ +[\d.]+%\n)+)"
+    r"(?P<more>  \.\.\. and \d+ more tools\n)?", re.M), _tied_tools))
+
+
 def named(text: str) -> tuple[str, list[str]]:
     hits = []
     for name, pattern, repl in NAMED:
         text, n = pattern.subn(repl, text)
         if n:
             hits.append(name)
-    return text, hits
+    # A removal can leave blank lines at the end that `normalize` strips everywhere else.
+    return text.rstrip("\n") + "\n", hits
 
 
 def normalize(text: str, side: Side) -> str:
