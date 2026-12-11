@@ -27,7 +27,7 @@ from typing import Any
 
 from hermes.gateway.platforms.matrix.options import Options
 from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 log = logging.getLogger("hermes.gateway.platforms.matrix")
 
@@ -182,13 +182,15 @@ class Reader:
             body = ""
         room = self.rooms.rooms.get(seen.room)
         count = room.count if room else None
-        chat = ChatRef("matrix", seen.room, ChatType.DM if dm else ChatType.GROUP, thread_id=thread,
+        chat = ChatRef("matrix", ids.chat_id(seen.room), ChatType.DM if dm else ChatType.GROUP,
+                       thread_id=ids.thread_id(thread) if thread is not None else None,
                        shared=dm and (count is None or count > 2), name=self.rooms.label(seen.room),
                        topic=room.topic if room else None)
-        sender = Sender(seen.sender, self.rooms.display_name(seen.room, seen.sender),
+        sender = Sender(ids.user_id(seen.sender), self.rooms.display_name(seen.room, seen.sender),
                         is_bot=seen.content.get("msgtype") == "m.notice")
-        inbound = Inbound(chat=chat, sender=sender, message_id=seen.event_id, text=body, at=seen.at,
-                          media=(media,) if media else (), reply_to=str(reply_to) if reply_to else None,
+        inbound = Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(seen.event_id), text=body,
+                          at=seen.at, media=(media,) if media else (),
+                          reply_to=ids.platform_message_id(str(reply_to)) if reply_to else None,
                           reply_text=reply_text, reply_own=bool(author) and author == self.me)
         return inbound, seen.event_id
 

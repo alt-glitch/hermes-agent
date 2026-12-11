@@ -33,12 +33,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.discord import commands as _commands, uploads
+from hermes.gateway.platforms.discord import commands as _commands
+from hermes.gateway.platforms.discord import uploads
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
 from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
-from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
-from hermes.gateway.platforms.discord.rest import API, Rest, refusal
 from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
@@ -48,6 +46,9 @@ from hermes.gateway.platforms.discord.gateway_socket import (
     TOKEN_REJECTED,
     Socket,
 )
+from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
+from hermes.gateway.platforms.discord.rest import API, Rest, refusal
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -59,10 +60,12 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -179,7 +182,7 @@ class DiscordAdapter:
             text = f"{block}\n\n{text}" if text else block
         if route is Route.THREAD:
             guild = await self.chats.guild_name(channel.guild_id) if channel.guild_id else None
-            chat = self.chats.thread(str(m["id"]), name, channel, guild)
+            chat = self.chats.thread(ids.chat_id(str(m["id"])), name, channel, guild)
             if str(m["id"]) not in self.chats.channels:   # a replay of a message whose thread is open
                 self._pending[str(m["id"])] = (channel.id, name)
         else:
@@ -188,9 +191,10 @@ class DiscordAdapter:
                 await self.joined.mark(channel.id)
         reference = m.get("message_reference") or {}
         return Inbound(
-            chat=chat, sender=_sender(m, seen.bot), message_id=str(m["id"]), text=text or EMPTY_TEXT,
+            chat=chat, sender=_sender(m, seen.bot), message_id=ids.platform_message_id(m["id"]),
+            text=text or EMPTY_TEXT,
             at=_when(m), media=media,
-            reply_to=str(reference["message_id"]) if reference.get("message_id") else None,
+            reply_to=ids.platform_message_id(str(reference["message_id"])) if reference.get("message_id") else None,
             reply_text=referenced.get("content") or None,
             reply_own=bool(referenced) and str((referenced.get("author") or {}).get("id")) == me)
 
@@ -248,7 +252,7 @@ class DiscordAdapter:
         acked = await self._respond(data, ack)
         chat = await self.chats.chat(channel, author=user.get("username"))
         sender = _sender({"author": user, "member": data.get("member")}, bool(user.get("bot")))
-        await sink(Inbound(chat=chat, sender=sender, message_id=f"i{data['id']}", text=text,
+        await sink(Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(f"i{data['id']}"), text=text,
                            at=_snowflake_time(str(data["id"]))))
         if kind == 2 and acked:
             await self._finish(data, _commands.followup(str(body.get("name") or "")))
@@ -368,7 +372,7 @@ class DiscordAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Discord shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
         if out.buttons:
             body["components"] = components(out.buttons)
@@ -377,7 +381,7 @@ class DiscordAdapter:
         result = _result(answer)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quiet_call("DELETE", f"/channels/{chat.chat_id}/messages/{message_id}")
 
     async def typing(self, chat: ChatRef) -> None:
@@ -386,7 +390,7 @@ class DiscordAdapter:
                 and chat.chat_type is ChatType.THREAD:
             await self.joined.mark(channel_id)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """Set the bot's one reaction on a message (`main`'s 👀, then ✅ or ❌); an auto-thread's
         first message lives in the channel the thread was opened from."""
         if not self.policy.reactions:
@@ -469,7 +473,7 @@ def _sender(m: dict[str, Any], bot: bool) -> Sender:
     author = m.get("author") or {}
     member = m.get("member") or {}
     name = member.get("nick") or author.get("global_name") or author.get("username")
-    return Sender(str(author["id"]) if author.get("id") else None, name, is_bot=bot)
+    return Sender(ids.user_id(str(author["id"])) if author.get("id") else None, name, is_bot=bot)
 
 
 def _when(m: dict[str, Any]) -> float:
@@ -506,7 +510,7 @@ def _quote(emoji: str) -> str:
 
 
 def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
-    token = settings.token or settings.env("DISCORD_BOT_TOKEN")
+    token = settings.token or settings.secret("DISCORD_BOT_TOKEN")
     if not token:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)

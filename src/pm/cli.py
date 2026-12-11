@@ -12,8 +12,8 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from pm.errors import InstallError
 from pm.artifacts.target import ALL_TARGETS
+from pm.errors import InstallError
 
 
 def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:

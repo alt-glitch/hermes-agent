@@ -32,7 +32,8 @@ from typing import Any
 
 from hermes.core import fs, scalars
 from hermes.core.config import yaml
-from hermes.services.backup import archive as _archive, routines, exclusions
+from hermes.services.backup import archive as _archive
+from hermes.services.backup import exclusions, routines
 from hermes.services.backup.restore import Fate, Member
 
 HOST_CONFIG_KEYS = (

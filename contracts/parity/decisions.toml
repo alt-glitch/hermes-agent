@@ -1,0 +1,40 @@
+# Rows of `main` left out by the operator's decisions, each citing its line of decisions.tsv (the ledger checks
+# that the line still says `quote`). Only the operator's decisions belong here.
+
+[[rule]]
+surface = "cli"
+match = ["hermes dashboard", "hermes dashboard *"]
+line = 66
+quote = "the web dashboard is out of scope"
+
+[[rule]]
+surface = "cli-flags"
+match = ["hermes dashboard *"]
+line = 66
+quote = "the web dashboard is out of scope"
+
+[[rule]]
+surface = "plugins"
+match = ["dashboard_auth/*"]
+line = 66
+quote = "the web dashboard is out of scope"
+
+[[rule]]
+surface = "env"
+match = ["MATRIX_E2EE*", "MATRIX_ENCRYPTION"]
+line = 43
+quote = "Matrix end-to-end encryption is not required"
+
+[[rule]]
+surface = "platforms"
+match = ["matrix:*e2ee*", "matrix:*encrypt*"]
+line = 43
+quote = "Matrix end-to-end encryption is not required"
+
+# One terminal UI: bare `hermes` opens it, there is no --tui, and the classic prompt is not kept beside it.
+[[rule]]
+surface = "cli-flags"
+match = ["hermes --tui", "hermes --cli", "hermes --native", "hermes --dev",
+         "hermes chat --tui", "hermes chat --cli", "hermes chat --native", "hermes chat --dev"]
+line = 77
+quote = "the interactive CLI prompt and the TUI become one terminal UI"

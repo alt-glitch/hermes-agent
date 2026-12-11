@@ -1,0 +1,26 @@
+surface	id	label	where
+installers	bootstrap-installer:app	setup app (bootstrap-installer) as app	apps/bootstrap-installer/src-tauri/tauri.conf.json:41
+installers	bootstrap-installer:appimage	setup app (bootstrap-installer) as appimage	apps/bootstrap-installer/src-tauri/tauri.conf.json:41
+installers	bootstrap-installer:dmg	setup app (bootstrap-installer) as dmg	apps/bootstrap-installer/src-tauri/tauri.conf.json:41
+installers	desktop:linux:appimage	desktop app as AppImage on Linux	apps/desktop/electron-builder.config.cjs:330
+installers	desktop:macos:dmg	desktop app as dmg on macOS	apps/desktop/electron-builder.config.cjs:221
+installers	desktop:macos:zip	desktop app as zip on macOS	apps/desktop/electron-builder.config.cjs:221
+installers	desktop:windows:msix	desktop app as msix on Windows	apps/desktop/electron-builder.config.cjs:277
+installers	docker	Docker image	Dockerfile:1
+installers	docker:compose	docker compose (docker-compose.yml)	docker-compose.yml:1
+installers	docker:compose:windows	docker compose (docker-compose.windows.yml)	docker-compose.windows.yml:1
+installers	install.cmd:windows	install.cmd on Windows	scripts/install.cmd:1
+installers	install.ps1:windows	install.ps1 on Windows	scripts/install.ps1:1
+installers	install.sh:linux	install.sh on Linux	scripts/install.sh:367
+installers	install.sh:macos	install.sh on macOS	scripts/install.sh:394
+installers	nix:aarch64-darwin	Nix flake package on aarch64-darwin	flake.nix:38
+installers	nix:aarch64-linux	Nix flake package on aarch64-linux	flake.nix:38
+installers	nix:devshell	Nix flake output devShells	nix/devShell.nix:24
+installers	nix:home-manager-module	Nix flake output homeManagerModules	flake.nix:48
+installers	nix:nixos-module	Nix flake output nixosModules	flake.nix:47
+installers	nix:x86_64-linux	Nix flake package on x86_64-linux	flake.nix:38
+installers	setup-hermes.ps1:windows	setup-hermes.ps1 on Windows	setup-hermes.ps1:1
+installers	setup-hermes.sh:linux	setup-hermes.sh on Linux	setup-hermes.sh:67
+installers	setup-hermes.sh:macos	setup-hermes.sh on macOS	setup-hermes.sh:68
+installers	setup-hermes.sh:windows	setup-hermes.sh on Windows	setup-hermes.sh:69
+installers	termux:deb	Termux APT package (pkg install hermes-agent)	scripts/termux/build_deb.sh:1

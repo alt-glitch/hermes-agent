@@ -14,9 +14,9 @@ from typing import Any
 
 from hermes.model import AuthStore, RouteRequest, resolve
 from hermes.tools.media.image.providers import Request, failure, save, success
+from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError
 from hermes.tools.registry.types import ToolContext
-from hermes.tools.media.vision import source
 
 logger = logging.getLogger(__name__)
 

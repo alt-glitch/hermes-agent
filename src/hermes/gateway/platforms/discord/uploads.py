@@ -18,9 +18,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from hermes.gateway.platforms.http_client import Reply, write
 from hermes.gateway.platforms.discord.format import forum_title
 from hermes.gateway.platforms.discord.rest import Rest, refusal
+from hermes.gateway.platforms.http_client import Reply, write
 from hermes.gateway.types import MediaKind, OutFile, SendResult
 
 log = logging.getLogger("hermes.gateway.platforms.discord")

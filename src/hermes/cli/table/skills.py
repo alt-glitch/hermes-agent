@@ -1,6 +1,26 @@
 """`hermes skills`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S
+
+
+class SkillsList(Args):
+    source: Annotated[str, A('--source', default='all', choices=['all', 'hub', 'builtin', 'local'])]
+    enabled_only: Annotated[bool, A('--enabled-only', action='store_true', help='Hide disabled skills. Use with -p <profile> to see exactly which skills will load for that profile.')]
+
+
+class SkillsCheck(Args):
+    name: Annotated[str | None, A('name', nargs='?', help='Specific skill to check (default: all)')]
+
+
+class SkillsListModified(Args):
+    json: Annotated[bool, A('--json', action='store_true', help='Output the list as JSON')]
+
+
+class SkillsDiff(Args):
+    name: Annotated[str, A('name', help='Skill name to diff (e.g. google-workspace)')]
+
 
 NODES = (
     C(('skills',),
@@ -52,16 +72,11 @@ NODES = (
     C(('skills', 'list'),
       help='List installed skills',
       handler='hermes.cli.commands.skills:list_skills',
-      arguments=(
-        A('--source', default='all', choices=['all', 'hub', 'builtin', 'local']),
-        A('--enabled-only', action='store_true', help='Hide disabled skills. Use with -p <profile> to see exactly which skills will load for that profile.'),
-    )),
+      arguments=SkillsList),
     C(('skills', 'check'),
       help='Check installed hub skills for updates',
       handler='hermes.cli.commands.skills.check:check',
-      arguments=(
-        A('name', nargs='?', help='Specific skill to check (default: all)'),
-    )),
+      arguments=SkillsCheck),
     C(('skills', 'update'),
       help='Update installed hub skills',
       arguments=(
@@ -92,16 +107,12 @@ NODES = (
       handler='hermes.cli.commands.skills:list_modified',
       help="List bundled skills you've edited (which `hermes update` keeps)",
       description='Show the bundled skills whose local copy differs from the version last synced, i.e. the ones `hermes update` reports as user-modified and skips. Use `hermes skills diff <name>` to see changes and `hermes skills reset <name>` to resume updates.',
-      arguments=(
-        A('--json', action='store_true', help='Output the list as JSON'),
-    )),
+      arguments=SkillsListModified),
     C(('skills', 'diff'),
       handler='hermes.cli.commands.skills:diff',
       help='Show how your copy of a bundled skill differs from the stock version',
       description='Print a unified diff between your local copy of a bundled skill and the current bundled (stock) version, so you can confirm what changed before running `hermes skills reset`.',
-      arguments=(
-        A('name', help='Skill name to diff (e.g. google-workspace)'),
-    )),
+      arguments=SkillsDiff),
     C(('skills', 'opt-out'),
       help='Stop bundled skills from being seeded into this profile',
       description='Write the .no-bundled-skills marker so the installer, `hermes update`, and any direct sync stop seeding bundled skills into the active profile. By default nothing already on disk is touched. Pass --remove to ALSO delete bundled skills that are unmodified (user-edited and hub/local skills are never removed).',

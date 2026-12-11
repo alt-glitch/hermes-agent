@@ -18,9 +18,9 @@ from hermes.core.config.store import read_tree
 from hermes.core.endpoint import Endpoint, provider_id
 from hermes.core.ids import model_id
 from hermes.model import resolve, turn_request
+from hermes.services.setup.changes import SetRoute
 from hermes.services.setup.files import Files
 from hermes.services.setup.model_setup import picker
-from hermes.services.setup.changes import SetRoute
 
 _PICKABLE = sorted(
     slug

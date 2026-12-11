@@ -3,8 +3,8 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from hermes.tools.specs import RenderContext, availability, fragments
 from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
 
 if TYPE_CHECKING:
     from hermes.tools.approval import Request

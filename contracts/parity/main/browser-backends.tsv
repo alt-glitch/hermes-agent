@@ -1,0 +1,11 @@
+surface	id	label	where
+browser-backends	browser-use	Browser Use (https://browser-use.com) cloud browser backend	plugins/browser/browser_use/plugin.yaml:7
+browser-backends	browserbase	Browserbase (https://browserbase.com) cloud browser backend	plugins/browser/browserbase/plugin.yaml:7
+browser-backends	camofox	Camofox browser backend (left core: an installable plugin)	hermes_cli/left_core_migration/rows.py:189
+browser-backends	cdp	User-supplied CDP endpoints (live ``/browser connect``, ``BROWSER_CDP_URL``, ``browser.cdp_url``),	browser/session_cdp.py:1
+browser-backends	firecrawl	Firecrawl (https://firecrawl.dev) cloud browser backend	plugins/browser/firecrawl/plugin.yaml:7
+browser-backends	lightpanda	hermes tools: Lightpanda free · local · no Chromium Zig headless browser spawned by Hermes, text-only (no screenshots)	hermes_cli/tools_config.py:265
+browser-backends	local	hermes tools: Local Browser ★ recommended · free Headless Chromium, no API key needed	hermes_cli/tools_config.py:263
+browser-backends	nous	hermes tools: Nous Subscription (Browser Use cloud) subscription Managed Browser Use billed to your subscription	hermes_cli/tools_config.py:269
+browser-backends	real-profile	Real-profile local browsing: snapshot the user's default Chromium profile into a Hermes-owned copy and	browser/session_real_profile.py:1
+browser-backends	sandbox	The bot's Chromium INSIDE the terminal backend's sandbox (Bot Desktop placed there).	browser/session_sandbox.py:1

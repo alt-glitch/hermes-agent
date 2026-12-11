@@ -1,0 +1,9 @@
+# Where the rewrite holds a feature of `main` under another surface or name (checked by scripts/parity/ledger.py).
+# [<main surface>] "<main id or glob with *>" = "<rewrite surface>:<id, * substituted>"
+
+# `main` shipped these as bundled plugins; the rewrite makes them core features (REASONS.md,
+# "`hermes plugins list` on a fresh home"). The plugin row exists when the core feature does.
+[plugins]
+"platforms/*" = "platforms:*"
+"model-providers/*" = "providers:*"
+"browser/*" = "browser-backends:*"

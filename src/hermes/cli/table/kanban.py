@@ -356,6 +356,7 @@ NODES = (
         A('--interval', default=0.5, type=float, help='Poll interval in seconds (default: 0.5)'),
     )),
     C(('kanban', 'stats'),
+      handler='hermes.services.kanban:stats_command',
       help='Per-status + per-assignee counts + oldest-ready age',
       arguments=(
         A('--json', action='store_true'),

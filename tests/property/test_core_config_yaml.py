@@ -373,3 +373,25 @@ def test_list_edits_keep_the_comments_on_items_that_stay(items, extra, keep):
     doc.set(("k",), new)
     assert same(doc.data, {"k": typed(("k",), new), "other": 1})
     assert all(line in doc.text for line in lines[:keep])
+
+
+flow_maps = st.dictionaries(st.sampled_from(["a", "b", "c", "on", "k k", "1"]),
+                            st.one_of(scalars, st.lists(scalars, max_size=2)), min_size=1, max_size=4)
+
+
+@given(flow_maps, st.data())
+@example({"x": 1, "y": 2}, None)
+@settings(max_examples=300, deadline=None)
+def test_deleting_from_a_flow_mapping_keeps_it_one(mapping, data):
+    """CFG-NOOP-SAVE: removing one key from a flow mapping (`agent: {x: 1, y: 2}`) removes that pair
+    only. It was rewritten in block style, so the user's one-line mapping turned into several lines
+    (found on a real home's config by `config set`/migration deletes)."""
+    key = data.draw(st.sampled_from(list(mapping))) if data is not None else "y"
+    text = f"top: {flow(mapping)}  # mine\nnext: 1\n"
+    doc = Document(text)
+    doc.delete(("top", key))
+    rest = {k: v for k, v in mapping.items() if k != key}
+    assert same(doc.data, {"top": rest, "next": 1})
+    first = doc.text.splitlines()[0]
+    assert first.startswith("top: {") and first.endswith("}  # mine")
+    assert doc.text.splitlines()[1:] == ["next: 1"]

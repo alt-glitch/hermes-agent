@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
-from hermes.model.credentials.login import Console, LoginFailed, transport
-from hermes.model.credentials.login.flow import Cancelled
+from hermes.model.credentials.login import Cancelled, Console, LoginFailed, transport
 from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
 from hermes.model.credentials.signin import SignInOptions, grant_expiring
 from hermes.model.credentials.specs import SPECS

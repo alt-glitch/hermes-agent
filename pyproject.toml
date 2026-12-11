@@ -60,12 +60,12 @@ hermes = "hermes.cli.entry:main"
 [dependency-groups]
 dev = [
   "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
-  "hypothesis==6.170.40",
+  "hypothesis==6.173.0",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",
-  "pytest==9.1.1",
-  "ruff==0.15.22",
-  "ty==1.1.0",
+  "pytest==9.2.0",
+  "ruff==0.17.7",
+  "ty==1.4.0",
 ]
 
 [build-system]
@@ -102,6 +102,8 @@ addopts = "-q -p no:cacheprovider --import-mode=importlib"
 pythonpath = [".", "tests/differential"]
 
 [tool.ruff]
+# Shipped skills are content, byte-equal to main's and run on the user's own Python: never linted or rewritten.
+extend-exclude = ["skills", "optional-skills"]
 line-length = 120
 target-version = "py314"
 src = ["src", "tests"]
@@ -114,9 +116,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
 "__future__.annotations".msg = "banned in this tree: Python 3.14 needs no `from __future__ import annotations`"
 
 [tool.ruff.lint.per-file-ignores]
-# Shipped skill scripts run on the user's own Python, whatever its version.
-"skills/*" = ["TID251"]
-"optional-skills/*" = ["TID251"]
 # The command table is data: each help text is one literal, as users read it.
 "src/hermes/cli/table/*" = ["E501"]
 # The config schema is data too: each key's doc is one literal, as `hermes config` shows it.
