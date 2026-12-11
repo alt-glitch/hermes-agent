@@ -7,13 +7,12 @@ config version), its provider keys (its `.env` without the messaging-channel lin
 ones with `--no-skills`), its description, and a `~/.local/bin` wrapper. Logins are shared: nothing
 is copied, so the profile reads the default profile's `auth.json`.
 
-The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `_profile_clone` and announced
-here. Forms not built yet raise `NotBuilt` before anything is written: a copy of `auth.json`, voice
-sections or a named endpoint carried with the model, a running gateway that would create it
-instead, plugins of the launch profile, and homes a plugin runs elsewhere.
+The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
+(through `_profile_clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
+is written: a copy of `auth.json`, voice sections or a named endpoint carried with the model, a
+running gateway that would create it instead, plugins of the launch profile, and homes a plugin
+runs elsewhere.
 """
-
-from __future__ import annotations
 
 import os
 import sys
@@ -21,21 +20,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.commands import _profile_channels as channels
 from hermes.cli.commands import _profile_names as names
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
+from hermes.core.profiles import channels
+from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from hermes.cli.context import Context
 
-# Made by create, at the umask.
-LAYOUT = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
-PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
-                   "# API keys and tokens set here override the shell environment.\n"
-                   "# Behavioral settings belong in config.yaml, not here.\n")
 _NO_SKILLS_NOTE = ("This profile opted out of bundled-skill seeding (`hermes profile create --no-skills`).\n"
                    "Delete this file to re-enable sync on the next `hermes update`.\n")
 
@@ -73,7 +68,6 @@ def create_profile(ctx: Context) -> int:
 
 
 def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
-    from hermes.agent.prompt import DEFAULT_IDENTITY
     from hermes.cli.commands import _profile_clone as clone
 
     store = ctx.home.store
@@ -82,12 +76,11 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
     try:
         source = None
         if store.state(profile) not in taken:  # a taken name is refused first, by the publish
-            source = clone.resolve_source(ctx)
-            clone.check(ctx, source)
+            source = clone.prepare(ctx)
 
         def build(staging: Path) -> None:
             assert source is not None
-            made.env_copied = clone.build(staging, ctx, source, LAYOUT, DEFAULT_IDENTITY)
+            made.env_copied = clone.build(staging, ctx, source)
 
         store.create(profile, build)
     except names.Refused as refused:
@@ -199,7 +192,7 @@ def _model_seed(launch: Path) -> dict[str, Any] | None:
 
 def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made) -> None:
     args, launch = ctx.args, ctx.home.path
-    for part in LAYOUT:
+    for part in PROFILE_DIRS:
         (staging / part).mkdir(parents=True, exist_ok=True)
     if seed is not None:
         _write_config(staging / "config.yaml", seed)
