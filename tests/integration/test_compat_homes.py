@@ -122,3 +122,30 @@ def test_status_on_a_long_lived_home_states_every_row_and_writes_nothing(tmp_pat
     assert ["Providers:", "OpenRouter,", "Anthropic"] in work_rows
     assert any(row[:1] == ["Web:"] for row in work_rows)  # the root's Webapp serves the named profile too
     assert files(tmp_path) == before
+
+
+def test_tools_list_and_config_check_with_saved_toolsets_and_old_plugins(tmp_path: Path) -> None:
+    """A saved `platform_toolsets` naming a toolset of a plugin written for main's old contract and a
+    retired toolset, an MCP server, and `plugins.disabled` naming a platform whose token is set. Both
+    commands answer (they refused before), say which plugin is not loaded, and write nothing."""
+    root = tmp_path / "h"
+    write(root / "config.yaml", "\n".join((
+        "platform_toolsets: {cli: [terminal, file, old-tools, gone-toolset, lab-mcp], telegram: [web]}",
+        "mcp_servers: {lab-mcp: {url: 'http://127.0.0.1:9/mcp'}}",
+        "plugins: {disabled: [platforms/matrix]}", "")))
+    write(root / ".env", "MATRIX_ACCESS_TOKEN=invented\n")
+    write(root / "plugins" / "old-tools" / "plugin.yaml", "name: old-tools\nprovides_tools: [a_tool]\n")
+    before = files(tmp_path)
+    listed = hermes(tmp_path, "tools", "list")
+    checked = hermes(tmp_path, "config", "check")
+    assert (listed.returncode, checked.returncode) == (0, 0), listed.stderr + checked.stderr
+    assert "Not loaded (written for the previous plugin API): old-tools" in listed.stdout
+    assert "  ✓ enabled  terminal  " in listed.stdout and "lab-mcp" in listed.stdout
+    warnings = [line.strip() for line in checked.stdout.splitlines() if line.strip().startswith("⚠")]
+    assert warnings == [
+        "⚠ platform 'cli' references toolset 'old-tools' of a plugin that is not loaded (written for the previous "
+        "plugin API; see `hermes plugins list`)",
+        "⚠ platform 'cli' references unknown toolset 'gone-toolset' — did you mean 'hermes-cli'?",
+        "⚠ platform plugin 'platforms/matrix' is disabled while its required credentials are configured. "
+        "Run `hermes plugins enable platforms/matrix` if you want it active."]
+    assert files(tmp_path) == before

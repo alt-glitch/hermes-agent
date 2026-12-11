@@ -42,12 +42,24 @@ def check(ctx: Context) -> int:
             p.paint(f"  {len(missing)} new config option(s) available", YELLOW),
             "    Run 'hermes config migrate' to add them",
         ]
-    diagnostics = _diagnostics(p.written)
+    diagnostics = _diagnostics(ctx, p) + _disabled_platforms(p)
     if diagnostics:
         lines += ["", p.paint("  Saved configuration:", BOLD)]
         lines += [p.paint(f"    ⚠ {line}", YELLOW) for line in diagnostics]
     sys.stdout.write("\n".join(lines) + "\n\n")
     return 0
+
+
+def _toolset_warnings(ctx: Context, written: Mapping[str, Any]) -> list[str]:
+    """The saved `platform_toolsets` judged against this build's toolsets, the bundled plugin toolsets and
+    the toolsets of the profile's enabled plugins (`hermes.tools.toolsets.saved_warnings`)."""
+    toolsets = written.get("platform_toolsets")
+    if not (isinstance(toolsets, dict) and toolsets):
+        return []
+    from hermes.cli.commands.tools import plugin_table, previous_api_plugins
+    from hermes.tools.toolsets import saved_warnings
+
+    return saved_warnings(plugin_table(ctx), written, unloaded=frozenset(previous_api_plugins(ctx)))
 
 
 def config_version(p: Profile) -> int:
@@ -77,18 +89,28 @@ def missing_options(config: Mapping[str, Any]) -> list[str]:
     return found
 
 
-def _diagnostics(written: Mapping[str, Any]) -> list[str]:
-    toolsets = written.get("platform_toolsets")
-    if isinstance(toolsets, dict) and toolsets:
-        raise NotBuilt("hermes config check (with platform_toolsets saved)")
-    plugins = written.get("plugins")
+def _disabled_platforms(p: Profile) -> list[str]:
+    """`plugins.disabled` naming a platform (`platforms/<name>`, main's platform plugins) while the
+    platform is configured by one of its variables: worth a mention, since disabling may have been on purpose."""
+    from hermes.gateway.platforms import BY_NAME
+
+    plugins = p.written.get("plugins")
     disabled = plugins.get("disabled") if isinstance(plugins, dict) else None
-    if isinstance(disabled, list) and any(str(name).startswith("platforms/") for name in disabled):
-        raise NotBuilt("hermes config check (with a platform plugin disabled)")
+    lines = []
+    for key in (str(n) for n in disabled) if isinstance(disabled, list) else ():
+        spec = BY_NAME.get(key.removeprefix("platforms/")) if key.startswith("platforms/") else None
+        if spec is not None and any(p.env_value(name) for name in spec.env):
+            lines.append(f"platform plugin '{key}' is disabled while its required credentials are configured. "
+                         f"Run `hermes plugins enable {key}` if you want it active.")
+    return lines
+
+
+def _diagnostics(ctx: Context, p: Profile) -> list[str]:
+    written = p.written
+    lines = _toolset_warnings(ctx, written)
     voice = written.get("voice")
     if not isinstance(voice, dict):
-        return []
-    lines = []
+        return lines
     for key, allowed, hint in (
         (
             "auto_tts_mode",
