@@ -593,6 +593,10 @@ class Caller:
             return False
         if reason in AUTH_REASONS and row.is_oauth:
             if self._refresh(attempt, found, row):
+                # `main` resolves the route again for the resend, and its `load_pool` seeds the mirror row
+                # from the login the refresh just settled (its `tls` block among the rest).
+                self._load(row.provider)
+                pool.reload()
                 pool.revive(row.id)
                 notify(Refreshed(self.route.provider, found.status))
                 return True

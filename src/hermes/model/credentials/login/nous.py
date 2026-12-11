@@ -611,7 +611,7 @@ SPEC = RefreshSpec(
     build=refresh_requests,
     spent=SPENT,
     settle=settle_login,
-    mirror_keys=("tls", "expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
+    mirror_keys=("expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
                  "obtained_at", "expires_in", "agent_key_id", "agent_key_expires_in", "agent_key_reused",
                  "agent_key_obtained_at"),
     expires=lambda pair: invoke_deadline(pair),

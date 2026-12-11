@@ -36,6 +36,7 @@ from typing import Any
 
 import pytest
 from main_tree import environment, hermes, requires_main
+from test_model_auth_vs_main import same_but_clock
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -401,10 +402,16 @@ def same_auth(main: Any, ours: Any, path: str = "", benched_at: float | None = N
 def check(main: dict[str, Any], ours: dict[str, Any]) -> None:
     assert ours["sent"] == main["sent"]
     assert ours["tokens"] == main["tokens"]
-    assert ours["outputs"] == main["outputs"]
+    assert same_outputs(ours["outputs"], main["outputs"]), (ours["outputs"], main["outputs"])
     assert same_waits(main, ours), {"main": (main["gaps"], main["decided"]), "ours": (ours["gaps"], ours["decided"])}
     differences = same_auth(recovered_state(main["auth"]), recovered_state(ours["auth"]))
     assert differences == [], "\n".join(differences)
+
+
+def same_outputs(ours: list[Any], main: list[Any]) -> bool:
+    """Each run's exit code and words; a reset time each side read from its own clock may be a minute apart."""
+    return len(ours) == len(main) and all(
+        a[0] == b[0] and (a[1] == b[1] or same_but_clock(a[1], b[1])) for a, b in zip(ours, main, strict=True))
 
 
 def case(entry: Case | tuple[str, str, list[dict[str, Any]]]) -> Case:
