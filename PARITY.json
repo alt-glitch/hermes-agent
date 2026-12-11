@@ -2,20 +2,23 @@
  "meta": {
   "main": "770108ef16",
   "results": "/home/dev/workspaces/_refs/tmp/shards (run on 02ae2bd8ae)",
-  "homes": "(no real-home report)"
+  "homes": "and real-home reports /home/dev/workspaces/_refs/tmp/compat/r2c/report.json"
  },
  "surfaces": {
   "cli": {
-   "built": 103,
-   "absent": 292,
-   "proven": 35,
-   "failing": 20,
-   "out by decision": 3
+   "built": 67,
+   "absent": 291,
+   "proven": 58,
+   "failing": 24,
+   "out by decision": 3,
+   "different on purpose": 10
   },
   "cli-flags": {
-   "built": 520,
+   "built": 515,
    "out by decision": 24,
-   "absent": 664
+   "failing": 3,
+   "absent": 664,
+   "proven": 2
   },
   "slash": {
    "absent": 173,
@@ -169,20 +172,13 @@
    "id": "hermes auth list",
    "label": "List pooled credentials",
    "where": "hermes_cli/main.py:1603",
-   "state": "proven",
+   "state": "failing",
    "owner": "model",
    "evidence": [
-    "tests/differential/test_model_auth_logins_vs_main.py::test_nous_device_login",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_nous_refresh",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_codex_device_login_twice",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_anthropic_pkce_login_and_refresh",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_xai_device_login",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_qwen_adopts_the_cli_login",
-    "tests/differential/test_model_auth_logins_vs_main.py::test_minimax_login",
-    "tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main",
-    "tests/differential/test_model_auth_vs_main.py::test_api_key_prompt_matches_main",
-    "tests/differential/test_model_auth_vs_main.py::test_files_main_wrote_load_in_the_rewrite_and_back",
-    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main"
+    "home mac: auth list differs",
+    "home mac: auth list differs",
+    "home mac: auth list differs",
+    "home zephyr: auth list differs"
    ],
    "rewrite_where": "hermes.cli.commands.auth:auth"
   },
@@ -266,7 +262,11 @@
     "tests/differential/test_model_auth_vs_main.py::test_pool_commands_match_main",
     "tests/differential/test_model_login_states_vs_main.py",
     "tests/differential/test_model_login_states_vs_main.py::test_a_login_state_reads_as_main_reads_it",
-    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main"
+    "tests/differential/test_model_profile_auth_vs_main.py::test_auth_commands_in_a_profile_match_main",
+    "home mac: auth status",
+    "home mac: auth status",
+    "home mac: auth status",
+    "home zephyr: auth status"
    ],
    "rewrite_where": "hermes.cli.commands.auth:auth"
   },
@@ -680,9 +680,22 @@
    "id": "hermes config check",
    "label": "Check for missing/outdated config",
    "where": "hermes_cli/main.py:1955",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "home mac: config check differs",
+    "home mac: config check differs",
+    "home mac: config check differs",
+    "home mac: config check <bak-1880> differs",
+    "home mac: config check <bak-8052> differs",
+    "home mac: config check <bak-5098> differs",
+    "home zephyr: config check differs",
+    "home zephyr: config check <bak-6440> differs",
+    "home zephyr: config check <bak-9483> differs",
+    "home zephyr: config check <bak-7618> differs",
+    "home zephyr: config check <bak-4495> differs",
+    "home zephyr: config check <bak-7674> differs"
+   ],
    "rewrite_where": "hermes.cli.commands.config.check:check"
   },
   {
@@ -740,7 +753,13 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_entry_vs_main.py::test_paths_match_main_across_homes_and_profiles"
+    "tests/differential/test_cli_entry_vs_main.py::test_paths_match_main_across_homes_and_profiles",
+    "home mac: config path",
+    "home mac: config path",
+    "home mac: config path",
+    "home mac: config path (after use <p0>)",
+    "home mac: config path (after use <p1>)",
+    "home zephyr: config path"
    ],
    "rewrite_where": "hermes.cli.commands.config.locations:config_path"
   },
@@ -764,7 +783,19 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_config_vs_main.py"
+    "tests/differential/test_cli_config_vs_main.py",
+    "home mac: config show",
+    "home mac: config show",
+    "home mac: config show",
+    "home mac: config show <bak-1880>",
+    "home mac: config show <bak-8052>",
+    "home mac: config show <bak-5098>",
+    "home zephyr: config show",
+    "home zephyr: config show <bak-6440>",
+    "home zephyr: config show <bak-9483>",
+    "home zephyr: config show <bak-7618>",
+    "home zephyr: config show <bak-4495>",
+    "home zephyr: config show <bak-7674>"
    ],
    "rewrite_where": "hermes.cli.commands.config:show"
   },
@@ -773,9 +804,11 @@
    "id": "hermes config unset",
    "label": "Remove a configuration value",
    "where": "hermes_cli/main.py:1955",
-   "state": "built",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main"
+   ],
    "rewrite_where": "hermes.cli.commands.config.write:unset_value"
   },
   {
@@ -865,9 +898,11 @@
    "id": "hermes cron cancel",
    "label": "Stop a job's live run (its schedule is untouched)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_cancel"
   },
   {
@@ -875,9 +910,11 @@
    "id": "hermes cron create",
    "label": "Create a scheduled job (alias: add)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_create"
   },
   {
@@ -895,9 +932,11 @@
    "id": "hermes cron edit",
    "label": "Edit an existing scheduled job",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_edit"
   },
   {
@@ -918,7 +957,11 @@
    "state": "proven",
    "owner": "cron",
    "evidence": [
-    "tests/differential/test_cron_tool_vs_main.py::test_cronjob_manage_answers_and_writes_as_main"
+    "tests/differential/test_cron_tool_vs_main.py::test_cronjob_manage_answers_and_writes_as_main",
+    "home mac: cron list",
+    "home mac: cron list",
+    "home mac: cron list",
+    "home zephyr: cron list"
    ],
    "rewrite_where": "hermes.cli.commands.cron:cron_list"
   },
@@ -927,9 +970,11 @@
    "id": "hermes cron notepad",
    "label": "Read/write a job's durable notepad (persistent KV across runs)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_notepad"
   },
   {
@@ -937,9 +982,11 @@
    "id": "hermes cron pause",
    "label": "Pause a scheduled job",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_pause"
   },
   {
@@ -947,9 +994,11 @@
    "id": "hermes cron remove",
    "label": "Remove a scheduled job (alias: rm) (alias: delete)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_remove"
   },
   {
@@ -957,9 +1006,11 @@
    "id": "hermes cron resume",
    "label": "Resume a paused job",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_resume"
   },
   {
@@ -967,9 +1018,11 @@
    "id": "hermes cron run",
    "label": "Run a job on the next scheduler tick",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_run"
   },
   {
@@ -977,9 +1030,11 @@
    "id": "hermes cron runs",
    "label": "Show durable execution attempts (alias: history)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_runs"
   },
   {
@@ -987,9 +1042,15 @@
    "id": "hermes cron status",
    "label": "Check if cron scheduler is running",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript",
+    "home mac: cron status",
+    "home mac: cron status",
+    "home mac: cron status",
+    "home zephyr: cron status"
+   ],
    "rewrite_where": "hermes.cli.commands.cron:cron_status"
   },
   {
@@ -1289,7 +1350,11 @@
     "tests/differential/test_cli_status_vs_main.py failed",
     "tests/integration/test_compat_doctor_config.py failed",
     "tests/integration/test_compat_doctor_home.py failed",
-    "tests/integration/test_compat_doctor_host.py failed"
+    "tests/integration/test_compat_doctor_host.py failed",
+    "home mac: doctor differs",
+    "home mac: doctor differs",
+    "home mac: doctor differs",
+    "home zephyr: doctor differs"
    ],
    "rewrite_where": "hermes.cli.commands.doctor:main"
   },
@@ -1520,9 +1585,14 @@
    "id": "hermes gateway list",
    "label": "List all profiles and their gateway status",
    "where": "hermes_cli/main.py:1575",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
+   "evidence": [
+    "home mac: gateway list",
+    "home mac: gateway list",
+    "home mac: gateway list",
+    "home zephyr: gateway list"
+   ],
    "rewrite_where": "hermes.gateway.commands:gateways"
   },
   {
@@ -1600,9 +1670,14 @@
    "id": "hermes gateway status",
    "label": "Show gateway status",
    "where": "hermes_cli/main.py:1575",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
+   "evidence": [
+    "home mac: gateway status",
+    "home mac: gateway status",
+    "home mac: gateway status",
+    "home zephyr: gateway status"
+   ],
    "rewrite_where": "hermes.gateway.commands:status"
   },
   {
@@ -1762,9 +1837,11 @@
    "id": "hermes kanban archive",
    "label": "Archive one or more tasks",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:archive_command"
   },
   {
@@ -1772,9 +1849,11 @@
    "id": "hermes kanban assign",
    "label": "Assign or reassign a task",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:assign_command"
   },
   {
@@ -1822,9 +1901,11 @@
    "id": "hermes kanban block",
    "label": "Mark one or more tasks blocked",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:block_command"
   },
   {
@@ -1942,9 +2023,11 @@
    "id": "hermes kanban comment",
    "label": "Append a comment",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:comment_command"
   },
   {
@@ -1952,9 +2035,11 @@
    "id": "hermes kanban complete",
    "label": "Mark one or more tasks done",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:complete_command"
   },
   {
@@ -2064,9 +2149,11 @@
    "id": "hermes kanban link",
    "label": "Add a parent->child dependency",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:link_command"
   },
   {
@@ -2074,9 +2161,14 @@
    "id": "hermes kanban list",
    "label": "List tasks (alias: ls)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "home mac: kanban list",
+    "home mac: kanban list",
+    "home mac: kanban list",
+    "home zephyr: kanban list"
+   ],
    "rewrite_where": "hermes.services.kanban:list_command"
   },
   {
@@ -2144,9 +2236,11 @@
    "id": "hermes kanban reclaim",
    "label": "Release an active worker claim on a running task",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:reclaim_command"
   },
   {
@@ -2274,9 +2368,11 @@
    "id": "hermes kanban unblock",
    "label": "Return blocked/scheduled tasks to ready, or todo while parents remain open",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:unblock_command"
   },
   {
@@ -2284,9 +2380,11 @@
    "id": "hermes kanban unlink",
    "label": "Remove a parent->child dependency",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "proven",
    "owner": "services",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"
+   ],
    "rewrite_where": "hermes.services.kanban:unlink_command"
   },
   {
@@ -2761,9 +2859,11 @@
    "id": "hermes pairing list",
    "label": "Show pending + approved users",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "home mac: pairing list differs"
+   ],
    "rewrite_where": "hermes.gateway.commands:pairing"
   },
   {
@@ -2971,9 +3071,11 @@
    "id": "hermes plugins adopt",
    "label": "Adopt a self-cloned plugin dir into provenance tracking",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:adopt"
   },
   {
@@ -2981,9 +3083,11 @@
    "id": "hermes plugins auto-update",
    "label": "Show or set unattended plugin updates (plugins.auto_apply) (alias: autoupdate)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:auto_update"
   },
   {
@@ -3001,9 +3105,11 @@
    "id": "hermes plugins capabilities",
    "label": "Show declared vs granted capabilities per plugin",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:capabilities"
   },
   {
@@ -3061,9 +3167,11 @@
    "id": "hermes plugins idle-tasks",
    "label": "List plugin idle tasks (ctx.register_idle_task) or pause/resume one",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:idle_tasks"
   },
   {
@@ -3081,9 +3189,11 @@
    "id": "hermes plugins list",
    "label": "List installed plugins (alias: ls)",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins list` on a fresh home\""
+   ],
    "rewrite_where": "hermes.plugins.commands:list_"
   },
   {
@@ -3091,9 +3201,11 @@
    "id": "hermes plugins pack",
    "label": "Declarative, shareable plugin sets (hermes-pack.yaml)",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": ""
   },
   {
@@ -3101,9 +3213,11 @@
    "id": "hermes plugins pack export",
    "label": "Emit a pack YAML for the current install on stdout",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:pack"
   },
   {
@@ -3111,9 +3225,11 @@
    "id": "hermes plugins pack install",
    "label": "Review and install a pack from a file path or https URL",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:pack"
   },
   {
@@ -3121,9 +3237,11 @@
    "id": "hermes plugins pack show",
    "label": "Dry-run: parse and display a pack without installing",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:pack"
   },
   {
@@ -3161,9 +3279,11 @@
    "id": "hermes plugins trust-update-url",
    "label": "Confirm a changed plugin update_url into the saved tag",
    "where": "hermes_cli/main.py:1603",
-   "state": "built",
+   "state": "different on purpose",
    "owner": "plugins",
-   "evidence": [],
+   "evidence": [
+    "REASONS.md \"`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`\""
+   ],
    "rewrite_where": "hermes.plugins.commands:trust_update_url"
   },
   {
@@ -3410,7 +3530,9 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_manage_verbs_match_original",
+    "home mac: profile show <p0>",
+    "home mac: profile show <p1>"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:show_profile"
   },
@@ -3432,7 +3554,12 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_profile_vs_main.py::test_profile_use_matches_original"
+    "tests/differential/test_cli_profile_vs_main.py::test_profile_use_matches_original",
+    "home mac: profile use <p0>",
+    "home mac: profile (after use <p0>)",
+    "home mac: profile use <p1>",
+    "home mac: profile (after use <p1>)",
+    "home mac: profile use default"
    ],
    "rewrite_where": "hermes.cli.commands.profile.manage:use_profile"
   },
@@ -3918,7 +4045,11 @@
    "state": "proven",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_core_session_in_main.py"
+    "tests/differential/test_core_session_in_main.py",
+    "home mac: sessions list",
+    "home mac: sessions list",
+    "home mac: sessions list",
+    "home zephyr: sessions list"
    ],
    "rewrite_where": "hermes.cli.commands.sessions:list_sessions"
   },
@@ -4067,9 +4198,11 @@
    "id": "hermes sessions stats",
    "label": "Show session store statistics",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "home mac: sessions stats differs"
+   ],
    "rewrite_where": "hermes.cli.commands.sessions:stats"
   },
   {
@@ -4134,7 +4267,11 @@
    "state": "proven",
    "owner": "tools",
    "evidence": [
-    "tests/integration/test_compat_skills_check.py"
+    "tests/integration/test_compat_skills_check.py",
+    "home mac: skills check",
+    "home mac: skills check",
+    "home mac: skills check",
+    "home zephyr: skills check"
    ],
    "rewrite_where": "hermes.cli.commands.skills.check:check"
   },
@@ -4185,9 +4322,14 @@
    "id": "hermes skills list",
    "label": "List installed skills",
    "where": "hermes_cli/main_agent_cmds.py:181",
-   "state": "built",
+   "state": "proven",
    "owner": "tools",
-   "evidence": [],
+   "evidence": [
+    "home mac: skills list",
+    "home mac: skills list",
+    "home mac: skills list",
+    "home zephyr: skills list"
+   ],
    "rewrite_where": "hermes.cli.commands.skills:list_skills"
   },
   {
@@ -4450,7 +4592,11 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py failed"
+    "tests/differential/test_cli_status_vs_main.py failed",
+    "home mac: status differs",
+    "home mac: status differs",
+    "home mac: status differs",
+    "home zephyr: status differs"
    ],
    "rewrite_where": "hermes.cli.commands.status:main"
   },
@@ -4494,7 +4640,11 @@
    "state": "failing",
    "owner": "cli",
    "evidence": [
-    "tests/differential/test_cli_status_vs_main.py::test_read_form_matches_main failed"
+    "tests/differential/test_cli_status_vs_main.py::test_read_form_matches_main failed",
+    "home mac: tools list differs",
+    "home mac: tools list differs",
+    "home mac: tools list differs",
+    "home zephyr: tools list differs"
    ],
    "rewrite_where": "hermes.cli.commands.tools:list_toolsets"
   },
@@ -4995,9 +5145,11 @@
    "id": "hermes --version",
    "label": "Show version and exit",
    "where": "hermes_cli/main.py:3166",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cli_version_vs_main.py failed"
+   ],
    "rewrite_where": "hermes.cli.commands.chat:main"
   },
   {
@@ -11135,9 +11287,14 @@
    "id": "hermes logs --lines",
    "label": "Number of lines to show (default: 50)",
    "where": "hermes_cli/main.py:2445",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "home mac: logs --lines 5 differs",
+    "home mac: logs --lines 5 differs",
+    "home mac: logs --lines 5 differs",
+    "home zephyr: logs --lines 5 differs"
+   ],
    "rewrite_where": "hermes.cli.commands.logs:main"
   },
   {
@@ -14325,9 +14482,11 @@
    "id": "hermes sessions export --format",
    "label": "Export format (default: jsonl). 'trace' emits Claude Code JSONL for the Hugging Face Agent Trace Viewer",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "built",
+   "state": "failing",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cli_sessions_export_vs_main.py failed"
+   ],
    "rewrite_where": "hermes.cli.commands.sessions:export"
   },
   {
@@ -14605,9 +14764,14 @@
    "id": "hermes sessions list --limit",
    "label": "Max sessions to show",
    "where": "hermes_cli/subcommands/sessions.py:358",
-   "state": "built",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "home mac: sessions list --limit 5",
+    "home mac: sessions list --limit 5",
+    "home mac: sessions list --limit 5",
+    "home zephyr: sessions list --limit 5"
+   ],
    "rewrite_where": "hermes.cli.commands.sessions:list_sessions"
   },
   {
@@ -15885,9 +16049,11 @@
    "id": "hermes tools --summary",
    "label": "Print a summary of enabled tools per platform and exit",
    "where": "hermes_cli/main_agent_cmds.py:105",
-   "state": "built",
+   "state": "proven",
    "owner": "cli",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_tools_toolsets_vs_main.py::test_summary_equals_main"
+   ],
    "rewrite_where": "hermes.cli.commands.tools:main"
   },
   {

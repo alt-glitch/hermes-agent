@@ -168,7 +168,12 @@ def _declared_verdict(repo: Path, surface: str, row: Row, extra: dict[str, str],
     if state in ("absent", "out by decision", "different on purpose"):
         return Verdict(row, State(state), owner, (f"declared by {surface} lead",))
     tests = tuple(t for t in extra.get("tests", "").split() if t)
-    return _from_tests(repo, row, owner, "declared", tests, results, [])
+    pytest_ids = tuple(t for t in tests if t.startswith("tests/"))
+    if pytest_ids:
+        return _from_tests(repo, row, owner, "declared", pytest_ids, results, [])
+    if state == "proven" and tests:  # a judge outside pytest (screenshots, Electron e2e): the lead's word
+        return Verdict(row, State.PROVEN, owner, tuple(f"declared: {t}" for t in tests), "declared")
+    return Verdict(row, State.BUILT if state != "failing" else State.FAILING, owner, tests, "declared")
 
 
 # --- ownership -------------------------------------------------------------------------------------------
@@ -263,34 +268,41 @@ does not prove its command. Built means it exists and nothing compares it. Rows 
 (desktop, terminal) carry that lead's state, checked against the same results."""
 
 
-def ratchet(repo: Path, verdicts: Sequence[Verdict], *, write: bool, accept_loss: bool) -> list[str]:
+def _held(repo: Path) -> dict[tuple[str, str], str]:
+    """Ratchet rows -> what proved them: `tests` (a pytest comparison) or `home` (a real-home report only)."""
     path = repo / RATCHET
-    held = {tuple(line.split("\t", 1)) for line in path.read_text(encoding="utf-8").splitlines()[1:]} \
-        if path.is_file() else set()
-    proven = {(v.row.surface, v.row.id) for v in verdicts if v.state is State.PROVEN}
-    lost = sorted(held - proven)
+    if not path.is_file():
+        return {}
+    rows = [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()[1:] if line]
+    return {(r[0], r[1]): (r[2] if len(r) > 2 else "tests") for r in rows}
+
+
+def ratchet(repo: Path, verdicts: Sequence[Verdict], *, write: bool, accept_loss: bool) -> list[str]:
+    held = _held(repo)
+    proven = {(v.row.surface, v.row.id): ("tests" if any(e.startswith("tests/") for e in v.evidence) else "home")
+              for v in verdicts if v.state is State.PROVEN}
+    lost = sorted(set(held) - set(proven))
     if write and (not lost or accept_loss):
-        keep = proven if accept_loss else held | proven
-        path.write_text("surface\tid\n" + "".join(f"{s}\t{i}\n" for s, i in sorted(keep)), encoding="utf-8")
+        keep = proven if accept_loss else {**held, **proven}
+        (repo / RATCHET).write_text("surface\tid\tby\n" + "".join(f"{s}\t{i}\t{keep[s, i]}\n" for s, i in sorted(keep)),
+                                    encoding="utf-8")
     return [f"{s}\t{i}" for s, i in lost]
 
 
 def check_structure(repo: Path, surfaces: Sequence[Surface], main: dict[str, list[Row]],
                     declared: Declared) -> list[str]:
-    """Without test results: every ratchet row still has `main`'s row, a rewrite row and a test that exists."""
+    """Without test results: every ratchet row still has `main`'s row and a rewrite row, and a row a test proved
+    still has a proving test that exists (a row proved on a real home needs the next report to re-prove it)."""
     verdicts, _ = judge(repo, surfaces, main, declared, None, {})
     by_key = {(v.row.surface, v.row.id): v for v in verdicts}
-    path = repo / RATCHET
-    held = [tuple(line.split("\t", 1)) for line in path.read_text(encoding="utf-8").splitlines()[1:]] \
-        if path.is_file() else []
     problems = []
-    for surface, row_id in held:
+    for (surface, row_id), by in sorted(_held(repo).items()):
         v = by_key.get((surface, row_id))
         if v is None:
             problems.append(f"{surface}\t{row_id}: no longer in main's inventory")
         elif v.state not in (State.BUILT, State.PROVEN):
             problems.append(f"{surface}\t{row_id}: now {v.state}")
-        elif not v.evidence:
+        elif by == "tests" and not v.evidence:
             problems.append(f"{surface}\t{row_id}: no test proves it any more")
         elif any(e.endswith(str(Outcome.MISSING)) for e in v.evidence):
             problems.append(f"{surface}\t{row_id}: a proving test is gone ({'; '.join(v.evidence)})")
