@@ -119,6 +119,7 @@ export class UiRun {
       if (!(error instanceof Error)) throw error
       throw new Error(
         `${error.message}\nexit: ${JSON.stringify(ended)}\nlast output: ${JSON.stringify(said.slice(-600))}`,
+        { cause: error },
       )
     }
   }
