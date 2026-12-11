@@ -131,7 +131,13 @@ function readPage(config: {
   pseudoProps: readonly string[]
 }): PageLayout {
   const round = (value: number) => Math.round(value * 100) / 100
-  const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}…` : value)
+  // The judge serves on a fresh port each run: url() values are kept relative to the page origin.
+  const origin = window.location.origin
+  const clip = (raw: string, max: number) => {
+    const value = raw.split(origin).join('')
+
+    return value.length > max ? `${value.slice(0, max)}…` : value
+  }
   const width = window.innerWidth
   const height = window.innerHeight
 
@@ -147,6 +153,7 @@ function readPage(config: {
       if ((prop === 'border-style' || prop === 'border-color') && cs.getPropertyValue('border-width') === '0px') continue
       if (prop === 'outline' && cs.getPropertyValue('outline-style') === 'none') continue
       if (prop === 'background-image' || prop === 'grid-template-columns') value = clip(value, 160)
+      else if (value.includes(origin)) value = clip(value, 400)
       if (config.defaults[prop] === value) continue
       out[prop] = value
     }
