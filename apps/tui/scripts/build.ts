@@ -21,7 +21,7 @@ const result = await Bun.build({
   define: { HERMES_TUI_BUILD: JSON.stringify(version) },
 })
 if (!result.success) {
-  for (const log of result.logs) process.stderr.write(`${String(log)}\n`)
+  for (const log of result.logs) process.stderr.write(`${log.message}\n`)
   process.exit(1)
 }
 const size = (await Bun.file(join(out, 'hermes-tui.js')).arrayBuffer()).byteLength

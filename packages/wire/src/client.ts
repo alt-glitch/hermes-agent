@@ -16,8 +16,8 @@ import {
   ERROR_CODES,
   EVENT_KINDS,
   METHODS,
-  NO_PARAMS,
   PROTOCOL,
+  type NO_PARAMS,
   type Epoch,
   type ErrorKind,
   type Event,
@@ -108,12 +108,12 @@ function readEnvelope(text: string): Envelope | null {
   if (!('id' in message) || typeof message.id !== 'number') return { kind: 'other' }
   if ('error' in message && typeof message.error === 'object' && message.error !== null) {
     const error = message.error
-    const text = 'message' in error && typeof error.message === 'string' ? error.message : 'error'
+    const said = 'message' in error && typeof error.message === 'string' ? error.message : 'error'
     const code = 'code' in error && typeof error.code === 'number' ? error.code : 0
     const data = 'data' in error && error.data !== undefined ? error.data : null
     const kind =
       typeof data === 'object' && data !== null && 'kind' in data && isErrorKind(data.kind) ? data.kind : 'internal'
-    return { kind: 'error', id: message.id, error: new RpcError(kind, text, code, data) }
+    return { kind: 'error', id: message.id, error: new RpcError(kind, said, code, data) }
   }
   return { kind: 'result', id: message.id, result: 'result' in message ? message.result : undefined }
 }

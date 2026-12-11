@@ -3,3 +3,4 @@ export { RpcError, WireClient, type EventHandler, type Transport } from './clien
 export { assertShape, decode, ShapeError } from './decode'
 export { isId, newRequestId, newSessionId, parseId } from './ids'
 export { dialWebSocket, lineTransport, SUBPROTOCOL, tokenProtocol, webSocketTransport } from './transport'
+export { field, isJson, isJsonArray, isJsonObject, parseJson, type JsonObject } from './json'

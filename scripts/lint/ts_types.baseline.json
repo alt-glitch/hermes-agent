@@ -3,7 +3,7 @@
     "casts": 0,
     "asUnknownAs": 0,
     "record": 1,
-    "jsonParse": 1,
+    "jsonParse": 0,
     "any": 0,
     "nonNull": 0,
     "tsIgnore": 0,
@@ -12,9 +12,9 @@
     "filesOver800": 0
   },
   "ipc": {
-    "casts": 7,
+    "casts": 1,
     "asUnknownAs": 0,
-    "record": 3,
+    "record": 2,
     "jsonParse": 0,
     "any": 0,
     "nonNull": 0,
@@ -24,10 +24,10 @@
     "filesOver800": 0
   },
   "desktop-main": {
-    "casts": 83,
-    "asUnknownAs": 2,
+    "casts": 78,
+    "asUnknownAs": 1,
     "record": 47,
-    "jsonParse": 18,
+    "jsonParse": 17,
     "any": 0,
     "nonNull": 0,
     "tsIgnore": 0,
@@ -36,10 +36,10 @@
     "filesOver800": 0
   },
   "tui": {
-    "casts": 18,
+    "casts": 0,
     "asUnknownAs": 0,
-    "record": 5,
-    "jsonParse": 5,
+    "record": 0,
+    "jsonParse": 0,
     "any": 0,
     "nonNull": 0,
     "tsIgnore": 0,

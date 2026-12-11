@@ -24,7 +24,7 @@ typecheck:
     {{ bin }}/tsrs -p scripts/lint/tsconfig.json
 
 lint:
-    {{ bin }}/oxlint -c .oxlintrc.json --deny-warnings apps
+    {{ bin }}/oxlint -c .oxlintrc.json --type-aware --deny-warnings apps packages
 
 # Casts, untyped records and the other counts of the type rules (notes/plans/types-ts.md): none may grow.
 types:
