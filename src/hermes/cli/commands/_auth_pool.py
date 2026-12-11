@@ -356,7 +356,7 @@ def add_row(auth: Auth, provider: str, fields: Mapping[str, Any]) -> tuple[PoolR
         return len(rows)
 
     size = auth.store.transact(change)
-    added = next((r for r in load(auth, provider) if r.id == row_id), None)
+    added = next((r for r in auth.store.read().rows(provider) if r.id == row_id), None)
     if added is None:
         raise Exit(
             f"The {provider} credential was not saved: {auth.store.path} does not contain it after the write, "

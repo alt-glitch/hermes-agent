@@ -16,6 +16,7 @@ stand-in (`StandIn`), naming the original host in `X-Original-Host`. It replaces
 of the urllib and httpx requests, nothing in either program. A proxy at a dead local port catches any
 request the shim would miss. `BROWSER=true` makes "open the browser" a no-op that succeeds.
 """
+
 from __future__ import annotations
 
 import base64
@@ -138,8 +139,14 @@ def network(case: Path, stand_in: StandIn) -> dict[str, str]:
     shim = case / "shim"
     shim.mkdir(exist_ok=True)
     (shim / "sitecustomize.py").write_text(SHIM)
-    return {"HERMES_TEST_STANDIN": stand_in.url, "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9",
-            "NO_PROXY": "127.0.0.1,localhost", "BROWSER": "true", "_SHIM": str(shim)}
+    return {
+        "HERMES_TEST_STANDIN": stand_in.url,
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "BROWSER": "true",
+        "_SHIM": str(shim),
+    }
 
 
 def jwt(claims: dict[str, Any]) -> str:
@@ -154,22 +161,26 @@ def write(path: Path, data: Any) -> None:
     path.write_text(data if isinstance(data, str) else json.dumps(data, indent=2))
 
 
-def run(side: str, case: Path, argv: list[str], env: dict[str, str], stdin: str, extra: dict[str, str] | None = None
-        ) -> tuple[str, str, int]:
+def launch(side: str, case: Path, argv: list[str], env: dict[str, str]) -> tuple[list[str], dict[str, str], Path]:
+    """The command, environment and working directory one side runs *argv* with."""
     home, user = case / side / "home", case / side / "user"
-    base = dict(CAPTURE, HOME=str(user), **env, **(extra or {}))
+    base = dict(CAPTURE, HOME=str(user), **env)
     shim = base.pop("_SHIM", "")
     base["HERMES_HOME"] = str(home)
     base["HERMES_SHARED_AUTH_DIR"] = str(case / side / "shared")
     if side == "new":
-        command, cwd = [str(NEW), *argv], case / side
         base["PYTHONPATH"] = shim
-    else:
-        found = environment()
-        command, cwd = [str(hermes()), *argv], CHECKOUT
-        base.update({k: found[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
-        base["PYTHONPATH"] = ":".join(p for p in (shim, base["PYTHONPATH"]) if p)
-    done = subprocess.run(command, env=base, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=180,
+        return [str(NEW), *argv], base, case / side
+    found = environment()
+    base.update({k: found[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
+    base["PYTHONPATH"] = ":".join(p for p in (shim, base["PYTHONPATH"]) if p)
+    assert CHECKOUT is not None
+    return [str(hermes()), *argv], base, CHECKOUT
+
+
+def run(side: str, case: Path, argv: list[str], env: dict[str, str], stdin: str) -> tuple[str, str, int]:
+    command, environ, cwd = launch(side, case, argv, env)
+    done = subprocess.run(command, env=environ, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=180,
                           check=False)
     return done.stdout, done.stderr, done.returncode
 
@@ -210,8 +221,15 @@ def clean(value: Any) -> Any:
     return value
 
 
-def compare(case: Path, argv: list[str], *, env: dict[str, str] | None = None, stdin: str = "",
-            stand_in: StandIn | None = None, store: bool = True) -> list[tuple[str, str, str, dict[str, str], bytes]]:
+def compare(
+    case: Path,
+    argv: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    stdin: str = "",
+    stand_in: StandIn | None = None,
+    store: bool = True,
+) -> list[tuple[str, str, str, dict[str, str], bytes]]:
     """Run *argv* through both; returns what each side sent to the stand-in (main's, then the rewrite's)."""
     env = env or {}
     with (stand_in or StandIn()).running() as server:
@@ -232,84 +250,228 @@ def compare(case: Path, argv: list[str], *, env: dict[str, str] | None = None, s
 
 
 NOW = time.time()
-CODEX_ACCESS = jwt({"exp": int(NOW + 86400), "email": "me@example.com",
-                    "https://api.openai.com/auth": {"chatgpt_account_id": "acct", "chatgpt_user_id": "u1"}})
+CODEX_ACCESS = jwt(
+    {
+        "exp": int(NOW + 86400),
+        "email": "me@example.com",
+        "https://api.openai.com/auth": {"chatgpt_account_id": "acct", "chatgpt_user_id": "u1"},
+    }
+)
 NOUS_ACCESS = jwt({"exp": int(NOW + 3600), "iat": int(NOW - 60), "scope": "inference:invoke", "email": "n@example.com"})
 
 
 def row(row_id: str, label: str, **fields: Any) -> dict[str, Any]:
-    return {"id": row_id, "label": label, "auth_type": "api_key", "priority": 0, "source": "manual",
-            "access_token": f"sk-or-{label}-key-0001", "base_url": "https://openrouter.ai/api/v1", "request_count": 0,
-            **fields}
+    return {
+        "id": row_id,
+        "label": label,
+        "auth_type": "api_key",
+        "priority": 0,
+        "source": "manual",
+        "access_token": f"sk-or-{label}-key-0001",
+        "base_url": "https://openrouter.ai/api/v1",
+        "request_count": 0,
+        **fields,
+    }
 
 
 def statuses() -> dict[str, Any]:
-    return {"version": 1, "credential_pool": {"openrouter": [
-        row("aaa001", "first"),
-        row("aaa002", "limited", priority=1, last_status="exhausted", last_status_at=NOW, last_error_code=429,
-            last_error_reason="rate_limit", last_error_reset_at=NOW + 3 * 3600 + 30),
-        row("aaa003", "gone", priority=2, last_status="dead", last_status_at=NOW, last_error_code=401,
-            last_error_reason="invalid_token"),
-    ]}}
+    return {
+        "version": 1,
+        "credential_pool": {
+            "openrouter": [
+                row("aaa001", "first"),
+                row(
+                    "aaa002",
+                    "limited",
+                    priority=1,
+                    last_status="exhausted",
+                    last_status_at=NOW,
+                    last_error_code=429,
+                    last_error_reason="rate_limit",
+                    last_error_reset_at=NOW + 3 * 3600 + 30,
+                ),
+                row(
+                    "aaa003",
+                    "gone",
+                    priority=2,
+                    last_status="dead",
+                    last_status_at=NOW,
+                    last_error_code=401,
+                    last_error_reason="invalid_token",
+                ),
+            ]
+        },
+    }
 
 
 SCENARIOS: dict[str, tuple[dict[str, Any], dict[str, str]]] = {
     "empty": ({}, {}),
-    "env-keys": ({"home/.env": "DEEPSEEK_API_KEY=sk-deepseek-from-dotenv\n"},
-                 {"OPENROUTER_API_KEY": "sk-or-env-key-0001", "OPENROUTER_API_KEY_2": "sk-or-env-key-0002"}),
+    "env-keys": (
+        {"home/.env": "DEEPSEEK_API_KEY=sk-deepseek-from-dotenv\n"},
+        {"OPENROUTER_API_KEY": "sk-or-env-key-0001", "OPENROUTER_API_KEY_2": "sk-or-env-key-0002"},
+    ),
     "statuses": ({"home/auth.json": statuses()}, {}),
-    "codex": ({"home/auth.json": {"version": 1, "active_provider": "openai-codex", "providers": {"openai-codex": {
-        "tokens": {"access_token": CODEX_ACCESS, "refresh_token": "rt-codex-1"}, "auth_mode": "chatgpt",
-        "last_refresh": "2026-12-01T00:00:00Z"}}},
-        "home/config.yaml": "model:\n  provider: openai-codex\n  default: gpt-5\n"}, {}),
-    "nous": ({"home/auth.json": {"version": 1, "active_provider": "nous", "providers": {"nous": {
-        "access_token": NOUS_ACCESS, "refresh_token": "rt-nous-1", "client_id": "hermes-cli",
-        "portal_base_url": "https://portal.nousresearch.com", "scope": "inference:invoke",
-        "inference_base_url": "https://inference-api.nousresearch.com/v1", "token_type": "Bearer",
-        "obtained_at": datetime.fromtimestamp(NOW - 60, UTC).isoformat(), "expires_at": "2099-01-01T00:00:00+00:00",
-        "agent_key": NOUS_ACCESS}}}}, {}),
-    "claude": ({"home/config.yaml": "model:\n  provider: anthropic\n",
-                "user/.claude/.credentials.json": {"claudeAiOauth": {
-                    "accessToken": "sk-ant-oat01-claude-code", "refreshToken": "sk-ant-ort01-claude",
-                    "expiresAt": int(NOW * 1000) + 3600_000, "scopes": ["user:inference"]}}}, {}),
-    "qwen": ({"user/.qwen/oauth_creds.json": {"access_token": "qwen-access-1", "refresh_token": "qwen-rt-1",
-                                              "token_type": "Bearer", "resource_url": "portal.qwen.ai",
-                                              "expiry_date": int(NOW * 1000) + 3600_000}}, {}),
-    "minimax": ({"home/auth.json": {"version": 1, "providers": {"minimax-oauth": {
-        "provider": "minimax-oauth", "region": "global", "portal_base_url": "https://api.minimax.io",
-        "inference_base_url": "https://api.minimax.io/anthropic", "client_id": "c", "access_token": "mm-access-1",
-        "refresh_token": "mm-rt-1", "expires_at": "2099-01-01T00:00:00+00:00", "expires_in": 3600}}}}, {}),
+    "codex": (
+        {
+            "home/auth.json": {
+                "version": 1,
+                "active_provider": "openai-codex",
+                "providers": {
+                    "openai-codex": {
+                        "tokens": {"access_token": CODEX_ACCESS, "refresh_token": "rt-codex-1"},
+                        "auth_mode": "chatgpt",
+                        "last_refresh": "2026-12-01T00:00:00Z",
+                    }
+                },
+            },
+            "home/config.yaml": "model:\n  provider: openai-codex\n  default: gpt-5\n",
+        },
+        {},
+    ),
+    "nous": (
+        {
+            "home/auth.json": {
+                "version": 1,
+                "active_provider": "nous",
+                "providers": {
+                    "nous": {
+                        "access_token": NOUS_ACCESS,
+                        "refresh_token": "rt-nous-1",
+                        "client_id": "hermes-cli",
+                        "portal_base_url": "https://portal.nousresearch.com",
+                        "scope": "inference:invoke",
+                        "inference_base_url": "https://inference-api.nousresearch.com/v1",
+                        "token_type": "Bearer",
+                        "obtained_at": datetime.fromtimestamp(NOW - 60, UTC).isoformat(),
+                        "expires_at": "2099-01-01T00:00:00+00:00",
+                        "agent_key": NOUS_ACCESS,
+                    }
+                },
+            }
+        },
+        {},
+    ),
+    "claude": (
+        {
+            "home/config.yaml": "model:\n  provider: anthropic\n",
+            "user/.claude/.credentials.json": {
+                "claudeAiOauth": {
+                    "accessToken": "sk-ant-oat01-claude-code",
+                    "refreshToken": "sk-ant-ort01-claude",
+                    "expiresAt": int(NOW * 1000) + 3600_000,
+                    "scopes": ["user:inference"],
+                }
+            },
+        },
+        {},
+    ),
+    "qwen": (
+        {
+            "user/.qwen/oauth_creds.json": {
+                "access_token": "qwen-access-1",
+                "refresh_token": "qwen-rt-1",
+                "token_type": "Bearer",
+                "resource_url": "portal.qwen.ai",
+                "expiry_date": int(NOW * 1000) + 3600_000,
+            }
+        },
+        {},
+    ),
+    "minimax": (
+        {
+            "home/auth.json": {
+                "version": 1,
+                "providers": {
+                    "minimax-oauth": {
+                        "provider": "minimax-oauth",
+                        "region": "global",
+                        "portal_base_url": "https://api.minimax.io",
+                        "inference_base_url": "https://api.minimax.io/anthropic",
+                        "client_id": "c",
+                        "access_token": "mm-access-1",
+                        "refresh_token": "mm-rt-1",
+                        "expires_at": "2099-01-01T00:00:00+00:00",
+                        "expires_in": 3600,
+                    }
+                },
+            }
+        },
+        {},
+    ),
     "no-adopt": ({"home/config.yaml": "auth:\n  adopt_external_logins: false\n"}, {}),
 }
 
 COMMANDS: dict[str, list[list[str]]] = {
-    "empty": [["login"], ["login", "--provider", "anthropic"], ["logout"], ["auth", "list"], ["auth", "status", "nous"],
-              ["auth", "status", "openai-codex"], ["auth", "status", "anthropic"], ["auth", "status", "foo"],
-              ["auth", "remove", "openrouter", "1"], ["auth", "reset", "openrouter"], ["auth", "refresh", "openrouter"],
-              ["auth", "logout", "nous"], ["auth", "disconnect", "nous"], ["auth", "add", "foo"],
-              ["auth", "add", "gemini"], ["auth", "add", "copilot"], ["auth", "status", "spotify"],
-              ["auth", "logout", "nous", "--sub", "x"], ["logout", "--provider", "xai-oauth"],
-              ["auth", "status", "xai-oauth"], ["auth", "status", "qwen-oauth"], ["auth", "status", "minimax-oauth"]],
-    "env-keys": [["auth", "list"], ["auth", "status", "openrouter"], ["auth", "status", "deepseek"],
-                 ["auth", "list", "openrouter"], ["auth", "remove", "deepseek", "1"], ["auth", "list"]],
-    "statuses": [["auth", "list"], ["auth", "list", "OpenRouter"], ["auth", "reset", "openrouter", "limited"],
-                 ["auth", "list"], ["auth", "priority", "openrouter", "gone", "0"], ["auth", "list"],
-                 ["auth", "priority", "openrouter", "1", "9"], ["auth", "remove", "openrouter", "aaa002"],
-                 ["auth", "remove", "openrouter", "nope"], ["auth", "reset", "openrouter"], ["auth", "list"],
-                 ["auth", "refresh", "openrouter", "1"], ["auth", "refresh", "openrouter"],
-                 ["auth", "add", "openrouter", "--api-key", "sk-or-added-key-0009", "--label", "added"],
-                 ["auth", "add", "openrouter", "--api-key", "sk-or-added-key-0010", "--priority", "0"],
-                 ["auth", "list"]],
-    "codex": [["auth", "list"], ["auth", "status", "openai-codex"], ["auth", "list", "openai-codex"],
-              ["auth", "remove", "openai-codex", "1"], ["auth", "list"], ["logout", "--provider", "openai-codex"]],
+    "empty": [
+        ["login"],
+        ["login", "--provider", "anthropic"],
+        ["logout"],
+        ["auth", "list"],
+        ["auth", "status", "nous"],
+        ["auth", "status", "openai-codex"],
+        ["auth", "status", "anthropic"],
+        ["auth", "status", "foo"],
+        ["auth", "remove", "openrouter", "1"],
+        ["auth", "reset", "openrouter"],
+        ["auth", "refresh", "openrouter"],
+        ["auth", "logout", "nous"],
+        ["auth", "disconnect", "nous"],
+        ["auth", "add", "foo"],
+        ["auth", "add", "gemini"],
+        ["auth", "add", "copilot"],
+        ["auth", "status", "spotify"],
+        ["auth", "logout", "nous", "--sub", "x"],
+        ["logout", "--provider", "xai-oauth"],
+        ["auth", "status", "xai-oauth"],
+        ["auth", "status", "qwen-oauth"],
+        ["auth", "status", "minimax-oauth"],
+    ],
+    "env-keys": [
+        ["auth", "list"],
+        ["auth", "status", "openrouter"],
+        ["auth", "status", "deepseek"],
+        ["auth", "list", "openrouter"],
+        ["auth", "remove", "deepseek", "1"],
+        ["auth", "list"],
+    ],
+    "statuses": [
+        ["auth", "list"],
+        ["auth", "list", "OpenRouter"],
+        ["auth", "reset", "openrouter", "limited"],
+        ["auth", "list"],
+        ["auth", "priority", "openrouter", "gone", "0"],
+        ["auth", "list"],
+        ["auth", "priority", "openrouter", "1", "9"],
+        ["auth", "remove", "openrouter", "aaa002"],
+        ["auth", "remove", "openrouter", "nope"],
+        ["auth", "reset", "openrouter"],
+        ["auth", "list"],
+        ["auth", "refresh", "openrouter", "1"],
+        ["auth", "refresh", "openrouter"],
+        ["auth", "add", "openrouter", "--api-key", "sk-or-added-key-0009", "--label", "added"],
+        ["auth", "add", "openrouter", "--api-key", "sk-or-added-key-0010", "--priority", "0"],
+        ["auth", "list"],
+    ],
+    "codex": [
+        ["auth", "list"],
+        ["auth", "status", "openai-codex"],
+        ["auth", "list", "openai-codex"],
+        ["auth", "remove", "openai-codex", "1"],
+        ["auth", "list"],
+        ["logout", "--provider", "openai-codex"],
+    ],
     "nous": [["auth", "list"], ["auth", "status", "nous"], ["logout"], ["auth", "status", "nous"]],
 }
 # `main`'s `auth status nous` rewrites the login (derived expiry and key fields, TLS block) while it
 # reports; the rewrite's status only reads (READ-SURFACE-DIVERGENCE, notes/bugclasses/config-auth-providers.md).
 READ_ONLY_IN_REWRITE = {("auth", "status", "nous")}
 _MORE: dict[str, list[list[str]]] = {
-    "claude": [["auth", "list"], ["auth", "status", "anthropic"], ["auth", "remove", "anthropic", "1"],
-               ["auth", "list"]],
+    "claude": [
+        ["auth", "list"],
+        ["auth", "status", "anthropic"],
+        ["auth", "remove", "anthropic", "1"],
+        ["auth", "list"],
+    ],
     "qwen": [["auth", "list"], ["auth", "list", "qwen-oauth"], ["auth", "remove", "qwen-oauth", "1"]],
     "minimax": [["auth", "list"], ["auth", "status", "minimax-oauth"], ["auth", "logout", "minimax-oauth"]],
     "no-adopt": [["auth", "list"], ["auth", "list", "anthropic"], ["auth", "status", "openai-codex"]],
@@ -355,6 +517,7 @@ def test_files_main_wrote_load_in_the_rewrite_and_back(tmp_path: Path) -> None:
 
 
 if os.environ.get("HERMES_AUTH_DIFF_DEBUG"):  # print both sides of one command while developing
+
     def test_debug(tmp_path: Path) -> None:
         name, argv = os.environ["HERMES_AUTH_DIFF_DEBUG"].split(":", 1)
         prepare(tmp_path, SCENARIOS[name][0])

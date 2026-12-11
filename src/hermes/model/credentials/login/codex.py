@@ -47,6 +47,9 @@ BASE_URL = "https://chatgpt.com/backend-api/codex"
 PORT, CALLBACK = 1455, "/auth/callback"
 BLUE, RESET = "\033[94m", "\033[0m"
 FLOWS = ("device_code", "browser")
+REUSED = ("Codex refresh token was already consumed by another client (e.g. Codex CLI or VS Code extension). Run "
+          "`codex` in your terminal to generate fresh tokens, then run `hermes auth add openai-codex --type oauth` to "
+          "re-authenticate.")
 SESSION_NOTE = "(Hermes creates its own session — won't affect Codex CLI or VS Code)"
 
 
@@ -314,9 +317,9 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
             "invalid_request",
             "refresh_token_reused",
         ) or reply.status in (401, 403)
-        return Refused(
-            code or "codex_refresh_failed", message or f"Codex token refresh failed with status {reply.status}.", dead
-        )
+        text = f"Codex token refresh failed: {message}" if message else (
+            f"Codex token refresh failed with status {reply.status}.")
+        return Refused(code or "codex_refresh_failed", REUSED if code == "refresh_token_reused" else text, dead)
     if not isinstance(body, dict):
         # A 200 that is not JSON is a proxy's page, not the token endpoint's answer: keep the pair.
         return Refused("codex_refresh_invalid_json", "Codex token refresh returned invalid JSON.", False)

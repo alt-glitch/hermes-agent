@@ -496,5 +496,5 @@ def refresh_row(auth: pool.Auth, provider: str, row: PoolRow) -> PoolRow | None:
                 )
 
     auth.store.transact(healthy)
-    after = next((r for r in pool.load(auth, provider) if r.id == row.id), None)
+    after = next((r for r in auth.store.read().rows(provider) if r.id == row.id), None)
     return after if after is not None and after.status is not RowStatus.DEAD else None

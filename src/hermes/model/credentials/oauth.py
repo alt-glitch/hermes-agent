@@ -217,6 +217,8 @@ class RefreshSpec:
     skew_for: Callable[[str], float] | None = None
     spent: tuple[str, ...] = ()        # fields beside the pair that die with it
     expires: Callable[[Mapping[str, Any]], float | None] | None = None   # when `expiry` is a rule, not a field
+    defaults: Mapping[str, Any] = field(default_factory=dict)  # fields a refreshed login gains when missing
+    mirror_keys: tuple[str, ...] = ()  # fields beside the pair the mirror rows carry too
     after: Callable[[str, Mapping[str, Any], Places, float], None] | None = None   # "commit" | "dead"
 
     def requests(self, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float,
@@ -377,6 +379,8 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
         pair = home[spec.tokens_key] = {}
     old_access, old_refresh = _text(pair, "access_token"), _text(pair, "refresh_token")
     pair.update(tokens.extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
+    for name, value in spec.defaults.items() if ref.row_id is None else ():
+        pair.setdefault(name, value)
     if ref.row_id is not None:
         home.update(dict.fromkeys(STATUS_FIELDS), last_status="ok")
     if spec.tokens_key or ref.row_id is not None:
@@ -384,7 +388,8 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
     home.pop(INTENT, None)
     home.pop(AUTH_ERROR, None)
     for row in _mirrors(document, ref, spec, old_access):
-        row.update(dict.fromkeys(STATUS_FIELDS), **{k: v for k, v in tokens.extra.items() if k in row},
+        carried = {k: v for k, v in tokens.extra.items() if k in row or k in spec.mirror_keys}
+        row.update(dict.fromkeys(STATUS_FIELDS), **carried,
                    access_token=tokens.access_token, refresh_token=pair["refresh_token"])
         if spec.tokens_key:
             row["last_refresh"] = z_time(now)
@@ -398,16 +403,19 @@ def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, c
     site = site_of(spec, home, ref)
     pair = home if site is not None else _pair(home, ref, spec)
     old_access = _text(pair, "access_token")
-    if isinstance(pair, dict) and (site is None or site.owned):
+    if isinstance(pair, dict) and ref.row_id is None:
         for name in ("access_token", "refresh_token", *spec.spent):
             pair.pop(name, None)
     if ref.row_id is None:
         home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
                             "reason": "refresh_failure", "relogin_required": True, "at": iso_now(now)}
-    for row in _mirrors(document, ref, spec, old_access) if ref.row_id is None else [home]:
-        if site is None or site.owned:
-            row.pop("refresh_token", None)
-            row["access_token"] = ""
+    if ref.row_id is not None:
+        # An added login keeps its spent pair, as `main` keeps it: dead, it is never sent or POSTed again.
+        home.update(last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=None,
+                    last_error_reason=code, last_error_message=message)
+    for row in _mirrors(document, ref, spec, old_access):
+        row.pop("refresh_token", None)
+        row["access_token"] = ""
         row.update(last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=401,
                    last_error_reason=code, last_error_message=message)
     home.pop(INTENT, None)
