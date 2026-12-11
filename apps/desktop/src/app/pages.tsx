@@ -8,6 +8,7 @@ import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
 import { AgentsPage } from '../agents/agents-page'
+import { ProfilesPage } from '../profiles/profiles-page'
 import { SessionImportPage } from '../session-import/session-import-page'
 import { CommandCenterPage } from '../settings/classic/command-center'
 import { SettingsPage } from '../settings/settings-page'
@@ -23,6 +24,7 @@ const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   settings: SettingsPage,
   'command-center': CommandCenterPage,
   agents: AgentsPage,
+  profiles: ProfilesPage,
   starmap: StarmapPage,
   webhooks: WebhooksPage,
   'session-import': SessionImportPage,

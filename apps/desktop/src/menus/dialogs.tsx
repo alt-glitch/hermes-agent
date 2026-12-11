@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useServices } from '../app/services'
 import './dialogs.css'
 
-const Frame = ({
+export const DialogFrame = ({
   open,
   onOpenChange,
   title,
@@ -80,7 +80,7 @@ export const RenameDialog = ({
   }
   const title = t.t('sidebar.row.renameTitle')
   return (
-    <Frame onOpenChange={onOpenChange} open={open} title={title}>
+    <DialogFrame onOpenChange={onOpenChange} open={open} title={title}>
       <input
         aria-label={look.get().shell === 'portal' ? title : undefined}
         className="app-dialog-input"
@@ -119,7 +119,7 @@ export const RenameDialog = ({
           {t.t('common.save')}
         </button>
       </div>
-    </Frame>
+    </DialogFrame>
   )
 }
 
@@ -161,7 +161,7 @@ export const ConfirmDialog = ({
     }
   }
   return (
-    <Frame description={description} onOpenChange={onOpenChange} open={open} title={title}>
+    <DialogFrame description={description} onOpenChange={onOpenChange} open={open} title={title}>
       {failed && (
         <p className="app-dialog-error" role="alert">
           {failedLabel}
@@ -186,6 +186,6 @@ export const ConfirmDialog = ({
           {busy ? busyLabel : confirmLabel}
         </button>
       </div>
-    </Frame>
+    </DialogFrame>
   )
 }

@@ -35,14 +35,13 @@ export const WebhooksPage = () => {
   const enable = async (): Promise<void> => {
     setEnabling(true)
     setFailed(false)
-    try {
-      await settings.write(home, ENABLED_KEY, true)
-      setRestartNeeded(true)
-    } catch {
-      setFailed(true)
-    } finally {
-      setEnabling(false)
-    }
+    // The settings store keeps a failed write's message rather than throwing it.
+    await settings.write(home, ENABLED_KEY, true)
+    const written = settings.lastWrite.get()
+    const refused = written.status === 'failed' && written.key === ENABLED_KEY
+    setFailed(refused)
+    setRestartNeeded(!refused)
+    setEnabling(false)
   }
 
   return (
