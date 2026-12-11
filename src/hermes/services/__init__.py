@@ -14,10 +14,14 @@ exports nothing, so importing one service never imports another.
 - ``webhooks``: the gateway's dynamic webhook routes (``hermes webhook subscribe``, ``remove``, ``test``).
 - ``insights``: ``hermes insights`` (usage over the stored history; ``/insights`` is bound by the CLI).
 - ``vault``: ``hermes vault`` (the local encrypted autofill vault, the password managers found).
+- ``fallback``: ``hermes fallback`` (the fallback chain listed, added to with ``hermes model``'s picker, checked).
 - ``config_upgrade``: a profile's older ``config.yaml`` brought to this build's version on start.
 """
 
 __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backup", "config_upgrade", "estop", "insights", "kanban", "memory", "projects", "setup", "update", "vault", "webhooks"]
+__all__ += [
+    "backup", "config_upgrade", "estop", "fallback", "insights", "kanban", "memory", "projects", "setup", "update",
+    "vault", "webhooks",
+]

@@ -127,7 +127,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         headers += response_cache_headers(_section(request.config, "openrouter"), environ)
     if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
         quirks, headers = _guardrail(quirks, headers, request.config)
-    local = _is_local(endpoint)
+    local = is_local(endpoint)
     named = row.id not in ("", "custom")
     found = credential_for(auth, row.id, endpoint, environ, table=table) if auth is not None and named else None
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
@@ -278,7 +278,7 @@ def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None)
     raise RouteError(RouteProblem.MISSING, "no provider is configured: run `hermes model`")
 
 
-def _is_local(endpoint: Endpoint) -> bool:
+def is_local(endpoint: Endpoint) -> bool:
     """Loopback or a private network: the reply may take minutes to begin on local hardware."""
     if endpoint.is_loopback or endpoint.host == "localhost":
         return True

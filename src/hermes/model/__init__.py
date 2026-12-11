@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import begin as begin_sign_in
     from hermes.model.credentials.signin import providers as sign_in_providers
     from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
-    from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
+    from hermes.model.fallback import auxiliary_request, chain_entries, dropped_entries, fallback_chain, scoped_chain
     from hermes.model.metadata import context_window
     from hermes.model.provider_table import Catalog, Provider, Transport, catalog, providers
     from hermes.model.reasoning import Reasoning, parse_reasoning
@@ -175,6 +175,7 @@ _WHERE = {
     "classify": "hermes.model.errors",
     "complete": "hermes.model.client",
     "context_window": "hermes.model.metadata",
+    "chain_entries": "hermes.model.fallback",
     "dropped_entries": "hermes.model.fallback",
     "fallback_chain": "hermes.model.fallback",
     "inventory": "hermes.model.views",
@@ -262,6 +263,7 @@ __all__ = [
     "cached_windows",
     "canonical_arguments",
     "catalog",
+    "chain_entries",
     "classify",
     "complete",
     "context_window",
