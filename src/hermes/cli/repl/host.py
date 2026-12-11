@@ -77,6 +77,7 @@ class Disposition(enum.Enum):
 
     STEERED = "steered"
     QUEUED = "queued"
+    REDIRECTED = "redirected"     # the running turn took the text as a correction and goes on
     INTERRUPTED = "interrupted"   # the turn was stopped; the text is queued first
 
 
@@ -165,9 +166,13 @@ class Host:
         return True
 
     def busy_input(self, text: str, mode: BusyInput) -> Disposition:
-        """Text typed while a turn runs, as *mode* says."""
+        """Text typed while a turn runs, as *mode* says. Interrupt mode redirects the running turn
+        as `main` does (the request in flight is cut and asked again with the correction, completed
+        work kept); only when the turn cannot take it is the turn stopped and the text sent next."""
         if mode is BusyInput.STEER and self.session.steer(text):
             return Disposition.STEERED
+        if mode is BusyInput.INTERRUPT and self.state is TurnState.RUNNING and self.session.redirect(text):
+            return Disposition.REDIRECTED
         if mode is BusyInput.INTERRUPT and self.state in (TurnState.RUNNING, TurnState.ASKING):
             self.pending.appendleft(text)
             self.interrupt()
