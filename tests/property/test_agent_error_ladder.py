@@ -28,6 +28,8 @@ from tests.e2e import fake_provider
 
 from hermes.agent import Compacted, CompactionStarted, EndReason, Event, Retrying, RouteChanged, Session
 from hermes.agent._turn import AGENT_STEPS, agent_step
+from hermes.agent.compaction import stated_window
+from hermes.agent.compaction._policy import FALLBACK_CONTEXT_LENGTH
 from hermes.core.home import Home
 from hermes.model import CALLER_STEPS, Action, Reason, classify
 from hermes.model.errors import REASON_LADDERS
@@ -91,7 +93,10 @@ def test_each_resend_is_one_owners_step(tmp_path_factory, error: tuple[int, str]
     model_steps = sum(isinstance(e, Retrying | RouteChanged) for e in events)
     tried = sum(isinstance(e, CompactionStarted) and e.trigger == "overflow" for e in events)
     compactions = sum(isinstance(e, Compacted) for e in events)
-    assert resends == model_steps + compactions, (reason.value, resends, model_steps, compactions)
+    # The loop's COMPRESS step also asks again when the error stated a smaller window it adopted.
+    stated = stated_window(message)
+    adopted = int(bool(tried) and not compactions and stated is not None and stated < FALLBACK_CONTEXT_LENGTH)
+    assert resends == model_steps + compactions + adopted, (reason.value, resends, model_steps, compactions)
     step = agent_step(REASON_LADDERS.get(reason, (Action.ABORT,)))
     assert tried == (step is Action.COMPRESS), f"{reason.value}: compaction tried {tried} times, ladder {step}"
     assert (ended is EndReason.ANSWER) == (resends > 0), (reason.value, ended)

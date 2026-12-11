@@ -17,10 +17,18 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
 from hermes.agent.compaction._compact import Outcome, Place, Result, Summarize, SummaryFailed, compact
 from hermes.agent.compaction._guard import Gauge, Guard
 from hermes.agent.compaction._plan import Window, plan
-from hermes.agent.compaction._policy import CompactionPolicy, request_tokens, rough, rough_rows, row_price, texts
+from hermes.agent.compaction._policy import (
+    CompactionPolicy,
+    request_tokens,
+    rough,
+    rough_rows,
+    row_price,
+    stated_window,
+    texts,
+)
 from hermes.agent.compaction._rows import is_carrier
 
 __all__ = [
     "CompactionPolicy", "Gauge", "Guard", "Outcome", "Place", "Result", "Summarize", "SummaryFailed", "Window",
-    "compact", "is_carrier", "plan", "request_tokens", "rough", "rough_rows", "row_price", "texts",
+    "compact", "is_carrier", "plan", "request_tokens", "rough", "rough_rows", "row_price", "stated_window", "texts",
 ]

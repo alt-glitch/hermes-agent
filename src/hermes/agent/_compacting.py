@@ -5,6 +5,7 @@ prompt and tools[] (the same bytes unless something they show changed)."""
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -24,6 +25,7 @@ from hermes.agent.compaction import (
     compact,
     request_tokens,
     rough_rows,
+    stated_window,
     texts,
 )
 from hermes.agent.events import (
@@ -46,6 +48,7 @@ from hermes.model import (
     cached_windows,
     complete,
     context_window,
+    remember_window,
 )
 from hermes.store import CompactionGuard
 from hermes.tools import ToolSurface
@@ -166,13 +169,13 @@ class Compaction:
         pinned = _open.pin(self.setup, self.session_id, self.cwd, self.started, time.time())
         names = {str(c.get("id")): str((c.get("function") or {}).get("name") or "")
                  for row in result.rows for c in row.get("tool_calls") or ()}
+        uids = carried_uids(self.transcript.messages, self.transcript.uids, result.rows, result.carrier)
         records = [_open.record(row, RowMeta(call=ToolCall(str(row["tool_call_id"]), names.get(
-            str(row["tool_call_id"]), ""), "")) if row.get("role") == "tool" else None, summary=i == result.carrier)
-            for i, row in enumerate(result.rows)]
-        self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document,
-                                        kept_tail=result.kept_tail)
+            str(row["tool_call_id"]), ""), "") if row.get("role") == "tool" else None, uid=uid),
+            summary=i == result.carrier) for i, (row, uid) in enumerate(zip(result.rows, uids, strict=True))]
+        self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document)
         saved = rough_rows(self.transcript.messages) - rough_rows(result.rows)
-        self.transcript.replace(pinned.prompt, result.rows)
+        self.transcript.replace(pinned.prompt, result.rows, uids)
         self.gauge.voided()
         emit(Compacted(tokens, tokens - saved, result.summarized))
         return pinned.surface
@@ -193,6 +196,42 @@ class Compaction:
             emit(CompactionWarning(CompactionNotice.BLOCKED, texts()["notices"]["blocked"].format(
                 tokens=tokens, threshold=self.policy.threshold, reason=reason)))
         return True
+
+
+def carried_uids(originals: Sequence[Mapping[str, Any]], uids: Sequence[str], rows: Sequence[Mapping[str, Any]],
+                 carrier: int) -> list[str]:
+    """Each new row's message uid: a row compaction carried over (verbatim, or its tool result
+    shortened to a stub) keeps the uid of the row it came from, and a request restated after the
+    summary takes the request's, so a client that shows history by uid shows each message once. The
+    summary row is new."""
+    marker = texts()["frame"]["in_progress"]
+    by_call: dict[tuple[str, str], str] = {}
+    by_text: dict[tuple[str, str], list[str]] = {}
+    for row, uid in zip(originals, uids, strict=True):
+        if (key := _call_key(row)) is not None:
+            by_call[key] = uid
+        else:
+            by_text.setdefault((str(row.get("role")), str(row.get("content") or "")), []).append(uid)
+    out: list[str] = []
+    for n, row in enumerate(rows):
+        found: str | None = None
+        if n != carrier and (key := _call_key(row)) is not None:
+            found = by_call.pop(key, None)
+        elif n != carrier:
+            text = str(row.get("content") or "")
+            text = text.split(marker, 1)[1].removeprefix("\n") if text.startswith(marker) else text
+            same = by_text.get((str(row.get("role")), text))
+            found = same.pop(0) if same else None
+        out.append(found or uuid.uuid4().hex)
+    return out
+
+
+def _call_key(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """A tool result by the call it answers, a call row by its first call: their content may be shortened."""
+    if row.get("role") == "tool":
+        return "tool", str(row.get("tool_call_id"))
+    calls = row.get("tool_calls")
+    return ("call", str(calls[0].get("id"))) if calls else None
 
 
 @dataclass(slots=True)
@@ -217,11 +256,23 @@ class TurnCompactor:
         line = {"preflight": notices["preflight"], "pre_api": notices["pre_api"]}.get(site, notices["running"])
         return self._run(tokens, site, line.format(tokens=tokens, threshold=policy.threshold))
 
-    def overflow(self) -> ToolSurface | None:
-        if self.attempts >= self.owner.policy.max_attempts:
+    def overflow(self, message: str) -> ToolSurface | None:
+        """`main`'s COMPRESS step: a window the provider states below the one assumed is adopted
+        (and kept for later sessions); then compact. Ask again when the rows shrank or the window
+        did (after `main`'s 2 s pause), else give up."""
+        owner = self.owner
+        if self.attempts >= owner.policy.max_attempts:
             return None
-        rows = self.owner.transcript.messages
-        return self._run(request_tokens(self.owner.transcript.system, rows, self.surface.tools), "overflow", "")
+        stated = stated_window(message)
+        shrank = stated is not None and stated < owner.policy.context_length
+        if stated is not None and shrank:
+            owner.policy = CompactionPolicy.from_config(owner.setup.config, stated=stated)
+            remember_window(owner.setup.home.path, owner.setup.route, stated)
+        rows = owner.transcript.messages
+        surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools), "overflow", "")
+        if surface is None and shrank and not self.cancel.wait(2.0):
+            return self.surface
+        return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
         self.attempts += 1

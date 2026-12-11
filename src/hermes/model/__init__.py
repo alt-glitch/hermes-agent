@@ -36,7 +36,7 @@ from hermes.model.cache_tier import (
 )
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
-from hermes.model.context_probe import cached_windows, probe_context
+from hermes.model.context_probe import cached_windows, probe_context, remember_window
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
@@ -136,6 +136,7 @@ __all__ = [
     "parse_reasoning",
     "probe_context",
     "providers",
+    "remember_window",
     "repair",
     "resolve",
     "scoped_chain",

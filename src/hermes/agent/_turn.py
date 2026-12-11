@@ -107,8 +107,9 @@ class Compactor(Protocol):
         "preflight" (the turn's first request), "post_tool" (after tool results) or "pre_api"."""
         ...
 
-    def overflow(self) -> ToolSurface | None:
-        """The provider said the request does not fit: compact now if the turn's attempts allow."""
+    def overflow(self, message: str) -> ToolSurface | None:
+        """The provider said the request does not fit (*message*, its words): compact now if the
+        turn's attempts allow; a surface means ask again."""
         ...
 
     def observe(self, usage: Usage, rows: int) -> None:
@@ -214,7 +215,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
         # The model layer has taken its steps of the ladder; the first of ours decides.
         classified = error.classified
         if agent_step(classified.ladder) is Action.COMPRESS and turn.compactor is not None \
-                and (surface := turn.compactor.overflow()) is not None:
+                and (surface := turn.compactor.overflow(classified.message)) is not None:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",

@@ -42,11 +42,12 @@ class CompactionPolicy:
     input_window: int                  # the window minus the output reservation
 
     @classmethod
-    def from_config(cls, config: Config, window: int | None = None) -> CompactionPolicy:
-        """*window*: the route's own (`hermes.model.context_window`); `model.context_length` wins."""
+    def from_config(cls, config: Config, window: int | None = None, *, stated: int | None = None) -> CompactionPolicy:
+        """*window*: the route's own (`hermes.model.context_window`); `model.context_length` wins
+        over it, and a window the provider *stated* in an overflow error wins over both."""
         section = config.get("compression") or {}
         section = section if isinstance(section, dict) else {}
-        window = parse_int(config.get("model.context_length"), 0, lo=1) or window or FALLBACK_CONTEXT_LENGTH
+        window = stated or parse_int(config.get("model.context_length"), 0, lo=1) or window or FALLBACK_CONTEXT_LENGTH
         reserve = parse_int(config.get("agent.max_tokens"), 0, lo=0)
         effective = window - reserve if window - reserve > 0 else window
         ratio = parse_float(section.get("threshold"), 0.5, lo=0.01, hi=1.0)
@@ -75,6 +76,32 @@ class CompactionPolicy:
 
     def summary_budget(self, rows: Sequence[Mapping[str, Any]]) -> int:
         return max(_MIN_SUMMARY_TOKENS, min(int(rough_rows(rows) * 0.20), self.max_summary_tokens))
+
+
+# Where providers state their window in an overflow error, most specific first (vLLM's
+# `max_model_len`, OpenAI's "maximum context length is N", "N tokens > M maximum", Gemini's
+# "supports up to N"); an error about the output cap alone names no window.
+_STATED = tuple(re.compile(p) for p in (
+    r"max_model_len\s*(?:is\s*)?[:=(]?\s*(\d{4,})",
+    r"maximum model length\s*(?:is\s*)?[:=(]?\s*(\d{4,})",
+    r"(?:max(?:imum)?|limit)\s*(?:context\s*)?(?:length|size|window)?\s*(?:is|of|:)?\s*(\d{4,})",
+    r"context\s*(?:length|size|window)\s*(?:is|of|:)?\s*(\d{4,})",
+    r"(\d{4,})\s*(?:token)?\s*(?:context|limit)",
+    r">\s*(\d{4,})\s*(?:max|limit|token)",
+    r"(\d{4,})\s*(?:max(?:imum)?)\b",
+    r"supports?\s+(?:only\s+)?up\s+to\s+(\d{4,})",
+))
+
+
+def stated_window(message: str) -> int | None:
+    """The window a provider's overflow error states (1,024 to 10M tokens), if it states one."""
+    lowered = message.lower()
+    if "context" not in lowered and any(w in lowered for w in ("output limit", "output tokens", "output token")):
+        return None
+    for match in filter(None, (pattern.search(lowered) for pattern in _STATED)):
+        if 1024 <= (limit := int(match.group(1))) <= 10_000_000:
+            return limit
+    return None
 
 
 def _threshold(effective: int, ratio: float) -> int:

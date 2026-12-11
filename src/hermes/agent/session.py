@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _compacting, _open
+from hermes.agent import _compacting, _open, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
@@ -41,13 +41,22 @@ from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
 from hermes.agent.delegation.spec import ChildSpec
-from hermes.agent.events import CompactionReport, CompletionReady, Event, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.events import (
+    CompactionReport,
+    CompletionReady,
+    EndReason,
+    Event,
+    EventSink,
+    RowStored,
+    TurnEnded,
+    TurnResult,
+)
 from hermes.agent.prompt import personality
 from hermes.agent.questions import Ask, Asking
 from hermes.agent.titles import Source
-from hermes.agent.transcript import Transcript
+from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
-from hermes.model import Cancel
+from hermes.model import Cancel, Reason
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
@@ -99,6 +108,9 @@ class SessionOptions:
 
 
 _DEFAULTS = SessionOptions()
+FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
+_NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier,
+                          Reason.content_policy_blocked})
 
 
 class Session:
@@ -186,8 +198,9 @@ class Session:
                                started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-        rows = [_open.wire(m) for m in stored.messages]
-        transcript = Transcript.restore(stored.system_prompt, rows)
+        sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
+        rows = [_open.wire(m) for m in sent]
+        transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent])
         compaction = Compaction.load(setup, session_id, cwd.resolve(), stored.started_at or time.time(), transcript,
                                      rows, [m.token_count for m in stored.messages])
         session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask, compaction)
@@ -221,7 +234,9 @@ class Session:
                         system_prefix=self._system_prefix, live=live)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
+            start = len(self.transcript.messages)
             result = run_turn(turn, text, uid)
+            self._close_failed(result, start)
             self.surface = turn.surface
             self.route = self._caller.route
         finally:
@@ -233,6 +248,21 @@ class Session:
         result = replace(result, unsent_steers=(*returned, *result_steers))
         emit(TurnEnded(result))
         return result
+
+    def _close_failed(self, result: TurnResult, start: int) -> None:
+        """`main`'s failed-turn boundary: a turn that ended without an answer and left its request
+        (or a tool result) last gets a stored notice row a client shows on reopening; the model is
+        never sent it. Not for an overflow (more rows would only grow what did not fit) nor a
+        content-policy refusal."""
+        rows = self.transcript.messages
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) or not rows or rows[-1].get("role") not in (
+                "user", "tool"):
+            return
+        if result.failure is not None and result.failure.reason in _NO_BOUNDARY:
+            return
+        acted = any(row.get("role") == "tool" or row.get("tool_calls") for row in rows[start:])
+        notice = failures.closed("", acted)
+        self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
@@ -311,7 +341,7 @@ class Session:
                 return None
             cut = users[-turns]
             self._setup.store.rewind(self.id, len(rows) - cut)
-            self.transcript.replace(self.transcript.system, rows[:cut])
+            self.transcript.replace(self.transcript.system, rows[:cut], self.transcript.uids[:cut])
             return str(rows[cut].get("content") or ""), len(rows) - cut
         finally:
             self._lock.release()

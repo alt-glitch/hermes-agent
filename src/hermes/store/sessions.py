@@ -70,19 +70,19 @@ class SessionStore:
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
-                       tool_surface: str, *, kept_tail: int = 0) -> None:
+                       tool_surface: str) -> None:
         """Compaction in place, in one transaction: the active rows are archived (`compacted`, kept
-        for display and search; the last *kept_tail*, carried over into *rows*, only deactivated as
-        superseded copies), *rows* become the active history, and the session points at its new
-        prompt and tools[]."""
+        for display and search; one carried over into *rows* under its own uid is only deactivated,
+        a superseded copy, so a reader of `active = 1 OR compacted = 1` sees it once), *rows* become
+        the active history, and the session points at its new prompt and tools[]."""
         prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
+        carried = [(session_id, row.uid) for row in rows if row.uid]
 
         def change(conn: sqlite3.Connection) -> None:
-            kept = [r for (r,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
-                                               " ORDER BY id DESC LIMIT ?", (session_id, kept_tail))]
             conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1",
                          (session_id,))
-            conn.executemany("UPDATE messages SET compacted = 0 WHERE id = ?", [(r,) for r in kept])
+            conn.executemany("UPDATE messages SET compacted = 0 WHERE session_id = ? AND message_uid = ?"
+                             " AND compacted = 1", carried)
             for row in rows:
                 _insert_message(conn, session_id, row, None)
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
