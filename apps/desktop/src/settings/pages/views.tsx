@@ -6,6 +6,7 @@
 import type { ComponentType } from 'react'
 
 import type { SettingsTab } from '../tabs'
+import { AppearancePage } from './appearance'
 import { ModelPage } from './model'
 
 export interface PageViewProps {
@@ -15,4 +16,5 @@ export interface PageViewProps {
 
 export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
   'config:model': ModelPage,
+  'config:appearance': AppearancePage,
 }

@@ -1,0 +1,224 @@
+/* Appearance: theme cards, accent dots, the language picker, the search box. */
+
+.s-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.s-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  outline: none;
+}
+
+:root[data-shell='classic'] .s-search-box {
+  height: 38px;
+  margin-bottom: 16px;
+  padding: 0 14px;
+  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, #0b42af 6%, transparent);
+  color: var(--color-muted-foreground);
+}
+
+.s-radios {
+  display: flex;
+  gap: 10px;
+  border: 0;
+}
+
+.s-radio {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.s-radio input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.s-mode {
+  width: 92px;
+  height: 60px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.s-mode[data-mode='dark'] {
+  background: #14141f;
+}
+
+.s-mode[data-mode='system'] {
+  background: linear-gradient(90deg, #fff 50%, #14141f 50%);
+}
+
+.s-radio input:checked + .s-mode,
+.s-radio input:checked + .s-sidebar-style,
+.s-radio input:checked + .s-artwork-tile {
+  outline: 2px solid var(--color-primary);
+}
+
+.s-accent {
+  width: 32px;
+  height: 32px;
+  border: 4px solid color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  border-radius: 999px;
+}
+
+.s-radio input:checked + .s-accent {
+  border-color: color-mix(in srgb, var(--color-foreground) 60%, transparent);
+}
+
+.s-sidebar-style {
+  width: 92px;
+  height: 60px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.s-artwork {
+  display: grid;
+  gap: 12px;
+}
+
+.s-artwork h4 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.s-artwork-tile {
+  width: 135px;
+  height: 180px;
+  border-radius: 6px;
+  background: #f0f0f0;
+}
+
+.s-disclosure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.s-disclosure-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.s-disclosure-desc {
+  flex: 1;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-language {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 28%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: inherit;
+}
+
+.s-language[data-shell='classic'] {
+  height: 24px;
+  padding: 0 8px;
+  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, #0b42af 6%, transparent);
+  font-size: 12px;
+  font-weight: 400;
+  color: color-mix(in srgb, #1f2328 74%, transparent);
+}
+
+.s-language-menu {
+  z-index: 60;
+  width: 240px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.s-language-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  background: transparent;
+  font: inherit;
+  outline: none;
+}
+
+.s-language-list {
+  max-height: 280px;
+  padding-top: 4px;
+  overflow: auto;
+}
+
+.s-language-option {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.s-language-option[data-active='true'] {
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+.s-language-code {
+  color: var(--color-muted-foreground);
+}
+
+.s-radios[data-kind='artwork'] {
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.s-radios-title {
+  width: 100%;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
