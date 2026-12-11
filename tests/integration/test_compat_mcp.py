@@ -111,5 +111,6 @@ def test_mcp_list_with_no_servers_says_how_to_add_one(tmp_path: Path) -> None:
     home(tmp_path, "_config_version: 57\n")
     done = hermes(tmp_path, "mcp", "list")
     assert done.returncode == 0, done.stderr
-    assert done.stdout == ("\n  No MCP servers configured.\n\n  Add one with:\n    hermes mcp add <name> --url <endpoint>\n"
+    assert done.stdout == ("\n  No MCP servers configured.\n\n  Add one with:\n"
+                           "    hermes mcp add <name> --url <endpoint>\n"
                            "    hermes mcp add <name> --command <cmd> --args <args...>\n\n")
