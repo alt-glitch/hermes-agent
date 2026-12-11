@@ -1800,3 +1800,19 @@
   line-height: 19.6px;
   color: var(--ui-text-tertiary);
 }
+
+:root[data-shell='portal'] .s-input[type='text'] {
+  width: 196px;
+  height: 36px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-key-input[type='text'] {
+  width: 280px;
+}
