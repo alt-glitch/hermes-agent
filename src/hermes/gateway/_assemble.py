@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway._api import Api
+    from hermes.gateway._media import Heard, Transcriber
     from hermes.gateway._runtime import Platform, Runtime
     from hermes.gateway.adapter import Adapter
     from hermes.rpc.host import Engine
@@ -113,7 +114,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                     KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
-                      tree=tree)
+                      tree=tree, transcribe=_transcriber(home, environ))
     forward.bind(runtime)
     for spec in platforms.SPECS:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
@@ -123,6 +124,21 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         if served is not None:
             runtime.platforms[spec.name] = served
     return runtime
+
+
+def _transcriber(home: Home, environ: Mapping[str, str]) -> Transcriber:
+    """Voice notes through the profile's `stt.*` settings as they are when the note arrives."""
+
+    async def hear(path: Path) -> Heard:
+        from hermes.gateway._media import Heard
+        from hermes.tools.media.stt import HomeSpeech, transcribe
+
+        heard = await asyncio.to_thread(lambda: transcribe(path, HomeSpeech.of(home, environ)))
+        if heard.success:
+            return Heard(text=heard.transcript, empty=not heard.transcript.strip())
+        return Heard(empty=True) if heard.no_speech else Heard(error=heard.error or "transcription failed")
+
+    return hear
 
 
 def _platform_of(source: str) -> str | None:
