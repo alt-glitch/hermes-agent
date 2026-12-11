@@ -231,7 +231,7 @@ desktop	desktop.library.shiki.theme.light	shiki theme (light): github-light-defa
 desktop	desktop.library.shiki/engine/oniguruma.createOnigurumaEngine	shiki/engine/oniguruma: createOnigurumaEngine	apps/desktop/src/components/chat/shiki-block.tsx:24	built		conversation	library		property
 desktop	desktop.library.shiki/wasm.(lazy)	shiki/wasm: (lazy)	apps/desktop/src/components/chat/shiki-block.tsx:69	built		conversation	library		property
 desktop	desktop.library.use-stick-to-bottom.useStickToBottom	use-stick-to-bottom: useStickToBottom	apps/desktop/src/components/assistant-ui/thread/list.tsx:19	built		conversation	library		property
-desktop	desktop.library.virtual.timeline-rail	virtualized list in timeline-rail	apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132	absent		conversation	library		property
+desktop	desktop.library.virtual.timeline-rail	virtualized list in timeline-rail	apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132	built		conversation	library		property
 desktop	desktop.scenario.app-update.clicking-update-now-moves-the-backend-to-the-new-commit-rela	app-update: clicking Update now moves the backend to the new commit, relaunches the app, and chat works after	apps/desktop/e2e/update/app-update.spec.ts:47	absent		conversation	scenario		e2e
 desktop	desktop.scenario.at-rest-connection-token.a-corrupt-connection-json-is-tightened-even-though-it-never-	at-rest-connection-token: a corrupt connection.json is tightened even though it never parses	apps/desktop/e2e/at-rest-connection-token.spec.ts:779	absent		conversation	scenario		e2e
 desktop	desktop.scenario.at-rest-connection-token.with-the-default-policy-no-keychain-a-token-saves-without-se	at-rest-connection-token: with the default policy (no keychain), a token saves without secure storage, is owner-only on disk, and survives a restart	apps/desktop/e2e/at-rest-connection-token.spec.ts:624	absent		conversation	scenario		e2e
@@ -528,12 +528,12 @@ desktop	desktop.library.@dnd-kit/sortable.sortableKeyboardCoordinates	@dnd-kit/s
 desktop	desktop.library.@dnd-kit/sortable.useSortable	@dnd-kit/sortable: useSortable	apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:13	absent		sessions	library		property
 desktop	desktop.library.@dnd-kit/sortable.verticalListSortingStrategy	@dnd-kit/sortable: verticalListSortingStrategy	apps/desktop/src/app/chat/sidebar/reorderable-list.tsx:3	absent		sessions	library		property
 desktop	desktop.library.@dnd-kit/utilities.CSS	@dnd-kit/utilities: CSS	apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:20	absent		sessions	library		property
-desktop	desktop.library.@tanstack/react-virtual.elementScroll	@tanstack/react-virtual: elementScroll	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1	absent		sessions	library		property
-desktop	desktop.library.@tanstack/react-virtual.observeElementOffset	@tanstack/react-virtual: observeElementOffset	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1	absent		sessions	library		property
-desktop	desktop.library.@tanstack/react-virtual.useVirtualizer	@tanstack/react-virtual: useVirtualizer	apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:4	absent		sessions	library		property
+desktop	desktop.library.@tanstack/react-virtual.elementScroll	@tanstack/react-virtual: elementScroll	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1	built		sessions	library		property
+desktop	desktop.library.@tanstack/react-virtual.observeElementOffset	@tanstack/react-virtual: observeElementOffset	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1	built		sessions	library		property
+desktop	desktop.library.@tanstack/react-virtual.useVirtualizer	@tanstack/react-virtual: useVirtualizer	apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:4	built		sessions	library		property
 desktop	desktop.library.unicode-animations.default	unicode-animations: default	apps/desktop/src/components/ui/glyph-spinner.tsx:4	absent		sessions	library		property
-desktop	desktop.library.virtual.virtual-session-list	virtualized list in virtual-session-list	apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:92	absent		sessions	library		property
-desktop	desktop.library.virtual.windowed-rows	virtualized list in windowed-rows	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:105	absent		sessions	library		property
+desktop	desktop.library.virtual.virtual-session-list	virtualized list in virtual-session-list	apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:92	built		sessions	library		property
+desktop	desktop.library.virtual.windowed-rows	virtualized list in windowed-rows	apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:105	built		sessions	library		property
 desktop	desktop.scenario.correction-session-switch.keeps-an-inference-time-correction-visible-through-a-warm-se	correction-session-switch: keeps an inference-time correction visible through a warm session switch	apps/desktop/e2e/correction-session-switch.spec.ts:246	absent		sessions	scenario		e2e
 desktop	desktop.scenario.flow.F4-switch-session-from-the-sidebar	switch session from the sidebar	contracts/desktop/INVENTORY.md	absent		sessions	scenario		screenshot:flow-switch-session/first,flow-switch-session/second
 desktop	desktop.scenario.interrupted-reply.stop-mid-stream-renders-exactly-the-partial-reply-the-sessio	interrupted-reply: Stop mid-stream renders exactly the partial reply the session persisted	apps/desktop/e2e/core/interrupted-reply.spec.ts:88	absent		sessions	scenario		e2e
@@ -928,7 +928,7 @@ desktop	desktop.setting.local.hermes.desktop.paneDockHeals.v1	remembered in loca
 desktop	desktop.setting.local.hermes.desktop.paneShare.v1	remembered in localStorage: hermes.desktop.paneShare.v1	apps/desktop/src/lib/layout-persistence.ts:30	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.paneSharePartners.v1	remembered in localStorage: hermes.desktop.paneSharePartners.v1	apps/desktop/src/lib/layout-persistence.ts:31	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.paneStates.v1	remembered in localStorage: hermes.desktop.paneStates.v1	apps/desktop/src/lib/layout-persistence.ts:28	absent		shell	setting		property
-desktop	desktop.setting.local.hermes.desktop.panesFlipped	remembered in localStorage: hermes.desktop.panesFlipped	apps/desktop/src/lib/layout-persistence.ts:34	absent		shell	setting		property
+desktop	desktop.setting.local.hermes.desktop.panesFlipped	remembered in localStorage: hermes.desktop.panesFlipped	apps/desktop/src/lib/layout-persistence.ts:34	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.pendingSubmissions.v1	remembered in localStorage: hermes.desktop.pendingSubmissions.v1	apps/desktop/src/store/pending-submissions.ts:19	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.pendingSubmissions.v2:	remembered in localStorage: hermes.desktop.pendingSubmissions.v2:	apps/desktop/src/store/pending-submissions.ts:17	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.portalAccent.v1	remembered in localStorage: hermes.desktop.portalAccent.v1	apps/desktop/src/lib/ui-preferences/keys.ts:30	built		shell	setting		property
@@ -1277,7 +1277,7 @@ desktop	desktop.library.unified	unified: 0 symbols in 1 files	apps/desktop/packa
 desktop	desktop.library.unist-util-visit-parents.SKIP	unist-util-visit-parents: SKIP	apps/desktop/src/lib/katex-memo.ts:45	built		shell	library		property
 desktop	desktop.library.unist-util-visit-parents.visitParents	unist-util-visit-parents: visitParents	apps/desktop/src/lib/katex-memo.ts:45	built		shell	library		property
 desktop	desktop.library.vfile	vfile: 0 symbols in 1 files	apps/desktop/package.json:168	absent		shell	library		property
-desktop	desktop.library.virtual.file-tree	virtualized list in file-tree	apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216	absent		shell	library		property
+desktop	desktop.library.virtual.file-tree	virtualized list in file-tree	apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216	built		shell	library		property
 desktop	desktop.library.yaml	yaml: 0 symbols in 0 files	apps/desktop/package.json:170	built		shell	library		property
 desktop	desktop.route./capabilities	capabilities	apps/desktop/src/app/routes.ts:79	built		capabilities	route	connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn	screenshot:routes/capabilities
 desktop	desktop.route./connections	connections	apps/desktop/src/app/routes.ts:78	built		capabilities	route	connections,connectors,mcp,notifications,provider,turn	screenshot:routes/connections

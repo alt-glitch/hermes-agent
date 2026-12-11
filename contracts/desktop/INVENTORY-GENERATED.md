@@ -32,7 +32,7 @@ calls; `judge_rows` makes a row `proven` only when every judge capture mapped to
 e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
 control, not the value reaching config).
 
-Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-b18f69a18a.log`.
+Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-bfe59a2fd8.log`.
 Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
 Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
@@ -41,10 +41,10 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 105 | 301 | 407 |
-| sessions | 1 | 18 | 142 | 161 |
+| conversation | 1 | 106 | 300 | 407 |
+| sessions | 1 | 23 | 137 | 161 |
 | settings | 0 | 202 | 81 | 283 |
-| shell | 4 | 140 | 285 | 429 |
+| shell | 4 | 142 | 283 | 429 |
 | capabilities | 0 | 9 | 26 | 35 |
 | cron | 0 | 4 | 4 | 8 |
 | messaging | 0 | 6 | 41 | 47 |
@@ -52,7 +52,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 | profiles | 0 | 11 | 59 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
 | other | 0 | 14 | 32 | 46 |
-| **total** | 6 | 532 | 1067 | 1605 |
+| **total** | 6 | 540 | 1059 | 1605 |
 
 ## Counts by area x kind
 
@@ -362,7 +362,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.shiki/engine/oniguruma.createOnigurumaEngine` | shiki/engine/oniguruma: createOnigurumaEngine | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:24` |
 | `desktop.library.shiki/wasm.(lazy)` | shiki/wasm: (lazy) | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:69` |
 | `desktop.library.use-stick-to-bottom.useStickToBottom` | use-stick-to-bottom: useStickToBottom | library | built |  | property | `apps/desktop/src/components/assistant-ui/thread/list.tsx:19` |
-| `desktop.library.virtual.timeline-rail` | virtualized list in timeline-rail | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132` |
+| `desktop.library.virtual.timeline-rail` | virtualized list in timeline-rail | library | built |  | property | `apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132` |
 | `desktop.scenario.app-update.clicking-update-now-moves-the-backend-to-the-new-commit-rela` | app-update: clicking Update now moves the backend to the new commit, relaunches the app, and chat wo | scenario | absent |  | e2e | `apps/desktop/e2e/update/app-update.spec.ts:47` |
 | `desktop.scenario.at-rest-connection-token.a-corrupt-connection-json-is-tightened-even-though-it-never-` | at-rest-connection-token: a corrupt connection.json is tightened even though it never parses | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:779` |
 | `desktop.scenario.at-rest-connection-token.with-the-default-policy-no-keychain-a-token-saves-without-se` | at-rest-connection-token: with the default policy (no keychain), a token saves without secure storag | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:624` |
@@ -664,12 +664,12 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@dnd-kit/sortable.useSortable` | @dnd-kit/sortable: useSortable | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:13` |
 | `desktop.library.@dnd-kit/sortable.verticalListSortingStrategy` | @dnd-kit/sortable: verticalListSortingStrategy | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/reorderable-list.tsx:3` |
 | `desktop.library.@dnd-kit/utilities.CSS` | @dnd-kit/utilities: CSS | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:20` |
-| `desktop.library.@tanstack/react-virtual.elementScroll` | @tanstack/react-virtual: elementScroll | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1` |
-| `desktop.library.@tanstack/react-virtual.observeElementOffset` | @tanstack/react-virtual: observeElementOffset | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1` |
-| `desktop.library.@tanstack/react-virtual.useVirtualizer` | @tanstack/react-virtual: useVirtualizer | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:4` |
+| `desktop.library.@tanstack/react-virtual.elementScroll` | @tanstack/react-virtual: elementScroll | library | built |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1` |
+| `desktop.library.@tanstack/react-virtual.observeElementOffset` | @tanstack/react-virtual: observeElementOffset | library | built |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1` |
+| `desktop.library.@tanstack/react-virtual.useVirtualizer` | @tanstack/react-virtual: useVirtualizer | library | built |  | property | `apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:4` |
 | `desktop.library.unicode-animations.default` | unicode-animations: default | library | absent |  | property | `apps/desktop/src/components/ui/glyph-spinner.tsx:4` |
-| `desktop.library.virtual.virtual-session-list` | virtualized list in virtual-session-list | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:92` |
-| `desktop.library.virtual.windowed-rows` | virtualized list in windowed-rows | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:105` |
+| `desktop.library.virtual.virtual-session-list` | virtualized list in virtual-session-list | library | built |  | property | `apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:92` |
+| `desktop.library.virtual.windowed-rows` | virtualized list in windowed-rows | library | built |  | property | `apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:105` |
 | `desktop.scenario.correction-session-switch.keeps-an-inference-time-correction-visible-through-a-warm-se` | correction-session-switch: keeps an inference-time correction visible through a warm session switch | scenario | absent |  | e2e | `apps/desktop/e2e/correction-session-switch.spec.ts:246` |
 | `desktop.scenario.flow.F4-switch-session-from-the-sidebar` | switch session from the sidebar | scenario | absent |  | screenshot:flow-switch-session/first,flow-switch-session/second | `contracts/desktop/INVENTORY.md` |
 | `desktop.scenario.interrupted-reply.stop-mid-stream-renders-exactly-the-partial-reply-the-sessio` | interrupted-reply: Stop mid-stream renders exactly the partial reply the session persisted | scenario | absent |  | e2e | `apps/desktop/e2e/core/interrupted-reply.spec.ts:88` |
@@ -1074,7 +1074,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes.desktop.paneShare.v1` | remembered in localStorage: hermes.desktop.paneShare.v1 | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:30` |
 | `desktop.setting.local.hermes.desktop.paneSharePartners.v1` | remembered in localStorage: hermes.desktop.paneSharePartners.v1 | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:31` |
 | `desktop.setting.local.hermes.desktop.paneStates.v1` | remembered in localStorage: hermes.desktop.paneStates.v1 | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:28` |
-| `desktop.setting.local.hermes.desktop.panesFlipped` | remembered in localStorage: hermes.desktop.panesFlipped | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:34` |
+| `desktop.setting.local.hermes.desktop.panesFlipped` | remembered in localStorage: hermes.desktop.panesFlipped | setting | built |  | property | `apps/desktop/src/lib/layout-persistence.ts:34` |
 | `desktop.setting.local.hermes.desktop.pendingSubmissions.v1` | remembered in localStorage: hermes.desktop.pendingSubmissions.v1 | setting | absent |  | property | `apps/desktop/src/store/pending-submissions.ts:19` |
 | `desktop.setting.local.hermes.desktop.pendingSubmissions.v2:` | remembered in localStorage: hermes.desktop.pendingSubmissions.v2: | setting | absent |  | property | `apps/desktop/src/store/pending-submissions.ts:17` |
 | `desktop.setting.local.hermes.desktop.portalAccent.v1` | remembered in localStorage: hermes.desktop.portalAccent.v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:30` |
@@ -1423,7 +1423,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.unist-util-visit-parents.SKIP` | unist-util-visit-parents: SKIP | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
 | `desktop.library.unist-util-visit-parents.visitParents` | unist-util-visit-parents: visitParents | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
 | `desktop.library.vfile` | vfile: 0 symbols in 1 files | library | absent |  | property | `apps/desktop/package.json:168` |
-| `desktop.library.virtual.file-tree` | virtualized list in file-tree | library | absent |  | property | `apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216` |
+| `desktop.library.virtual.file-tree` | virtualized list in file-tree | library | built |  | property | `apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216` |
 | `desktop.library.yaml` | yaml: 0 symbols in 0 files | library | built |  | property | `apps/desktop/package.json:170` |
 
 ## capabilities (35 rows)

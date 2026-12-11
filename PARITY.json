@@ -6,18 +6,18 @@
  },
  "surfaces": {
   "cli": {
-   "built": 71,
-   "absent": 287,
-   "proven": 66,
+   "built": 73,
+   "absent": 284,
+   "proven": 67,
    "failing": 16,
    "out by decision": 3,
    "different on purpose": 10
   },
   "cli-flags": {
-   "built": 524,
+   "built": 528,
    "out by decision": 24,
    "proven": 3,
-   "absent": 657
+   "absent": 653
   },
   "slash": {
    "absent": 166,
@@ -41,8 +41,8 @@
    "built": 11
   },
   "config": {
-   "absent": 492,
-   "built": 484
+   "absent": 489,
+   "built": 487
   },
   "plugin-hooks": {
    "absent": 86
@@ -74,9 +74,8 @@
    "absent": 2
   },
   "cron": {
-   "built": 6,
-   "proven": 43,
-   "absent": 4
+   "proven": 49,
+   "failing": 4
   },
   "gateway-api": {
    "built": 3,
@@ -107,8 +106,8 @@
    "proven": 1
   },
   "desktop": {
-   "built": 532,
-   "absent": 1067,
+   "built": 540,
+   "absent": 1059,
    "proven": 6
   }
  },
@@ -944,10 +943,12 @@
    "id": "hermes cron doctor",
    "label": "Check scheduled jobs for common health issues",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_cron_cli_vs_main.py::test_transcript"
+   ],
+   "rewrite_where": "hermes.cli.commands.cron:cron_doctor"
   },
   {
    "surface": "cli",
@@ -966,10 +967,12 @@
    "id": "hermes cron incidents",
    "label": "List or acknowledge durable cron failure incidents",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_cron_failures_vs_main.py::test_the_commands_answer_as_mains not run"
+   ],
+   "rewrite_where": "hermes.cli.commands.cron:cron_incidents"
   },
   {
    "surface": "cli",
@@ -1072,10 +1075,10 @@
    "id": "hermes cron tick",
    "label": "Run due jobs once and exit",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.cron:cron_tick"
   },
   {
    "surface": "cli",
@@ -7167,30 +7170,30 @@
    "id": "hermes cron incidents --state",
    "label": "Filter incidents by lifecycle state",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.cron:cron_incidents"
   },
   {
    "surface": "cli-flags",
    "id": "hermes cron incidents <incident_action>",
    "label": "Action (default: list)",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.cron:cron_incidents"
   },
   {
    "surface": "cli-flags",
    "id": "hermes cron incidents <incident_id>",
    "label": "Incident ID to acknowledge (ack)",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.cron:cron_incidents"
   },
   {
    "surface": "cli-flags",
@@ -7337,10 +7340,10 @@
    "id": "hermes cron tick --accept-hooks",
    "label": "Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).",
    "where": "hermes_cli/main.py:1603",
-   "state": "absent",
+   "state": "built",
    "owner": "cron",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "hermes.cli.commands.cron:cron_tick"
   },
   {
    "surface": "cli-flags",
@@ -23225,10 +23228,10 @@
    "id": "auxiliary.monitor.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/core/config/table.py"
   },
   {
    "surface": "config",
@@ -24845,10 +24848,10 @@
    "id": "cron.failure_repeat_alert_hours",
    "label": "default 6",
    "where": "hermes_cli/config_defaults.py",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/core/config/table.py"
   },
   {
    "surface": "config",
@@ -24945,10 +24948,10 @@
    "id": "cron.script_timeout_seconds",
    "label": "default 3600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/core/config/table.py"
   },
   {
    "surface": "config",
@@ -37182,7 +37185,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/cron.py:40"
+   "rewrite_where": "src/hermes/cli/commands/cron.py:41"
   },
   {
    "surface": "env",
@@ -40965,10 +40968,13 @@
    "id": "deliver:<platform>",
    "label": "a platform's home channel (deliver='slack')",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cron/deliver.py:124"
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py",
+    "tests/e2e/test_cron_gateway.py"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:106"
   },
   {
    "surface": "cron",
@@ -40980,7 +40986,7 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:114"
+   "rewrite_where": "src/hermes/cron/deliver.py:96"
   },
   {
    "surface": "cron",
@@ -40992,37 +40998,43 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:112"
+   "rewrite_where": "src/hermes/cron/deliver.py:94"
   },
   {
    "surface": "cron",
    "id": "deliver:bot-chat",
    "label": "deliver='bot-chat'",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "absent",
+   "state": "failing",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores failed"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:119"
   },
   {
    "surface": "cron",
    "id": "deliver:bot-chat:<profile>",
    "label": "deliver='bot-chat:<profile>'",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "absent",
+   "state": "failing",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores failed"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:119"
   },
   {
    "surface": "cron",
    "id": "deliver:inbox",
    "label": "deliver='inbox'",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "absent",
+   "state": "failing",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores failed"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:117"
   },
   {
    "surface": "cron",
@@ -41034,27 +41046,31 @@
    "evidence": [
     "tests/differential/test_cron_tool_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/cron/deliver.py:102"
+   "rewrite_where": "src/hermes/cron/deliver.py:84"
   },
   {
    "surface": "cron",
    "id": "deliver:origin",
    "label": "the chat the job was created from (the default)",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cron/deliver.py:107"
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:89"
   },
   {
    "surface": "cron",
    "id": "deliver:room:<room_id>",
    "label": "deliver='room:<room_id>'",
    "where": "cron/scheduler_delivery.py:650",
-   "state": "absent",
+   "state": "failing",
    "owner": "cron",
-   "evidence": [],
-   "rewrite_where": ""
+   "evidence": [
+    "tests/differential/test_gateway_bots_vs_main.py::test_non_chat_targets_store_what_main_stores failed"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:122"
   },
   {
    "surface": "cron",
@@ -41337,9 +41353,11 @@
    "id": "schedule:cron:every day at 9am",
    "label": "schedule 'every day at 9am' (cron)",
    "where": "cron/jobs.py:788",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
    "rewrite_where": "src/hermes/cron/schedule.py"
   },
   {
@@ -41359,9 +41377,11 @@
    "id": "schedule:cron:weekdays at 9am",
    "label": "schedule 'weekdays at 9am' (cron)",
    "where": "cron/jobs.py:788",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
    "rewrite_where": "src/hermes/cron/schedule.py"
   },
   {
@@ -41405,9 +41425,11 @@
    "id": "schedule:interval:every hour",
    "label": "schedule 'every hour' (interval)",
    "where": "cron/jobs.py:788",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
    "rewrite_where": "src/hermes/cron/schedule.py"
   },
   {
@@ -41427,9 +41449,11 @@
    "id": "schedule:once:2026-06-01T09:00:00",
    "label": "schedule '2026-06-01T09:00:00' (once)",
    "where": "cron/jobs.py:788",
-   "state": "built",
+   "state": "proven",
    "owner": "cron",
-   "evidence": [],
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
    "rewrite_where": "src/hermes/cron/schedule.py"
   },
   {
@@ -47827,12 +47851,10 @@
    "id": "desktop.library.virtual.timeline-rail",
    "label": "virtualized list in timeline-rail",
    "where": "apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -51355,36 +51377,30 @@
    "id": "desktop.library.@tanstack/react-virtual.elementScroll",
    "label": "@tanstack/react-virtual: elementScroll",
    "where": "apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@tanstack/react-virtual.observeElementOffset",
    "label": "@tanstack/react-virtual: observeElementOffset",
    "where": "apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@tanstack/react-virtual.useVirtualizer",
    "label": "@tanstack/react-virtual: useVirtualizer",
    "where": "apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -51403,24 +51419,20 @@
    "id": "desktop.library.virtual.virtual-session-list",
    "label": "virtualized list in virtual-session-list",
    "where": "apps/desktop/src/app/chat/sidebar/virtual-session-list.tsx:92",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.virtual.windowed-rows",
    "label": "virtualized list in windowed-rows",
    "where": "apps/desktop/src/app/chat/sidebar/windowed-rows.tsx:105",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -55719,12 +55731,10 @@
    "id": "desktop.setting.local.hermes.desktop.panesFlipped",
    "label": "remembered in localStorage: hermes.desktop.panesFlipped",
    "where": "apps/desktop/src/lib/layout-persistence.ts:34",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59661,12 +59671,10 @@
    "id": "desktop.library.virtual.file-tree",
    "label": "virtualized list in file-tree",
    "where": "apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -63638,6 +63646,11 @@
   },
   {
    "surface": "env",
+   "id": "HERMES_CRON_SCRIPT_TIMEOUT",
+   "where": "src/hermes/cron/script.py:243"
+  },
+  {
+   "surface": "env",
    "id": "HERMES_CRON_SESSION",
    "where": "src/hermes/tools/knowledge/skills/records.py:150"
   },
@@ -64931,11 +64944,6 @@
   {
    "surface": "env",
    "id": "RAYON_NUM_THREADS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "REQUESTS_CA_BUNDLE",
    "suggested_owner": "core"
   },
   {
