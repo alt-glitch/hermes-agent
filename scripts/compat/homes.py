@@ -252,6 +252,7 @@ class Battery:
         self.results: list[Result] = []
         self.private: list[str] = profiles_of(new.home)
         self.set_aside_state = False
+        self.sessions_limit = 2
 
     def compare(self, profile: str, label: list[str], argv: list[str], allowed: set[int],
                 env: dict[str, str] | None = None) -> Result:
@@ -525,10 +526,10 @@ def battery_sessions(b: Battery, profiles: list[str]) -> None:
     """Stored history written by `main`, used: resume the most recent session and continue it, `--continue`,
     the model's `session_search` over the existing full-text index, `sessions export` of that session, and a
     resumed long session pushed into compaction. Each case on both sides, the requests compared."""
-    for profile in profiles:
+    chosen = [p for p in profiles if not is_shell(b.new.home, p) and (profile_dir(b.new.home, p) / "state.db").exists()]
+    chosen.sort(key=lambda p: -(profile_dir(b.new.home, p) / "state.db").stat().st_size)
+    for profile in chosen[:b.sessions_limit]:  # the largest histories: each case costs minutes on `main`
         db = profile_dir(b.new.home, profile) / "state.db"
-        if is_shell(b.new.home, profile) or not db.exists():
-            continue
         facts = session_facts(db)
         if not facts:
             continue
@@ -663,6 +664,7 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
         b.set_aside_state = args.set_aside_state_db
         battery_turn(b, profiles)
     if "sessions" in args.battery:
+        b.sessions_limit = args.sessions_profiles
         battery_sessions(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
     (scratch / f"report-{fixture.name}.json").write_text(json.dumps(report, indent=1))
@@ -774,6 +776,8 @@ def main() -> int:
     parser.add_argument("--only", action="append", help="a read command to run, e.g. 'status'")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--sessions-profiles", type=int, default=2,
+                        help="sessions battery: the profiles with the largest state.db, per home")
     parser.add_argument("--set-aside-state-db", action="store_true",
                         help="turn battery: move each profile's state.db aside first (both sides start a fresh one)")
     args = parser.parse_args()
