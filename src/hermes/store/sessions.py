@@ -657,7 +657,7 @@ def clean_title(title: str | None) -> str | None:
     return cleaned
 
 
-def _lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
+def lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
     """*session_id* with every compression segment before and after it on its own line."""
     rows = conn.execute(
         "WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.id FROM up JOIN sessions c ON c.id = up.id"
@@ -716,7 +716,7 @@ def _rename(conn: sqlite3.Connection, session_id: str, title: str | None) -> boo
 
 def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool:
     """A pin keeps the whole compression line; pinning also unhides it (never a bot's canonical chat)."""
-    line = _lineage_of(conn, session_id)
+    line = lineage_of(conn, session_id)
     marks = ", ".join("?" * len(line))
     changed = conn.execute(f"UPDATE sessions SET pinned = ? WHERE id IN ({marks})", [int(pinned), *line]).rowcount
     if pinned:

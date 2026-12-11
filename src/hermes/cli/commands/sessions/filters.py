@@ -1,4 +1,4 @@
-"""The selection flags `hermes sessions export` (and later prune and archive) share, read once
+"""The selection flags `hermes sessions export`, `archive` (and later prune) share, read once
 into a `SessionMatch` and the sentence that describes it.
 
 `--older-than`/`--newer-than` bound last activity, `--before`/`--after` the start time. A time is
@@ -55,6 +55,16 @@ def _values(args: Selected) -> tuple[object, ...]:
 
 def any_given(args: Selected) -> bool:
     return any(value is not None for value in _values(args))
+
+
+def selects_something(match: SessionMatch) -> bool:
+    """Some bound or text narrows the selection (a 0 bound does not count: `main` refuses an archive of
+    every ended session on the same test)."""
+    return any((match.last_active_before, match.last_active_after, match.started_before, match.started_after,
+                match.source, match.title_like, match.end_reason, match.cwd_prefix, match.min_messages,
+                match.max_messages, match.model_like, match.provider, match.user_id, match.chat_id, match.chat_type,
+                match.branch_like, match.min_tokens, match.max_tokens, match.min_cost, match.max_cost,
+                match.min_tool_calls, match.max_tool_calls))
 
 
 def describe(match: SessionMatch) -> str:
@@ -125,8 +135,14 @@ def point_in_time(raw: str, flag: str, now: float) -> float:
     return moment.timestamp() if moment.tzinfo is None else moment.astimezone(UTC).timestamp()
 
 
-def format_epoch(ts: float | None) -> str:
-    """Local `YYYY-MM-DD HH:MM`; `-` when unset or outside any sane epoch."""
-    if ts is None or not _EPOCH_WINDOW[0] <= ts <= _EPOCH_WINDOW[1]:
+def format_epoch(cell: object) -> str:
+    """Local `YYYY-MM-DD HH:MM`; `-` when unset, not a number (a damaged row's text) or outside any sane epoch."""
+    if cell is None or cell == "" or isinstance(cell, bool):
+        return "-"
+    try:
+        ts = float(cell) if isinstance(cell, int | float | str) else float("nan")
+    except ValueError:
+        return "-"
+    if not _EPOCH_WINDOW[0] <= ts <= _EPOCH_WINDOW[1]:
         return "-"
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")

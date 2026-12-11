@@ -13,7 +13,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hermes.cli.commands.sessions import jsonl_export
-from hermes.cli.commands.sessions.access import confirm, dim, listing_scope, not_found, with_reader, with_store
+from hermes.cli.commands.sessions.access import (
+    confirm,
+    dim,
+    listing_scope,
+    not_found,
+    plugin_hooks,
+    with_reader,
+    with_store,
+)
 from hermes.cli.context import Context, NotBuilt
 from hermes.cli.table.sessions import (
     SessionsDelete,
@@ -217,12 +225,6 @@ def delete(ctx: Context[SessionsDelete]) -> int:
         return 0
 
     return with_store(ctx, "delete", act)
-
-
-def plugin_hooks(ctx: Context[object]) -> str | None:
-    """Installed plugins hear about deletes; this build has no plugin hooks yet."""
-    plugins = ctx.home.path / "plugins"
-    return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None
 
 
 def remove_transcripts(directory: Path, session_id: str) -> None:

@@ -98,3 +98,10 @@ def confirm(prompt: str) -> int | None:
         return None
     print("Cancelled.")
     return 0
+
+
+def plugin_hooks(ctx: Context[object]) -> str | None:
+    """Installed plugins hear about deletes and archives (`on_session_delete`); this build has no plugin hooks
+    yet, so a verb that would fire one refuses in a profile with plugins."""
+    plugins = ctx.home.path / "plugins"
+    return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None

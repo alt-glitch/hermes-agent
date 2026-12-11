@@ -59,9 +59,11 @@ class SessionMatch:
     min_tool_calls: int | None = None
     max_tool_calls: int | None = None
 
-    def where(self) -> tuple[str, list[object]]:
-        """The SQL condition over `sessions s` and its parameters; only ended rows qualify."""
-        clauses, params = ["s.ended_at IS NOT NULL"], []
+    def where(self, *, ended: bool | None = True) -> tuple[str, list[object]]:
+        """The SQL condition over `sessions s` and its parameters; only ended rows qualify (*ended* False: only
+        open rows; None: either, for the reversible archive alone)."""
+        clauses: list[str] = [] if ended is None else ["s.ended_at IS NOT NULL" if ended else "s.ended_at IS NULL"]
+        params: list[object] = []
         for field in fields(self):
             value = getattr(self, field.name)
             if value is None or (isinstance(value, str) and not value):
@@ -69,7 +71,7 @@ class SessionMatch:
             sql, args = _CLAUSES[field.name](value)
             clauses.append(sql)
             params.extend(args)
-        return " AND ".join(clauses), params
+        return " AND ".join(clauses) or "1", params
 
 
 def _like(value: str) -> list[object]:

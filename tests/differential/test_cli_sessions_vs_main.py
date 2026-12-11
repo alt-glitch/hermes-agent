@@ -277,3 +277,49 @@ def test_sessions_browse_matches_original(seed: int, tmp_path: Path) -> None:
     new = run(argv, env, new=True, stdin=stdin)
     assert snapshot(tmp_path) == before, "new code wrote files"
     assert new == run(argv, env, new=False, stdin=stdin)
+
+
+def archive_argv(rng: random.Random) -> list[str]:
+    broad = [["--newer-than", "400d"], ["--min-messages", "1"], ["--older-than", "1m"], ["--max-tokens", "0"]]
+    picks = rng.choice([
+        *broad, *broad, [], ["--source", rng.choice(SOURCES)], ["--title", rng.choice(["build", "a", "Q3", "nomatch"])],
+        ["--older-than", rng.choice(["1h", "2d", "1", "30m"])], ["--newer-than", rng.choice(["1h", "30d", "1w"])],
+        ["--min-messages", rng.choice(["0", "1", "2"])], ["--max-messages", "1"], ["--end-reason", "cli_close"],
+        ["--cwd", rng.choice(["/home/u/proj", "/srv/repo", "C:\\Users"])], ["--older-than", "nope"],
+        ["--after", "1h", "--before", "2h"], ["--source", "cli", "--older-than", "1h"],
+    ])
+    flags = rng.choice([["--yes"], ["--yes"], ["--dry-run"], [], ["-y", "--include-open"],
+                        ["--dry-run", "--include-open"]])
+    return ["sessions", "archive", *picks, *flags]
+
+
+def archive_state(home: Path) -> tuple[list[tuple], list[str], list[str]]:
+    if not (home / "state.db").exists():
+        return [], [], []
+    conn = sqlite3.connect(home / "state.db")
+    try:
+        sessions = conn.execute("SELECT id, archived, auto_archived, pinned, hidden, title, runtime_revision"
+                                " FROM sessions ORDER BY id").fetchall()
+        meta = [k for (k,) in conn.execute("SELECT key FROM state_meta WHERE key GLOB 'gateway.*' ORDER BY key")]
+    finally:
+        conn.close()
+    files = sorted(os.listdir(home / "sessions")) if (home / "sessions").is_dir() else []
+    return sessions, meta, files
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SESSIONS_DIFF_CASES", "40"))))
+def test_sessions_archive_matches_original(seed: int, tmp_path: Path) -> None:
+    """`sessions archive`: the same selection, notes, listing, refusals and rows hidden, on two copies of one
+    home (no answer on stdin: an unconfirmed run changes nothing and exits 1)."""
+    rng = random.Random(30_000 + seed)
+    base = tmp_path / "base" / "h"
+    base.mkdir(parents=True)
+    if rng.random() < 0.95:
+        build(rng, base, time.time())
+    argv = archive_argv(rng)
+    results = []
+    for new in (True, False):
+        case = tmp_path / ("new" if new else "old")
+        shutil.copytree(base, case / "h")
+        results.append((run(argv, case_env(case), new), archive_state(case / "h")))
+    assert results[0] == results[1]

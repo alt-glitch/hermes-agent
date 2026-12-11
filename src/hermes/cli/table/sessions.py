@@ -72,6 +72,34 @@ class SessionsPinned(Args):
     json: Annotated[bool, A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)')]
 
 
+class SessionsArchive(Args):
+    older_than: Annotated[str | None, A('--older-than', help="Only archive sessions older than AGE (duration like '5h'/'2d', bare number of days, or ISO timestamp)", metavar='AGE')]
+    newer_than: Annotated[str | None, A('--newer-than', help="Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp", metavar='AGE')]
+    before: Annotated[str | None, A('--before', help="Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')", metavar='TIME')]
+    after: Annotated[str | None, A('--after', help="Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)", metavar='TIME')]
+    source: Annotated[str | None, A('--source', help='Only match sessions from this source')]
+    title: Annotated[str | None, A('--title', help='Only match sessions whose title contains this substring')]
+    end_reason: Annotated[str | None, A('--end-reason', help='Only match sessions with this end reason')]
+    cwd: Annotated[str | None, A('--cwd', help='Only match sessions whose working directory is under this path')]
+    min_messages: Annotated[int | None, A('--min-messages', type=int, help='Only match sessions with >= N messages')]
+    max_messages: Annotated[int | None, A('--max-messages', type=int, help='Only match sessions with <= N messages')]
+    model: Annotated[str | None, A('--model', help="Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')")]
+    provider: Annotated[str | None, A('--provider', help='Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)')]
+    user: Annotated[str | None, A('--user', help='Only match sessions from this user ID')]
+    chat_id: Annotated[str | None, A('--chat-id', help='Only match sessions from this chat/channel ID')]
+    chat_type: Annotated[str | None, A('--chat-type', help='Only match sessions with this chat type (e.g. dm, group)')]
+    branch: Annotated[str | None, A('--branch', help='Only match sessions whose git branch contains this substring')]
+    min_tokens: Annotated[int | None, A('--min-tokens', type=int, help='Only match sessions with >= N total tokens (input+output)')]
+    max_tokens: Annotated[int | None, A('--max-tokens', type=int, help='Only match sessions with <= N total tokens (input+output)')]
+    min_cost: Annotated[float | None, A('--min-cost', type=float, help='Only match sessions costing >= N USD (actual or estimated)')]
+    max_cost: Annotated[float | None, A('--max-cost', type=float, help='Only match sessions costing <= N USD (actual or estimated)')]
+    min_tool_calls: Annotated[int | None, A('--min-tool-calls', type=int, help='Only match sessions with >= N tool calls')]
+    max_tool_calls: Annotated[int | None, A('--max-tool-calls', type=int, help='Only match sessions with <= N tool calls')]
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='List matching sessions without changing anything')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation')]
+    include_open: Annotated[bool, A('--include-open', action='store_true', help='Also archive never-ended sessions, e.g. Desktop chats')]
+
+
 class SessionsBrowse(Args):
     source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
     limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
@@ -134,34 +162,9 @@ NODES = (
         A('--force', action='store_true', help='With no gateway running: run even while another Hermes process (Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped. With the gateway running, prune always goes through it'),
     )),
     C(('sessions', 'archive'),
+      handler='hermes.cli.commands.sessions.bulk:archive_sessions',
       help='Bulk-archive (soft-hide) sessions matching filters — no deletion',
-      arguments=(
-        A('--older-than', help="Only archive sessions older than AGE (duration like '5h'/'2d', bare number of days, or ISO timestamp)", metavar='AGE'),
-        A('--newer-than', help="Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp", metavar='AGE'),
-        A('--before', help="Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')", metavar='TIME'),
-        A('--after', help="Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)", metavar='TIME'),
-        A('--source', help='Only match sessions from this source'),
-        A('--title', help='Only match sessions whose title contains this substring'),
-        A('--end-reason', help='Only match sessions with this end reason'),
-        A('--cwd', help='Only match sessions whose working directory is under this path'),
-        A('--min-messages', type=int, help='Only match sessions with >= N messages'),
-        A('--max-messages', type=int, help='Only match sessions with <= N messages'),
-        A('--model', help="Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')"),
-        A('--provider', help='Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)'),
-        A('--user', help='Only match sessions from this user ID'),
-        A('--chat-id', help='Only match sessions from this chat/channel ID'),
-        A('--chat-type', help='Only match sessions with this chat type (e.g. dm, group)'),
-        A('--branch', help='Only match sessions whose git branch contains this substring'),
-        A('--min-tokens', type=int, help='Only match sessions with >= N total tokens (input+output)'),
-        A('--max-tokens', type=int, help='Only match sessions with <= N total tokens (input+output)'),
-        A('--min-cost', type=float, help='Only match sessions costing >= N USD (actual or estimated)'),
-        A('--max-cost', type=float, help='Only match sessions costing <= N USD (actual or estimated)'),
-        A('--min-tool-calls', type=int, help='Only match sessions with >= N tool calls'),
-        A('--max-tool-calls', type=int, help='Only match sessions with <= N tool calls'),
-        A('--dry-run', action='store_true', help='List matching sessions without changing anything'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation'),
-        A('--include-open', action='store_true', help='Also archive never-ended sessions, e.g. Desktop chats'),
-    )),
+      arguments=SessionsArchive),
     C(('sessions', 'optimize'),
       help='Reclaim disk space: merge FTS5 segments + VACUUM (no data change)',
       arguments=(
