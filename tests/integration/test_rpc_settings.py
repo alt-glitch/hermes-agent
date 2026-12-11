@@ -262,11 +262,20 @@ def test_toolsets_switch_through_platform_toolsets(client: Client, home: Path) -
 
 
 def test_memory_set_and_get(client: Client, home: Path) -> None:
-    assert client.ok("memory.get") == {"memory": "", "user": ""}
+    assert client.ok("memory.get") == {"memory": "", "user": "", "soul": ""}
     client.ok("memory.set", {"target": "user", "content": "Prefers short answers.\n"})
     assert client.ok("memory.set", {"target": "memory", "content": "Project uses uv."})["user"] == \
         "Prefers short answers.\n"
     assert (home / "memories" / "MEMORY.md").read_text() == "Project uses uv."
+
+
+def test_soul_is_read_and_written_where_the_prompt_reads_it(client: Client, home: Path) -> None:
+    (home / "SOUL.md").write_text("You are terse.\n")
+    assert client.ok("memory.get")["soul"] == "You are terse.\n"
+    written = client.ok("memory.set", {"target": "soul", "content": "You are kind.\n"})
+    assert written["soul"] == "You are kind.\n" and written["memory"] == ""
+    assert (home / "SOUL.md").read_text() == "You are kind.\n"
+    assert not (home / "memories" / "SOUL.md").exists()
 
 
 def test_cron_list_reads_mains_jobs_file(client: Client, home: Path) -> None:
