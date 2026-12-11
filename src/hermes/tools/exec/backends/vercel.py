@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, fetch_through, sdk
+from hermes.tools.exec.backends._base import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    blocking,
+    fetch_through,
+    scratch_dir,
+    sdk,
+)
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
@@ -23,10 +31,9 @@ DEFAULT_CWD = "/vercel/sandbox"
 class Vercel:
     name = "vercel_sandbox"
     caps = CAPS
-    scratch = "/tmp"
 
     def __init__(self, sandbox: Any, workspace: str, keep: Callable[[str], None] | None) -> None:
-        self._sandbox, self._workspace, self._keep = sandbox, workspace, keep
+        self._sandbox, self._workspace, self._keep, self.scratch = sandbox, workspace, keep, scratch_dir()
         self.home = workspace
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],

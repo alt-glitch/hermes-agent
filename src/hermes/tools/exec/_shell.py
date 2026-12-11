@@ -71,6 +71,30 @@ def under_deadline(script: str, timeout: float) -> str:
             f"else exec bash -c {q}; fi")
 
 
+def recorded(script: str, timeout: float, pidfile: str) -> str:
+    """`under_deadline` for a client whose death does not reach the far side (killing `docker exec`
+    or `ssh` leaves the command running there): the command's process group is written to *pidfile*
+    while it runs, so `stop_recorded`, sent over another connection, can end it. A stop that lands
+    before the record leaves `<pidfile>.stop`, and the command then does not start."""
+    secs = max(1, int(timeout + 0.999))
+    q, p = shlex.quote(script), shlex.quote(pidfile)
+    return (f"if [ -e {p}.stop ]; then rm -f {p}.stop; exit 130; fi\n"
+            f"if command -v timeout >/dev/null 2>&1; then timeout -k 2 {secs} bash -c {q} 0<&0 & "
+            f"else bash -c {q} 0<&0 & fi\n"
+            f"__hermes_pid=$!; {{ echo $__hermes_pid > {p}; }} 2>/dev/null\n"
+            f"if [ -e {p}.stop ]; then kill -TERM -- -$__hermes_pid 2>/dev/null || kill -TERM $__hermes_pid; fi\n"
+            f"wait $__hermes_pid; __hermes_rc=$?; rm -f {p} {p}.stop; exit $__hermes_rc")
+
+
+def stop_recorded(pidfile: str) -> str:
+    """End what `recorded` started: TERM to its process group, a second of grace, then KILL."""
+    p = shlex.quote(pidfile)
+    return (f': 2>/dev/null > {p}.stop; g=$(cat {p} 2>/dev/null); [ -n "$g" ] || exit 0; rm -f {p}.stop; '
+            'kill -TERM -- "-$g" 2>/dev/null || kill -TERM "$g" 2>/dev/null || exit 0; '
+            'for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$g" 2>/dev/null || exit 0; sleep 0.1; done; '
+            'kill -KILL -- "-$g" 2>/dev/null; exit 0')
+
+
 def merged(script: str, timeout: float) -> str:
     """`under_deadline` with stderr folded into stdout, for clients that return the two apart."""
     return "{ " + under_deadline(script, timeout) + "\n} 2>&1"

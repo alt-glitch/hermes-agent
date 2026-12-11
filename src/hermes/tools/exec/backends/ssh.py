@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import _shell, _spawn
+from hermes.tools.exec import _spawn
 from hermes.tools.exec.backends._base import (
     BackendDegraded,
     BackendError,
@@ -18,6 +18,8 @@ from hermes.tools.exec.backends._base import (
     FileJob,
     fetch_through,
     put_through,
+    run_recorded,
+    scratch_dir,
 )
 
 if TYPE_CHECKING:
@@ -30,11 +32,10 @@ CAPS = Capabilities(isolated=False, host_files=False, pty=False, stdin=False)
 class Ssh:
     name = "ssh"
     caps = CAPS
-    scratch = "/tmp"
 
     def __init__(self, base: list[str], target: str, env: Mapping[str, str]) -> None:
         self._base, self._target, self._env = base, target, dict(env)
-        self.home = "~"
+        self.home, self.scratch = "~", scratch_dir()
 
     def _ssh(self, remote: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
         return _spawn.run([*self._base, self._target, remote], cwd="/", env=self._env, timeout=timeout, stop=stop,
@@ -43,7 +44,9 @@ class Ssh:
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
         started = time.monotonic()
-        done = self._ssh("bash -c " + shlex.quote(_shell.under_deadline(script, timeout)), timeout + 10, stop, stdin)
+        done = run_recorded(lambda wrapped, limit, halt, feed: self._ssh("bash -c " + shlex.quote(wrapped), limit + 10,
+                                                                         halt, feed), self.scratch, script, timeout,
+                            stop, stdin)
         if done.returncode == 255 and not done.timed_out and not done.interrupted:
             raise BackendDegraded(f"SSH connection failed: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:

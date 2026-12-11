@@ -27,6 +27,7 @@ from hermes.tools.exec.backends._base import (
     blocking,
     fetch_through,
     put_through,
+    scratch_dir,
     sdk,
 )
 from hermes.tools.exec.policy import BACKENDS, modal_route
@@ -42,11 +43,10 @@ _FINAL = frozenset({"completed", "failed", "cancelled", "timeout"})
 class ModalDirect:
     name = "modal"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, sandbox: Any, *, snapshots: Callable[[str], None] | None) -> None:
-        self._sandbox, self._snapshots = sandbox, snapshots
+        self._sandbox, self._snapshots, self.scratch = sandbox, snapshots, scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
@@ -81,11 +81,11 @@ class ModalDirect:
 class ModalManaged:
     name = "modal"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, origin: str, token: str, sandbox: str, persistent: bool) -> None:
         self._origin, self._token, self._sandbox, self._persistent = origin, token, sandbox, persistent
+        self.scratch = scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:

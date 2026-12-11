@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from hermes.tools.exec import _shell
 from hermes.tools.exec._spawn import Finished
 
 
@@ -103,6 +104,26 @@ class Backend(Protocol):
 _POLL_TIMEOUT = 30.0
 
 
+def scratch_dir() -> str:
+    """A directory of one environment's own inside a remote backend (snapshots, job files, run
+    records): `Environment` makes it when the backend is created and removes it on close."""
+    return f"/tmp/hermes-{uuid.uuid4().hex[:12]}"
+
+
+Exec = Callable[[str, float, Callable[[], bool], bytes | None], Finished]
+
+
+def run_recorded(call: Exec, scratch: str, script: str, timeout: float, stop: Callable[[], bool],
+                 stdin: bytes | None) -> Finished:
+    """Run *script* through a client (`call(wrapped, timeout, stop, stdin)`) whose death does not
+    reach the far side, and when it was interrupted or timed out end it there over a second call."""
+    pidfile = f"{scratch}/run-{uuid.uuid4().hex[:12]}.pid"
+    done = call(_shell.recorded(script, timeout, pidfile), timeout, stop, stdin)
+    if done.interrupted or done.timed_out:
+        call(_shell.stop_recorded(pidfile), _POLL_TIMEOUT, lambda: False, None)
+    return done
+
+
 class FileJob:
     """A background process inside a remote environment, observed through files it writes."""
 
@@ -130,10 +151,13 @@ class FileJob:
     def read(self) -> bytes | None:
         if self._eof:
             return None
-        sep = b"\0HERMES-EXIT:"
-        done = self._backend.run(f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
-                                 f"cat {self._exitf} 2>/dev/null", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
-        out, found, status = done.output.rpartition(sep)
+        # The exit status is read before the log: once it exists the log is whole, so no output
+        # written between the two reads is lost.
+        sep = b"\0HERMES-LOG:"
+        done = self._backend.run(f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-LOG:'; "
+                                 f"tail -c +{self._offset + 1} {self._log} 2>/dev/null", cwd="/",
+                                 timeout=_POLL_TIMEOUT, stop=lambda: False)
+        status, found, out = done.output.partition(sep)
         if not found:
             self._misses += 1
             if self._misses >= 3:

@@ -9,8 +9,16 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, fetch_through, put_through
+from hermes.tools.exec import _spawn
+from hermes.tools.exec.backends._base import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    fetch_through,
+    put_through,
+    run_recorded,
+    scratch_dir,
+)
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -22,18 +30,19 @@ CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 class Singularity:
     name = "singularity"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, cli: str, instance: str, env: Mapping[str, str]) -> None:
-        self._cli, self.instance, self._env = cli, instance, dict(env)
+        self._cli, self.instance, self._env, self.scratch = cli, instance, dict(env), scratch_dir()
+
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+        return _spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c", wrapped], cwd="/",
+                          env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
         started = time.monotonic()
-        done = _spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c",
-                           _shell.under_deadline(script, timeout)], cwd="/", env=self._env, timeout=timeout + 5,
-                          stop=stop, stdin=stdin)
+        done = run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return _spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done

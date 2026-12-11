@@ -8,7 +8,15 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, fetch_through, sdk
+from hermes.tools.exec.backends._base import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    blocking,
+    fetch_through,
+    scratch_dir,
+    sdk,
+)
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -20,10 +28,9 @@ CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 class Daytona:
     name = "daytona"
     caps = CAPS
-    scratch = "/tmp"
 
     def __init__(self, sandbox: Any, persistent: bool, home: str) -> None:
-        self._sandbox, self._persistent, self.home = sandbox, persistent, home
+        self._sandbox, self._persistent, self.home, self.scratch = sandbox, persistent, home, scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
