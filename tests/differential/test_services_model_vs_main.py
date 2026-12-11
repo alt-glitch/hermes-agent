@@ -1,4 +1,5 @@
-"""`hermes model` against `main`: the same keystrokes in a pseudo-terminal, offline, give the same files
+"""`hermes model`, `hermes moa`, `hermes moa list`, `hermes moa delete` and `hermes moa configure` against `main`:
+the same keystrokes in a pseudo-terminal, offline, give the same files
 (`config.yaml` and `.env` byte for byte, `auth.json` as data without its timestamp) and the same last lines.
 
 Skipped unless `HERMES_MAIN` names `main`'s checkout; `main` runs through `_refs/b.sh` (its environment), the
