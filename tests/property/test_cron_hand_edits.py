@@ -52,6 +52,9 @@ FIELDS = [
     "profile", "last_dispatch", "fire_claim", "canonical_completions", "last_delivery_error", "model_snapshot",
     "schedule.kind", "schedule.expr", "schedule.minutes", "schedule.run_at", "schedule.display",
     "repeat.times", "repeat.completed", "origin.platform", "origin.chat_id", "origin.thread_id",
+    # what round 2 reads: the re-run ladder, the quota hold, the monitor's hash, the script's interpreter
+    "unreachable_retry", "unreachable_retry.at", "unreachable_retry.attempt", "unreachable_retry.cause",
+    "quota_hold_until", "monitor_state", "monitor_state.last_output_hash", "interpreter",
 ]
 
 scalars = (st.none() | st.booleans() | st.integers(-(2**70), 2**70)
@@ -135,12 +138,15 @@ EXPECTED = {
     **dict.fromkeys(["no_agent", "enabled", "catch_up", "wrap_response"], FLAG),
     **dict.fromkeys(["skills", "context_from", "deliver", "failure_deliver", "enabled_toolsets"], NAMES),
     **dict.fromkeys(["grace_minutes", "failure_streak", "repeat.times", "repeat.completed"], COUNT),
-    **dict.fromkeys(["origin", "repeat"], OBJECT),
+    **dict.fromkeys(["origin", "repeat", "unreachable_retry", "monitor_state"], OBJECT),
+    **dict.fromkeys(["quota_hold_until", "interpreter", "unreachable_retry.at", "unreachable_retry.cause",
+                     "monitor_state.last_output_hash"], TEXT),
+    "unreachable_retry.attempt": COUNT,
     **dict.fromkeys(["origin.chat_id", "origin.thread_id"], (str, int)),
 }
 # Fields whose value may legitimately stop a job from running without it being unreadable.
 STATE = {"enabled", "state", "paused_at", "repeat", "repeat.times", "repeat.completed", "schedule", "schedule.kind",
-         "schedule.run_at", "next_run_at", "created_at", "manual_run_at"}
+         "schedule.run_at", "next_run_at", "created_at", "manual_run_at", "quota_hold_until"}
 
 
 def _misfit(field: str, value: object) -> bool:
