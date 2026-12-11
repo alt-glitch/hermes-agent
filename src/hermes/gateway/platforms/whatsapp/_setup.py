@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.platform import Search, which
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Fatal
-from hermes.gateway.platforms.whatsapp._bridge import Layout
+from hermes.gateway.platforms.whatsapp._bridge import Layout, port_free
 from hermes.gateway.platforms.whatsapp._inbound import Gate, Where
 from hermes.gateway.types import Settle
 
@@ -128,16 +128,35 @@ def _session(settings: PlatformSettings, home: Home) -> Path:
 
 
 def _port(settings: PlatformSettings, home: Home) -> int:
+    """`bridge_port`, else the profile's recorded port, else 3000 for the default profile; a named
+    profile (served by the same gateway) is given the first free port in 3001..3999 no sibling has
+    recorded, and keeps it in its record, as `main` allocated secondaries."""
     raw: Any = settings.extra.get("bridge_port")
     record = home / "platforms" / "whatsapp" / "bridge_port"
     try:
         if raw is None and record.exists():
             raw = record.read_text(encoding="utf-8-sig").strip()
+        if raw is None and not home.profile.is_default:
+            return _allocate(home, record)
         port = int(raw) if raw is not None else DEFAULT_PORT
     except (OSError, ValueError):
         log.warning("WhatsApp bridge port %r is not a port number; using %d", raw, DEFAULT_PORT)
         return DEFAULT_PORT
     return port if 1 <= port <= 65535 else DEFAULT_PORT
+
+
+def _allocate(home: Home, record: Path) -> int:
+    claimed: set[int] = set()
+    for other in home.path.parent.glob("*/platforms/whatsapp/bridge_port"):
+        if other != record:
+            with contextlib.suppress(OSError, ValueError):
+                claimed.add(int(other.read_text(encoding="utf-8-sig").strip()))
+    for port in range(DEFAULT_PORT + 1, 4000):
+        if port not in claimed and port_free(port):
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text(str(port), encoding="utf-8")
+            return port
+    raise Fatal(f"No free WhatsApp bridge port in {DEFAULT_PORT + 1}..3999; set platforms.whatsapp.extra.bridge_port")
 
 
 def _script(settings: PlatformSettings, home: Home) -> tuple[Path, Path | None]:
