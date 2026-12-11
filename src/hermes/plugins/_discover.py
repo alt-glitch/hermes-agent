@@ -100,7 +100,7 @@ def unloaded(home: Home, name: str) -> str | None:
     if not name or not _candidate(name) or "/" in name or "\\" in name:
         return None
     if _previous(plugins_root(home) / name):
-        return None if port_of(name) is not None else f"{UNLOADED_NOTE} ({name})"
+        return None if port_of(name) is not None else UNLOADED_NOTE
     for plugin_id in previous_api(home):
         if _registers(plugins_root(home) / plugin_id, name):
             return f"{UNLOADED_NOTE} ({plugin_id})"
