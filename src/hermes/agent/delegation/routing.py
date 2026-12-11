@@ -61,7 +61,7 @@ def child_route(section: Mapping[str, Any], parent: Route, config: Mapping[str, 
     auth = AuthStore.at(home.path).read()
     if base_url and (provider.lower() in _UNNAMED or api_key):
         request = RouteRequest(provider="custom", model=wanted, base_url=base_url,
-                               api_key=api_key or parent.api_key.value, reasoning=level)
+                               api_key=api_key or parent.api_key.reveal(), reasoning=level)
         return ChildRoute(_resolved(request, environ, auth, provider), model or None, reasoning, chain)
     request = RouteRequest(provider=provider, model=wanted, base_url=base_url, reasoning=level)
     route = _resolved(request, environ, auth, provider)

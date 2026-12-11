@@ -1,0 +1,608 @@
+"""Signing in, as functions every client calls: the terminal (`hermes auth add`, `hermes model`,
+`hermes setup`), the RPC server behind the desktop and the TUI, and a plugin's own sign-in.
+
+One flow per provider (`login/<provider>.py`) talks to a `Console`. `sign_in` runs it on the caller's
+console and stores what it returns; `begin` runs it on a thread behind a console of its own and hands
+back an `Attempt`, a value the caller polls (`progress`), answers (`answer`) and cancels (`cancel`)
+from any thread, so a server never blocks on a user. An attempt moves `STARTING -> ACTING -> DONE |
+FAILED | CANCELLED | EXPIRED` (`MOVES`); `Progress.prompt` says what the user must do while it acts
+(open a URL, type a code there, paste one back, let a browser land on a local callback), and
+`Progress.lines` carries every line the terminal would have printed, in `main`'s words.
+
+A login is stored the way `main` stores it, in one locked write each (`AuthStore.transact`): the
+provider's own `providers.<id>` login where `main` keeps one (Nous, MiniMax, Qwen), and a pool row per
+account (`manual:<flow>`), so a second account never replaces the first.
+"""
+from __future__ import annotations
+
+import dataclasses
+import enum
+import secrets
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from hermes.core.json import JsonMapping
+from hermes.model.credentials.login._flow import Cancelled, Console, LoginFailed, Prompt, transport
+from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
+from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
+from hermes.model.credentials.store import AuthStore, PoolRow, pool_rows
+
+
+class State(enum.StrEnum):
+    STARTING = "starting"      # talking to the provider before the user has anything to do
+    ACTING = "acting"          # `Progress.prompt` names what the user must do
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"        # the code or the wait ran out before the user finished
+
+
+TERMINAL = frozenset({State.DONE, State.FAILED, State.CANCELLED, State.EXPIRED})
+MOVES: Mapping[State, frozenset[State]] = {State.STARTING: TERMINAL | {State.ACTING},
+                                           State.ACTING: TERMINAL | {State.ACTING},
+                                           **{s: frozenset() for s in TERMINAL}}
+# Failure codes that mean the user ran out of time rather than was refused.
+EXPIRED_CODES = frozenset({"expired_token", "device_code_timeout", "codex_browser_callback_timeout",
+                           "openrouter_callback_timeout", "timeout", "code_expired"})
+
+
+@dataclass(frozen=True, slots=True)
+class SignInOptions:
+    """What the user chose. `open_browser`: the flow may open the browser itself (a client that shows
+    `Prompt.url` on its own screen passes False). `browser`: Codex's browser flow instead of its device
+    code. `import_shared`: Nous only, take the login another profile saved (None: ask)."""
+
+    label: str | None = None
+    open_browser: bool = True
+    browser: bool = False
+    timeout: float | None = None
+    portal_url: str | None = None
+    inference_url: str | None = None
+    client_id: str | None = None
+    scope: str | None = None
+    insecure: bool = False
+    ca_bundle: str | None = None
+    import_shared: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SignedIn:
+    """What a finished sign-in stored: the pool row it added (or mirrors), shown as *label*."""
+
+    provider: str
+    label: str
+    row_id: str | None
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    """Why a sign-in ended without a login: `message` is what the terminal prints."""
+
+    code: str
+    message: str
+    relogin: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Progress:
+    state: State
+    prompt: Prompt | None = None
+    lines: tuple[str, ...] = ()
+    signed_in: SignedIn | None = None
+    failure: Failure | None = None
+    expires_at: float | None = None
+
+
+class Unfinished(Exception):
+    """The flow ended without credentials and has already said why (Anthropic's paste was empty or
+    did not carry the state); the message is the terminal's last line."""
+
+
+class NotSaved(OSError):
+    """The write went through but the file does not hold the row after it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Context:
+    """One sign-in's world: where it stores, what it reads, whom it talks to, and how it reaches the network."""
+
+    provider: str
+    store: AuthStore
+    sources: Sources
+    console: Console
+    options: SignInOptions
+    post: Callable[[bool | str], Post] = transport
+
+    @property
+    def places(self) -> Places:
+        home = self.sources.home or self.store.path.parent
+        return Places(home, self.sources.user_home or home, dict(self.sources.environ))
+
+
+# Storing ----------------------------------------------------------------------------------------
+
+
+def add_row(store: AuthStore, provider: str, fields: Mapping[str, object]) -> tuple[PoolRow, int]:
+    """Append a self-contained row to *provider*'s pool, after every row there; returns it and the
+    pool's size. A row the file does not hold after the write raises `NotSaved`."""
+    row_id = secrets.token_hex(3)
+
+    def change(document: dict[str, Any]) -> None:
+        rows = pool_rows(document, provider)
+        rows.sort(key=lambda r: r.get("priority", 0) if isinstance(r, dict) else 0)
+        priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
+        row = {"id": row_id, **{k: v for k, v in fields.items() if k != "id"}, "priority": priority}
+        row.setdefault("access_token", "")
+        for key in STATUS_KEYS:
+            row.setdefault(key, None)
+        row.setdefault("request_count", 0)
+        rows.append(disk_row(provider, ordered({k: v for k, v in row.items() if v is not None or k in STATUS_KEYS})))
+
+    store.transact(change)
+    held = store.read().rows(provider)
+    added = next((r for r in held if r.id == row_id), None)
+    if added is None:
+        raise NotSaved(f"The {provider} credential was not saved: {store.path} does not contain it after the write, "
+                       "so nothing was added. Check that the file is writable, then run the command again.")
+    return added, len(held)
+
+
+def set_login(store: AuthStore, provider: str, state: Mapping[str, object], *, active: bool = True) -> None:
+    def change(document: dict[str, Any]) -> None:
+        document.setdefault("providers", {})[provider] = dict(state)
+        if active:
+            document["active_provider"] = provider
+
+    store.transact(change)
+
+
+def _activate_if_unset(store: AuthStore, provider: str) -> None:
+    def change(document: dict[str, Any]) -> None:
+        if not str(document.get("active_provider") or "").strip():
+            document["active_provider"] = provider
+
+    store.transact(change)
+
+
+def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[str, object]) -> SignedIn:
+    provider = ctx.provider
+    label = (ctx.options.label or "").strip() or label_from_token(token, f"{provider}-oauth-{len(before) + 1}")
+    added, size = add_row(ctx.store, provider, {"label": label, "access_token": token, **fields})
+    if provider in ("openai-codex", "xai-oauth") and not before:
+        _activate_if_unset(ctx.store, provider)
+    shown = str(added.raw.get("label"))
+    ctx.console.say(f'Added {provider} OAuth credential #{size}: "{shown}"')
+    if provider == "openai-codex" and (warning := _same_account(token, before)):
+        ctx.console.warn(warning)
+    return SignedIn(provider, shown, added.id, added.source)
+
+
+def _same_account(token: str, earlier: list[PoolRow]) -> str:
+    def principal(access: str) -> tuple[str, str] | None:
+        claims = jwt_claims(access)
+        info = claims.get("https://api.openai.com/auth")
+        info = info if isinstance(info, Mapping) else {}
+        account = str(info.get("chatgpt_account_id") or "").strip()
+        member = str(info.get("chatgpt_user_id") or claims.get("sub") or "").strip()
+        return (account, member) if account and member else None
+
+    mine = principal(token)
+    for position, row in enumerate(earlier, start=1):
+        if mine is not None and principal(row.secret) == mine:
+            return (f"warning: this login is the same OpenAI account as openai-codex credential #{position} "
+                    f'("{row.raw.get("label")}"). Both logins share one token family, so OpenAI will revoke the older '
+                    "one and you gain no extra quota. Log into a different account instead, or keep just one "
+                    f"(`hermes auth remove openai-codex {position}`).")
+    return ""
+
+
+# The flows, each ending in a stored login ----------------------------------------------------------
+
+
+def _codex(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import codex
+
+    section = ctx.sources.config.get("auth")
+    flow = str(section.get("codex_login_flow", "device_code")) if isinstance(section, Mapping) else "device_code"
+    creds = codex.sign_in(ctx.console, ctx.post(True), browser=ctx.options.browser, configured_flow=flow,
+                          open_browser=ctx.options.open_browser, timeout=ctx.options.timeout)
+    source = "manual:loopback_pkce" if creds["source"] == "loopback_pkce" else "manual:device_code"
+    return _store_row(ctx, before, creds["tokens"]["access_token"], {
+        "auth_type": "oauth", "source": source, "refresh_token": creds["tokens"].get("refresh_token"),
+        "base_url": creds.get("base_url"), "last_refresh": creds.get("last_refresh")})
+
+
+def _anthropic(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import anthropic
+
+    creds = anthropic.sign_in(ctx.console, ctx.post(True))
+    if not creds:
+        raise Unfinished("Anthropic OAuth login did not return credentials.")
+    return _store_row(ctx, before, creds["access_token"], {
+        "auth_type": "oauth", "source": "manual:hermes_pkce", "refresh_token": creds.get("refresh_token"),
+        "expires_at_ms": creds.get("expires_at_ms"), "base_url": anthropic.BASE_URL})
+
+
+def _xai(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import xai
+
+    creds = xai.sign_in(ctx.console, ctx.post(True), timeout=ctx.options.timeout or 20.0,
+                        open_browser=ctx.options.open_browser, base_url=xai.BASE_URL)
+    return _store_row(ctx, before, creds["tokens"]["access_token"], {
+        "auth_type": "oauth", "source": "manual:device_code", "refresh_token": creds["tokens"].get("refresh_token"),
+        "base_url": creds.get("base_url") or xai.BASE_URL, "last_refresh": creds.get("last_refresh")})
+
+
+def _qwen(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import qwen
+
+    creds = qwen.adopt(ctx.sources.user_home or ctx.places.home, ctx.sources.environ)
+    set_login(ctx.store, "qwen-oauth", {"base_url": creds["base_url"]} if creds.get("base_url") else {})
+    return _store_row(ctx, before, creds["api_key"], {"auth_type": "oauth", "source": "manual:qwen_cli",
+                                                      "base_url": creds.get("base_url")})
+
+
+def _minimax(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import minimax
+
+    login, note = minimax.sign_in(ctx.console, ctx.post(True), open_browser=ctx.options.open_browser,
+                                  timeout=ctx.options.timeout or 15.0)
+    set_login(ctx.store, "minimax-oauth", login)
+    ctx.console.say("✓ MiniMax OAuth login successful.")
+    if note:
+        ctx.console.say(f"Note from MiniMax: {note}")
+    return _store_row(ctx, before, login["access_token"], {
+        "auth_type": "oauth", "source": "manual:minimax_oauth", "refresh_token": login.get("refresh_token"),
+        "base_url": login.get("inference_base_url")})
+
+
+def _openrouter(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import openrouter
+
+    key = openrouter.sign_in(ctx.console, ctx.post(True), open_browser=ctx.options.open_browser,
+                             timeout=float(ctx.options.timeout or 300.0))
+    return _store_row(ctx, before, key, {"auth_type": "api_key", "source": "manual:openrouter_pkce",
+                                         "base_url": openrouter.BASE_URL})
+
+
+def _nous(ctx: Context, before: list[PoolRow]) -> SignedIn:
+    from hermes.model.credentials.login import nous
+
+    held = ctx.store.read().provider_state("nous") or {}
+    signed_in = bool(held.get("access_token")) and held.get("auth_method") != "anonymous"
+    shared = nous.read_shared(ctx.places)
+    timeout = ctx.options.timeout or 15.0
+    if (not signed_in and shared and shared.get("auth_method") != "anonymous"
+            and not grant_expiring(shared, ctx.console.now()) and ctx.options.import_shared is not False):
+        state = _offer_shared(ctx, shared, timeout)
+        if state is not None:
+            return _save_nous(ctx, state, "Imported")
+    options = ctx.options
+    verify: bool | str = False if options.insecure else (options.ca_bundle or True)
+    state = nous.sign_in(ctx.console, ctx.post(verify), portal_url=options.portal_url,
+                         inference=options.inference_url, client_id=options.client_id, scope=options.scope,
+                         open_browser=options.open_browser, timeout=timeout, insecure=options.insecure,
+                         ca_bundle=options.ca_bundle)
+    return _save_nous(ctx, state, "Saved")
+
+
+def grant_expiring(state: Mapping[str, object], now: float) -> bool:
+    """The Nous grant behind a login ends within three days (its refresh horizon, else 30 days after approval)."""
+    from hermes.model.credentials.store import epoch
+
+    deadline = epoch(state.get("refresh_expires_at"))
+    approved = epoch(state.get("grant_obtained_at"))
+    deadline = deadline if deadline is not None else (approved + 30 * 86400 if approved is not None else None)
+    return deadline is not None and deadline - now <= 3 * 86400
+
+
+def _offer_shared(ctx: Context, shared: Mapping[str, object], timeout: float) -> dict[str, Any] | None:
+    from hermes.model.credentials.login import nous
+
+    console = ctx.console
+    if ctx.options.import_shared is None:
+        console.say("")
+        console.say(f"Found existing Nous OAuth credentials at {nous.shared_path(ctx.places)}")
+        try:
+            answer = console.ask("Import these credentials? [Y/n]: ").strip()
+        except EOFError, KeyboardInterrupt:
+            answer = None
+        if answer is not None and answer.lower() not in ("", "y", "yes"):
+            return None
+    console.say("Rehydrating Nous session from shared credentials...")
+    try:
+        state = {**shared, "tls": {"insecure": False, "ca_bundle": None}}
+        return nous.settle({**state, "access_token": ""}, ctx.post(True), timeout, console.now())
+    except (LoginFailed, OSError, ValueError) as error:
+        if isinstance(error, LoginFailed) and error.relogin:
+            nous.forget_shared(ctx.places)
+        console.say("Could not refresh shared credentials — falling back to device-code login.")
+        return None
+
+
+def _save_nous(ctx: Context, state: Mapping[str, object], verb: str) -> SignedIn:
+    from hermes.model.credentials.login import nous
+
+    label = (ctx.options.label or "").strip()
+    saved = {**state, **({"label": label} if label else {})}
+    set_login(ctx.store, "nous", saved)
+    nous.write_shared(saved, ctx.places, ctx.console.now())
+    row = next((r for r in load(ctx.store, "nous", ctx.sources) if r.source == "device_code"), None)
+    shown = str(row.raw.get("label")) if row else label_from_token(str(state.get("access_token") or ""), "nous-oauth-1")
+    ctx.console.say(f'{verb} nous OAuth {"device-code " if verb == "Saved" else ""}credentials: "{shown}"')
+    return SignedIn("nous", shown, row.id if row else None, "device_code")
+
+
+FLOWS: Mapping[str, Callable[[Context, list[PoolRow]], SignedIn]] = {
+    "nous": _nous, "openai-codex": _codex, "anthropic": _anthropic, "xai-oauth": _xai, "qwen-oauth": _qwen,
+    "minimax-oauth": _minimax, "openrouter": _openrouter,
+}
+
+
+# A plugin provider's own sign-in ------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Credential:
+    """What a plugin's sign-in or refresh returns (`plans/plugins.md` R2.2, agreed in `plans/model.md` R3.3)."""
+
+    kind: str                          # "oauth" | "api_key"
+    secret: str
+    refresh_token: str = ""
+    expires_at: float | None = None    # epoch seconds
+    label: str = ""
+    extra: JsonMapping = dataclasses.field(default_factory=dict)
+
+
+class SignInUI:
+    """The console a plugin's `sign_in(ui) -> Credential` is handed: straight-line calls that a terminal
+    answers at once and an `Attempt` turns into `Progress` for a remote client."""
+
+    def __init__(self, console: Console) -> None:
+        self._console = console
+
+    def show(self, text: str) -> None:
+        self._console.say(text)
+
+    def open(self, url: str, code: str = "", expires_in: float | None = None) -> None:
+        """The user must open *url* (and type *code* there)."""
+        self._console.show(Prompt(url=url, user_code=code, expires_in=expires_in))
+
+    def ask(self, question: str, secret: bool = False) -> str:
+        return (self._console.secret if secret else self._console.ask)(question)
+
+    def wait(self, seconds: float) -> None:
+        self._console.sleep(seconds)
+
+    def now(self) -> float:
+        return self._console.now()
+
+
+def plugin_flow(function: Callable[[SignInUI], Credential]) -> Callable[[Context, list[PoolRow]], SignedIn]:
+    """A plugin's `sign_in` as a flow `sign_in`/`begin` run: its credential becomes a pool row of the
+    plugin's provider (`manual:plugin`), the same shape every other login has."""
+
+    def flow(ctx: Context, before: list[PoolRow]) -> SignedIn:
+        got = function(SignInUI(ctx.console))
+        options = dataclasses.replace(ctx.options, label=ctx.options.label or got.label or None)
+        fields = {"auth_type": "oauth" if got.kind == "oauth" else "api_key", "source": "manual:plugin",
+                  "refresh_token": got.refresh_token or None, "expires_at": got.expires_at, **dict(got.extra)}
+        return _store_row(dataclasses.replace(ctx, options=options), before, got.secret, fields)
+
+    return flow
+
+
+Flow = Callable[[Context, list[PoolRow]], SignedIn]
+
+
+def sign_in(provider: str, store: AuthStore, sources: Sources, console: Console,
+            options: SignInOptions = SignInOptions(), *, post: Callable[[bool | str], Post] = transport,
+            flow: Flow | None = None) -> SignedIn:
+    """Run *provider*'s sign-in on *console* and store it. Raises `LoginFailed`, `Cancelled`, `KeyError` (no
+    sign-in for that provider), or the flow's own `OSError`/`ValueError` (`failure_of` words any of them).
+    *flow*: a plugin provider's (`plugin_flow`), else the built-in table's."""
+    flow = flow or FLOWS[provider]
+    before = list(load(store, provider, sources))
+    return flow(Context(provider, store, sources, console, options, post), before)
+
+
+# Words -------------------------------------------------------------------------------------------
+
+
+def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_profile: bool = False,
+               retry: str = "hermes auth add nous") -> Failure:
+    """`main`'s words for a sign-in that ended in *error*, as the terminal prints them. *retry*: the command
+    the Nous words tell the person to run again (`hermes portal` from setup and `hermes model --portal`)."""
+    if isinstance(error, Cancelled | KeyboardInterrupt):
+        return Failure("cancelled", "Login cancelled.")
+    if isinstance(error, LoginFailed):
+        return Failure(error.code, f"Login failed: {_login_failed_text(error, home_name, in_profile)}", error.relogin)
+    if provider == "nous":
+        from hermes.model.credentials.login import nous
+
+        code = getattr(error, "code", "") or ("code_expired" if isinstance(error, nous.CodeExpired) else "")
+        return Failure(code or type(error).__name__, "\n".join(_nous_failure_lines(error, retry)))
+    if isinstance(error, NotSaved | Unfinished):
+        return Failure("not_saved" if isinstance(error, NotSaved) else "unfinished", str(error))
+    return Failure(type(error).__name__, str(error) or type(error).__name__)
+
+
+def _login_failed_text(error: LoginFailed, home_name: str, in_profile: bool) -> str:
+    text = str(error)
+    if error.code in ("codex_rate_limited", "model_rate_limited") and not error.relogin:
+        return text
+    if error.relogin:
+        selector = f"-p {home_name} " if in_profile else ""
+        return f"{text} Run `hermes {selector}model` to re-authenticate."
+    if error.provider != "nous" and error.code == "subscription_required":
+        return "No active paid subscription found. Please purchase/activate a subscription, then retry."
+    if error.provider != "nous" and error.code == "insufficient_credits":
+        return "Subscription credits are exhausted. Top up/renew credits, then retry."
+    if error.code == "temporarily_unavailable":
+        return f"{text} Please retry in a few seconds."
+    return text
+
+
+def _nous_failure_lines(error: BaseException, retry: str) -> list[str]:
+    from hermes.model.credentials.login import nous
+    from hermes.model.credentials.oauth import NotSent
+
+    if isinstance(error, nous.SignInCopy):
+        return str(error).splitlines()
+    network = (isinstance(error, NotSent | ConnectionError)
+               or (isinstance(error, TimeoutError) and not isinstance(error, nous.CodeExpired))
+               or type(error).__name__ == "Unreachable")
+    lead = (f"Could not sign in: Hermes could not reach portal.nousresearch.com. Check your internet connection or "
+            f"proxy, then run `{retry}` again." if network else
+            f"Could not sign in. Run `{retry}` to try again, or `hermes model` to pick a different provider.")
+    return [lead, f"  Details: {str(error).strip() or type(error).__name__}"]
+
+
+# An attempt another thread drives ----------------------------------------------------------------
+
+
+class Attempt:
+    """One sign-in running on its own thread. Every method may be called from any thread."""
+
+    def __init__(self, ctx: Context, before: list[PoolRow], flow: Flow) -> None:
+        self.provider = ctx.provider
+        self._flow = flow
+        self._changed = threading.Condition()
+        self._stop = threading.Event()
+        self._answer: list[str] = []
+        self._answered = threading.Event()
+        self._state, self._prompt, self._lines = State.STARTING, None, []
+        self._signed_in: SignedIn | None = None
+        self._failure: Failure | None = None
+        self._expires_at: float | None = None
+        self._version = 0
+        console = dataclasses.replace(ctx.console, say=self._say, warn=self._say, ask=self._ask, secret=self._secret,
+                                      show=self._show, sleep=self._sleep, stop=self._stop)
+        self._ctx = dataclasses.replace(ctx, console=console)
+        self._thread = threading.Thread(target=self._run, args=(before,), name=f"sign-in:{ctx.provider}", daemon=True)
+        self._thread.start()
+
+    def progress(self, wait: float = 0.0) -> Progress:
+        """The attempt now; with *wait*, the first change within that many seconds (or now)."""
+        with self._changed:
+            seen = self._version
+            if wait > 0 and self._state not in TERMINAL:
+                self._changed.wait_for(lambda: self._version != seen, timeout=wait)
+            return Progress(self._state, self._prompt, tuple(self._lines), self._signed_in, self._failure,
+                            self._expires_at)
+
+    def answer(self, text: str) -> None:
+        """What the user typed for `Progress.prompt.question` (a pasted code)."""
+        with self._changed:
+            self._answer.append(text)
+        self._answered.set()
+
+    def cancel(self) -> None:
+        self._stop.set()
+        self._answered.set()
+
+    def wait(self, timeout: float | None = None) -> Progress:
+        self._thread.join(timeout)
+        return self.progress()
+
+    def _move(self, state: State, **changes: object) -> None:
+        with self._changed:
+            if state is not self._state and state not in MOVES[self._state]:
+                return
+            self._state = state
+            for name, value in changes.items():
+                setattr(self, f"_{name}", value)
+            self._version += 1
+            self._changed.notify_all()
+
+    def _say(self, line: str) -> None:
+        with self._changed:
+            self._lines.append(line)
+            self._version += 1
+            self._changed.notify_all()
+
+    def _show(self, prompt: Prompt) -> None:
+        until = time.time() + prompt.expires_in if prompt.expires_in else self._expires_at
+        self._move(State.ACTING, prompt=prompt, expires_at=until)
+
+    def _ask(self, question: str, *, secret: bool = False) -> str:
+        shown = self._prompt or Prompt()
+        self._move(State.ACTING, prompt=dataclasses.replace(shown, question=question, secret=secret))
+        self._say(question)
+        while not self._answered.wait(0.2):
+            pass
+        if self._stop.is_set():
+            raise Cancelled()
+        with self._changed:
+            self._answered.clear()
+            text = self._answer.pop(0) if self._answer else ""
+            self._prompt = dataclasses.replace(self._prompt or Prompt(), question="", secret=False)
+        return text
+
+    def _secret(self, question: str) -> str:
+        return self._ask(question, secret=True)
+
+    def _sleep(self, seconds: float) -> None:
+        if self._stop.wait(max(0.0, seconds)):
+            raise Cancelled()
+
+    def _run(self, before: list[PoolRow]) -> None:
+        ctx = self._ctx
+        try:
+            done = self._flow(ctx, before)
+        except BaseException as error:
+            home = ctx.places.home
+            failure = failure_of(error, ctx.provider, home.name, in_profile=home.parent.name == "profiles")
+            state = (State.CANCELLED if failure.code == "cancelled" else
+                     State.EXPIRED if failure.code in EXPIRED_CODES else State.FAILED)
+            self._move(state, failure=failure, prompt=None)
+            return
+        self._move(State.DONE, signed_in=done, prompt=None)
+
+
+def begin(provider: str, store: AuthStore, sources: Sources, options: SignInOptions = SignInOptions(), *,
+          post: Callable[[bool | str], Post] = transport, console: Console | None = None,
+          flow: Flow | None = None) -> Attempt:
+    """Start *provider*'s sign-in on its own thread. *console*: the clock, browser opener and environment
+    the flow sees (its output and questions always go through the attempt). Raises `KeyError` when the
+    provider has no sign-in."""
+    chosen = flow or FLOWS[provider]
+    before = list(load(store, provider, sources))
+    base = console or Console(environ=dict(sources.environ))
+    return Attempt(Context(provider, store, sources, base, options, post), before, chosen)
+
+
+def providers() -> frozenset[str]:
+    """The providers with a sign-in flow."""
+    return frozenset(FLOWS)
+
+
+__all__ = [
+    "EXPIRED_CODES",
+    "MOVES",
+    "TERMINAL",
+    "Attempt",
+    "Context",
+    "Credential",
+    "Failure",
+    "Flow",
+    "NotSaved",
+    "Progress",
+    "SignInOptions",
+    "SignInUI",
+    "SignedIn",
+    "State",
+    "Unfinished",
+    "add_row",
+    "begin",
+    "failure_of",
+    "grant_expiring",
+    "plugin_flow",
+    "providers",
+    "set_login",
+    "sign_in",
+]

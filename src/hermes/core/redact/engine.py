@@ -14,8 +14,17 @@ from typing import Any
 from hermes.core.redact import fields, shapes, views
 from hermes.core.redact.shapes import BLOCK, EXACT, FULL, PARTIAL, ExactSecrets, Hit
 from hermes.core.redact.vocab import (
-    BLOCK_TEXT, VENDOR_LITERALS, VENDOR_PATTERNS, is_mask, is_numeric_secret_key, label_of, literal_gate, literal_prefix,
-    mask_secret, rx, vendor_matcher,
+    BLOCK_TEXT,
+    VENDOR_LITERALS,
+    VENDOR_PATTERNS,
+    is_mask,
+    is_numeric_secret_key,
+    label_of,
+    literal_gate,
+    literal_prefix,
+    mask_secret,
+    rx,
+    vendor_matcher,
 )
 
 REDACT_WALK_MAX_DEPTH = 320

@@ -5,6 +5,7 @@
  */
 
 import type { DeepLink } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
 import { DEEP_LINK_SCHEMES } from './startup.ts'
 
 const MAX_LINK_LENGTH = 8192
@@ -18,7 +19,7 @@ export function parseDeepLink(raw: string): DeepLink | null {
     return null
   }
   const scheme = url.protocol.replace(/:$/, '').toLowerCase()
-  if (!(DEEP_LINK_SCHEMES as readonly string[]).includes(scheme)) return null
+  if (!s.isOneOf(DEEP_LINK_SCHEMES, scheme)) return null
   const kind = url.hostname.toLowerCase()
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(kind)) return null
   const name = decodeURIComponent(url.pathname.replace(/^\/+/, '').replace(/\/+$/, ''))

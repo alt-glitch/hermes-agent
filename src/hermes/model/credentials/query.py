@@ -61,7 +61,7 @@ def _file_secret(snapshot: AuthSnapshot, row: PoolRow, places: Places | None) ->
     spec = specs().get(row.provider)
     places = _lender_places(snapshot, row.provider, row.id, places)
     site = site_of(spec, row.raw, GrantRef(row.provider, row.id)) if spec and places and not row.secret else None
-    data = read_file(site.locate(places)) if site and places else None
+    data = (site.other.load(places) if site.other else read_file(site.locate(places))) if site and places else None
     return row.with_secret(site.read(data)[0]) if site and data is not None else row
 
 

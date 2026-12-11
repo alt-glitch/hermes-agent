@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from hermes.agent.notices import user_typed
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome, wire_part, wrap_untrusted
 
@@ -291,10 +292,6 @@ class Transcript:
             self._sink(message, meta)
 
 
-# A user row that opens with one of these is not the user's own text: a steer, or a compaction summary.
-_NOT_TYPED = ("[OUT-OF-BAND USER MESSAGE", "[CONTEXT COMPACTION", "[PRIOR CONTEXT")
-
-
 def _joined_users(messages: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
     """As `main` sends them (`session_rules.turns._merge_consecutive_users`): two user rows in a row
     (a turn that ended unanswered, then the next one) go as one, joined by a blank line, when both are
@@ -304,7 +301,7 @@ def _joined_users(messages: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, A
         previous = joined[-1] if joined else None
         before, now = (previous or {}).get("content"), message.get("content")
         if previous is not None and previous.get("role") == "user" and message.get("role") == "user" \
-                and isinstance(before, str) and isinstance(now, str) and not before.startswith(_NOT_TYPED):
+                and isinstance(before, str) and isinstance(now, str) and user_typed(before):
             joined[-1] = {**previous, "content": f"{before}\n\n{now}" if before and now else before or now}
             continue
         joined.append(message)

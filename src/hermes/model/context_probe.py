@@ -88,7 +88,7 @@ def _known_host(host: str) -> bool:
 
 
 def _auth(route: Route) -> dict[str, str]:
-    return {"Authorization": f"Bearer {route.api_key.value}"} if route.api_key else {}
+    return {"Authorization": f"Bearer {route.api_key.reveal()}"} if route.api_key else {}
 
 
 def _window_of(payload: Any, model: str) -> int | None:

@@ -1,0 +1,54 @@
+scenario: section-terminal-keep
+what: setup terminal on a configured home: keep current
+command: hermes setup terminal
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n# my note\nterminal:\n  backend: local\n'
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-existing\n'
+answers:
+  wait: Select terminal backend
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'Select terminal backend') ===
+Select terminal backend:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Local - run directly on this machine (default)
+   (○) Docker/Podman - isolated container with configurable resources
+   (○) Modal - serverless cloud sandbox
+   (○) SSH - run on a remote machine
+   (○) Daytona - persistent cloud development environment
+   (○) Vercel Sandbox - cloud microVM with snapshot filesystem persistence
+ → (●) Keep current (local)
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Terminal Backend                   │
+└─────────────────────────────────────────────────────────┘
+
+◆ Terminal Backend
+  Choose where Hermes runs shell commands and code.
+  This affects tool execution, file access, and isolation.
+     Guide: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#terminal-backend-con
+figuration
+
+
+  Keeping current backend: local
+
+✓ Terminal Backend configuration complete!
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-existing
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file backups/config/config.yaml.pre-setup.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+# my note
+terminal:
+  backend: local
+_config_version: 57

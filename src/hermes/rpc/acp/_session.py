@@ -65,7 +65,8 @@ def route(home: Home) -> Any:
     environ = {**os.environ, **dotenv}
     config = ConfigStore(home.path).load(lookup=environ.get)
     try:
-        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {})), environ)
+        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {}), config=config.data),
+                       environ)
     except RouteError:
         return None
 
@@ -73,7 +74,7 @@ def route(home: Home) -> Any:
 def provider(home: Home) -> str | None:
     """The provider whose credentials are present: the one an editor may authenticate with."""
     found = route(home)
-    return found.provider.strip().lower() if found is not None and found.api_key.value.strip() else None
+    return found.provider.strip().lower() if found is not None and found.api_key.reveal().strip() else None
 
 
 def auth_methods(home: Home) -> list[Json]:

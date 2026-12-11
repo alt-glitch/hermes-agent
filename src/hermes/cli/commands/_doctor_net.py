@@ -171,7 +171,7 @@ class Http:
 def _agent() -> str:
     from importlib.metadata import PackageNotFoundError, version
 
-    from hermes.model.resolve import USER_AGENT
+    from hermes.model.routing import USER_AGENT
 
     try:
         return f"{USER_AGENT}/{version('hermes-agent')}"

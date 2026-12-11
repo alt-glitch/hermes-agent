@@ -29,9 +29,11 @@ export class Power {
     this.#onChange = onChange
     this.#state = { onBattery: false, idleSeconds: null, locked: false, seq: 0 }
     this.#sample()
-    for (const event of ['on-battery', 'on-ac', 'lock-screen', 'unlock-screen'] as const) {
-      monitor.on(event as 'on-ac', () => this.#sample())
-    }
+    const sample = (): void => this.#sample()
+    monitor.on('on-battery', sample)
+    monitor.on('on-ac', sample)
+    monitor.on('lock-screen', sample)
+    monitor.on('unlock-screen', sample)
     monitor.on('resume', onResume)
     monitor.on('unlock-screen', onResume)
     this.#timer = setInterval(() => this.#sample(), POLL_MS)

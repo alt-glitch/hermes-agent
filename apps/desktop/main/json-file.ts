@@ -10,8 +10,11 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 
-export type Raw = Readonly<Record<string, unknown>>
+/** The file's top-level object as it was read, before a codec has read it. */
+export type Raw = JsonRecord
 
 export interface Codec<T> {
   /** Reads the typed value from whatever the file held; garbage becomes the default. */
@@ -20,21 +23,29 @@ export interface Codec<T> {
   readonly encode: (value: T) => Raw
 }
 
-const readRaw = (path: string): Raw => {
+/** A JSON scalar as text (`5432` is `'5432'`); anything else, an object or a list, is `''`. */
+export const textOf = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+
+/** The JSON file at `path` read by `schema`, or null when it is missing, unreadable or refused. */
+export function readJson<T>(path: string, schema: s.Schema<T>): T | null {
+  let text: string
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Raw) : {}
+    text = readFileSync(path, 'utf8')
   } catch {
-    return {}
+    return null
   }
+  const parsed = s.parseJsonText(schema, text)
+  return parsed.ok ? parsed.value : null
 }
+
+const readRaw = (path: string): Raw => readJson(path, s.jsonObject) ?? {}
 
 export class JsonFile<T> {
   readonly path: string
   readonly #codec: Codec<T>
   #raw: Raw = {}
-  #value: T | undefined
-  #loaded = false
+  #read: { readonly value: T } | null = null
   #queue: Promise<unknown> = Promise.resolve()
   #writes = 0
 
@@ -44,12 +55,11 @@ export class JsonFile<T> {
   }
 
   get(): T {
-    if (!this.#loaded) {
+    if (this.#read === null) {
       this.#raw = readRaw(this.path)
-      this.#value = this.#codec.decode(this.#raw)
-      this.#loaded = true
+      this.#read = { value: this.#codec.decode(this.#raw) }
     }
-    return this.#value as T
+    return this.#read.value
   }
 
   /** Applies `change` to the latest value and persists it; resolves with what was written. */
@@ -64,7 +74,7 @@ export class JsonFile<T> {
       await writeFile(temporary, `${JSON.stringify(raw, null, 2)}\n`, 'utf8')
       await rename(temporary, this.path)
       this.#raw = raw
-      this.#value = next
+      this.#read = { value: next }
       return next
     })
     // A failed write must not wedge every later one behind it.
