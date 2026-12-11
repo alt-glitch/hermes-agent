@@ -19,6 +19,8 @@ export type Node =
   | { readonly type: 'literal'; readonly values: readonly (string | number | boolean)[] }
   | { readonly type: 'array'; readonly item: Node; readonly max: number }
   | { readonly type: 'nullable'; readonly inner: Node }
+  | { readonly type: 'unknown' }
+  | { readonly type: 'record'; readonly value: Node }
   | { readonly type: 'union'; readonly options: readonly Node[] }
   | {
       readonly type: 'object'
@@ -36,6 +38,11 @@ export interface Schema<T> {
 /** Marks an object field that may be absent. Only meaningful inside `object()`. */
 export interface Optional<T> extends Schema<T> {
   readonly optional: true
+}
+
+/** An object field with a value to use when it is absent. Only meaningful inside `object()`. */
+export interface Defaulted<T> extends Schema<T> {
+  readonly fallback: T
 }
 
 export type Infer<S> = S extends Schema<infer T> ? T : never
@@ -146,6 +153,32 @@ export const union = <const T extends readonly unknown[]>(
   },
 })
 
+/**
+ * Variants told apart by one literal field `key` (`type`, `kind`): the variant is picked by that
+ * field, so a hot path (every message a process sends) parses one object, never every option.
+ */
+export const tagged = <const T extends readonly unknown[]>(
+  key: string,
+  ...options: { readonly [K in keyof T]: Schema<T[K]> }
+): Schema<T[number]> => {
+  const byTag = new Map<unknown, Schema<T[number]>>()
+  for (const option of options) {
+    const tag = option.node.type === 'object' ? option.node.fields[key] : undefined
+    if (tag?.type !== 'literal') throw new Error(`every variant needs a literal ${key}`)
+    for (const value of tag.values) byTag.set(value, option)
+  }
+  return {
+    node: { type: 'union', options: options.map(option => option.node) },
+    parse: (input, path = '') => {
+      if (!isRecord(input)) return fail(path, `expected an object, got ${describe(input)}`)
+      const option = byTag.get(input[key])
+      return option === undefined
+        ? fail(path ? `${path}.${key}` : key, 'names no variant')
+        : option.parse(input, path)
+    },
+  }
+}
+
 export const optional = <T>(inner: Schema<T>): Optional<T> => ({ ...inner, optional: true })
 
 /** The inner value, or `null`. */
@@ -198,6 +231,10 @@ const objectOf = <S extends Shape>(shape: S, closed: boolean): Schema<InferShape
       for (const [key, field] of entries) {
         const at = path ? `${path}.${key}` : key
         if (!Object.hasOwn(input, key) || input[key] === undefined) {
+          if ('fallback' in field) {
+            out[key] = field.fallback
+            continue
+          }
           if ('optional' in field) continue
           return fail(at, 'is required')
         }
@@ -209,6 +246,74 @@ const objectOf = <S extends Shape>(shape: S, closed: boolean): Schema<InferShape
       return ok(out as InferShape<S>)
     },
   }
+}
+
+/**
+ * Any value, unread: for a field whose contents another decoder reads (or that is kept as it was).
+ * Only for files and processes this app wrote itself; never in a channel's parameters.
+ */
+export const unknown: Schema<unknown> = {
+  node: { type: 'unknown' },
+  parse: input => ok(input),
+}
+
+/** A JSON object used as a map: every key a string, every value read by `value`. */
+export const record = <T>(value: Schema<T>): Schema<{ readonly [key: string]: T }> => ({
+  node: { type: 'record', value: value.node },
+  parse: (input, path = '') => {
+    if (!isRecord(input)) return fail(path, `expected an object, got ${describe(input)}`)
+    const out: { [key: string]: T } = {}
+    for (const [key, item] of Object.entries(input)) {
+      const parsed = value.parse(item, path ? `${path}.${key}` : key)
+      if (!parsed.ok) return parsed
+      out[key] = parsed.value
+    }
+    return ok(out)
+  },
+})
+
+/** Any JSON object, its fields unread: the start of a decoder that reads them one by one. */
+export const jsonObject: Schema<JsonRecord> = record(unknown)
+
+/** The items of an array that `item` accepts; the others are dropped (files another build wrote). */
+export const someOf = <T>(item: Schema<T>): Schema<readonly T[]> => ({
+  node: { type: 'array', item: item.node, max: Number.MAX_SAFE_INTEGER },
+  parse: (input, path = '') => {
+    if (!Array.isArray(input)) return fail(path, `expected an array, got ${describe(input)}`)
+    const out: T[] = []
+    for (const element of input) {
+      const parsed = item.parse(element)
+      if (parsed.ok) out.push(parsed.value)
+    }
+    return ok(out)
+  },
+})
+
+/**
+ * What `inner` reads, or `fallback` when the field is absent or `inner` refuses it: for one field of
+ * a file another build wrote, where one bad field must not lose the others.
+ */
+export const withDefault = <T>(inner: Schema<T>, fallback: T): Defaulted<T> => ({
+  node: inner.node,
+  fallback,
+  parse: (input, path = '') => {
+    const parsed = inner.parse(input, path)
+    return parsed.ok ? parsed : ok(fallback)
+  },
+})
+
+/**
+ * JSON text read by `schema`: the one `JSON.parse` for the desktop app's files, child processes'
+ * output and stored values (rule 2 in plans/types-ts.md).
+ */
+export function parseJsonText<T>(schema: Schema<T>, text: string): Parsed<T> {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    return fail('', `not JSON (${error instanceof Error ? error.message : String(error)})`)
+  }
+  return schema.parse(value)
 }
 
 /** An object with exactly these keys: what a renderer sends (an unknown key is refused). */

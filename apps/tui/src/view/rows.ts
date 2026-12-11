@@ -205,11 +205,15 @@ export class RowsView {
       // Notes always stand apart; other rows when the kind of block changes (a prompt has its own).
       // A prompt ends with its own blank row, so what follows it (a reply, a failed turn's text, a
       // `!cmd`'s output) needs none.
+      // Two replies that are both text (a turn that took in a correction) stand apart too, as main's.
       const gap =
         (row.kind === 'note' && row.tone !== 'clarify' && !promptLike(previous)) ||
         (previous !== undefined &&
           !promptLike(previous) &&
-          groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start'))
+          (groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start') ||
+            (previous.kind === 'assistant' &&
+              row.kind === 'assistant' &&
+              groupAt(row, ctx, 'start') === 'text')))
       const key = this.keyOf(row, ctx, !seenUser, gap)
       const hit = this.cache.get(row.id)
       let lines: Line[]

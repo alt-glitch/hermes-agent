@@ -13,13 +13,14 @@ import datetime
 import http.client
 import json
 import socket
+import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.model import wire
 from hermes.model.cancel import Cancel
-from hermes.model.errors import ModelError, classify
+from hermes.model.errors import ModelError, classify, limit_resets_at
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
 from hermes.model.wire._sse import Decoder
 from hermes.model.wire.bedrock import converse_events
@@ -146,14 +147,24 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
         parsed = json.loads(raw)
         error = parsed.get("error")
         message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
-        code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
+        # The error's own name, as `main` keeps it on a benched key: `code`, else `type`, else a bare
+        # string `error` beside them (xAI); a number is not a name.
+        holder = error if isinstance(error, dict) else parsed if isinstance(parsed, dict) else {}
+        named = holder.get("code") or holder.get("type") or holder.get("error")
+        code = named.strip() if isinstance(named, str) else ""
         if error is None and isinstance(aws := parsed.get("message") or parsed.get("Message"), str):
             # AWS names the error in a header and puts only `message` in the body.
             kind = (response.getheader("x-amzn-errortype") or "").partition(":")[0]
             message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
-    return classify(response.status, message, _retry_after(response.getheader("retry-after"), parsed), code=code)
+    headers, now = {name.lower(): value for name, value in response.getheaders()}, time.time()
+    # A 429 names its own window in its body, its `Retry-After` or its words (a 403 only in its words).
+    named = {"retry-after": headers["retry-after"]} if "retry-after" in headers and response.status == 429 else {}
+    window = limit_resets_at(named, parsed if response.status == 429 else None, message, now) \
+        if response.status in (403, 429) else None
+    return classify(response.status, message, _retry_after(response.getheader("retry-after"), parsed), code=code,
+                    resets_at=limit_resets_at(headers, parsed, message, now), window_at=window)
 
 
 def _retry_after(header: str | None, body: Any) -> float | None:

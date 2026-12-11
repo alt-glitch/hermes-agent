@@ -9,11 +9,15 @@ import { dirname } from 'node:path'
 
 export type Level = 'debug' | 'info' | 'warn' | 'error'
 
+/** What a log line can carry after its message, written as JSON. */
+export type LogValue = string | number | boolean | null | undefined | readonly LogValue[]
+export type LogFields = { readonly [key: string]: LogValue }
+
 export interface Logger {
-  debug(scope: string, message: string, fields?: Record<string, unknown>): void
-  info(scope: string, message: string, fields?: Record<string, unknown>): void
-  warn(scope: string, message: string, fields?: Record<string, unknown>): void
-  error(scope: string, message: string, fields?: Record<string, unknown>): void
+  debug(scope: string, message: string, fields?: LogFields): void
+  info(scope: string, message: string, fields?: LogFields): void
+  warn(scope: string, message: string, fields?: LogFields): void
+  error(scope: string, message: string, fields?: LogFields): void
   flush(): void
 }
 
@@ -35,7 +39,7 @@ export function formatLine(
   level: Level,
   scope: string,
   message: string,
-  fields?: Record<string, unknown>,
+  fields?: LogFields,
 ): string {
   const extra = fields === undefined || Object.keys(fields).length === 0 ? '' : ` ${JSON.stringify(fields)}`
   const tag = level === 'info' ? '' : ` ${level.toUpperCase()}`
@@ -54,16 +58,16 @@ export class FileLogger implements Logger {
     this.#echo = options.echo ?? false
   }
 
-  debug(scope: string, message: string, fields?: Record<string, unknown>): void {
+  debug(scope: string, message: string, fields?: LogFields): void {
     this.#write('debug', scope, message, fields)
   }
-  info(scope: string, message: string, fields?: Record<string, unknown>): void {
+  info(scope: string, message: string, fields?: LogFields): void {
     this.#write('info', scope, message, fields)
   }
-  warn(scope: string, message: string, fields?: Record<string, unknown>): void {
+  warn(scope: string, message: string, fields?: LogFields): void {
     this.#write('warn', scope, message, fields)
   }
-  error(scope: string, message: string, fields?: Record<string, unknown>): void {
+  error(scope: string, message: string, fields?: LogFields): void {
     this.#write('error', scope, message, fields)
   }
 
@@ -82,7 +86,7 @@ export class FileLogger implements Logger {
     }
   }
 
-  #write(level: Level, scope: string, message: string, fields?: Record<string, unknown>): void {
+  #write(level: Level, scope: string, message: string, fields?: LogFields): void {
     const line = formatLine(new Date(), level, scope, message, fields)
     if (this.#echo) process.stderr.write(`${line}\n`)
     this.#pending.push(line)

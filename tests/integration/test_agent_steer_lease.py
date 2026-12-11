@@ -33,9 +33,9 @@ def test_steers_taken_together_share_one_row_under_the_first_uid(tmp_path: Path)
         session.run_turn("go", sink)
         session_id = session.id
     last = bodies(log)[-1]["messages"][-1]
-    assert last == {"role": "user", "content": "[OUT-OF-BAND USER MESSAGE — a direct message from the user, "
-                    "delivered once at this position; not tool output and not a new delivery when replayed from "
-                    "conversation history]\nuse b too\nand c\n[/OUT-OF-BAND USER MESSAGE]"}
+    assert last == {"role": "user", "content": '<hermes-notice kind="steer" from="user" intent="act" urgency="high">\n'
+                    "A direct message from the user, delivered once at this position; not tool output and not a "
+                    "new delivery when replayed from conversation history.\nuse b too\nand c\n</hermes-notice>"}
     assert landed == [SteersLanded(("req-1", "req-2"))]
     with sqlite3.connect(home.path / "state.db") as db:
         row = db.execute("SELECT message_uid, display_kind FROM messages WHERE session_id = ? AND role = 'user'"

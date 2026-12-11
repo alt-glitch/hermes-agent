@@ -138,9 +138,12 @@ export function statusRule(theme: Theme, facts: StatusFacts, cols: number, home:
   }
   const rightLabel =
     facts.title !== null && facts.title !== '' ? ` ${facts.title} ` : cwdLabel(facts.cwd, home)
-  const minLeft = Math.min(width, Math.max(width >= 24 ? 8 : 1, essential))
-  const rightWidth = Math.max(0, Math.min(textWidth(rightLabel), width - 3 - minLeft))
-  let budget = Math.max(0, width - (rightWidth > 0 ? 3 : 0) - rightWidth - essential)
+  // main measures the rule against the composer's width, the whole screen (`composer.cols`), while
+  // drawing it two cells narrower: the right label and the tail segments get those two cells too.
+  const measured = cols
+  const minLeft = Math.min(measured, Math.max(measured >= 24 ? 8 : 1, essential))
+  const rightWidth = Math.max(0, Math.min(textWidth(rightLabel), measured - 3 - minLeft))
+  let budget = Math.max(0, measured - (rightWidth > 0 ? 3 : 0) - rightWidth - essential)
   const add = (reserve: number, spans: Span[]): void => {
     if (budget < reserve) return
     budget -= reserve

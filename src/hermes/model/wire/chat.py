@@ -124,7 +124,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         if route.stream_usage and not _native_gemini(route):
             body["stream_options"] = {"include_usage": True}
     headers = [("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("Authorization", f"Bearer {route.api_key.value}"), *route.headers]
+               ("Authorization", f"Bearer {route.api_key.reveal()}"), *route.headers]
     if quirks.session_header and request.session_id:
         headers.append((quirks.session_header, request.session_id))
     timeouts = route.timeouts if request.timeout is None else Timeouts(route.timeouts.connect, request.timeout,
