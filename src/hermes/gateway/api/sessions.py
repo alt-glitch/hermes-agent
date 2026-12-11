@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import ids
-from hermes.core.units import epoch_seconds
+from hermes.core.clock import Instant
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId, Usage
@@ -155,18 +155,23 @@ class Sessions:
 
     async def handle(self, request: Request, path: str) -> Response | Stream:
         parts = path.strip("/").split("/")[2:]  # after "api/sessions"
-        if not parts:
-            match request.method:
-                case "GET":
-                    return self.listing(request)
-                case "POST":
-                    return self.create(request)
-            return _not_found()
-        try:  # the session in the path is parsed once: an id no session can have names none
-            session = ids.session_id(parts[0])
-        except ids.InvalidId:
-            return _refuse(_missing(parts[0]))
-        match request.method, parts[1:]:
+        match request.method, parts:
+            case "GET", []:
+                return self.listing(request)
+            case "POST", []:
+                return self.create(request)
+            case method, [raw, *rest]:
+                try:  # `main`'s rule: a row it created may hold characters this tree would not mint
+                    session = ids.stored_session_id(raw)
+                except ids.InvalidId:
+                    return _refuse(_missing(raw))  # text that cannot be an id names no session
+                return await self._one(request, method, session, rest)
+            case _:
+                return _NOT_FOUND
+
+    async def _one(self, request: Request, method: str, session: ids.SessionId,
+                   rest: list[str]) -> Response | Stream:
+        match method, rest:
             case "GET", []:
                 return self.get(session)
             case "PATCH", []:
@@ -186,7 +191,7 @@ class Sessions:
             case "POST", ["model"]:
                 return self.model(session, request)
             case _:
-                return _not_found()
+                return _NOT_FOUND
 
     # --- reads ---------------------------------------------------------------------------------------------
 
@@ -241,7 +246,7 @@ class Sessions:
         row = self._row(session)
         if isinstance(row, Response):
             return row
-        found = read_message(self.state, session, ident)
+        found = read_message(self.state, session, ids.message_id(ident))
         if found is None:
             return _refuse(Refusal(404, "Message not found", "message_not_found"))
         tip, stored = found
@@ -261,7 +266,7 @@ class Sessions:
         try:
             row = reserve(self.state, Reservation(id=parsed.id, source=parsed.source, title=parsed.title,
                                                   system_prompt=parsed.system_prompt, model=parsed.lock.model,
-                                                  lock=lock, at=epoch_seconds(time.time())))
+                                                  lock=lock, at=Instant.now().epoch_seconds))
         except SessionRetired:
             return _refuse(Refusal(409, f"Session was deleted; its id cannot be reused: {parsed.id}",
                                    "session_deleted"))
@@ -306,8 +311,8 @@ class Sessions:
             if patch.pinned:
                 set_flags(self.state, session, hidden=False)
         if patch.unread is not None:
-            read_at = None if patch.unread else epoch_seconds(time.time())
-            set_flags(self.state, session, unread=patch.unread, read_at=read_at)
+            set_flags(self.state, session, unread=patch.unread,
+                      read_at=None if patch.unread else Instant.now().epoch_seconds)
         if patch.end_reason:
             store.end(session, patch.end_reason, time.time())
         return None
@@ -323,7 +328,7 @@ class Sessions:
 
         deleted = self.catalog.delete(session)
         if deleted:
-            retire(self.state, session, epoch_seconds(time.time()))
+            retire(self.state, session, Instant.now().epoch_seconds)
             self._changed(session, "deleted")
         return _reply(200, {"object": "hermes.session.deleted", "id": session, "deleted": deleted})
 
@@ -343,14 +348,14 @@ class Sessions:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         title = parsed.title if parsed.title is not None else next_title(self.state, source.title or "fork")
         try:
-            branch = self.catalog.branch(session, new_id=parsed.id, through=None, title=title, now=time.time())
+            self.catalog.branch(session, new_id=parsed.id, through=None, title=title, now=time.time())
         except SessionExists:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         except TitleTaken:
             return _refuse(Refusal(400, f"Title '{title}' is already in use", "invalid_title"))
         SessionStore(self.state).end(session, "branched", time.time())  # CLI /branch: the original ends here
-        self._changed(branch.id, "created")
-        forked = read_session(self.state, branch.id)
+        self._changed(parsed.id, "created")  # the branch's row is the id the body asked for
+        forked = read_session(self.state, parsed.id)
         assert forked is not None
         return _reply(201, _session(forked))
 
@@ -375,7 +380,7 @@ class Sessions:
         session's model (what `/model` sets), which the next turn opens with."""
         from hermes.store.session_rows import set_lock
 
-        set_lock(self.state, session, _model_lock(lock), epoch_seconds(time.time()))
+        set_lock(self.state, session, _model_lock(lock), Instant.now().epoch_seconds)
         self.catalog.update(session, model=lock.model, provider=lock.provider or None)
 
     # --- turns ---------------------------------------------------------------------------------------------
@@ -444,7 +449,7 @@ class Sessions:
 
     def _finish(self, run: _Run, texts: dict[str, list[str]], outcome: str, error: str | None, usage: Usage,
                 runtime: dict[str, Any], before: int) -> list[bytes]:
-        from hermes.store.session_rows import MessageQuery, read_messages
+        from hermes.store.session_rows import After, MessageQuery, read_messages
 
         status = {"completed": "completed", "cancelled": "cancelled"}.get(_STATUS.get(outcome, "failed"), "failed")
         fields: dict[str, Any] = {"completed": status == "completed", "partial": False,
@@ -452,7 +457,8 @@ class Sessions:
         if status == "failed":
             fields["turn_exit_reason"] = outcome if outcome != "failed" else "model_error"
         text = "".join(next(reversed(texts.values()), [])) if texts else ""
-        rows = read_messages(self.state, run.session, MessageQuery(limit=500, after=before)).rows
+        bound = After(ids.message_id(before)) if before > 0 else None  # 0: the session held no message yet
+        rows = read_messages(self.state, run.session, MessageQuery(limit=500, bound=bound)).rows
         made = [_turn_message(row) for row in rows if row.role in ("assistant", "tool")]
         frames = [run.frame("assistant.completed", {"session_id": run.session, "message_id": run.message,
                                                     "content": text, **fields, "runtime": runtime}),
@@ -519,10 +525,7 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
     if len(ident) > MAX_ID:
         return Refusal(400, "Session ID too long", "invalid_session_id")
-    try:
-        session = ids.session_id(ident)
-    except ids.InvalidId:
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
+    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     prompt = body.get("system_prompt")
     if prompt is not None and not isinstance(prompt, str):
         return Refusal(400, "system_prompt must be a string", "invalid_system_prompt")
@@ -532,7 +535,7 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
     source = str(body.get("source") or API_SOURCE).strip().lower()
     source = API_SOURCE if source not in _SOURCES else "hermes_browser" if source == "browser" else source
     title = body.get("title")
-    return Create(session, source, None if title is None else str(title), prompt, lock)
+    return Create(parsed, source, None if title is None else str(title), prompt, lock)
 
 
 def _patch(body: Mapping[str, Any]) -> Patch | Refusal:
@@ -556,12 +559,9 @@ def _fork(body: Mapping[str, Any]) -> Fork | Refusal:
     ident = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
     if not ident or _CONTROL.search(ident) or _unsafe(ident) or len(ident) > MAX_ID:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
-    try:
-        session = ids.session_id(ident)
-    except ids.InvalidId:
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
+    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     title = body.get("title")
-    return Fork(session, None if title is None else str(title))
+    return Fork(parsed, None if title is None else str(title))
 
 
 def _chat(body: Mapping[str, Any], key: str | None, virtual_model: str) -> Chat | Refusal:
@@ -609,7 +609,7 @@ def _model_lock(lock: Lock) -> ModelLock:
 def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
     """`main`'s pagination grammar (`limit`, `offset`, `order`, `before_cursor`, `tool_preview_chars`,
     `include_compacted`) as a `MessageQuery`, or the `Refusal` `main` answers."""
-    from hermes.store.session_rows import MessageQuery, decode_cursor
+    from hermes.store.session_rows import Before, MessageQuery, decode_cursor
 
     order = query.get("order")
     if order not in (None, "oldest", "latest"):
@@ -627,7 +627,7 @@ def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
         if not 1 <= preview <= 65536:
             return Refusal(400, "tool_preview_chars must be an integer between 1 and 65536", "invalid_pagination")
     compacted = _flag(query.get("include_compacted"))
-    before: int | None = None
+    before: ids.MessageId | None = None
     if (cursor := query.get("before_cursor")) is not None:
         if order == "oldest":
             return Refusal(400, "before_cursor is incompatible with order=oldest", "invalid_pagination")
@@ -641,7 +641,8 @@ def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
             return Refusal(400, "before_cursor view does not match include_compacted", "invalid_pagination")
     latest = order == "latest" or before is not None or (order is None and limit is None)
     return MessageQuery(limit=500 if limit is None else min(limit, 500), offset=offset, latest=latest,
-                        before=before, compacted=compacted, preview_chars=preview)
+                        bound=None if before is None else Before(before), compacted=compacted,
+                        preview_chars=preview)
 
 
 def _session_key(raw: str) -> str | Refusal | None:
@@ -690,10 +691,6 @@ def _unsafe(ident: str) -> bool:
                                                               and ident[1] == ":")
 
 
-def _not_found() -> Response:
-    return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
-
-
 def _missing(session: str) -> Refusal:
     return Refusal(404, f"Session not found: {session}", "session_not_found")
 
@@ -705,6 +702,9 @@ def _reply(status: int, value: object, headers: tuple[tuple[str, str], ...] = ()
     from hermes.gateway.api.openai import _json
 
     return _json(status, value, headers)
+
+
+_NOT_FOUND = Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
 
 
 def _refuse(refusal: Refusal) -> Response:
@@ -752,8 +752,8 @@ def _message(row: MessageColumns) -> dict[str, Json]:
         "timestamp": row.timestamp, "token_count": row.token_count, "finish_reason": row.finish_reason,
         "reasoning": row.reasoning, "reasoning_content": row.reasoning_content,
         "display_kind": "hidden" if row.summary else row.display_kind}
-    if row.full_length is not None:
-        out |= {"content_truncated": True, "content_bytes": row.full_bytes, "content_chars": row.full_length}
+    if row.cut is not None:
+        out |= {"content_truncated": True, "content_bytes": row.cut.bytes, "content_chars": row.cut.chars}
     return out
 
 

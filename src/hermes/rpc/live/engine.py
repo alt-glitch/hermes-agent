@@ -57,6 +57,7 @@ from hermes.agent import (
     titles,
 )
 from hermes.core import ids
+from hermes.core.background import Process, ProcId
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
@@ -85,6 +86,7 @@ from hermes.rpc.types import (
     Usage,
 )
 from hermes.tools import Status
+from hermes.tools.exec import process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -117,6 +119,9 @@ class AgentEngine:
     notice: Callable[[SessionId, str], None] | None = None
     """Shows a line on a conversation's stream outside its turns: what a background review saved
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
+    process: Callable[[SessionId, Process], None] | None = None
+    """Told each background process value of an open conversation (start, end, watch match): its stream's
+    `process.changed`."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -160,6 +165,20 @@ class AgentEngine:
         as images or describes them, per route); other files stay referenced by the text only."""
         return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
                      if a.mime.startswith("image/"))
+
+    def processes(self, key: SessionId) -> tuple[Process, ...]:
+        """The conversation's background processes this server runs; none when it is not open here."""
+        opened = self._opened(key)
+        return () if opened is None else process_values(opened.session.tool_state)
+
+    def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
+        """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
+        opened = self._opened(key)
+        return None if opened is None else stop_process(opened.session.tool_state, process, "user")
+
+    def _opened(self, key: SessionId) -> _Open | None:
+        with self._lock:
+            return self._open.get(key)
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
@@ -219,13 +238,10 @@ class AgentEngine:
             return self._session_locked(key, create)
 
     def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
-        from hermes.store.session_rows import is_reserved
-
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        reserved = row is not None and row.message_count == 0 and is_reserved(self.catalog.db, ids.session_id(key))
-        if row is None or reserved:  # a missing row, or a client's empty one
+        if row is None or (row.message_count == 0 and self._reserved(key)):  # a client's empty row
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it
@@ -240,6 +256,16 @@ class AgentEngine:
                                  options=SessionOptions(source=row.source, platform=self._platform(row.source),
                                                         model=row.model, provider=row.provider))
         return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
+
+    def _reserved(self, key: SessionId) -> bool:
+        """A client reserved the row and no turn has stored anything in it yet. Every reservation's id
+        passed `ids.session_id`, so a key it refuses was never reserved."""
+        from hermes.store.session_rows import is_reserved
+
+        try:
+            return is_reserved(self.catalog.db, ids.session_id(key))
+        except ids.InvalidId:
+            return False
 
     def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
@@ -262,6 +288,8 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
+        if (process := self.process) is not None:
+            opened.session.tool_state.observe_process = lambda value: process(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)

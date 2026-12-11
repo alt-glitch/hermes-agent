@@ -49,8 +49,8 @@ UNSET: Final = Unset.TOKEN
 class SessionRow:
     """One conversation as a list shows it; usage is summed over every row of the lineage."""
 
-    id: SessionId                      # lineage root
-    tip: SessionId                     # newest row of the lineage
+    id: str                            # lineage root
+    tip: str                           # newest row of the lineage
     title: str | None
     title_source: str | None           # "derived", "llm" or "user": who named it
     source: str
@@ -158,6 +158,26 @@ def _image_ref(part: dict[str, Any]) -> str | None:
     return image if isinstance(image, str) and image else None
 
 
+def text_sql(column: str) -> str:
+    """SQL for the readable text of a stored `content` cell, as `decode_content` reads it: the cell itself, or the
+    text parts of a structured one joined by newlines (images left out, so no base64 leaves the file). The prefix
+    is compared as bytes: SQLite's text functions stop at its NUL."""
+    types = ", ".join(f"'{name}'" for name in sorted(_TEXT_PARTS))
+    prefix = CONTENT_JSON_PREFIX.encode().hex()
+    body = f"CAST(substr(CAST({column} AS BLOB), {len(CONTENT_JSON_PREFIX) + 1}) AS TEXT)"
+    return (f"(CASE WHEN substr(CAST({column} AS BLOB), 1, {len(CONTENT_JSON_PREFIX)}) = x'{prefix}'"
+            f" AND json_valid({body})"
+            f" THEN (SELECT group_concat(CASE WHEN j.type = 'text' THEN j.value ELSE json_extract(j.value, '$.text')"
+            f" END, char(10)) FROM json_each({body}) j WHERE j.type = 'text' OR (j.type = 'object'"
+            f" AND json_extract(j.value, '$.type') IN ({types}) AND json_type(j.value, '$.text') = 'text'))"
+            f" ELSE {column} END)")
+
+
+PREVIEW_SOURCE_CHARS: Final = 2000
+"""What a preview reads of a first message, after its leading whitespace (`main` 65cca66545: whitespace must not eat
+the cut): enough for `PREVIEW_CHARS` once inner runs of whitespace collapse."""
+
+
 def _preview(raw: str | None) -> str:
     text, _ = decode_content(raw)
     return " ".join((text or "").split())[:PREVIEW_CHARS]
@@ -188,8 +208,8 @@ agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity)
     FROM lineage_members lm JOIN sessions m ON m.id = lm.id GROUP BY lm.root)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
        COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
-       (SELECT m.content FROM messages m WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1
-        ORDER BY m.id LIMIT 1),
+       (SELECT substr(ltrim({text_sql("m.content")}, char(32, 9, 10, 13)), 1, {PREVIEW_SOURCE_CHARS}) FROM messages m
+        WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1 ORDER BY m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
        COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
@@ -212,8 +232,7 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars, _) = row
-    return SessionRow(SessionId(ident), SessionId(tip), title, title_source, source, model, provider, started, active,
-                      count, _preview(first),
+    return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
                       cache_read, reasoning, calls, cost, prompt_chars or None)
 
@@ -221,6 +240,11 @@ def _session_row(row: Sequence[Any]) -> SessionRow:
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
     sql = _ROWS_SQL.format(page=_BY_IDS, order="page.ord")
     return {row.id: row for row in map(_session_row, conn.execute(sql, (json.dumps(list(ids)),)))}
+
+
+def rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
+    """The list rows of the conversations rooted at *ids* (an id that is no root is left out)."""
+    return _rows_by_id(conn, ids)
 
 
 def _root(conn: sqlite3.Connection, session_id: str) -> SessionId:

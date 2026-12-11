@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes.model import Cancel
 
 if TYPE_CHECKING:
+    from hermes.core.background import Process
     from hermes.core.config.store import Config
     from hermes.core.home import Home
     from hermes.tools.mcp import Hub
@@ -168,6 +169,9 @@ class ConversationState:
     extra: dict[str, Any] = field(default_factory=dict)
     approvals: ApprovalState = field(default_factory=ApprovalState)
     closers: list[Callable[[], None]] = field(default_factory=list)
+    observe_process: Callable[[Process], None] | None = None
+    """Told each background process's value when it starts, when it ends and at each watch match: the host that
+    shows the conversation (the rpc server) sets it; None: nobody is watching."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

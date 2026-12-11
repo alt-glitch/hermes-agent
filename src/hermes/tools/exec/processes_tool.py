@@ -10,8 +10,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.background import (
+    Finished,
+    Signalled,
+    completion_reason,
+    exit_code,
+    from_receipt,
+    termination_source,
+)
 from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
+from hermes.core.units import epoch_seconds
 from hermes.tools.exec import environment
 from hermes.tools.exec.policy import PolicyError, policy
 from hermes.tools.exec.processes import COMPLETION_CHARS, Proc, Processes, tail_of
@@ -44,9 +53,7 @@ class _Receipt:
     command: str
     cwd: str
     started: float
-    exit_code: int
-    reason: str
-    source: str
+    state: Finished
     output: str
     notify: bool
 
@@ -93,10 +100,11 @@ def _receipt(procs: Processes, ref: str) -> _Receipt | None:
     data = procs.receipt(ref)
     if data is None:
         return None
+    state = from_receipt(int(data.get("exit_code") or 0), str(data.get("completion_reason") or "exited"),
+                         str(data.get("termination_source") or ""), epoch_seconds(float(data.get("started_at") or 0)))
     return _Receipt(str(data.get("id")), str(data.get("command") or ""), str(data.get("cwd") or ""),
-                    float(data.get("started_at") or 0), int(data.get("exit_code") or 0),
-                    str(data.get("completion_reason") or "exited"), str(data.get("termination_source") or ""),
-                    str(data.get("output") or ""), bool(data.get("notify_on_complete")))
+                    float(data.get("started_at") or 0), state, str(data.get("output") or ""),
+                    bool(data.get("notify_on_complete")))
 
 
 # --- views --------------------------------------------------------------------------------------
@@ -119,12 +127,10 @@ def _head(procs: Processes, target: Proc | _Receipt) -> dict[str, Any]:
 
 
 def _exit_fields(target: Proc | _Receipt) -> dict[str, Any]:
-    if isinstance(target, _Receipt):
-        return {"exit_code": target.exit_code, "completion_reason": target.reason, "termination_source": target.source}
-    outcome = target.completion.get()
-    assert outcome is not None
-    return {"exit_code": outcome.exit_code, "completion_reason": outcome.reason.value,
-            "termination_source": outcome.source or ""}
+    state = target.state if isinstance(target, _Receipt) else target.completion.get()
+    assert state is not None
+    return {"exit_code": exit_code(state), "completion_reason": completion_reason(state),
+            "termination_source": termination_source(state)}
 
 
 def _completion_output(procs: Processes, target: Proc | _Receipt) -> dict[str, Any]:
@@ -155,8 +161,8 @@ def _list(procs: Processes) -> list[dict[str, Any]]:
             entry["notify_on_complete"] = True
         if proc.launch.persist:
             entry["persist_on_release"] = True
-        if (outcome := proc.completion.get()) is not None:
-            entry.update(exit_code=outcome.exit_code, exited_at=outcome.at, completion_reason=outcome.reason.value)
+        if (state := proc.completion.get()) is not None:
+            entry.update(exit_code=exit_code(state), exited_at=state.at, completion_reason=completion_reason(state))
         rows.append(entry)
     return rows
 
@@ -236,8 +242,8 @@ def _kill(procs: Processes, target: Proc | _Receipt, _args: Mapping[str, Any], _
                                                 "session running",
                     "session_id": target.id, "survivors": survivors, "process_running": True}
         target.consumed = True
-        outcome = target.completion.get()
-        if outcome is not None and outcome.source == "process.kill":
+        state = target.completion.get()
+        if isinstance(state, Signalled) and state.stopped_by == "model":
             return {"status": "killed", "session_id": target.id, "completion_reason": "killed",
                     "termination_source": "process.kill", **_completion_output(procs, target)}
     if isinstance(target, Proc):

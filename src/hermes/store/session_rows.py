@@ -12,10 +12,11 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Final
 
-from hermes.core.ids import SessionId
-from hermes.core.units import EpochSeconds
+from hermes.core.ids import MessageId, SessionId
+from hermes.core.json import as_int, as_object, as_str
+from hermes.core.units import ByteCount, EpochSeconds
 from hermes.store import lineage
 from hermes.store.catalog import CONTENT_JSON_PREFIX, HIDDEN_SOURCES, SessionExists, TitleTaken, decode_content
 from hermes.store.db import Database
@@ -55,13 +56,15 @@ class ModelLock:
 
 @dataclass(frozen=True, slots=True)
 class SessionColumns:
+    """One `sessions` row as `main`'s API shows it; every optional field is null in `main`'s JSON too."""
+
     id: SessionId
     source: str
     user_id: str | None
     model: str | None
     title: str | None
-    started_at: float
-    ended_at: float | None
+    started_at: EpochSeconds
+    ended_at: EpochSeconds | None
     end_reason: str | None
     message_count: int
     tool_call_count: int
@@ -73,7 +76,7 @@ class SessionColumns:
     estimated_cost_usd: float | None
     actual_cost_usd: float | None
     api_call_count: int
-    parent_session_id: str | None
+    parent_session_id: SessionId | None
     pinned: bool
     archived: bool
     hidden: bool
@@ -81,7 +84,7 @@ class SessionColumns:
     has_model_config: bool
     delegate_child: bool               # a subagent's row: reachable by id, never listed
     lock: ModelLock | None
-    last_active: float | None          # the freshest of the row's activity and its newest message
+    last_active: EpochSeconds | None   # the freshest of the row's activity and its newest message
     preview: str                       # its first user message, one line
 
 
@@ -97,6 +100,8 @@ class Listing:
 
 @dataclass(frozen=True, slots=True)
 class Reservation:
+    """A client's empty row; title, prompt, model and lock are each optional in `main`'s request body."""
+
     id: SessionId
     source: str
     title: str | None
@@ -107,23 +112,46 @@ class Reservation:
 
 
 @dataclass(frozen=True, slots=True)
+class Cut:
+    """A preview cut the content: the stored content's length."""
+
+    chars: int
+    bytes: ByteCount
+
+
+@dataclass(frozen=True, slots=True)
 class MessageColumns:
-    id: int
-    session_id: str
+    """One `messages` row as `main`'s API shows it; every optional field is null in `main`'s JSON too."""
+
+    id: MessageId
+    session_id: SessionId
     role: str
     content: Json
     tool_call_id: str | None
     tool_calls: Json
     tool_name: str | None
-    timestamp: float
+    timestamp: EpochSeconds
     token_count: int | None
     finish_reason: str | None
     reasoning: str | None
     reasoning_content: str | None
     display_kind: str | None
     summary: bool                      # a compaction summary: the model's view, never shown as text
-    full_length: int | None = None     # set when a preview cut the content: its stored length in chars
-    full_bytes: int | None = None
+    cut: Cut | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Before:
+    """A page older than this row (a latest page's cursor)."""
+
+    id: MessageId
+
+
+@dataclass(frozen=True, slots=True)
+class After:
+    """Only the rows newer than this one."""
+
+    id: MessageId
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,8 +159,7 @@ class MessageQuery:
     limit: int
     offset: int = 0
     latest: bool = False               # the newest `limit` rows (oldest first) instead of the oldest
-    before: int | None = None          # a page older than this row id
-    after: int | None = None           # only rows newer than this row id
+    bound: Before | After | None = None
     compacted: bool = False            # also the rows a compaction archived
     preview_chars: int | None = None
 
@@ -161,28 +188,55 @@ _MESSAGE = ("SELECT m.id, m.session_id, m.role, m.content, m.tool_call_id, m.too
             " m._compressed_summary FROM messages m")
 
 
-def _config(raw: str | None) -> dict[str, Any]:
+def _config(raw: object) -> dict[str, Json]:
     try:
-        value = json.loads(raw) if raw else None
+        value = json.loads(raw) if isinstance(raw, str) and raw else None
     except ValueError:
         return {}
-    return value if isinstance(value, dict) else {}
+    return as_object(value) or {}
 
 
-def _lock(config: dict[str, Any]) -> ModelLock | None:
+def _lock(config: dict[str, Json]) -> ModelLock | None:
     match config.get("browser_model_lock"):
         case {"provider": str(provider), "model": str(model)} as found:
             return ModelLock(provider, model, str(found.get("route_source") or ""), found.get("confirmed") is True)
     return None
 
 
-def _columns(row: Sequence[Any]) -> SessionColumns:
+# A cell as the column's type. The file is the authority for its own ids and times (they are branded as
+# read); a cell of the wrong type reads as the column's empty value rather than failing the whole listing.
+def _text(cell: object) -> str | None:
+    return None if cell is None else str(cell)
+
+
+def _count(cell: object) -> int:
+    return as_int(cell) or 0
+
+
+def _number(cell: object) -> float | None:
+    """A numeric cell as stored (an integer stays one: `main`'s JSON prints `0`, not `0.0`)."""
+    return cell if isinstance(cell, int | float) and not isinstance(cell, bool) else None
+
+
+def _when(cell: object) -> EpochSeconds | None:
+    number = _number(cell)
+    return None if number is None else EpochSeconds(number)
+
+
+def _session_id(cell: object) -> SessionId | None:
+    return None if cell is None else SessionId(str(cell))
+
+
+def _columns(row: Sequence[object]) -> SessionColumns:
     config = _config(row[23])
-    text, _ = decode_content(row[25])
+    text, _ = decode_content(as_str(row[25]))
     preview = str(text or "").strip().replace("\n", " ").replace("\r", " ")
     return SessionColumns(
-        SessionId(row[0]), *row[1:19], bool(row[19]), bool(row[20]), bool(row[21]), bool(row[22]), bool(config),
-        config.get("_delegate_from") is not None, _lock(config), row[24],
+        SessionId(str(row[0])), str(row[1]), _text(row[2]), _text(row[3]), _text(row[4]),
+        _when(row[5]) or EpochSeconds(0.0), _when(row[6]), _text(row[7]), *map(_count, row[8:15]),
+        _number(row[15]), _number(row[16]), _count(row[17]), _session_id(row[18]),
+        bool(row[19]), bool(row[20]), bool(row[21]), bool(row[22]), bool(config),
+        config.get("_delegate_from") is not None, _lock(config), _when(row[24]),
         preview[:LIST_PREVIEW] + "..." if len(preview) > LIST_PREVIEW else preview)
 
 
@@ -208,7 +262,7 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
     by its root; hidden and archived rows are left out (a pin is kept even when archived)."""
     where = ["COALESCE(json_extract(CASE WHEN json_valid(s.model_config) THEN s.model_config END,"
              " '$._delegate_from'), '') = ''"]
-    params: list[Any] = []
+    params: list[str] = []
     if not listing.include_children:
         where.append(lineage.listed_root("s"))
     if listing.source:
@@ -223,16 +277,18 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
         where.append("s.title LIKE ? ESCAPE '\\'")
         params.append("%" + listing.title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     shared = " AND ".join(where)
-    # A conversation ranks by its freshest segment (`main`'s LAST_ACTIVE), a child row by its conversation's.
-    order = ("ORDER BY COALESCE((SELECT a.at FROM lineage l JOIN lineage_activity a ON a.root = l.root"
-             " WHERE l.id = s.id), s.started_at) DESC, s.started_at DESC, s.id DESC")
-    with_lineage = f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY}"
+    # Every row ranks by its conversation's activity (the freshest of its members), a child row too.
+    ranked = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
+              " JOIN lineage ON lineage.id = s.id JOIN sessions chain_root ON chain_root.id = lineage.root"
+              " LEFT JOIN lineage_chain_activity ca ON ca.root = lineage.root")
+    order = (f"ORDER BY COALESCE(ca.at, {lineage.freshest("chain_root")}, s.started_at) DESC,"
+             " s.started_at DESC, s.id DESC")
 
     def query(conn: sqlite3.Connection) -> list[SessionColumns]:
-        page = conn.execute(f"{with_lineage} {_ROW} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
+        page = conn.execute(f"{ranked} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
                             (*params, listing.limit, listing.offset)).fetchall()
-        pins = conn.execute(f"{with_lineage} {_ROW} WHERE {shared} AND s.pinned = 1 ORDER BY s.started_at DESC",
-                            params).fetchall()
+        pins = conn.execute(f"WITH RECURSIVE {lineage.WALK} {_ROW} WHERE {shared} AND s.pinned = 1"
+                            " ORDER BY s.started_at DESC", params).fetchall()
         rows = [_columns(row) for row in page]
         seen = {row.id for row in rows}
         rows += [found for found in map(_columns, pins) if found.id not in seen]
@@ -268,7 +324,7 @@ def reserve(db: Database, reservation: Reservation) -> SessionColumns:
     return db.write(change)
 
 
-def _lock_json(lock: ModelLock, at: EpochSeconds) -> dict[str, Any]:
+def _lock_json(lock: ModelLock, at: EpochSeconds) -> dict[str, Json]:
     return {"provider": lock.provider, "model": lock.model, "model_options": {}, "route_source": lock.route_source,
             "confirmed": lock.confirmed, "updated_at": at}
 
@@ -300,8 +356,8 @@ def set_lock(db: Database, session_id: SessionId, lock: ModelLock, at: EpochSeco
     return db.write(change)
 
 
-def set_flags(db: Database, session_id: SessionId, *, hidden: bool | None = None, read_at: EpochSeconds | None = None,
-              unread: bool = False) -> None:
+def set_flags(db: Database, session_id: SessionId, *, hidden: bool | None = None,
+              read_at: EpochSeconds | None = None, unread: bool = False) -> None:
     """The sidebar flags `catalog.update` does not carry: hidden, and read (`last_read_at`; `unread` clears it)."""
     def change(conn: sqlite3.Connection) -> None:
         if hidden is not None:
@@ -324,17 +380,15 @@ def file_in_inbox(db: Database, session_id: SessionId, marker: dict[str, Json]) 
     The tip's id, or None when no such session exists."""
     def change(conn: sqlite3.Connection) -> SessionId | None:
         try:
-            members = _conversation(conn, session_id)
+            members, tip = _lineage(conn, session_id)
         except KeyError:
             return None
-        tip = members[-1]
         row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()
         if INBOX_MARKER in (current := _config(row[0])):
             return tip
         config = {**current, INBOX_MARKER: marker}
         conn.execute("UPDATE sessions SET model_config = ? WHERE id = ?", (json.dumps(config), tip))
-        conn.execute("UPDATE sessions SET last_read_at = 0.0 WHERE id IN (SELECT value FROM json_each(?))",
-                     (json.dumps(members),))
+        conn.execute(f"UPDATE sessions SET last_read_at = 0.0 WHERE id IN ({_MEMBERS})", (members,))
         return tip
 
     return db.write(change)
@@ -354,22 +408,29 @@ def next_title(db: Database, base: str) -> str:
     return db.read(query)
 
 
-def _conversation(conn: sqlite3.Connection, session_id: SessionId) -> list[SessionId]:
-    """Every session of the conversation *session_id* belongs to, oldest first: the last is its tip."""
+_MEMBERS: Final = "SELECT value FROM json_each(?)"  # bound to the members `_lineage` returns
+
+
+def _lineage(conn: sqlite3.Connection, session_id: SessionId) -> tuple[str, SessionId]:
+    """(members, tip) of the conversation *session_id* belongs to: its row ids as a JSON array for
+    `_MEMBERS`, and its newest member (`lineage.root_of`, `lineage.members`). KeyError when no such session."""
     root = lineage.root_of(conn, session_id)
     if root is None:
         raise KeyError(session_id)
-    return lineage.members(conn, root) or [session_id]
+    members = lineage.members(conn, root) or [root]
+    return json.dumps(members), members[-1]
 
 
 def read_messages(db: Database, session_id: SessionId, query: MessageQuery) -> MessagePage:
     """A page of the conversation's messages across its lineage, oldest first."""
     def read(conn: sqlite3.Connection) -> MessagePage:
-        members = _conversation(conn, session_id)
+        members, tip = _lineage(conn, session_id)
         shown = "(m.active = 1 OR m.compacted = 1)" if query.compacted else "m.active = 1"
-        where = (f"m.session_id IN (SELECT value FROM json_each(?)) AND {shown}"
+        where = (f"m.session_id IN ({_MEMBERS}) AND {shown}"
                  " AND (? IS NULL OR m.id < ?) AND (? IS NULL OR m.id > ?)")
-        params = (json.dumps(members), query.before, query.before, query.after, query.after)
+        before = query.bound.id if isinstance(query.bound, Before) else None
+        after = query.bound.id if isinstance(query.bound, After) else None
+        params = (members, before, before, after, after)
         if query.latest:
             found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id DESC LIMIT ? OFFSET ?",
                                  (*params, query.limit + 1, query.offset)).fetchall()
@@ -378,38 +439,43 @@ def read_messages(db: Database, session_id: SessionId, query: MessageQuery) -> M
             found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id LIMIT ? OFFSET ?",
                                  (*params, query.limit, query.offset)).fetchall()
             more = False
-        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, members[-1])
+        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, tip)
 
     return db.read(read)
 
 
-def read_message(db: Database, session_id: SessionId, message_id: int) -> tuple[SessionId, MessageColumns] | None:
+def read_message(db: Database, session_id: SessionId,
+                 message_id: MessageId) -> tuple[SessionId, MessageColumns] | None:
     """One shown message of the conversation, whole, with the tip id the conversation resolves to."""
     def read(conn: sqlite3.Connection) -> tuple[SessionId, MessageColumns] | None:
-        members = _conversation(conn, session_id)
-        row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1) AND m.session_id IN"
-                           " (SELECT value FROM json_each(?))", (message_id, json.dumps(members))).fetchone()
-        return (members[-1], _message(row, None)) if row is not None else None
+        members, tip = _lineage(conn, session_id)
+        row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1)"
+                           f" AND m.session_id IN ({_MEMBERS})", (message_id, members)).fetchone()
+        return (tip, _message(row, None)) if row is not None else None
 
     return db.read(read)
 
 
-def _message(row: Sequence[Any], preview: int | None) -> MessageColumns:
-    (ident, session_id, role, raw, call_id, calls, tool_name, timestamp, tokens, finish, reasoning,
+def _message(row: Sequence[object], preview: int | None) -> MessageColumns:
+    (ident, session_id, role, cell, call_id, calls, tool_name, timestamp, tokens, finish, reasoning,
      reasoning_content, kind, summary) = row
+    raw = as_str(cell)
     content, structured = _content(raw)
-    message = MessageColumns(ident, session_id, role, content, call_id, _calls(calls), tool_name, timestamp, tokens,
-                             finish, reasoning, reasoning_content, kind, bool(summary))
-    if preview is None or structured or role != "tool" or not isinstance(raw, str) or len(raw) <= preview:
+    tool = _text(tool_name)
+    message = MessageColumns(MessageId(_count(ident)), SessionId(str(session_id)), str(role), content,
+                             _text(call_id), _calls(calls), tool, _when(timestamp) or EpochSeconds(0.0),
+                             as_int(tokens), _text(finish), _text(reasoning), _text(reasoning_content), _text(kind),
+                             bool(summary))
+    if preview is None or structured or role != "tool" or raw is None or len(raw) <= preview:
         return message
-    if not tool_name or tool_name in WHOLE_CARD_TOOLS or "MEDIA:" in raw:
+    if not tool or tool in WHOLE_CARD_TOOLS or "MEDIA:" in raw:
         return message
-    return replace(message, content=_cut(raw, tool_name, preview), full_length=len(raw), full_bytes=len(raw.encode()))
+    return replace(message, content=_cut(raw, tool, preview), cut=Cut(len(raw), ByteCount(len(raw.encode()))))
 
 
-def _calls(raw: str | None) -> Json:
+def _calls(raw: object) -> Json:
     try:
-        value: Json = json.loads(raw) if raw else None
+        value: Json = json.loads(raw) if isinstance(raw, str) and raw else None
     except ValueError:
         return None
     return value if isinstance(value, list) else None
@@ -428,7 +494,7 @@ def _cut(raw: str, tool_name: str, limit: int) -> str:
     if not isinstance(value, dict) or not any(isinstance(value.get(key), str) for key in bodies):
         return raw[:limit]
     texts = [key for key in bodies if isinstance(value.get(key), str)]
-    out: dict[str, Any] = {}
+    out: dict[str, Json] = {}
     for key in bodies:
         if isinstance(body := value.get(key), str):
             share = max(limit // 2, 1) if key in ("stdout", "stderr") and set(texts) >= {"stdout", "stderr"} else limit
@@ -444,14 +510,14 @@ def _cut(raw: str, tool_name: str, limit: int) -> str:
     return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
 
 
-def decode_cursor(text: str) -> tuple[bool, int]:
+def decode_cursor(text: str) -> tuple[bool, MessageId]:
     """(compacted view, row id) of a `next_cursor`; ValueError for anything else."""
     try:
         view, _, ident = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode().partition(":")
-        return {"display": True, "active": False}[view], int(ident)
+        return {"display": True, "active": False}[view], MessageId(int(ident))
     except (binascii.Error, UnicodeDecodeError, KeyError, ValueError):
         raise ValueError("before_cursor is not a cursor this server issued") from None
 
 
-def encode_cursor(compacted: bool, before: int) -> str:
+def encode_cursor(compacted: bool, before: MessageId) -> str:
     return base64.urlsafe_b64encode(f"{'display' if compacted else 'active'}:{before}".encode()).decode().rstrip("=")
