@@ -121,6 +121,17 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Noted: the word is zanzibar.')
   }, 60_000)
 
+  test('the mouse wheel scrolls back; the status line says new text is below', async () => {
+    const { pty } = await start('wheel', [
+      { text: Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n\n') },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'long please\r')
+    await waitFor(pty, 'line 79')
+    for (let i = 0; i < 8; i++) pty.write('\x1b[<64;10;5M')
+    await waitFor(pty, '↓ new below')
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)

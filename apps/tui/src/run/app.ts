@@ -193,6 +193,15 @@ export class TerminalApp {
 
   // ---- input ---------------------------------------------------------------------------------
 
+  /** A wheel notch scrolls three rows (towards older for `up`). */
+  wheel(direction: 'up' | 'down'): void {
+    if (this.overlay !== null) return
+    const { cols, rows } = this.size()
+    const opts = layoutOptions({ cols, look: this.look, expanded: this.expanded })
+    this.viewport.scroll(direction === 'up' ? 3 : -3, rows, opts, optionsKey(this.look))
+    this.render()
+  }
+
   paste(text: string): void {
     if (this.overlay !== null) return
     this.draft.paste(text)

@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   const muxed = (process.env['TMUX'] ?? '') !== '' || (process.env['ZELLIJ'] ?? '') !== ''
   const renderer = await createCliRenderer({
     exitOnCtrlC: false,
-    useMouse: false,
+    useMouse: process.env['HERMES_TUI_DISABLE_MOUSE'] !== '1',
     debounceDelay: 1,
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
@@ -137,6 +137,10 @@ async function main(): Promise<void> {
   )
   renderer.keyInput.on('paste', (e: { bytes: Uint8Array }) => app?.paste(new TextDecoder().decode(e.bytes)))
   renderer.on('resize', () => app?.render())
+  surface.onMouseScroll = e => {
+    const d = e.scroll?.direction
+    if (d === 'up' || d === 'down') app?.wheel(d)
+  }
   for (const [signal, code] of [
     ['SIGTERM', 143],
     ['SIGHUP', 129],
