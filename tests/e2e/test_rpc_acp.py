@@ -72,6 +72,28 @@ class Editor:
             assert frame is not None, "the server closed its output"
             self.frames.append(frame)
 
+    def answering(self, ident: int, answer: Callable[[dict[str, Any]], Any], timeout: float = 30) -> dict[str, Any]:
+        """Wait for the reply to request *ident*, answering each request the server sends meanwhile."""
+        deadline = time.monotonic() + timeout
+        answered: set[int] = set()
+        while True:
+            for frame in self.frames:
+                if "method" in frame and "id" in frame and frame["id"] not in answered:
+                    answered.add(frame["id"])
+                    reply = {"jsonrpc": "2.0", "id": frame["id"], "result": answer(frame)}
+                    self._stdin.write(json.dumps(reply).encode() + b"\n")
+                    self._stdin.flush()
+                elif frame.get("id") == ident and "method" not in frame:
+                    return frame
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, f"no reply to {ident}; last frames {self.frames[-3:]}"
+            try:
+                frame = self._inbox.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            assert frame is not None, "the server closed its output"
+            self.frames.append(frame)
+
     def call(self, method: str, params: dict[str, Any], timeout: float = 30) -> Any:
         reply = self.reply(self.send(method, params), timeout)
         assert "result" in reply, reply
@@ -107,7 +129,8 @@ def editor(world: Any) -> Iterator[Callable[..., tuple[Editor, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
     homes: list[Path] = []
 
-    def start(steps: list[dict[str, Any]] | None = None) -> tuple[Editor, Path]:
+    def start(steps: list[dict[str, Any]] | None = None,
+              capabilities: dict[str, Any] | None = None) -> tuple[Editor, Path]:
         if steps is not None or not homes:
             homes.append(world(steps or []))
         home = homes[-1]
@@ -117,7 +140,8 @@ def editor(world: Any) -> Iterator[Callable[..., tuple[Editor, Path]]]:
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=home)
         procs.append(proc)
         peer = Editor(proc)
-        peer.call("initialize", {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": True}}})
+        peer.call("initialize", {"protocolVersion": 1,
+                                 "clientCapabilities": {"fs": {"readTextFile": True}} | (capabilities or {})})
         return peer, home
 
     yield start
@@ -183,7 +207,8 @@ def test_cancel_during_a_slow_step_answers_cancelled(editor: Any) -> None:
     started = time.monotonic()
     assert peer.reply(ident)["result"]["stopReason"] == "cancelled"
     assert time.monotonic() - started < 10
-    assert not any("never arrives" in json.dumps(u) for u in peer.updates(session, mark))
+    leaked = [u for u in peer.updates(session, mark) if "never arrives" in json.dumps(u)]
+    assert not leaked, leaked
 
 
 def test_a_new_process_lists_loads_and_forks_the_finished_session(editor: Any) -> None:
@@ -223,3 +248,45 @@ def test_a_session_the_editor_does_not_hold_is_refused(editor: Any) -> None:
     assert refused["error"]["code"] == -32603 and refused["error"]["data"]["details"] == "not_found"
     missing = peer.reply(peer.send("session/load", {"sessionId": "nope", "cwd": "/", "mcpServers": []}))
     assert missing["error"]["data"]["details"] == "not_found"
+
+
+def test_an_approval_is_a_permission_card_and_its_answer_runs_the_command(editor: Any) -> None:
+    peer, home = editor([{"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf ./nothing-here"}}]},
+                         {"text": "Removed."}])
+    session = peer.call("session/new", {"cwd": str(home), "mcpServers": []})["sessionId"]
+    ident = peer.send("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "Clean up."}]})
+    reply = peer.answering(ident, lambda f: {"outcome": {"outcome": "selected", "optionId": "allow_once"}})
+    assert reply["result"]["stopReason"] == "end_turn"
+    (asked,) = [f for f in peer.frames if f.get("method") == "session/request_permission"]
+    card = asked["params"]["toolCall"]
+    assert asked["params"]["sessionId"] == session and card["kind"] == "execute" and card["status"] == "pending"
+    assert "rm -rf ./nothing-here" in card["title"]
+    assert [o["optionId"] for o in asked["params"]["options"]][0] == "allow_once"
+    closed = [u for u in peer.updates(session) if u.get("toolCallId") == card["toolCallId"]]
+    assert closed == [{"sessionUpdate": "tool_call_update", "toolCallId": card["toolCallId"], "status": "completed"}]
+    done = [u for u in peer.updates(session) if u["sessionUpdate"] == "tool_call_update" and u.get("kind") == "execute"]
+    assert done and done[-1]["status"] == "completed"
+
+
+CLARIFY_TURN = [{"tool_calls": [{"name": "clarify", "arguments": {
+    "questions": [{"question": "Which colour?", "choices": ["red", "blue"]}]}}]}, {"text": "Noted."}]
+
+
+@pytest.mark.parametrize("form", [False, True], ids=["card", "form"])
+def test_a_clarifying_question_is_a_form_when_the_editor_renders_forms_else_a_card(editor: Any, form: bool) -> None:
+    peer, home = editor(CLARIFY_TURN, {"elicitation": {"form": {}}} if form else None)
+    session = peer.call("session/new", {"cwd": str(home), "mcpServers": []})["sessionId"]
+    ident = peer.send("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "Ask me."}]})
+    pick = ({"action": "accept", "content": {"answer": "blue"}} if form
+            else {"outcome": {"outcome": "selected", "optionId": "choice-1"}})
+    assert peer.answering(ident, lambda f: pick)["result"]["stopReason"] == "end_turn"
+    (asked,) = [f for f in peer.frames if "method" in f and "id" in f]
+    if form:
+        assert asked["method"] == "elicitation/create" and asked["params"]["message"] == "Which colour?"
+        assert asked["params"]["requestedSchema"]["properties"]["answer"]["enum"][1] == "blue"
+    else:
+        assert asked["method"] == "session/request_permission"
+        assert [o["name"] for o in asked["params"]["options"]][1:] == ["blue", "Skip"]
+    results = [u for u in peer.updates(session) if u["sessionUpdate"] == "tool_call_update" and u.get("kind") == "other"
+               and u["status"] == "completed" and not u["toolCallId"].startswith("clarify-")]
+    assert "blue" in results[-1]["content"][0]["content"]["text"]
