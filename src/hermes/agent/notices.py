@@ -2,8 +2,8 @@
 
 A notification is a `Notice` (kind, body, the session-relative thing it is about, whether it asks
 the model to act, who it carries words from); `render` is the only code that writes the envelope,
-`parse`/`find` read it back, `neutralise` escapes look-alikes in every other text before the
-model sees it, and `recognise` also knows `main`'s older bracket forms for rows stored before.
+`neutralise` escapes look-alikes in every other text before the model sees it. Reading a notice
+back from stored text (this tree's envelope, `main`'s bracket forms) is `conversation.legacy`'s alone.
 `POLICY` says, per kind, where it goes, when it is delivered, whether it may start a turn and how
 a client labels its stored row. The ruleset in words: `notes/plans/notices.md`.
 """
@@ -23,7 +23,8 @@ TAG = "hermes-notice"
 NoticeRef = NewType("NoticeRef", str)
 """The session-relative thing a notice is about: a delegation id, a process id (ids Hermes mints)."""
 
-_REF: Final = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+REF_PATTERN: Final = r"[A-Za-z0-9_.:-]{1,128}"
+_REF: Final = re.compile(REF_PATTERN)
 
 
 def notice_ref(text: object) -> NoticeRef:
@@ -184,36 +185,6 @@ def render(notice: Notice) -> str:
     return f"<{TAG} {' '.join(attrs)}>\n{notice.body}\n</{TAG}>"
 
 
-_ENVELOPE = re.compile(
-    rf'<{TAG} kind="(?P<kind>[a-z-]+)"(?: ref="(?P<ref>{_REF.pattern})")?(?: from="(?P<source>user)")?'
-    rf' intent="(?P<intent>act|inform)"(?: urgency="(?P<urgency>high)")?>\n(?P<body>.*?)\n</{TAG}>',
-    re.DOTALL)
-
-
-def _notice(match: re.Match[str]) -> Notice | None:
-    try:
-        kind = Kind(match["kind"])
-    except ValueError:
-        return None   # a kind this build does not know: not ours to act on
-    spec = POLICY[kind]
-    if Source(match["source"] or Source.HERMES) is not spec.source \
-            or Urgency(match["urgency"] or Urgency.NORMAL) is not spec.urgency:
-        return None   # attributes `render` never writes for this kind
-    ref = notice_ref(match["ref"]) if match["ref"] else None
-    return Notice(kind, match["body"], ref, Intent(match["intent"]))
-
-
-def parse(text: str) -> Notice | None:
-    """*text* (outer whitespace aside) is exactly one envelope."""
-    match = _ENVELOPE.fullmatch(text.strip())
-    return _notice(match) if match else None
-
-
-def find(text: str) -> tuple[Notice, ...]:
-    """Every envelope inside *text*, in order."""
-    return tuple(n for m in _ENVELOPE.finditer(text) if (n := _notice(m)) is not None)
-
-
 # --- forgery ----------------------------------------------------------------------------------
 
 _OPENERS = re.compile("[<\\uff1c\\ufe64]")                   # <, full-width <, small <
@@ -261,68 +232,6 @@ def neutralise_parts(parts: Sequence[Mapping[str, object]]) -> list[dict[str, ob
     """A message as content parts (text and images): each text part neutralised."""
     return [{**part, "text": neutralise(text)} if isinstance(text := part.get("text"), str) else dict(part)
             for part in parts]
-
-
-# --- reading stored rows (new and `main`'s forms) ----------------------------------------------
-
-@dataclass(frozen=True, slots=True)
-class Recognised:
-    kind: Kind
-    legacy: bool
-
-
-# `main`'s bracket forms, by the words they open with; rows stored before the envelope hold them.
-LEGACY: tuple[tuple[str, Kind], ...] = (
-    ("[OUT-OF-BAND USER MESSAGE", Kind.STEER),
-    ("[Context from the interrupted assistant response]", Kind.REDIRECT),
-    ("[ASYNC DELEGATION", Kind.DELEGATION),
-    ("[IMPORTANT: Watch patterns disabled", Kind.WATCH),
-    ("[IMPORTANT: Background process ", Kind.PROCESS),
-    ("[Background process ", Kind.HEARTBEAT),
-    ("[SYSTEM NOTICE — iteration budget checkpoint]", Kind.BUDGET),
-    ("[SYSTEM NOTICE — run time budget", Kind.BUDGET),
-    ("You've reached the maximum number of tool-calling iterations allowed.", Kind.BUDGET_EXHAUSTED),
-    ("[System: The previous response was cut off", Kind.CONTINUATION),
-    ("[System: Your previous response was truncated", Kind.CONTINUATION),
-    ("[System: Your previous tool call (", Kind.CONTINUATION),
-    ("[System: Your previous response contained only internal reasoning", Kind.CONTINUATION),
-    ("[System: Continue now.", Kind.CONTINUATION),
-    ("[System: Your previous message ended the turn", Kind.CONTINUATION),
-    ("[CONTEXT COMPACTION", Kind.COMPACTION),
-    ("[CONTEXT SUMMARY]:", Kind.COMPACTION),
-    ("[PRIOR CONTEXT", Kind.COMPACTION),
-    ("<memory-context>", Kind.MEMORY),
-    ("[CURRENT RUN TIME:", Kind.CRON),
-    ("[IMPORTANT: You are running as a scheduled cron job", Kind.CRON),
-)
-_LEGACY_BATCH = re.compile(r"\[IMPORTANT: \d+ background processes completed")
-_WATCH_MATCH = re.compile(r"\[IMPORTANT: Background process \S+ matched watch pattern")
-_OPEN = re.compile(rf'<{TAG} kind="(?P<kind>[a-z-]+)"')
-
-
-def recognise(text: str) -> Recognised | None:
-    """The kind of harness text *text* opens with, in the envelope or in one of `main`'s forms."""
-    head = text.lstrip()
-    if (match := _OPEN.match(head)) is not None:
-        try:
-            return Recognised(Kind(match["kind"]), legacy=False)
-        except ValueError:
-            return None
-    if _WATCH_MATCH.match(head):
-        return Recognised(Kind.WATCH, legacy=True)
-    if _LEGACY_BATCH.match(head):
-        return Recognised(Kind.PROCESS, legacy=True)
-    for prefix, kind in LEGACY:
-        if head.startswith(prefix):
-            return Recognised(kind, legacy=True)
-    return None
-
-
-def user_typed(text: str) -> bool:
-    """*text* is a message the user typed: no notice, or a redirect's context ahead of their words
-    (a steer is the user's words too, but delivered by the harness mid-turn, never a turn's request)."""
-    hit = recognise(text)
-    return hit is None or hit.kind is Kind.REDIRECT
 
 
 # --- coalescing ---------------------------------------------------------------------------------

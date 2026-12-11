@@ -10,8 +10,8 @@ from functools import cache
 from typing import Any
 
 from hermes.agent.compaction.policy import texts
+from hermes.agent.conversation.legacy import user_typed
 from hermes.agent.memory import unfenced
-from hermes.agent.notices import user_typed
 from hermes.core.redact import Mode, Redactor
 
 Row = Mapping[str, Any]

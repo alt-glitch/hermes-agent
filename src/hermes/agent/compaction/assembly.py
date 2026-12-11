@@ -21,7 +21,8 @@ from hermes.agent.compaction.row_kinds import (
 )
 from hermes.agent.compaction.skills import MARKER_PREFIX, marker, view_names, with_rule
 from hermes.agent.compaction.stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
-from hermes.agent.notices import Kind, recognise
+from hermes.agent.conversation.legacy import recognise
+from hermes.agent.notices import Kind
 from hermes.core.ids import SessionId
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole

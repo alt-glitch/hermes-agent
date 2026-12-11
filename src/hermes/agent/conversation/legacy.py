@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.agent.conversation.parts import Detail, Earlier, Image, UserMessage
-from hermes.agent.notices import TAG, Kind, parse, render
+from hermes.agent.notices import POLICY, REF_PATTERN, TAG, Intent, Kind, Notice, Source, Urgency, notice_ref, render
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +52,36 @@ _WATCH_MATCH = re.compile(r"\[IMPORTANT: Background process \S+ matched watch pa
 _OPEN = re.compile(rf'<{TAG} kind="(?P<kind>[a-z-]+)"')
 HINT = re.compile(r"^\[Image attached(?P<local> at)?: (?P<ref>.+)\]$")
 MARKER = re.compile(r"^\[screenshot(?: detail=(?P<detail>low|high|auto))?\]$")
+
+
+_ENVELOPE = re.compile(
+    rf'<{TAG} kind="(?P<kind>[a-z-]+)"(?: ref="(?P<ref>{REF_PATTERN})")?(?: from="(?P<source>user)")?'
+    rf' intent="(?P<intent>act|inform)"(?: urgency="(?P<urgency>high)")?>\n(?P<body>.*?)\n</{TAG}>',
+    re.DOTALL)
+
+
+def _notice(match: re.Match[str]) -> Notice | None:
+    try:
+        kind = Kind(match["kind"])
+    except ValueError:
+        return None   # a kind this build does not know: not ours to act on
+    spec = POLICY[kind]
+    if Source(match["source"] or Source.HERMES) is not spec.source \
+            or Urgency(match["urgency"] or Urgency.NORMAL) is not spec.urgency:
+        return None   # attributes `render` never writes for this kind
+    ref = notice_ref(match["ref"]) if match["ref"] else None
+    return Notice(kind, match["body"], ref, Intent(match["intent"]))
+
+
+def parse(text: str) -> Notice | None:
+    """*text* (outer whitespace aside) is exactly one envelope."""
+    match = _ENVELOPE.fullmatch(text.strip())
+    return _notice(match) if match else None
+
+
+def find(text: str) -> tuple[Notice, ...]:
+    """Every envelope inside *text*, in order."""
+    return tuple(n for m in _ENVELOPE.finditer(text) if (n := _notice(m)) is not None)
 
 
 def recognise(text: str) -> Recognised | None:

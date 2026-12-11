@@ -13,7 +13,7 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from hermes.agent.notices import user_typed
+from hermes.agent.conversation.legacy import user_typed
 
 type Source = Literal["derived", "llm"]
 

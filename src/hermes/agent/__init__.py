@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from hermes.agent.compaction import CompactionPolicy
     from hermes.agent.context_usage import CATEGORIES as CONTEXT_CATEGORIES
     from hermes.agent.context_usage import ContextBreakdown, ContextCategory
+    from hermes.agent.conversation.legacy import Recognised, find, parse, recognise, user_typed
     from hermes.agent.conversation.parts import Relayed, Typed, UserMessage
     from hermes.agent.events import (
         Compacted,
@@ -71,17 +72,12 @@ if TYPE_CHECKING:
         Kind,
         Notice,
         NoticeRef,
-        Recognised,
         Source,
         Urgency,
         coalesce,
-        find,
         neutralise,
         notice_ref,
-        parse,
-        recognise,
         render,
-        user_typed,
     )
     from hermes.agent.oneshot import local_chat
     from hermes.agent.oneshot import run as run_oneshot
@@ -156,7 +152,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "QuestionClosed": ("hermes.agent.questions", "QuestionClosed"),
     "QuestionOpened": ("hermes.agent.questions", "QuestionOpened"),
     "ReasoningDelta": ("hermes.model", "ReasoningDelta"),
-    "Recognised": ("hermes.agent.notices", "Recognised"),
+    "Recognised": ("hermes.agent.conversation.legacy", "Recognised"),
     "Relayed": ("hermes.agent.conversation.parts", "Relayed"),
     "Reply": ("hermes.tools", "Reply"),
     "Restored": ("hermes.agent.checkpoints", "Restored"),
@@ -187,16 +183,16 @@ _LAZY: dict[str, tuple[str, str]] = {
     "UsageReported": ("hermes.agent.events", "UsageReported"),
     "UserMessage": ("hermes.agent.conversation.parts", "UserMessage"),
     "coalesce": ("hermes.agent.notices", "coalesce"),
-    "find": ("hermes.agent.notices", "find"),
+    "find": ("hermes.agent.conversation.legacy", "find"),
     "neutralise": ("hermes.agent.notices", "neutralise"),
     "notice_ref": ("hermes.agent.notices", "notice_ref"),
-    "parse": ("hermes.agent.notices", "parse"),
+    "parse": ("hermes.agent.conversation.legacy", "parse"),
     "personalities": ("hermes.agent.prompt.personality", "available"),
-    "recognise": ("hermes.agent.notices", "recognise"),
+    "recognise": ("hermes.agent.conversation.legacy", "recognise"),
     "render": ("hermes.agent.notices", "render"),
     "local_chat": ("hermes.agent.oneshot", "local_chat"),
     "run_oneshot": ("hermes.agent.oneshot", "run"),
-    "user_typed": ("hermes.agent.notices", "user_typed"),
+    "user_typed": ("hermes.agent.conversation.legacy", "user_typed"),
 }
 
 

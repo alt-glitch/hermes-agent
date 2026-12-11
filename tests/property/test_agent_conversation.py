@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.agent.conversation import codec, wire
+from hermes.agent.conversation.legacy import find
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
@@ -28,7 +29,7 @@ from hermes.agent.conversation.parts import (
     Unattached,
     UserMessage,
 )
-from hermes.agent.notices import DisplayKind, Kind, Notice, find, neutralise, notice_ref
+from hermes.agent.notices import DisplayKind, Kind, Notice, neutralise, notice_ref
 from hermes.agent.transcript import Transcript
 from hermes.model import AssistantTurn, Finish
 
