@@ -2,7 +2,7 @@
 
 bin := justfile_directory() / '../../node_modules/.bin'
 electron := justfile_directory() / 'node_modules/.bin/electron'
-vite := justfile_directory() / 'src/node_modules/.bin/vite'
+vite := source_directory() / 'src/node_modules/.bin/vite'
 
 # Bundle the main process and the preload into dist/.
 build:

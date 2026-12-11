@@ -49,7 +49,9 @@
   --portal-sheet-width: min(var(--sessions-pane-width), calc((100vw - 3.5rem) / var(--browser-ui-scale, 1)));
   /* The sheet's panel past the rail: the whole sheet on medium (the rail stays in the layout), the
      sheet less the rail on compact (the rail rides the sheet). */
-  --portal-sheet-panel-width: calc(var(--portal-sheet-width) - var(--portal-rail-width) + var(--portal-rail-reserve));
+  --portal-sheet-panel-width: calc(
+    var(--portal-sheet-width) - var(--portal-rail-width) + var(--portal-rail-reserve)
+  );
   /* The widest a sheet's panel may be: from the rail's edge to the scrim strip. A plugin pane's sheet
      keeps the width the pane declares, up to this. */
   --portal-sheet-panel-max-width: calc(100vw - 3.5rem - var(--portal-rail-width));

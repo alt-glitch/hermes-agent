@@ -63,7 +63,7 @@ const tailwind = new Set([
 const portalRoles = new Set(
   readdirSync(join(UI, 'tokens'))
     .filter(file => file !== 'tailwind.css')
-    .flatMap(file => [...declared(join(UI, 'tokens', file))]),
+    .flatMap(file => Array.from(declared(join(UI, 'tokens', file)))),
 )
 const owned = (shell: Shell, name: string): boolean =>
   tailwind.has(name) || (shell === 'portal' && portalRoles.has(name))

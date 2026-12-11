@@ -113,14 +113,22 @@
   --portal-surface-stage-veil: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 5%,
-    color-mix(in srgb, var(--portal-raw-black) 80%, color-mix(in srgb, var(--portal-surface-tint) 40%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 80%,
+      color-mix(in srgb, var(--portal-surface-tint) 40%, transparent)
+    )
   );
   /* A conversation strengthens it to focus the transcript (05 · Workspace/Chat 16292:18949): white .05 /
      black .85 / blue .60, about 94% opaque. */
   --portal-surface-stage-veil-conversation: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 5%,
-    color-mix(in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 60%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 85%,
+      color-mix(in srgb, var(--portal-surface-tint) 60%, transparent)
+    )
   );
   /* The stage flattened onto the canvas: what covers inside a conversation paint (the docked
      composer's floor, overlays on the transcript) where the art itself is not repainted. */
@@ -162,7 +170,11 @@
   --portal-surface-collection: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 2%,
-    color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 65%,
+      color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)
+    )
   );
   /* Menus, popovers, dialogs, drawers, toasts: the solid floating fill (#0D0D1E on dark, #FFFFFF on
      light). Solid, never see-through (LB-08). */
@@ -173,14 +185,22 @@
   --portal-surface-card: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 2%,
-    color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 60%,
+      color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)
+    )
   );
   /* Global Settings' cards lift off the page with no stroke (18563:9589): white .02 / black .60 /
      blue .10 stacked (~65% opaque dark navy-black); their dividers light/5. Section heads at .8 ink. */
   --portal-settings-card: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 2%,
-    color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 65%,
+      color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)
+    )
   );
   --portal-settings-divider: var(--portal-raw-ink-10);
   /* The first-time splash's cards (Onboarding 18695:17163 "Information", the artwork cards): white .02
@@ -188,7 +208,11 @@
   --portal-welcome-card: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 2%,
-    color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 20%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 60%,
+      color-mix(in srgb, var(--portal-surface-tint) 20%, transparent)
+    )
   );
   /* Hermes' answer to a message held until sign up (18695:18641): the accent at 10%. */
   --portal-surface-brand-card: var(--portal-raw-brand-10);
@@ -222,24 +246,40 @@
   --portal-surface-chrome: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 5%,
-    color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 20%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 60%,
+      color-mix(in srgb, var(--portal-surface-tint) 20%, transparent)
+    )
   );
   --portal-surface-chrome-hover: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 8%,
-    color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 30%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 60%,
+      color-mix(in srgb, var(--portal-surface-tint) 30%, transparent)
+    )
   );
   --portal-surface-chrome-pressed: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 10%,
-    color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 40%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 60%,
+      color-mix(in srgb, var(--portal-surface-tint) 40%, transparent)
+    )
   );
   --portal-text-chrome: var(--portal-raw-ink-40);
   /* The status bar's chips (tab 1262:39845): the band's chrome tile in dark, white .6 in light. */
   --portal-status-chip-fill: var(--portal-surface-chrome);
   /* Your own lines in the HUD's transcript: the brand ink lightened to body-text contrast on its
      navy sheet. One value in both modes; the sheet is always dark. */
-  --portal-hud-ink-user: color-mix(in srgb, var(--portal-raw-blue-ink-dark) 55%, var(--portal-raw-pure-white));
+  --portal-hud-ink-user: color-mix(
+    in srgb,
+    var(--portal-raw-blue-ink-dark) 55%,
+    var(--portal-raw-pure-white)
+  );
   /* The global rail's buttons (Figma 2366:20518): no fill at rest (canvas shows through), 60% rest
      ink, 7% fill on hover, and 10% fill with full ink when selected. */
   --portal-rail-fill: transparent;
@@ -330,10 +370,26 @@
   --msg-chip-brand-ink: var(--portal-text-on-brand);
   --portal-focus-ring-color: var(--portal-text-brand);
   /* Interactive control state fills and strokes. */
-  --portal-surface-brand-pressed: color-mix(in srgb, var(--portal-surface-brand) 80%, var(--portal-raw-black));
-  --portal-surface-brand-tile-hover: color-mix(in srgb, var(--portal-surface-brand) 85%, var(--portal-raw-black));
-  --portal-surface-brand-tile-pressed: color-mix(in srgb, var(--portal-surface-brand) 70%, var(--portal-raw-black));
-  --portal-surface-brand-chip-hover: color-mix(in srgb, var(--portal-surface-brand) 85%, var(--portal-text-on-brand));
+  --portal-surface-brand-pressed: color-mix(
+    in srgb,
+    var(--portal-surface-brand) 80%,
+    var(--portal-raw-black)
+  );
+  --portal-surface-brand-tile-hover: color-mix(
+    in srgb,
+    var(--portal-surface-brand) 85%,
+    var(--portal-raw-black)
+  );
+  --portal-surface-brand-tile-pressed: color-mix(
+    in srgb,
+    var(--portal-surface-brand) 70%,
+    var(--portal-raw-black)
+  );
+  --portal-surface-brand-chip-hover: color-mix(
+    in srgb,
+    var(--portal-surface-brand) 85%,
+    var(--portal-text-on-brand)
+  );
   --portal-surface-control-toggled: color-mix(in srgb, var(--portal-surface-brand) 22%, transparent);
   --portal-surface-switch-hover: color-mix(in srgb, var(--ui-base) 20%, transparent);
   --portal-stroke-checkbox-hover: color-mix(in srgb, var(--ui-base) 45%, transparent);
@@ -344,7 +400,11 @@
   --portal-sidebar-panel-background: color-mix(
     in srgb,
     var(--portal-raw-pure-white) 2%,
-    color-mix(in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 70%, transparent))
+    color-mix(
+      in srgb,
+      var(--portal-raw-black) 85%,
+      color-mix(in srgb, var(--portal-surface-tint) 70%, transparent)
+    )
   );
   /* Agent orb cyanotype duotone masks (Figma Artwork 17032:1351). */
   --portal-orb-mask-blue: var(--portal-raw-blue);
@@ -392,7 +452,10 @@
   --portal-text-quaternary: color-mix(in srgb, var(--ui-base) 64%, transparent);
   --portal-text-quiet-opacity: 0.64;
   /* A skin without its own canvas gets chrome with 5% ink. */
-  --portal-surface-canvas: var(--portal-skin-window, color-mix(in srgb, var(--ui-base) 5%, var(--ui-bg-chrome)));
+  --portal-surface-canvas: var(
+    --portal-skin-window,
+    color-mix(in srgb, var(--ui-base) 5%, var(--ui-bg-chrome))
+  );
   /* Light veils are white (16292:27185, 16292:28348, 16292:24306): the new chat's stage and a page body
      at .80, a conversation at .96 under black .02, the sidebar at .98. */
   --portal-surface-stage-veil: color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent);
@@ -406,8 +469,16 @@
     var(--portal-raw-black) 2%,
     color-mix(in srgb, var(--portal-raw-pure-white) 96%, var(--portal-surface-canvas))
   );
-  --portal-sidebar-background: color-mix(in srgb, var(--portal-raw-pure-white) 98%, var(--portal-surface-canvas));
-  --portal-page-background: color-mix(in srgb, var(--portal-raw-pure-white) 80%, var(--portal-surface-canvas));
+  --portal-sidebar-background: color-mix(
+    in srgb,
+    var(--portal-raw-pure-white) 98%,
+    var(--portal-surface-canvas)
+  );
+  --portal-page-background: color-mix(
+    in srgb,
+    var(--portal-raw-pure-white) 80%,
+    var(--portal-surface-canvas)
+  );
   --portal-sidebar-panel-background: color-mix(in srgb, var(--portal-raw-pure-white) 98%, transparent);
   /* Light's rail (Figma 2366:20518): transparent at rest, 60% glyph ink, 7% hover, 10% selected. */
   --portal-rail-fill: transparent;
@@ -437,7 +508,11 @@
   --portal-badge-warn-fill: var(--portal-raw-badge-amber-tint);
   --portal-badge-neutral-fill: var(--portal-raw-badge-neutral-tint);
   --portal-badge-neutral-ink: var(--portal-raw-badge-neutral-ink-strong);
-  --portal-composer-fill: color-mix(in srgb, var(--portal-raw-pure-white) 98%, var(--ui-chat-surface-background));
+  --portal-composer-fill: color-mix(
+    in srgb,
+    var(--portal-raw-pure-white) 98%,
+    var(--ui-chat-surface-background)
+  );
   --portal-panel-action: var(--portal-raw-ink-2);
   --portal-panel-action-hover: var(--portal-raw-ink-5);
   --portal-surface-collection: color-mix(in srgb, var(--portal-raw-black) 5%, transparent);
@@ -520,7 +595,11 @@
    artwork above it render exactly as without Glass. These rules are unlayered on purpose: they hold
    under Glass too (styles.css `@layer base`). */
 :root[data-shell='portal'][data-hermes-glass] body {
-  background: color-mix(in srgb, var(--portal-surface-canvas) var(--translucency-glass-keep, 100%), transparent);
+  background: color-mix(
+    in srgb,
+    var(--portal-surface-canvas) var(--translucency-glass-keep, 100%),
+    transparent
+  );
 }
 
 /* A page's band is canvas like every other screen's: under Glass it shows the material (a route
