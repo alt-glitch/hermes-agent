@@ -39,7 +39,7 @@
   gap: 6px;
   width: 100%;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--dt-border);
   color: var(--dt-muted-foreground);
   font-size: 12px;
   line-height: 16px;
@@ -56,17 +56,18 @@
 }
 
 .palette-field {
+  box-sizing: border-box;
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
   height: 44px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--dt-border);
 }
 
 .palette-field:focus-within {
-  border-bottom-color: var(--ring);
+  border-bottom-color: var(--dt-ring);
 }
 
 .palette[data-shell='portal'] .palette-field {
@@ -81,6 +82,7 @@
 }
 
 .palette-input {
+  display: flex;
   flex: 1;
   min-width: 0;
   height: 40px;
@@ -143,7 +145,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
   padding: 4px 8px;
   border-radius: 1.6px;
   font-size: 12px;
@@ -231,7 +232,7 @@
   font-family: var(--dt-font-kbd);
   font-size: 10px;
   font-weight: 400;
-  line-height: 13.33px;
+  line-height: 1.3333;
 }
 
 .palette[data-shell='portal'] .palette-keys kbd {
