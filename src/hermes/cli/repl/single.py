@@ -25,7 +25,9 @@ def run(conversation: Conversation, launch: Launch) -> int:
         view.write(view.query_line(launch.query or ""))
     if conversation.missing is not None:
         return _missing(conversation, quiet)
-    host = Host(conversation.open())
+    from hermes.cli.repl.launch import new_session_id
+
+    host = Host(conversation.open(new_session_id()))
     if conversation.resumed and (line := conversation.resumed_line()):
         if quiet:
             print(line.plain, file=sys.stderr)

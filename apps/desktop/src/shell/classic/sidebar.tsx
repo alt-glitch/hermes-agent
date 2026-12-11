@@ -1,0 +1,259 @@
+/**
+ * The classic shell's sidebar: Sessions and Bots tabs, the destination list, session search, the
+ * pinned and dated session lists, and the profile rail at the foot.
+ */
+
+import type { Session } from '@hermes/wire'
+import { IconSearch } from '@tabler/icons-react'
+import { useEffect, useReducer } from 'react'
+
+import { useServices } from '../../app/services'
+import type { ResourceState } from '../../core/latest'
+import { useStore } from '../../core/react'
+import type { Translator } from '../../i18n/load'
+import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
+import { Codicon } from '../../ui/icon'
+import { rowAge } from '../../ui/time'
+import './sidebar.css'
+
+const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
+  state.value?.sessions ?? []
+
+const BUCKET_KEYS = {
+  today: 'sidebar.dateDivider.today',
+  yesterday: 'sidebar.dateDivider.yesterday',
+  thisWeek: 'sidebar.dateDivider.thisWeek',
+  lastWeek: 'sidebar.dateDivider.lastWeek',
+  thisMonth: 'sidebar.dateDivider.thisMonth',
+} as const
+
+const bucketLabel = (t: Translator, bucket: Bucket): string => {
+  if (bucket.kind === 'month') return new Intl.DateTimeFormat(t.locale, { month: 'long' }).format(bucket.at)
+  if (bucket.kind === 'monthYear') {
+    return new Intl.DateTimeFormat(t.locale, { month: 'long', year: 'numeric' }).format(bucket.at)
+  }
+  return t.t(BUCKET_KEYS[bucket.kind])
+}
+
+const NAV = [
+  { id: 'capabilities', key: 'sidebar.nav.capabilities', icon: 'symbol-misc' },
+  { id: 'messaging', key: 'sidebar.nav.messaging', icon: 'comment' },
+  { id: 'inbox', key: 'sidebar.nav.inbox', icon: 'inbox' },
+  { id: 'artifacts', key: 'sidebar.nav.artifacts', icon: 'files' },
+  { id: 'cron', key: 'sidebar.nav.cron', icon: 'watch' },
+] as const
+
+const SessionRow = ({
+  session,
+  now,
+  reorder,
+}: {
+  readonly session: Session
+  readonly now: number
+  readonly reorder: boolean
+}) => {
+  const { t } = useServices()
+  const title = session.title ?? t.t('sidebar.row.untitledPlaceholder')
+  return (
+    <div className="classic-session-row">
+      {reorder && (
+        <button
+          aria-label={`Reorder ${title}`}
+          className="classic-session-grip"
+          tabIndex={-1}
+          type="button"
+        />
+      )}
+      <span aria-hidden className="classic-session-dot" />
+      <button className="classic-session-title" type="button">
+        {title}
+      </button>
+      <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>
+        {rowAge(t, now, session.last_active_at * 1000)}
+      </time>
+      <button
+        aria-label={t.t('sidebar.row.sessionActions')}
+        className="classic-session-actions"
+        type="button"
+      >
+        <Codicon name="ellipsis" />
+      </button>
+    </div>
+  )
+}
+
+/** Every profile's sessions, re-read when any list changes. */
+const useAllSessions = (profiles: readonly string[]): readonly Session[] => {
+  const services = useServices()
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  const key = profiles.join('\n')
+  useEffect(() => {
+    const stops = key.split('\n').map(profile => services.sessions(profile).state.subscribe(changed))
+    changed()
+    return () => stops.forEach(stop => stop())
+  }, [key, services])
+  return profiles
+    .flatMap(profile => rows(services.sessions(profile).state.get()))
+    .toSorted((a, b) => b.last_active_at - a.last_active_at)
+}
+
+const Sessions = ({ now }: { readonly now: number }) => {
+  const services = useServices()
+  const { t } = services
+  const home = services.backends.home()
+  const sessions = useAllSessions([home])
+  const pinned = sessions.filter(session => session.pinned)
+  const rest = sessions.filter(session => !session.pinned)
+  const grouped = groupByRecency(rest, session => session.last_active_at * 1000, now, weekStart())
+  return (
+    <div className="classic-sessions">
+      {pinned.length > 0 && (
+        <div className="classic-section">
+          <button aria-expanded className="classic-section-title" type="button">
+            <Codicon name="pinned" />
+            {t.t('sidebar.pinned')}
+          </button>
+          {pinned.map(session => (
+            <SessionRow key={session.id} now={now} reorder={false} session={session} />
+          ))}
+        </div>
+      )}
+      <div className="classic-section">
+        <div className="classic-section-header">
+          <button aria-expanded className="classic-section-title" type="button">
+            <Codicon name="list-flat" />
+            {t.t('sidebar.sessions')}
+          </button>
+          <button aria-label={t.t('sidebar.nav.new-session')} className="classic-section-tool" type="button">
+            <Codicon name="add" />
+          </button>
+          <button aria-label={t.t('sidebar.filter.filters')} className="classic-section-tool" type="button">
+            <Codicon name="filter" />
+          </button>
+        </div>
+        {grouped.map(row =>
+          row.kind === 'row' ? (
+            <SessionRow key={row.item.id} now={now} reorder session={row.item} />
+          ) : (
+            <div className="classic-divider" key={row.bucket.key}>
+              <button
+                aria-expanded
+                aria-label={`Hide ${bucketLabel(t, row.bucket)} sessions`}
+                className="classic-divider-label"
+                type="button"
+              >
+                {bucketLabel(t, row.bucket)}
+              </button>
+              <button
+                aria-label={t.t('sidebar.nav.new-session')}
+                className="classic-section-tool"
+                type="button"
+              >
+                <Codicon name="add" />
+              </button>
+            </div>
+          ),
+        )}
+        <span className="sr-only" role="status" />
+      </div>
+    </div>
+  )
+}
+
+const ProfileRail = () => {
+  const { t, profiles, backends } = useServices()
+  const list = useStore(profiles.state, state => state.value?.profiles ?? [])
+  const others = list.filter(profile => profile.name !== backends.home())
+  return (
+    <div aria-label={t.t('profiles.title')} className="classic-profile-rail" role="group">
+      <button
+        aria-label={t.t('profiles.showAllProfiles')}
+        aria-pressed
+        className="classic-profile-chip"
+        type="button"
+      >
+        <Codicon name="home" />
+      </button>
+      {others.map(profile => (
+        <button
+          aria-label={profile.name.charAt(0).toUpperCase() + profile.name.slice(1)}
+          className="classic-profile-chip"
+          key={profile.name}
+          type="button"
+        >
+          {profile.name.charAt(0).toUpperCase()}
+        </button>
+      ))}
+      <span className="sr-only" role="status" />
+      <span className="classic-profile-spacer" />
+      <button aria-label={t.t('profiles.newProfile')} className="classic-section-tool" type="button">
+        <Codicon name="add" />
+      </button>
+      <button aria-label={t.t('profiles.importProfile')} className="classic-section-tool" type="button">
+        <Codicon name="cloud-download" />
+      </button>
+      <button aria-label={t.t('profiles.manageProfiles')} className="classic-section-tool" type="button">
+        <Codicon name="ellipsis" />
+      </button>
+      <button aria-label={t.t('profiles.connectGateway')} className="classic-section-tool" type="button">
+        <Codicon name="plug" />
+      </button>
+    </div>
+  )
+}
+
+export const ClassicSidebar = () => {
+  const services = useServices()
+  const { t, clock } = services
+  return (
+    <div className="classic-sidebar">
+      <div className="classic-sidebar-tabs">
+        <div role="tablist">
+          <button aria-selected className="classic-sidebar-tab" role="tab" type="button">
+            {t.t('sidebar.sessions')}
+          </button>
+          <button aria-selected={false} className="classic-sidebar-tab" role="tab" type="button">
+            {t.t('common.bots')}
+          </button>
+        </div>
+        <button aria-label={t.t('zones.minimize')} className="classic-minimize" type="button" />
+      </div>
+      <ul className="classic-nav">
+        <li>
+          <button
+            className="classic-nav-row"
+            onClick={() => services.navigate({ kind: 'new-chat' })}
+            type="button"
+          >
+            <Codicon name="robot" />
+            <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
+            <kbd>Ctrl</kbd>
+            <kbd>N</kbd>
+          </button>
+        </li>
+        {NAV.map(item => (
+          <li key={item.id}>
+            <button
+              className="classic-nav-row"
+              onClick={() => services.navigate({ kind: 'page', page: item.id, query: {} })}
+              type="button"
+            >
+              <Codicon name={item.icon} />
+              <span className="classic-nav-label">{t.t(item.key)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <label className="classic-search">
+        <IconSearch size={14} />
+        <input
+          aria-label={t.t('sidebar.searchAria')}
+          placeholder={t.t('sidebar.searchPlaceholder')}
+          type="text"
+        />
+      </label>
+      <Sessions now={clock()} />
+      <ProfileRail />
+    </div>
+  )
+}

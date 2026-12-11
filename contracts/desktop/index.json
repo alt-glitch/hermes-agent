@@ -1,0 +1,2834 @@
+[
+  {
+    "capture": "command-palette",
+    "description": "Command palette (Ctrl+K).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "model-menu",
+    "description": "Model menu from the composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "effort-menu",
+    "description": "Reasoning effort menu from the composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "profile-switcher",
+    "description": "Profile switcher: manage profiles.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/profiles",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-row-menu",
+    "description": "A session row's actions menu in the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "notifications",
+    "description": "Notifications.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "new-chat",
+    "description": "New session from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-row-hover",
+    "description": "Pointer resting on a session row in the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette (Ctrl+K).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "model-menu",
+    "description": "Model menu from the composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "effort-menu",
+    "description": "Reasoning effort menu from the composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "profile-switcher",
+    "description": "Agent (profile) picker for new chats.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-row-menu",
+    "description": "A chat row's actions menu in the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "agent-row-menu",
+    "description": "An agent's actions menu in the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "notifications",
+    "description": "Notifications tray.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "new-chat",
+    "description": "New chat from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-row-hover",
+    "description": "Pointer resting on a chat row in the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "dialogs-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "first-launch",
+    "description": "First launch on the chat route.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "first-run-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "first-launch",
+    "description": "First launch on the chat route.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "first-run-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "approval-card",
+    "description": "An approval card for a dangerous command.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "approved",
+    "description": "The user approved; the command runs.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "result",
+    "description": "The command result and the reply.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "approval-card",
+    "description": "An approval card for a dangerous command.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "approved",
+    "description": "The user approved; the command runs.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "result",
+    "description": "The command result and the reply.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-approval-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "language-picker",
+    "description": "The language picker.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-locale-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings-fr",
+    "description": "Appearance settings in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-locale-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat-fr",
+    "description": "Chat route in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-locale-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-fr",
+    "description": "A chat in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "flow-locale-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "language-picker",
+    "description": "The language picker.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-locale-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings-fr",
+    "description": "Appearance settings in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-locale-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat-fr",
+    "description": "Chat route in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-locale-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-fr",
+    "description": "A chat in French.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "flow-locale-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "composer-filled",
+    "description": "Composer holds a typed prompt.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "sent",
+    "description": "Prompt sent, waiting for the agent.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "reasoning",
+    "description": "Reasoning streams in.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "tool-running",
+    "description": "A tool call is running.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "streaming",
+    "description": "Tool result shown, reply text streaming.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "done",
+    "description": "Turn complete with a title.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "composer-filled",
+    "description": "Composer holds a typed prompt.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "sent",
+    "description": "Prompt sent, waiting for the agent.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "reasoning",
+    "description": "Reasoning streams in.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "tool-running",
+    "description": "A tool call is running.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "streaming",
+    "description": "Tool result shown, reply text streaming.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "done",
+    "description": "Turn complete with a title.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-new-1?profile=default",
+    "scenario": "flow-send-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "before",
+    "description": "Chat settings with Reasoning Blocks on.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "toggled",
+    "description": "Reasoning Blocks switched off.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "after-reload",
+    "description": "After a reload the switch is still off (saved to the backend config).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat with reasoning after the change.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "flow-settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "before",
+    "description": "Chat settings with Reasoning Blocks on.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "toggled",
+    "description": "Reasoning Blocks switched off.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "after-reload",
+    "description": "After a reload the switch is still off (saved to the backend config).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "flow-settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat with reasoning after the change.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "flow-settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings before the switch.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-shell-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "switched",
+    "description": "Right after switching to the portal shell.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-shell-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in the portal shell.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-shell-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "after-reload",
+    "description": "After a reload the portal shell stays.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-shell-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings before the switch.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-shell-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "switched",
+    "description": "Right after switching to the classic shell.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "flow-shell-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in the classic shell.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-shell-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "after-reload",
+    "description": "After a reload the classic shell stays.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "flow-shell-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "first",
+    "description": "Opened \"Release checklist\" from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release?profile=default",
+    "scenario": "flow-switch-session-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "second",
+    "description": "Switched to \"Weekend trip ideas\" from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-trip?profile=default",
+    "scenario": "flow-switch-session-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "first",
+    "description": "Opened \"Release checklist\" from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release?profile=default",
+    "scenario": "flow-switch-session-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "second",
+    "description": "Switched to \"Weekend trip ideas\" from the sidebar.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-trip?profile=default",
+    "scenario": "flow-switch-session-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/",
+    "scenario": "locale-ar-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "locale-ar-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings?page=main",
+    "scenario": "locale-ar-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ar-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ar-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/",
+    "scenario": "locale-ar-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "locale-ar-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings",
+    "scenario": "locale-ar-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ar-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette in Arabic (right to left).",
+    "locale": "ar",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ar-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/",
+    "scenario": "locale-ja-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "locale-ja-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings?page=main",
+    "scenario": "locale-ja-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ja-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ja-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/",
+    "scenario": "locale-ja-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "locale-ja-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings",
+    "scenario": "locale-ja-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance",
+    "description": "Appearance settings in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ja-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette in Japanese.",
+    "locale": "ja",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "locale-ja-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route with no provider configured.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "no-provider-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route with no provider configured.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "no-provider-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route, no chat open.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?page=main",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-center",
+    "description": "Command center.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/command-center",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-import",
+    "description": "Import sessions from another tool.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/session-import",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "connections",
+    "description": "Connections.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/capabilities?tab=connectors",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "capabilities",
+    "description": "Capabilities: skills, tools, MCP, plugins.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/capabilities",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "messaging",
+    "description": "Messaging platforms.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/messaging",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "webhooks",
+    "description": "Webhooks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/webhooks",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "artifacts",
+    "description": "Artifacts (classic) / Library (portal).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/artifacts",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "cron",
+    "description": "Cron (classic) / Routines (portal).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/cron",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "inbox",
+    "description": "Inbox.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/inbox",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "profiles",
+    "description": "Profiles.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/profiles",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "agents",
+    "description": "Agents.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/agents",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "starmap",
+    "description": "Starmap.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/starmap",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "design-system",
+    "description": "Design system reference page.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "routes-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route, no chat open.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-center",
+    "description": "Command center.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=system",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session-import",
+    "description": "Import sessions from another tool.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/session-import",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "connections",
+    "description": "Connections.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/connections",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "capabilities",
+    "description": "Capabilities: skills, tools, MCP, plugins.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/capabilities",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "messaging",
+    "description": "Messaging platforms.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/messaging",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "webhooks",
+    "description": "Webhooks.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/webhooks",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "artifacts",
+    "description": "Artifacts (classic) / Library (portal).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/artifacts",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "cron",
+    "description": "Cron (classic) / Routines (portal).",
+    "locale": "en",
+    "noisy": false,
+    "route": "/cron",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "inbox",
+    "description": "Inbox.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/inbox",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "profiles",
+    "description": "Profiles.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/profiles",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "agents",
+    "description": "Agents.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/agents",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "starmap",
+    "description": "Starmap.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/starmap",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "design-system",
+    "description": "Design system reference page.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/design-system",
+    "scenario": "routes-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "home",
+    "description": "Settings home.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?page=main",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-model",
+    "description": "Settings tab config:model.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Amodel&page=main",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-chat",
+    "description": "Settings tab config:chat.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-appearance",
+    "description": "Settings tab config:appearance.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-workspace",
+    "description": "Settings tab config:workspace.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aworkspace&page=projects",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-safety",
+    "description": "Settings tab config:safety.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Asafety&page=approvals",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-browser",
+    "description": "Settings tab config:browser.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Abrowser&page=profile",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-memory",
+    "description": "Settings tab config:memory.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Amemory&page=persistent",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-voice",
+    "description": "Settings tab config:voice.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Avoice&page=conversation",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-advanced",
+    "description": "Settings tab config:advanced.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aadvanced&page=desktop",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers",
+    "description": "Settings tab providers.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "gateway",
+    "description": "Settings tab gateway.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=gateway&page=connection",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "web-access",
+    "description": "Settings tab web-access.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=web-access",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keybinds",
+    "description": "Settings tab keybinds.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keybinds&page=shortcuts",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keys",
+    "description": "Settings tab keys.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keys",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "vault",
+    "description": "Settings tab vault.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=vault&page=credentials",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "notifications",
+    "description": "Settings tab notifications.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=notifications&page=alerts",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "billing",
+    "description": "Settings tab billing.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=billing",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "usage",
+    "description": "Settings tab usage.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/command-center?section=usage",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "system",
+    "description": "Settings tab system.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/command-center?section=system",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "sessions",
+    "description": "Settings tab sessions.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=sessions&page=archived",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "backup",
+    "description": "Settings tab backup.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=backup",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "plugins",
+    "description": "Settings tab plugins.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=plugins",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "about",
+    "description": "Settings tab about.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=about&page=updates",
+    "scenario": "settings-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "home",
+    "description": "Settings home.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-model",
+    "description": "Settings tab config:model.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Amodel&page=main",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-chat",
+    "description": "Settings tab config:chat.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Achat&page=behavior",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-appearance",
+    "description": "Settings tab config:appearance.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-workspace",
+    "description": "Settings tab config:workspace.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aworkspace&page=projects",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-safety",
+    "description": "Settings tab config:safety.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Asafety&page=approvals",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-browser",
+    "description": "Settings tab config:browser.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Abrowser&page=profile",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-memory",
+    "description": "Settings tab config:memory.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Amemory&page=persistent",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-voice",
+    "description": "Settings tab config:voice.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Avoice&page=conversation",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "config-advanced",
+    "description": "Settings tab config:advanced.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aadvanced&page=desktop",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers",
+    "description": "Settings tab providers.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "gateway",
+    "description": "Settings tab gateway.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=gateway&page=connection",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "web-access",
+    "description": "Settings tab web-access.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=web-access",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keybinds",
+    "description": "Settings tab keybinds.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keybinds&page=shortcuts",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keys",
+    "description": "Settings tab keys.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keys",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "vault",
+    "description": "Settings tab vault.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=vault&page=credentials",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "notifications",
+    "description": "Settings tab notifications.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=notifications&page=alerts",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "billing",
+    "description": "Settings tab billing.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=billing",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "usage",
+    "description": "Settings tab usage.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=usage",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "system",
+    "description": "Settings tab system.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=system",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "sessions",
+    "description": "Settings tab sessions.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=sessions&page=archived",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "backup",
+    "description": "Settings tab backup.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=backup",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "plugins",
+    "description": "Settings tab plugins.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=plugins",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "about",
+    "description": "Settings tab about.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=about&page=updates",
+    "scenario": "settings-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "browser",
+    "description": "The popped-out in-app Browser window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-browser-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "browser",
+    "description": "The popped-out in-app Browser window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-browser-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "hud",
+    "description": "HUD: the chrome-free floating chat.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-hud-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "hud",
+    "description": "HUD: the chrome-free floating chat.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-hud-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "overlay",
+    "description": "Pet overlay window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-overlay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "overlay",
+    "description": "Pet overlay window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-overlay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "quick",
+    "description": "Quick Entry mini composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-quick-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "quick",
+    "description": "Quick Entry mini composer.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-quick-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "secondary",
+    "description": "A chat popped out into its own window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "window-secondary-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "secondary",
+    "description": "A chat popped out into its own window.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "window-secondary-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "wake",
+    "description": "Wake-word indicator.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-wake-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "wake"
+  },
+  {
+    "capture": "wake",
+    "description": "Wake-word indicator.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "window-wake-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "wake"
+  }
+]

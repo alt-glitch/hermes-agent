@@ -1,0 +1,128 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- heading "Connections" [level=1]
+- text: Connect the apps you already use. Connections follow your account; choose which agents use each one in Agent settings.
+- tablist "Connections":
+  - tab "Apps, 0" [selected]: Apps
+  - tab "Messaging, 0": Messaging
+- textbox "Search for apps and keywords"
+- button
+- button
+- combobox "Configuring:": Hermes (default)
+- heading "Google" [level=2]
+- button "See all 6"
+- button "Gmail Read, search, draft, and send email"
+- button "Connect"
+- button "Google Calendar Read your schedule and create or change events"
+- button "Connect"
+- button "Google Drive Find, read, and organise files"
+- button "Connect"
+- button "Google Docs Read, write, and edit documents"
+- button "Connect"
+- button "Google Slides Create, read, and edit presentations"
+- button "Connect"
+- button "Google Tasks Read and manage to-do lists"
+- button "Connect"
+- heading "Suggested for you" [level=2]
+- button "Cloudflare Manage zones, DNS, Workers, and storage"
+- button "Connect"
+- button "Vercel Manage projects and deployments, and read logs"
+- button "Connect"
+- button "Supabase Manage projects, databases, and functions"
+- button "Connect"
+- button "Notion Search, read, and edit pages and databases"
+- button "Connect"
+- heading "Model providers" [level=2]
+- button "See all 1"
+- button "ChatGPT Use the models in your ChatGPT Plus or Pro plan"
+- button "Connect"
+- heading "Engineering" [level=2]
+- button "See all 12"
+- button "Neon Manage Postgres projects and branches, and run SQL"
+- button "Connect"
+- button "Railway Manage projects, services, and deployments"
+- button "Connect"
+- button "Turso Manage SQLite databases and groups"
+- button "Connect"
+- button "Resend Send and manage transactional email"
+- button "Connect"
+- button "Sentry Investigate issues, events, and releases"
+- button "Connect"
+- button "Better Stack Investigate monitors, incidents, and logs"
+- button "Connect"
+- heading "Work & productivity" [level=2]
+- button "See all 16"
+- button "Airtable Read and edit bases, tables, and records"
+- button "Connect"
+- button "Confluence Search, read, and write wiki pages"
+- button "Connect"
+- button "Box Find, read, and manage files and folders"
+- button "Connect"
+- button "PandaDoc Create, send, and track documents"
+- button "Connect"
+- button "Discord Bot Post and moderate in a server as a bot"
+- button "Connect"
+- button "Slack Read and post messages, and search channels"
+- button "Connect"
+- heading "Design & content" [level=2]
+- button "See all 3"
+- button "Canva Find, create, and edit designs"
+- button "Connect"
+- button "Higgsfield Use Higgsfield through Hermes"
+- button "Connect"
+- button "Memelord Use Memelord through Hermes"
+- button "Connect"
+- heading "Money" [level=2]
+- button "See all 7"
+- button "Stripe Read and manage customers, products, and payments"
+- button "Connect"
+- button "Shopify Manage products, orders, and customers"
+- button "Connect"
+- button "Plaid Use Plaid through Hermes"
+- button "Connect"
+- button "Cashfree Payments Use Cashfree Payments through Hermes"
+- button "Connect"
+- heading "Customers & growth" [level=2]
+- button "See all 11"
+- button "Adobe Marketing Agent Use Adobe Marketing Agent through Hermes"
+- button "Connect"
+- button "Ahrefs Use Ahrefs through Hermes"
+- button "Connect"
+- button "SendGrid Send email and manage lists and templates"
+- button "Connect"
+- button "Semrush Research keywords, domains, and competitors"
+- button "Connect"
+- heading "Data & analytics" [level=2]
+- button "See all 5"
+- button "PostHog Query product analytics and feature flags"
+- button "Connect"
+- button "Amplitude Use Amplitude through Hermes"
+- button "Connect"
+- button "Statsig Use Statsig through Hermes"
+- button "Connect"
+- button "Metabase Run questions and read dashboards"
+- button "Connect"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

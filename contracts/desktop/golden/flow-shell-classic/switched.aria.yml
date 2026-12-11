@@ -1,0 +1,89 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Appearance
+  - heading "Appearance" [level=1]
+  - paragraph: Choose how Hermes looks. The basics are below; everything else lives in Advanced.
+  - textbox "Search appearance…"
+  - region "Theme":
+    - heading "Theme" [level=3]
+    - text: Saved on this computer Color mode Use light or dark colors, or follow your system setting.
+    - group "Color mode":
+      - text: Color mode
+      - radio "Auto"
+      - text: Auto
+      - radio "Light" [checked]
+      - text: Light
+      - radio "Dark"
+      - text: Dark
+    - text: Accent Set the color for highlights and selected controls.
+    - group "Accent":
+      - text: Accent
+      - radio "Blue" [checked]
+      - radio "Violet"
+      - radio "Pink"
+      - radio "Red"
+      - radio "Orange"
+      - radio "Yellow"
+      - radio "Green"
+      - radio "Cyan"
+    - text: Sidebar view Spacious cards, best if you run a few agents on one device.
+    - group "Sidebar view":
+      - text: Sidebar view
+      - radio "Default" [checked]
+      - text: Default
+      - radio "Compact"
+      - text: Compact
+      - radio "Extra compact"
+      - text: Extra compact
+    - group "Make it beautiful":
+      - text: Make it beautiful
+      - radio "No background" [checked]
+      - radio "Ascend"
+      - radio "Vanilla"
+  - heading "Reading & display" [level=3]
+  - text: Saved on this computer Interface mode Changes what is shown, not what the agent can do.
+  - button "Simple"
+  - button "Advanced" [pressed]
+  - text: Redesigned interface Use the new navigation, sidebar, and chat layout. Turn off to restore the classic interface.
+  - switch "Redesigned interface" [checked]
+  - text: Text size Scales chat text and the composer.
+  - button "90%"
+  - button "100%"
+  - button "110%" [pressed]
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: Language Interface language. Chats stay in whatever language you write.
+  - button "Switch language": English
+  - text: Tips & guided tours Occasional hints while you learn the app. Turns off after 30 days.
+  - switch "Tips & guided tours" [checked]
+  - text: Background artwork Paints an artwork behind the app. Off leaves the plain background and its grain.
+  - switch "Background artwork"
+  - group: Advanced Themes, scale, fonts, chat details and window layout 21
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

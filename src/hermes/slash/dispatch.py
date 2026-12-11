@@ -1,0 +1,165 @@
+"""From a typed `/line` to its reply: the registry names the command, the handler table runs it.
+
+Order for a name the registry does not have: a retired name answers what replaced it and runs
+nothing; a quick command, skill bundle or skill command (not in this build yet) says so; otherwise a unique prefix
+of a command's name expands to it (an exact name wins, then the shortest, as completion does);
+otherwise the unknown-command lines. Handlers are imported only when chosen.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable, Mapping
+
+from hermes.slash.registry import SlashCommand, normalize, registry
+from hermes.slash.reply import Call, Confirm, Host, Reply, Span, Tone
+
+# command name -> ("module:function", host members it needs beyond the base `Host`). A command
+# not listed, or whose needs the host lacks, is not in this build on that surface.
+type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
+
+# The handlers every surface shares. A surface passes its own table to `dispatch` to add the commands
+# only it can answer (the terminal's `/skin`, the gateway's `/sethome`); a handler is imported only
+# when its command runs, and must live in a package the surface may import.
+HANDLERS: Handlers = {
+    "help": ("hermes.slash.info:help_", ("environ",)),
+    "profile": ("hermes.slash.info:profile", ("environ",)),
+    "quit": ("hermes.slash.session:quit_", ()),
+    "new": ("hermes.slash.session:new", ()),
+    "clear": ("hermes.slash.session:clear", ()),
+    "redraw": ("hermes.slash.session:redraw", ()),
+    "history": ("hermes.slash.session:history", ()),
+    "title": ("hermes.slash.session:title", ()),
+    "retry": ("hermes.slash.session:retry", ("rewind",)),
+    "undo": ("hermes.slash.session:undo", ("rewind",)),
+    "resume": ("hermes.slash.session:resume", ()),
+    "stop": ("hermes.slash.session:stop", ()),
+    "queue": ("hermes.slash.queue:queue", ("queued",)),
+    "steer": ("hermes.slash.queue:steer", ()),
+    "busy": ("hermes.slash.settings:busy", ()),
+    "status": ("hermes.slash.reports:status", ("facts", "environ")),
+    "config": ("hermes.slash.reports:config", ("facts", "environ")),
+    "usage": ("hermes.slash.reports:usage", ("facts",)),
+    "verbose": ("hermes.slash.settings:verbose", ()),
+    "statusbar": ("hermes.slash.settings:statusbar", ()),
+    "timestamps": ("hermes.slash.settings:timestamps", ()),
+    "reasoning": ("hermes.slash.settings:reasoning", ()),
+}
+
+
+def split(line: str) -> tuple[str, str]:
+    """`/name args` -> (`name`, `args`)."""
+    parts = line.strip().split(None, 1)
+    word = parts[0] if parts else ""
+    return word.lstrip("/"), parts[1].strip() if len(parts) > 1 else ""
+
+
+def not_built(name: str) -> Reply:
+    return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
+
+
+def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
+    word, args = split(line)
+    table = registry()
+    command = table.resolve(word)
+    if command is None:
+        if (replacement := table.replacement(word)) is not None:
+            return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
+        found = _unregistered(word, host)
+        if isinstance(found, Reply):
+            return found
+        command = found
+    if not command.runs_on(host.surface):
+        return Reply.say(host.strings("cli.command.messaging_only", command=f"/{word.lower()}"), tone=Tone.ACCENT)
+    target, needs = handlers.get(command.name, ("", ()))
+    if not target or not all(hasattr(host, need) for need in needs):
+        return not_built(command.name)
+    return _load(target)(Call(command, word, args, host))
+
+
+def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = HANDLERS) -> Reply:
+    """What a confirmation's answer does: a cancel or an answer nobody chose runs nothing; "always"
+    saves `approvals.<setting>: false` first; "once" and "always" then run `confirm.then`."""
+    t, command = host.strings, confirm.command
+    if raw is None or not raw.strip():
+        return Reply.say(t("cli.modal.cancelled_no_input", command=command))
+    choice = confirm_choice(confirm, raw)
+    if choice is None:
+        return Reply.say(t("cli.modal.unrecognized_choice", raw=raw.strip(), command=command))
+    if choice == "cancel":
+        return Reply.say(t("cli.modal.cancelled", command=command, unchanged=t("cli.modal.conversation_unchanged")))
+    before = Reply()
+    if choice == "always":
+        from hermes.slash._config import save
+
+        if save(host, ("approvals", confirm.setting), False):
+            before = Reply.say(t("cli.modal.destructive_always_msg"), t("cli.modal.re_enable_hint",
+                                                                         setting=confirm.setting))
+        else:
+            before = Reply.say(t("cli.modal.persist_failed_proceeding"))
+    return before.then(dispatch(confirm.then, host, handlers))
+
+
+def confirm_choice(confirm: Confirm, raw: str) -> str | None:
+    """The choice key a typed answer names (`1`, `yes`, `always`, `nevermind`...), or None when it names
+    none of *confirm*'s choices: a surface with a highlighted row then takes that row, as main does."""
+    typed = raw.strip().lower()
+    keys = {choice.key for choice in confirm.choices}
+    word = _CONFIRM_WORDS.get(typed)
+    return word if word in keys else typed if typed in keys else None
+
+
+# What a typed answer means, besides the choice keys themselves (main's slash-confirm aliases).
+_CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once", "y": "once", "ok": "once",
+                  "2": "always", "always": "always", "remember": "always",
+                  "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
+
+
+def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
+    """A skill or bundle command, else the command a unique prefix names, else why nothing ran."""
+    typed = "/" + word.lower()
+    quick = host.config.get("quick_commands")
+    if isinstance(quick, Mapping) and (word in quick or word.lower() in quick):
+        return not_built(word)  # a quick command from config.yaml (exec or alias)
+    extra: set[str] = set()
+    if hasattr(host, "environ"):
+        from hermes.slash import _skills
+
+        bundles = _skills.bundles(host.home.path)
+        skills = _skills.skill_commands(host)
+        if typed in bundles or typed in skills:
+            return not_built(word.lower())
+        extra = set(bundles) | set(skills)
+    return _expand(typed, host, extra)
+
+
+def _expand(typed: str, host: Host, extra: set[str]) -> SlashCommand | Reply:
+    table = registry()
+    known = {f"/{name}" for command in table.commands if command.runs_on(host.surface)
+             for name in command.names} | extra
+    matches = sorted(name for name in known if name.startswith(typed))
+    if len(matches) > 1:
+        shortest = [m for m in matches if len(m) == min(len(x) for x in matches)]
+        if typed in matches:
+            matches = [typed]
+        elif len(shortest) == 1:
+            matches = shortest
+    if len(matches) == 1 and matches[0] != typed:
+        if (found := table.resolve(matches[0])) is not None:
+            return found
+        return not_built(matches[0].lstrip("/"))  # a skill or bundle command
+    t = host.strings
+    if len(matches) > 1:
+        return Reply(((Span(t("cli.command.ambiguous", command=typed), Tone.ACCENT),),
+                      (Span(t("cli.command.did_you_mean_many", candidates=", ".join(matches)), Tone.DIM),)))
+    import difflib
+
+    close = difflib.get_close_matches(typed, sorted(known), n=1, cutoff=0.6)
+    hint = " " + t("cli.command.did_you_mean_one", suggestion=close[0]) if close else ""
+    return Reply(((Span(t("cli.command.unknown_nothing_sent", command=typed, hint=hint), Tone.ERROR),),
+                  (Span(t("cli.command.type_help"), Tone.DIM),)))
+
+
+def _load(target: str) -> Callable[[Call], Reply]:
+    module, _, function = target.partition(":")
+    return getattr(importlib.import_module(module), function)

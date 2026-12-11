@@ -47,11 +47,16 @@ export interface Scenario {
  */
 const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b\d{8}_\d{6}_[0-9a-f]{6,}\b/g, '<session-id>'],
+  // The same id cut to a column (the session switcher): its date part changes every day. Main's
+  // gateway names its sessions `local-<hex>`, random per run, cut the same way.
+  [/\b\d{8}_\d{0,6}…/g, '<sid>…'],
+  [/\blocal-[0-9a-f]{0,8}…/g, '<sid>…'],
   // The composer's empty-state example is picked at random.
   [/Try "[^"]*"( for commands)?|Try <placeholder>|Ask me anything…/g, '<placeholder>'],
   [/(Session:? +)[0-9a-f]{6,12}\b/g, '$1<id>'],
   // The version and its release date; the header is centred, so its padding moves with them.
-  [/ +Hermes Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' Hermes Agent <version> '],
+  // A skin names the agent itself (`Poseidon Agent`).
+  [/ +(\S+ )?Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' $1Agent <version> '],
   // The busy indicator is a random face and a random verb.
   [/─ \S.*? [a-z]+…(?= +·)/g, '─ <busy>…'],
   [/\b\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?\b/g, '<time>'],
@@ -62,6 +67,11 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // Main counts reasoning tokens from what had arrived when it drew the row.
   [/~(\d+|<n>) tokens {2,}/g, '~<n> tokens  '],
   [/~\d+ tokens/g, '~<n> tokens'],
+  // The system prompt carries today's date (its weekday's length moves the count); its exact bytes
+  // are judged by scripts/contracts/capture.py (turns), not here.
+  [/(System Prompt — )[\d,]+( chars)/g, '$1<n>$2'],
+  // Tokens per second is a measurement of the run, like a duration.
+  [/↑ \d+ t\/s/g, '↑ <n> t/s'],
 ]
 
 export function normalize(row: string): string {
@@ -69,6 +79,9 @@ export function normalize(row: string): string {
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement)
   // The busy face has no fixed width, so the status rule's padding moves with it.
   if (out.includes('<busy>')) out = out.replace(/ {2,}/g, ' ')
+  // So does the rate's digit count, before the right-hand label's fixed column.
+  // A clock's digit count (`9s`, `12s`) moves it the same way: how long a run took is not the UI.
+  if (out.includes('<n> t/s') || out.includes('<dur>')) out = out.replace(/ {2,}(?=─ )/g, ' ')
   return out
 }
 

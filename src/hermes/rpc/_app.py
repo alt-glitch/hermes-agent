@@ -61,7 +61,7 @@ class Modules:
     calls `load` before it runs, so both happen once, whole, before anything uses them."""
 
     NAMES = ("hermes.core.config.store", "hermes.tools", "hermes.tools.skills", "hermes.tools.registry",
-             "hermes.model", "hermes.agent", "hermes.rpc._agent")
+             "hermes.model", "hermes.agent", "hermes.slash", "hermes.rpc._agent")
 
     def __init__(self, home: Home) -> None:
         self.home = home

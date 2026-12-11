@@ -1,0 +1,18 @@
+- status
+- group "Profiles":
+  - status
+- 'menu "Effort: Med"':
+  - text: Options
+  - menuitem "Thinking":
+    - text: Thinking
+    - switch [checked]
+  - separator
+  - text: Effort
+  - group:
+    - menuitemradio "Minimal"
+    - menuitemradio "Low"
+    - menuitemradio "Medium" [checked]
+    - menuitemradio "High"
+    - menuitemradio "Extra High"
+    - menuitemradio "Max"
+    - menuitemradio "Ultra"

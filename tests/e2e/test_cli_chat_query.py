@@ -15,7 +15,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 NEW = Path(sys.executable).parent / "hermes"
-SID = re.compile(r"\d{8}_\d{6}_[0-9a-f]{6}")
+SID = re.compile(r"local-[0-9a-f]{64}")  # main's chat sessions
 
 
 def _fake():

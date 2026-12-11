@@ -1,0 +1,58 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - heading "Settings" [level=1]
+  - text: How Hermes works for you, across every agent. Settings for a single agent live on that agent’s page.
+  - button "Search settings": Search settings…
+  - region "These settings apply to every agent":
+    - paragraph: These settings apply to every agent
+    - paragraph: "Each agent also has its own settings: its AI model, instructions, tools, and when it asks you first. Change those on the agent’s page."
+    - button "Got it"
+    - button "Go to agent settings"
+  - heading "Your account and data" [level=3]
+  - paragraph: Who is signed in, your plan, what you have used, and your past chats.
+  - button "Account & Plan Your Nous account, plan and billing"
+  - button "Usage How much AI you have used, by model and by agent"
+  - button "Chats & History Archiving old chats, and where new chats start"
+  - heading "Models" [level=3]
+  - paragraph: Choose the main model, backup fallbacks, subagents, and provider keys.
+  - button "Models & fallbacks Main model, fallback chain, subagent delegation, and auxiliary models"
+  - button "Providers & Keys Manage the accounts and API keys the active agent uses to access AI models."
+  - heading "Look and feel" [level=3]
+  - paragraph: How Hermes looks, and how it gets your attention.
+  - button "Appearance Light or dark, text size, language and background"
+  - button "Notifications Alerts when Hermes needs you, and its sounds"
+  - button "Keyboard Shortcuts Keys for common actions, and how to change them"
+  - heading "Your computers" [level=3]
+  - paragraph: Where your agents run, and whether Hermes is running well there.
+  - button "Machines Computers your agents run on, and connecting more of them"
+  - button "System Check that Hermes is running well on this computer, and fix problems"
+  - heading "Help and advanced" [level=3]
+  - paragraph: Updates, guides, and options for power users. Most people never need Advanced.
+  - button "About & Updates Your version, and getting the latest one"
+  - button "Documentation Guides and answers on the Hermes website"
+  - button "Advanced Startup, limits, import and export, and other technical options"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

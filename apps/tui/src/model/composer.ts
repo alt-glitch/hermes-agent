@@ -3,6 +3,10 @@
  * cursor between units. A chip is a unit of its own, identified by its id, never by its label, so
  * the text sent is always the screen's text with each chip expanded where it sits (bug class T23:
  * main located chips by searching for their label, and two pastes with equal labels swapped).
+ *
+ * Undo keeps one snapshot per edit that changed the text, as main's input does: an edit is one
+ * call here (the app passes a burst of typed characters from one read as one `insert`). Cursor
+ * moves are not edits. Replacing the draft wholesale (`set`, `clear`) starts a new history.
  */
 
 import { graphemes } from '../text/width'
@@ -42,10 +46,24 @@ function compactNumber(n: number): string {
 
 const isChip = (u: Unit | undefined): u is Chip => typeof u === 'object'
 
+interface Snapshot {
+  readonly units: readonly Unit[]
+  readonly at: number
+}
+
+/** Main keeps the newest 200 edits. */
+const UNDO_LIMIT = 200
+
+function sameUnits(a: readonly Unit[], b: readonly Unit[]): boolean {
+  return a.length === b.length && a.every((u, i) => u === b[i])
+}
+
 export class Draft {
   private units: Unit[] = []
   private at = 0
   private nextChip = 1
+  private undos: Snapshot[] = []
+  private redos: Snapshot[] = []
 
   get cursor(): number {
     return this.at
@@ -72,17 +90,53 @@ export class Draft {
   set(text: string): void {
     this.units = graphemes(text)
     this.at = this.units.length
+    this.forget()
   }
 
   clear(): void {
     this.units = []
     this.at = 0
+    this.forget()
+  }
+
+  private forget(): void {
+    this.undos = []
+    this.redos = []
+  }
+
+  /** Run one edit; when it changed the text, the state before it becomes the newest undo step. */
+  private edit(change: () => void): void {
+    const before: Snapshot = { units: [...this.units], at: this.at }
+    change()
+    if (sameUnits(before.units, this.units)) return
+    this.undos.push(before)
+    if (this.undos.length > UNDO_LIMIT) this.undos.shift()
+    this.redos = []
+  }
+
+  private swap(from: Snapshot[], to: Snapshot[]): boolean {
+    const entry = from.pop()
+    if (entry === undefined) return false
+    to.push({ units: [...this.units], at: this.at })
+    this.units = [...entry.units]
+    this.at = entry.at
+    return true
+  }
+
+  undo(): boolean {
+    return this.swap(this.undos, this.redos)
+  }
+
+  redo(): boolean {
+    return this.swap(this.redos, this.undos)
   }
 
   insert(text: string): void {
-    const add = graphemes(text)
-    this.units.splice(this.at, 0, ...add)
-    this.at += add.length
+    this.edit(() => {
+      const add = graphemes(text)
+      this.units.splice(this.at, 0, ...add)
+      this.at += add.length
+    })
   }
 
   /** A paste: big ones become one chip (padded with a space where it touches text), small ones text. */
@@ -94,6 +148,10 @@ export class Draft {
       this.insert(text)
       return
     }
+    this.edit(() => this.pasteChip(text))
+  }
+
+  private pasteChip(text: string): void {
     const chip: Chip = { id: this.nextChip++, text, label: chipLabel(text) }
     const before = this.units[this.at - 1]
     const after = this.units[this.at]
@@ -107,6 +165,14 @@ export class Draft {
 
   /** Replace the chip nearest before the cursor (else the last one) by its text, or fold it back. */
   toggleChip(): boolean {
+    let done = false
+    this.edit(() => {
+      done = this.expandChip()
+    })
+    return done
+  }
+
+  private expandChip(): boolean {
     for (let i = this.at - 1; i >= 0; i--) {
       const unit = this.units[i]
       if (isChip(unit)) {
@@ -127,12 +193,14 @@ export class Draft {
 
   backspace(): void {
     if (this.at === 0) return
-    this.units.splice(this.at - 1, 1)
-    this.at -= 1
+    this.edit(() => {
+      this.units.splice(this.at - 1, 1)
+      this.at -= 1
+    })
   }
 
   deleteForward(): void {
-    if (this.at < this.units.length) this.units.splice(this.at, 1)
+    if (this.at < this.units.length) this.edit(() => this.units.splice(this.at, 1))
   }
 
   left(): void {
@@ -178,19 +246,23 @@ export class Draft {
   }
 
   deleteWordBack(): void {
-    const end = this.at
-    this.wordLeft()
-    this.units.splice(this.at, end - this.at)
+    this.edit(() => {
+      const end = this.at
+      this.wordLeft()
+      this.units.splice(this.at, end - this.at)
+    })
   }
 
   killToLineStart(): void {
-    const start = this.lineStart()
-    this.units.splice(start, this.at - start)
-    this.at = start
+    this.edit(() => {
+      const start = this.lineStart()
+      this.units.splice(start, this.at - start)
+      this.at = start
+    })
   }
 
   killToLineEnd(): void {
-    this.units.splice(this.at, this.lineEnd() - this.at)
+    this.edit(() => this.units.splice(this.at, this.lineEnd() - this.at))
   }
 
   /** Move to the line above or below, keeping the column; false when there is none. */

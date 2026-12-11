@@ -1,0 +1,57 @@
+{
+  "name": "locale-ja-classic",
+  "description": "Main screens in Japanese, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "ja",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route in Japanese."
+    },
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "session",
+      "description": "A chat in Japanese."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings"
+    },
+    {
+      "do": "capture",
+      "name": "settings",
+      "description": "Settings home in Japanese."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "capture",
+      "name": "appearance",
+      "description": "Appearance settings in Japanese."
+    },
+    {
+      "do": "press",
+      "key": "Control+k"
+    },
+    {
+      "do": "capture",
+      "name": "command-palette",
+      "description": "Command palette in Japanese."
+    }
+  ]
+}

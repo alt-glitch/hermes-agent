@@ -1,0 +1,30 @@
+                         Nous Research · Messenger of the Digital Gods                             │
+ ╔════════════════════════════════════════════════════════════════════════════════════════════════╗│
+ ║  /moa          Run one prompt through the default Mixture of Agents preset, then restore your  ║┃
+ ║                model (usage: /moa <prompt>)                                                    ║┃
+ ║  /model        Switch model (session-scoped; --global to persist) (usage: /model [model|reset] ║┃
+ ║                 [--provider name] [--reasoning level] [--global|--session] [--refresh] |       ║┃
+ ║                --runtime [auto|codex_app_server])                                              ║┃
+ ║  /memory-graph Open the learning journey timeline (alias for /journey)                         ║┃
+ ║  /memory       Review pending memory writes / toggle the approval gate (usage: /memory         ║┃
+ ║                [pending|approve|reject|approval] [id|on|off])                                  ║┃
+ ║  /queue        Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts     ║┃
+ ║                (usage: /queue [<prompt>|list|edit N <prompt>|rm N|move A B|clear])             ║┃
+ ║  /q            Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts     ║┃
+ ║                (alias for /queue)                                                              ║┃
+ ║  /status       Show session, model, token, and context info                                    ║┃
+ ║  /statusbar    Toggle the context/model status bar (usage: /statusbar [battery [on|off|status] ║┃
+ ║                 | indicator [ascii|emoji|kaomoji|unicode]])                                    ║┃
+ ║  /sb           Toggle the context/model status bar (alias for /statusbar)                      ║┃
+ ║  /yolo         Toggle YOLO mode (skip all dangerous command approvals)                         ║┃
+ ║  /approvals    Show or set the persistent dangerous-command approval mode (usage: /approvals   ║┃
+ ║                [manual|smart|off])                                                             ║┃
+ ║  /fast         Fast mode — OpenAI Priority Processing / Anthropic Fast Mode                    ║┃
+ ║                (normal/fast/auto/cold/ultrafast) (usage: /fast                                 ║┃
+ ║                [normal|fast|auto|cold|ultrafast|status] [--global])                            ║┃
+ ║  /voice        Toggle voice mode (usage: /voice [on|off|tts|status])                           ║┃
+ ║  /goal         Set a standing goal Hermes works on across turns until achieved (usage: /goal   ║┃
+ ║                [text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> |    ║
+ ║                subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> |      ║
+ ║                unwait])                                                                        ║
+ ❯ /mo

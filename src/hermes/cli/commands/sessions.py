@@ -134,6 +134,8 @@ def render_list(rows: list[ListedSession], filtering: bool, now: float) -> list[
         return (r.title or "—")[:n]
 
     def ago(r: ListedSession) -> str:
+        from hermes.slash import relative_time
+
         return relative_time(r.last_active, now)
 
     def src(r: ListedSession) -> str:  # "<created>→<current>" when the row moved surfaces
@@ -151,24 +153,6 @@ def render_list(rows: list[ListedSession], filtering: bool, now: float) -> list[
     }
     header, rule, line = layouts[(with_workspace, with_titles)]
     return [header, "─" * rule, *(line(r) for r in rows)]
-
-
-def relative_time(ts: float | None, now: float) -> str:
-    """`just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, else the local date; `?` when unknown."""
-    import datetime
-    import math
-
-    if not ts or not isinstance(ts, (int, float)) or math.isnan(ts) or not 0.0 <= ts <= 4_200_000_000.0:
-        return "?"
-    delta = now - ts
-    for bound, unit in ((60, None), (3600, 60), (86400, 3600)):
-        if delta < bound:
-            return "just now" if unit is None else f"{int(delta / unit)}{'m' if unit == 60 else 'h'} ago"
-    if delta < 172800:
-        return "yesterday"
-    if delta < 604800:
-        return f"{int(delta / 86400)}d ago"
-    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
 def _dim(text: str, environ: Mapping[str, str]) -> str:
@@ -195,6 +179,8 @@ def pinned(ctx: Context) -> int:
     if not rows:
         print(hint)
         return 0
+    from hermes.slash import relative_time
+
     now = time.time()
     print(f"{'Title':<32} {'Last Active':<13} {'Src':<9} ID\n" + "─" * 100)
     for r in rows:

@@ -1,0 +1,506 @@
+/**
+ * The backend as the judge's scenarios describe it, speaking the real wire (JSON-RPC over a
+ * `Transport`), so the app under judgement runs its real client code against it. One `FakeBackend`
+ * holds the user's data; `transportFor(profile)` is one profile's server, as one Hermes server
+ * serves one profile. Scenario pushes (`Push`, neutral vocabulary) become the wire's events.
+ *
+ * Only the judge builds this; the app never imports it.
+ */
+
+import type {
+  Event,
+  Message,
+  MessageId,
+  ModelCatalog,
+  Part,
+  Prompt,
+  RequestId,
+  Session,
+  SessionId,
+  ToolCallId,
+  TurnId,
+  Transport,
+  Usage,
+} from '@hermes/wire'
+
+import type {
+  Push,
+  Scenario,
+  Seed,
+  Session as SeedSession,
+} from '../../../../scripts/contracts/desktop/scenario'
+
+const EPOCH = 'judge-epoch'
+const ignore = (): void => undefined
+const SERVER_STREAM = ''
+
+const seconds = (iso: string): number => Date.parse(iso) / 1000
+
+const noUsage: Usage = {
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  reasoning_tokens: 0,
+  api_calls: 0,
+  cost_usd: null,
+  context_tokens: 0,
+  model_seconds: 0,
+}
+
+type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json }
+
+interface RpcRequest {
+  readonly id: number
+  readonly method: string
+  readonly params: Record<string, Json>
+}
+
+class RpcFailure extends Error {
+  constructor(
+    readonly kind: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** A seed message as stored rows: an assistant reply, then one `tool` row per tool result. */
+const storedRows = (session: SeedSession, index: number): Message[] => {
+  const source = session.messages[index]
+  if (source === undefined) return []
+  const id = `${session.id}:m${index}` as MessageId
+  const created_at = seconds(source.at)
+  if (source.role === 'user') {
+    const parts: Part[] = source.parts.flatMap((part): Part[] =>
+      part.kind === 'text' ? [{ kind: 'text', text: part.text }] : [],
+    )
+    return [{ id, role: 'user', parts, created_at }]
+  }
+  const parts: Part[] = []
+  const results: Message[] = []
+  for (const part of source.parts) {
+    if (part.kind === 'text' || part.kind === 'reasoning') parts.push({ kind: part.kind, text: part.text })
+    if (part.kind !== 'tool') continue
+    const call = part.id as ToolCallId
+    parts.push({ kind: 'tool_call', call, name: part.name, arguments: JSON.stringify(part.args) })
+    if (part.result === undefined) continue
+    results.push({
+      id: `${id}:${part.id}` as MessageId,
+      role: 'tool',
+      parts: [
+        {
+          kind: 'tool_result',
+          call,
+          name: part.name,
+          content: part.result,
+          is_error: part.status === 'error',
+        },
+      ],
+      created_at,
+    })
+  }
+  return [{ id, role: 'assistant', parts, created_at }, ...results]
+}
+
+const preview = (session: SeedSession): string => {
+  const first = session.messages.find(message => message.role === 'user')
+  const text = first?.parts.find(part => part.kind === 'text')
+  return text?.kind === 'text' ? text.text.slice(0, 120) : ''
+}
+
+/** One live turn the scenario drives with pushes. */
+interface LiveTurn {
+  readonly session: SessionId
+  readonly id: TurnId
+  /** Assistant message ids per reply segment. */
+  readonly segments: Map<number, MessageId>
+  readonly reasoningOffsets: Map<MessageId, number>
+  current: MessageId | null
+}
+
+export class FakeBackend {
+  private readonly sessions = new Map<string, SeedSession>()
+  private readonly listeners = new Map<string, Set<(text: string) => void>>()
+  private readonly seqs = new Map<string, number>()
+  private readonly follows = new Map<string, Set<string>>()
+  private readonly turns = new Map<string, LiveTurn>()
+  private readonly pendingRequests = new Map<string, { request: RequestId; text: string }>()
+  private readonly newIds: string[]
+  private lastSession: string | null = null
+
+  constructor(
+    private readonly seed: Seed,
+    private readonly clock: () => number,
+  ) {
+    for (const session of seed.sessions) this.sessions.set(session.id, session)
+    this.newIds = [...(seed.newSessionIds ?? [])]
+  }
+
+  static fromScenario(scenario: Scenario, clock: () => number): FakeBackend {
+    return new FakeBackend(scenario.seed, clock)
+  }
+
+  private profileOf(session: SeedSession): string {
+    return session.profile ?? this.seed.profiles[0]?.name ?? 'default'
+  }
+
+  /** One profile's server. */
+  transportFor(profile: string): Transport {
+    let receive: (text: string) => void = ignore
+    const connection = `${profile}#${this.listeners.size}`
+    return {
+      send: text => {
+        const request = JSON.parse(text) as RpcRequest
+        queueMicrotask(() => this.answer(profile, connection, request, receive))
+      },
+      listen: onMessage => {
+        receive = onMessage
+        const set = this.listeners.get(connection) ?? new Set()
+        set.add(onMessage)
+        this.listeners.set(connection, set)
+      },
+      close: () => this.listeners.delete(connection),
+    }
+  }
+
+  private answer(
+    profile: string,
+    connection: string,
+    request: RpcRequest,
+    reply: (text: string) => void,
+  ): void {
+    try {
+      const result = this.call(profile, connection, request.method, request.params)
+      reply(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }))
+    } catch (error) {
+      const kind = error instanceof RpcFailure ? error.kind : 'internal'
+      const message = error instanceof Error ? error.message : String(error)
+      reply(
+        JSON.stringify({ jsonrpc: '2.0', id: request.id, error: { code: -32000, message, data: { kind } } }),
+      )
+    }
+  }
+
+  private session(id: Json | undefined): SeedSession {
+    const session = typeof id === 'string' ? this.sessions.get(id) : undefined
+    if (session === undefined) throw new RpcFailure('not_found', `no session ${String(id)}`)
+    return session
+  }
+
+  private wireSession(session: SeedSession): Session {
+    return {
+      id: session.id as SessionId,
+      title: session.title === '' ? null : session.title,
+      source: 'desktop',
+      model: session.model ?? this.seed.currentModel.model,
+      provider: this.seed.currentModel.provider,
+      started_at: seconds(session.createdAt),
+      last_active_at: seconds(session.updatedAt),
+      message_count: session.messages.length,
+      preview: preview(session),
+      pinned: session.pinned ?? false,
+      archived: session.archived ?? false,
+      parent: null,
+      cwd: session.cwd ?? this.seed.cwd,
+      usage: noUsage,
+      ended: false,
+      system_prompt_chars: null,
+    }
+  }
+
+  private catalog(): ModelCatalog {
+    return {
+      current: { provider: this.seed.currentModel.provider, model: this.seed.currentModel.model },
+      providers: this.seed.providers.map(provider => ({
+        id: provider.id,
+        name: provider.name,
+        configured: true,
+        models: provider.models.map(model => ({ id: model, name: model, context_length: null })),
+      })),
+    }
+  }
+
+  private call(profile: string, connection: string, method: string, params: Record<string, Json>): unknown {
+    switch (method) {
+      case 'hello':
+        return {
+          protocol: params['protocol'],
+          epoch: EPOCH,
+          server_version: '0.0.0-judge',
+          profile,
+          home: `/home/user/.hermes/profiles/${profile}`,
+          pid: 4242,
+        }
+      case 'ping':
+        return { ok: true }
+      case 'profiles.list':
+        return {
+          profiles: this.seed.profiles.map((p, i) => ({
+            name: p.name,
+            path: `/home/user/.hermes/profiles/${p.name}`,
+            active: i === 0,
+            model: null,
+          })),
+          serving: profile,
+        }
+      case 'sessions.list': {
+        const archived = params['archived'] === true
+        const rows = [...this.sessions.values()]
+          .filter(s => this.profileOf(s) === profile && (s.archived ?? false) === archived)
+          .toSorted(
+            (a, b) =>
+              Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
+              seconds(b.updatedAt) - seconds(a.updatedAt),
+          )
+        return { sessions: rows.map(s => this.wireSession(s)), next: null }
+      }
+      case 'sessions.get':
+        return this.wireSession(this.session(params['session']))
+      case 'sessions.messages': {
+        const session = this.session(params['session'])
+        return { messages: session.messages.flatMap((_, i) => storedRows(session, i)), more: false }
+      }
+      case 'session.info': {
+        const id = typeof params['session'] === 'string' ? params['session'] : ''
+        const session = this.sessions.get(id)
+        return {
+          session: id,
+          model: session?.model ?? this.seed.currentModel.model,
+          provider: this.seed.currentModel.provider,
+          tools: [],
+          context_window: 200000,
+          cwd: session?.cwd ?? this.seed.cwd,
+        }
+      }
+      case 'models.list':
+        return this.catalog()
+      case 'config.get':
+        return { values: this.seed.config as Record<string, Json>, revision: 'r1' }
+      case 'session.follow':
+        return this.follow(connection, params['session'])
+      case 'session.unfollow': {
+        const key = typeof params['session'] === 'string' ? params['session'] : SERVER_STREAM
+        this.follows.get(connection)?.delete(key)
+        return { ok: true }
+      }
+      case 'turn.send':
+        return this.send(params)
+      default:
+        throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
+    }
+  }
+
+  private follow(connection: string, session: Json | undefined): unknown {
+    const key = typeof session === 'string' ? session : SERVER_STREAM
+    const set = this.follows.get(connection) ?? new Set()
+    set.add(key)
+    this.follows.set(connection, set)
+    const seq = this.seqs.get(key) ?? 0
+    const state =
+      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: null }
+    const frame = {
+      session: key === SERVER_STREAM ? null : key,
+      epoch: EPOCH,
+      seq,
+      event: { kind: 'reset', state },
+    }
+    queueMicrotask(() => {
+      for (const listener of this.listeners.get(connection) ?? [])
+        listener(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: frame }))
+    })
+    return { epoch: EPOCH, head: seq }
+  }
+
+  private send(params: Record<string, Json>): unknown {
+    const request = params['request'] as RequestId
+    const text = typeof params['text'] === 'string' ? params['text'] : ''
+    let id = typeof params['session'] === 'string' ? params['session'] : ''
+    if (!this.sessions.has(id)) {
+      const minted = this.newIds.shift() ?? id
+      const now = new Date(this.clock()).toISOString()
+      this.sessions.set(minted, { id: minted, title: '', createdAt: now, updatedAt: now, messages: [] })
+      id = minted
+      this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'created' })
+    }
+    this.lastSession = id
+    this.pendingRequests.set(id, { request, text })
+    return { request, status: 'started', turn: null, duplicate: false }
+  }
+
+  /** The session a push without one goes to: the one last sent to, else the newest. */
+  currentSession(): string | null {
+    return (
+      this.lastSession ??
+      [...this.sessions.values()].toSorted((a, b) => seconds(b.updatedAt) - seconds(a.updatedAt))[0]?.id ??
+      null
+    )
+  }
+
+  private emit(session: string | null, event: Event): void {
+    const key = session ?? SERVER_STREAM
+    const seq = (this.seqs.get(key) ?? 0) + 1
+    this.seqs.set(key, seq)
+    const frame = JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'event',
+      params: { session, epoch: EPOCH, seq, event },
+    })
+    for (const [connection, keys] of this.follows) {
+      if (!keys.has(key)) continue
+      for (const listener of this.listeners.get(connection) ?? []) listener(frame)
+    }
+  }
+
+  private turnFor(session: string, turn: string): LiveTurn {
+    const key = `${session}/${turn}`
+    let live = this.turns.get(key)
+    if (live === undefined) {
+      live = {
+        session: session as SessionId,
+        id: turn as TurnId,
+        segments: new Map(),
+        reasoningOffsets: new Map(),
+        current: null,
+      }
+      this.turns.set(key, live)
+    }
+    return live
+  }
+
+  private segment(live: LiveTurn, index: number): MessageId {
+    let id = live.segments.get(index)
+    if (id === undefined) {
+      id = `${live.id}:a${index}` as MessageId
+      live.segments.set(index, id)
+      this.emit(live.session, { kind: 'message.started', turn: live.id, message: id })
+    }
+    live.current = id
+    return id
+  }
+
+  /** Deliver one scenario push as the wire's events. */
+  push(push: Push): void {
+    if (push.type === 'sessions.changed') {
+      for (const id of this.sessions.keys())
+        this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'updated' })
+      return
+    }
+    const session = push.session ?? this.currentSession()
+    if (session === null) return
+    const live = 'turn' in push ? this.turnFor(session, push.turn) : null
+    switch (push.type) {
+      case 'turn.started': {
+        const pending = this.pendingRequests.get(session)
+        const request = pending?.request ?? (`${push.turn}:request` as RequestId)
+        const message: Message = {
+          id: request as string as MessageId,
+          role: 'user',
+          parts: [{ kind: 'text', text: pending?.text ?? '' }],
+          created_at: this.clock() / 1000,
+        }
+        this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
+        return
+      }
+      case 'text.delta': {
+        if (live === null) return
+        const message = this.segment(live, push.segment)
+        this.emit(session, { kind: 'text.delta', message, offset: push.offset, text: push.text })
+        return
+      }
+      case 'reasoning.delta': {
+        if (live === null) return
+        const message = live.current ?? this.segment(live, 0)
+        const offset = live.reasoningOffsets.get(message) ?? 0
+        live.reasoningOffsets.set(message, offset + push.text.length)
+        this.emit(session, { kind: 'reasoning.delta', message, offset, text: push.text })
+        return
+      }
+      case 'tool.started': {
+        if (live === null) return
+        const message = live.current ?? this.segment(live, 0)
+        this.emit(session, {
+          kind: 'tool.started',
+          turn: live.id,
+          message,
+          call: push.id as ToolCallId,
+          name: push.name,
+          arguments: JSON.stringify(push.args),
+        })
+        return
+      }
+      case 'tool.progress':
+        this.emit(session, { kind: 'tool.progress', call: push.id as ToolCallId, text: push.message })
+        return
+      case 'tool.completed': {
+        const result = `${push.turn}:${push.id}:result` as MessageId
+        const message: Message = {
+          id: result,
+          role: 'tool',
+          parts: [
+            {
+              kind: 'tool_result',
+              call: push.id as ToolCallId,
+              name: push.name,
+              content: push.result,
+              is_error: push.status === 'error',
+            },
+          ],
+          created_at: this.clock() / 1000,
+        }
+        this.emit(session, { kind: 'message.committed', message, turn: push.turn as TurnId })
+        this.emit(session, {
+          kind: 'tool.finished',
+          call: push.id as ToolCallId,
+          is_error: push.status === 'error',
+          result,
+        })
+        return
+      }
+      case 'approval.requested': {
+        const prompt: Prompt = {
+          kind: 'approval',
+          id: push.id as Prompt['id'],
+          turn: push.turn as TurnId,
+          call: null,
+          title: push.description,
+          detail: push.command,
+          choices: ['once', 'session', 'always', 'deny'],
+        }
+        this.emit(session, { kind: 'prompt.opened', prompt })
+        return
+      }
+      case 'approval.resolved':
+        this.emit(session, { kind: 'prompt.closed', prompt: push.id as Prompt['id'], outcome: 'answered' })
+        return
+      case 'clarify.requested': {
+        const prompt: Prompt = {
+          kind: 'clarify',
+          id: push.id as Prompt['id'],
+          turn: push.turn as TurnId,
+          call: null,
+          questions: [{ id: 'q0', question: push.question, choices: push.choices, multi_select: false }],
+        }
+        this.emit(session, { kind: 'prompt.opened', prompt })
+        return
+      }
+      case 'turn.completed':
+        this.emit(session, {
+          kind: 'turn.finished',
+          turn: push.turn as TurnId,
+          outcome: 'answered',
+          error: null,
+          usage: noUsage,
+        })
+        return
+      case 'session.title': {
+        const stored = this.sessions.get(session)
+        if (stored === undefined) return
+        const next = { ...stored, title: push.title }
+        this.sessions.set(session, next)
+        this.emit(session, { kind: 'session.updated', session: this.wireSession(next) })
+        this.emit(null, { kind: 'sessions.changed', session: session as SessionId, change: 'updated' })
+        return
+      }
+    }
+  }
+}

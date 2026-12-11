@@ -1,0 +1,131 @@
+- button "إخفاء الشريط الجانبي"
+- button "فتح الإعدادات"
+- button "محرر التخطيط"
+- button "وضع HUD"
+- button "تبديل جانبي الأشرطة"
+- button "إظهار الشريط الأيمن"
+- tablist:
+  - tab "الجلسات" [selected]
+  - tab "الروبوتات"
+- button "تصغير"
+- list:
+  - listitem:
+    - button "جلسة جديدة Ctrl N"
+  - listitem:
+    - button "المهارات"
+  - listitem:
+    - button "المراسلة"
+  - listitem:
+    - button "صندوق الوارد"
+  - listitem:
+    - button "العناصر"
+  - listitem:
+    - button "المهام المجدولة"
+- img
+- textbox "البحث في الجلسات":
+  - /placeholder: البحث في الجلسات...
+- button "المثبتة" [expanded]
+- button "Fix the flaky upload test"
+- time: 6يوم
+- button "إجراءات الجلسة"
+- button "الجلسات" [expanded]
+- button "جلسة جديدة"
+- button "تصفية"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20دقيقة
+- button "إجراءات الجلسة"
+- button "إخفاء جلسات Earlier this week" [expanded]: Earlier this week
+- button "جلسة جديدة"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1يوم
+- button "إجراءات الجلسة"
+- status
+- group "الملفات الشخصية":
+  - button "إظهار كل الملفات الشخصية" [pressed]
+  - button "Research": R
+  - status
+  - button "ملف شخصي جديد"
+  - button "استيراد ملف شخصي…"
+  - button "إدارة الملفات الشخصية"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "إغلاق"
+  - button "New session tab"
+- button "تحرير الرسالة": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "استعادة النقطة"
+- button "عمل لمدة 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "تفريع إلى محادثة جديدة":
+  - img
+- button "نسخ":
+  - img
+- button "قراءة بصوت عال":
+  - img
+- button "تحديث":
+  - img
+- button "تحرير الرسالة": Here is the current installer screen.
+- time: 11:39 AM
+- button "استعادة النقطة"
+- button "فتح الصورة":
+  - img "/home/user/project/shots/installer.png"
+- button "تنزيل الصورة":
+  - img
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "تفريع إلى محادثة جديدة":
+  - img
+- button "نسخ":
+  - img
+- button "قراءة بصوت عال":
+  - img
+- button "تحديث":
+  - img
+- region "الموافقة مطلوبة"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Add context"
+- textbox "الرسالة": ابدأ محادثة جديدة...
+- 'button "Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "الجهد: Med"':
+  - text: Med
+  - img
+- button "إملاء صوتي"
+- button "بدء الصوت":
+  - img
+- button "Voice chat engine":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "الخلفية جاهز":
+    - img
+    - text: الخلفية جاهز
+  - button "project":
+    - img
+    - text: project
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "الإشعارات"
+- region "الإشعارات"

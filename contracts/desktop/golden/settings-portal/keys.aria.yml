@@ -1,0 +1,140 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Tools & Keys
+  - heading "Tools & Keys" [level=1]
+  - text: Keys that let your agents use outside tools, like web search or voice. Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Tools & Keys":
+    - tab "Tools" [selected]
+    - tab "Settings"
+    - tab "Custom"
+  - button "BRAVE SEARCH":
+    - text: BRAVE SEARCH
+    - textbox "Paste BRAVE SEARCH key"
+  - button "BROWSER USE":
+    - text: BROWSER USE
+    - textbox "Paste BROWSER USE key"
+  - button "BROWSERBASE":
+    - text: BROWSERBASE
+    - textbox "Paste BROWSERBASE key"
+  - button "BROWSERBASE PROJECT ID":
+    - text: BROWSERBASE PROJECT ID
+    - textbox "Optional"
+  - button "CONNECTOR GATEWAY URL":
+    - text: CONNECTOR GATEWAY URL
+    - textbox "https://…"
+  - button "ELEVENLABS":
+    - text: ELEVENLABS
+    - textbox "Paste ELEVENLABS key"
+  - button "EXA":
+    - text: EXA
+    - textbox "Paste EXA key"
+  - button "FAL":
+    - text: FAL
+    - textbox "Paste FAL key"
+  - button "FIRECRAWL":
+    - text: FIRECRAWL
+    - textbox "Paste FIRECRAWL key"
+  - button "FIRECRAWL API URL":
+    - text: FIRECRAWL API URL
+    - textbox "https://…"
+  - button "FIRECRAWL BROWSER TTL":
+    - text: FIRECRAWL BROWSER TTL
+    - textbox "Optional"
+  - button "FIRECRAWL GATEWAY URL":
+    - text: FIRECRAWL GATEWAY URL
+    - textbox "https://…"
+  - button "GITHUB":
+    - text: GITHUB
+    - textbox "Paste GITHUB key"
+  - button "HINDSIGHT":
+    - text: HINDSIGHT
+    - textbox "Paste HINDSIGHT key"
+  - button "HINDSIGHT API URL":
+    - text: HINDSIGHT API URL
+    - textbox "https://…"
+  - button "HONCHO":
+    - text: HONCHO
+    - textbox "Paste HONCHO key"
+  - button "HONCHO BASE URL":
+    - text: HONCHO BASE URL
+    - textbox "https://…"
+  - button "KEENABLE":
+    - text: KEENABLE
+    - textbox "Paste KEENABLE key"
+  - button "KREA":
+    - text: KREA
+    - textbox "Paste KREA key"
+  - button "MEM0":
+    - text: MEM0
+    - textbox "Paste MEM0 key"
+  - button "MISTRAL":
+    - text: MISTRAL
+    - textbox "Paste MISTRAL key"
+  - button "OPENVIKING":
+    - text: OPENVIKING
+    - textbox "Paste OPENVIKING key"
+  - button "OPENVIKING ENDPOINT":
+    - text: OPENVIKING ENDPOINT
+    - textbox "Optional"
+  - button "PARALLEL":
+    - text: PARALLEL
+    - textbox "Paste PARALLEL key"
+  - button "PERPLEXITY":
+    - text: PERPLEXITY
+    - textbox "Paste PERPLEXITY key"
+  - button "PORCUPINE ACCESS":
+    - text: PORCUPINE ACCESS
+    - textbox "Paste PORCUPINE ACCESS key"
+  - button "SEARXNG URL":
+    - text: SEARXNG URL
+    - textbox "https://…"
+  - button "SUPERMEMORY":
+    - text: SUPERMEMORY
+    - textbox "Paste SUPERMEMORY key"
+  - button "TAVILY":
+    - text: TAVILY
+    - textbox "Paste TAVILY key"
+  - button "TOOL GATEWAY DOMAIN":
+    - text: TOOL GATEWAY DOMAIN
+    - textbox "Optional"
+  - button "TOOL GATEWAY SCHEME":
+    - text: TOOL GATEWAY SCHEME
+    - textbox "Optional"
+  - button "TOOL GATEWAY URL":
+    - text: TOOL GATEWAY URL
+    - textbox "https://…"
+  - button "TOOL GATEWAY USER":
+    - text: TOOL GATEWAY USER
+    - textbox "Paste TOOL GATEWAY USER key"
+  - button "VOICE TOOLS OPENAI":
+    - text: VOICE TOOLS OPENAI
+    - textbox "Paste VOICE TOOLS OPENAI key"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

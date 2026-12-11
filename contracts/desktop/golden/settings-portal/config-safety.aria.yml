@@ -1,0 +1,53 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Safety
+  - heading "Safety" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - heading "Approval mode" [level=3]
+  - group "Approval mode":
+    - text: Approval mode
+    - radio "Smart Automatically assess actions and ask when needed" [checked]
+    - text: Smart Automatically assess actions and ask when needed
+    - radio "Manual Ask before actions that require approval"
+    - text: Manual Ask before actions that require approval
+    - radio "Off Run without approval prompts"
+    - text: Off Run without approval prompts
+  - heading "Privacy & network" [level=3]
+  - text: Redact Secrets Hide detected secrets from model-visible content when possible.
+  - switch "Redact Secrets" [checked]
+  - text: Passwords & logins Credentials the browser agent can use.
+  - 'button "Manage: Passwords & logins"': Manage
+  - group: Advanced Timeouts, allowlists and recovery 5
+  - text: Share usage stats with Nous Counts only, sent once a day with a random ID for this agent. Never your messages, files, paths or error text.
+  - link "What is counted":
+    - /url: https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics
+  - switch "Share usage stats with Nous"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

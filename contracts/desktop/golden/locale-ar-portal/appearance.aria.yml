@@ -1,0 +1,89 @@
+- navigation "Hermes Desktop":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "بحث"
+  - button "المحادثات"
+  - button "الوكلاء"
+  - button "الاتصالات"
+  - button "Hermes Market"
+  - button "المكتبة"
+  - button "المهام الروتينية"
+  - button "صندوق الوارد"
+  - button "الإشعارات"
+  - button "الإعدادات"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "الإعدادات":
+    - button "الإعدادات"
+    - text: المظهر
+  - heading "المظهر" [level=1]
+  - paragraph: اختر مظهر Hermes. الإعدادات الأساسية أدناه، والباقي ضمن الخيارات المتقدمة.
+  - textbox "ابحث في المظهر..."
+  - region "الثيم":
+    - heading "الثيم" [level=3]
+    - text: محفوظ على هذا الحاسوب وضع الألوان استخدم الألوان الفاتحة أو الداكنة، أو اتبع إعداد النظام.
+    - group "وضع الألوان":
+      - text: وضع الألوان
+      - radio "تلقائي"
+      - text: تلقائي
+      - radio "فاتح" [checked]
+      - text: فاتح
+      - radio "داكن"
+      - text: داكن
+    - text: لون التمييز يحدد لون العناصر المميزة وعناصر التحكم المحددة.
+    - group "لون التمييز":
+      - text: لون التمييز
+      - radio "أزرق" [checked]
+      - radio "بنفسجي"
+      - radio "وردي"
+      - radio "أحمر"
+      - radio "برتقالي"
+      - radio "أصفر"
+      - radio "أخضر"
+      - radio "سماوي"
+    - text: عرض الشريط الجانبي بطاقات واسعة، الأفضل إذا كنت تشغّل عددًا قليلًا من الوكلاء على جهاز واحد.
+    - group "عرض الشريط الجانبي":
+      - text: عرض الشريط الجانبي
+      - radio "افتراضي" [checked]
+      - text: افتراضي
+      - radio "مضغوط"
+      - text: مضغوط
+      - radio "مضغوط جدًا"
+      - text: مضغوط جدًا
+    - group "اجعله جميلًا":
+      - text: اجعله جميلًا
+      - radio "No background" [checked]
+      - radio "Ascend"
+      - radio "Vanilla"
+  - heading "القراءة والعرض" [level=3]
+  - text: محفوظ على هذا الحاسوب وضع الواجهة يغيّر ما يظهر، وليس ما يستطيع الوكيل فعله.
+  - button "بسيط"
+  - button "متقدم" [pressed]
+  - text: الواجهة الجديدة استخدم التنقل والشريط الجانبي وتخطيط المحادثات الجديد. أوقف الخيار لاستعادة الواجهة الكلاسيكية.
+  - switch "الواجهة الجديدة" [checked]
+  - text: حجم النص يضبط حجم نص المحادثة ومحرر الرسائل.
+  - button "90%"
+  - button "100%"
+  - button "110%" [pressed]
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: اللغة لغة الواجهة. تبقى المحادثات باللغة التي تكتب بها.
+  - button "تغيير اللغة": العربية
+  - text: نصائح وجولات إرشادية تلميحات من حين لآخر أثناء تعلّم التطبيق. تتوقف بعد 30 يومًا.
+  - switch "نصائح وجولات إرشادية" [checked]
+  - text: صورة الخلفية تعرض صورة فنية خلف التطبيق. عند الإيقاف تبقى الخلفية السادة وحبيباتها فقط.
+  - switch "صورة الخلفية"
+  - group: متقدم السمات والتكبير والخطوط وتفاصيل المحادثة وتخطيط النافذة 21
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "طي شريط الحالة" [expanded]
+- region "الإشعارات"

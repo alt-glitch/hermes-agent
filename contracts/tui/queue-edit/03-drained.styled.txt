@@ -1,0 +1,30 @@
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}other: {/}{fg=#dcbf74}tool_call, tool_describe, tool_search            {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}fake-model {/}{fg=#b8860b}· Nous Research                                                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}/home/dev/workspaces/_refs/tmp/tj…  {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}System Prompt {/}{fg=#b8860b}— 10,301 chars                          {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+{~} │  Session: <id>                   20 tools · 39 skills · /help for commands               │  │
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}first                                                                                           {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}┊  {/}{fg=#fff8dc}First answer.                                                                                  {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}───                                                                                               {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}two                                                                                             {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}┊  {/}{fg=#fff8dc}Next answer.                                                                                   {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}───                                                                                               {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}one edited                                                                                      {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}┊  {/}{fg=#fff8dc}Last answer.                                                                                   {/}{fg=#ffd700}┃{/}
+
+
+{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off           ─  Fake title
+ {fg=#fff8dc,b}❯{/}

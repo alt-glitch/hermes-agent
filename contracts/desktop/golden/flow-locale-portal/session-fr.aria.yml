@@ -1,0 +1,110 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Rechercher"
+  - button "Discussions" [expanded]
+  - button "Agents"
+  - button "Connexions"
+  - button "Hermes Market"
+  - button "Bibliothèque"
+  - button "Routines"
+  - button "Boîte de réception"
+  - button "Notifications"
+  - button "Paramètres"
+  - separator "Resize or collapse sidebar"
+- text: Discussions
+- button "Filtres"
+- button "Rechercher des discussions"
+- button "Nouvelle discussion"
+- 'combobox "Nouvelle discussion avec: Hermes · Machine Hermes"'
+- region "Épinglées":
+  - button "Épinglées" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Actions de discussion: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "Nouvelle discussion de groupe"
+  - group "Machine Hermes":
+    - button "Réduire les agents de Machine Hermes" [expanded]: Machine Hermes
+    - 'button "Détails et actions de l’appareil : Machine Hermes"'
+    - text: Connecté
+    - 'button "Nouvel agent: Machine Hermes"'
+    - button "Réduire les agents de Machine Hermes" [expanded]
+  - group "Hermes · Machine Hermes":
+    - button "Hermes": Hermes 3 discussions
+    - 'button "Actions de l’agent: Hermes · Machine Hermes"'
+    - 'button "Nouvelle discussion avec cet agent: Hermes"'
+    - 'button "Réduire: Hermes" [expanded]'
+    - button "Release checklist"
+    - time
+    - 'button "Actions de discussion: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Actions de discussion: Weekend trip ideas"'
+    - status
+  - group "Research · Machine Hermes":
+    - button "Research": Research Aucune discussion
+    - 'button "Actions de l’agent: Research · Machine Hermes"'
+    - 'button "Nouvelle discussion avec cet agent: Research"'
+- separator "Redimensionner les panneaux"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "Fermer"
+- button "Masquer les discussions" [expanded]
+- button "Afficher la barre latérale droite"
+- button "Affichage"
+- button "Hermes"
+- button "Modifier le message": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "Restaurer le point de contrôle"
+- button "A travaillé pendant 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "Créer une branche dans une nouvelle conversation"
+- button "Copier"
+- button "Lire à voix haute"
+- button "Actualiser"
+- button "Modifier le message": Here is the current installer screen.
+- time: 11:39 AM
+- button "Restaurer le point de contrôle"
+- button "Ouvrir l'image":
+  - img "/home/user/project/shots/installer.png"
+- button "Télécharger l'image"
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "Créer une branche dans une nouvelle conversation"
+- button "Copier"
+- button "Lire à voix haute"
+- button "Actualiser"
+- region "Approbation requise"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Ajouter des fichiers ou liens"
+- textbox "Message à Hermes"
+- 'button "Modèle · Anthropic Account : claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dicter"
+- button "Options vocales"
+- button "Parler à Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Espace de travail":
+  - button "project"
+- button "Approbations":
+  - button "Intelligent"
+- status
+- button "v0.0.0-judge"
+- button "Réduire la barre d’état" [expanded]
+- region "Notifications"

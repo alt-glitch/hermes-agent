@@ -1,0 +1,204 @@
+- tablist:
+  - tab "セッション" [selected]
+  - tab "ボット"
+- button "最小化"
+- list:
+  - listitem:
+    - button "新しいセッション Ctrl N"
+  - listitem:
+    - button "スキルとツール"
+  - listitem:
+    - button "メッセージング"
+  - listitem:
+    - button "受信トレイ"
+  - listitem:
+    - button "アーティファクト"
+  - listitem:
+    - button "スケジュール済みジョブ"
+- img
+- textbox "セッションを検索":
+  - /placeholder: セッションを検索…
+- button "ピン留め" [expanded]
+- button "Fix the flaky upload test"
+- time: 6日
+- button "セッションアクション"
+- button "セッション" [expanded]
+- button "新しいセッション"
+- button "フィルター"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20分
+- button "セッションアクション"
+- button "Hide 今週 sessions" [expanded]: 今週
+- button "新しいセッション"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1日
+- button "セッションアクション"
+- status
+- group "プロファイル":
+  - button "すべてのプロファイルを表示" [pressed]
+  - button "Research": R
+  - status
+  - button "新しいプロファイル"
+  - button "プロファイルをインポート…"
+  - button "プロファイルを管理…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "閉じる"
+  - button "新しいセッションタブ"
+- contentinfo:
+  - button:
+    - img
+  - button "バックエンド 準備完了":
+    - img
+    - text: バックエンド 準備完了
+  - button "project":
+    - img
+    - text: project
+  - button "スマート":
+    - img
+    - text: スマート
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "設定を閉じる"
+- complementary:
+  - button "モデル":
+    - img
+    - text: モデル
+  - 'button "展開: モデル"'
+  - button "チャット":
+    - img
+    - text: チャット
+  - 'button "展開: チャット"'
+  - button "外観":
+    - img
+    - text: 外観
+  - 'button "折りたたむ: 外観" [expanded]'
+  - button "一般":
+    - img
+    - text: 一般
+  - button "テーマ":
+    - img
+    - text: テーマ
+  - button "フォントと表示倍率":
+    - img
+    - text: フォントと表示倍率
+  - button "ウィンドウとレイアウト":
+    - img
+    - text: ウィンドウとレイアウト
+  - button "チャット表示":
+    - img
+    - text: チャット表示
+  - button "ペット":
+    - img
+    - text: ペット
+  - button "ワークスペース":
+    - img
+    - text: ワークスペース
+  - 'button "展開: ワークスペース"'
+  - button "安全性":
+    - img
+    - text: 安全性
+  - 'button "展開: 安全性"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "展開: Browser"'
+  - button "パスワードとログイン":
+    - img
+    - text: パスワードとログイン
+  - 'button "展開: パスワードとログイン"'
+  - button "メモリとコンテキスト":
+    - img
+    - text: メモリとコンテキスト
+  - 'button "展開: メモリとコンテキスト"'
+  - button "音声":
+    - img
+    - text: 音声
+  - 'button "展開: 音声"'
+  - button "詳細":
+    - img
+    - text: 詳細
+  - 'button "展開: 詳細"'
+  - button "通知":
+    - img
+    - text: 通知
+  - 'button "展開: 通知"'
+  - button "請求":
+    - img
+    - text: 請求
+  - 'button "展開: 請求"'
+  - button "プロバイダー":
+    - img
+    - text: プロバイダー
+  - 'button "展開: プロバイダー"'
+  - button "ゲートウェイ":
+    - img
+    - text: ゲートウェイ
+  - 'button "展開: ゲートウェイ"'
+  - button "Web アクセス":
+    - img
+    - text: Web アクセス
+  - button "キーボードショートカット":
+    - img
+    - text: キーボードショートカット
+  - 'button "展開: キーボードショートカット"'
+  - button "ツールとキー":
+    - img
+    - text: ツールとキー
+  - 'button "展開: ツールとキー"'
+  - button "セッション":
+    - img
+    - text: セッション
+  - 'button "展開: セッション"'
+  - button "バックアップと移行":
+    - img
+    - text: バックアップと移行
+  - button "プラグイン"
+  - button "情報":
+    - img
+    - text: 情報
+  - 'button "展開: 情報"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "外観":
+    - button "設定"
+    - text: 外観 一般
+  - img
+  - textbox "外観を検索..."
+  - text: 新しいインターフェース 新しいナビゲーション、サイドバー、チャットレイアウトを使用します。オフにすると従来のインターフェースに戻ります。
+  - switch "新しいインターフェース"
+  - text: 言語 デスクトップインターフェイスの言語を選択します。
+  - button "言語を切り替え":
+    - img
+    - text: 日本語
+    - img
+  - text: イントロ表示 空のチャットに表示されるロゴとプロンプト。
+  - switch "イントロ表示" [checked]
+  - text: モデル料金 モデル選択で、100万トークンあたりの入力・出力・キャッシュ読み取り料金を表示します。
+  - switch "モデル料金"
+  - text: 起動時に前回のチャットを再開 オンの場合、コールドスタート時に直近のチャットを再び開きます。オフにすると常に新しいチャットから始まります。
+  - switch "起動時に前回のチャットを再開" [checked]
+  - text: アプリ内ヒント アプリや Hermes からのヒントをときどき表示します。各ヒントは一度だけ表示されます。利用開始から30日後に自動でオフになりますが、再びオンにできます。
+  - switch "アプリ内ヒント" [checked]
+  - text: ガイドツアー 各ステップを強調しながら、Hermes がアプリを案内します。利用開始から30日後に自動でオフになりますが、再びオンにできます。
+  - switch "ガイドツアー" [checked]
+- button "検索 Ctrl K":
+  - img
+  - text: 検索 Ctrl K
+- region "通知"
+- region "通知"

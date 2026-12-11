@@ -1,0 +1,52 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Providers
+  - heading "Providers" [level=1]
+  - text: The AI services your agents run on. Sign in with an account or add a key.
+  - tablist "Providers":
+    - tab "Accounts" [selected]
+    - tab "API keys"
+    - tab "Custom Endpoints"
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - heading "Connect an account" [level=3]
+  - button "Have an API key instead?"
+  - paragraph: Sign in with a subscription — no API key to copy. Hermes runs the browser sign-in for you, right here in the app.
+  - button "Nous Portal Recommended One subscription, 300+ frontier models — the recommended way to run Hermes":
+    - text: Nous Portal Recommended
+    - paragraph: One subscription, 300+ frontier models — the recommended way to run Hermes
+  - text: Connected
+  - 'button "Anthropic OAuth: Required Extra Usage Credits to Use Subscription Connected Sign in once in your terminal, then come back to chat"':
+    - text: "Anthropic OAuth: Required Extra Usage Credits to Use Subscription Connected"
+    - paragraph: Sign in once in your terminal, then come back to chat
+  - 'button "Disconnect Anthropic OAuth: Required Extra Usage Credits to Use Subscription in terminal"'
+  - 'button "Disconnect Anthropic OAuth: Required Extra Usage Credits to Use Subscription"'
+  - button "Connect another provider"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

@@ -1,0 +1,22 @@
+{
+  "name": "window-hud-classic",
+  "description": "HUD: the chrome-free floating chat. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "hud"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "hud",
+      "description": "HUD: the chrome-free floating chat."
+    }
+  ]
+}

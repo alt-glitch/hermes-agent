@@ -1,0 +1,43 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Chat
+  - heading "Chat" [level=1]
+  - text: How your agents talk to you and what they show in a chat. Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Chat":
+    - tab "Behavior" [selected]
+    - tab "Attachments"
+  - text: Personality Default assistant style for new chats.
+  - combobox: None
+  - text: Timezone IANA timezone identifier. Blank uses the system timezone.
+  - combobox: Search…
+  - text: Reasoning Blocks Show reasoning sections when the backend provides them.
+  - switch "Reasoning Blocks"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

@@ -1,0 +1,50 @@
+{
+  "name": "flow-shell-portal",
+  "description": "Switch from the portal shell to the classic shell in settings.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "capture",
+      "name": "appearance",
+      "description": "Appearance settings before the switch."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "switch",
+        "name": "Redesigned interface"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "switched",
+      "description": "Right after switching to the classic shell."
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route in the classic shell."
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "capture",
+      "name": "after-reload",
+      "description": "After a reload the classic shell stays."
+    }
+  ]
+}

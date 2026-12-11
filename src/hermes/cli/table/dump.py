@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('dump',),
+      handler='hermes.cli.commands.dump:main',
       config_free=True,
       help='Dump setup summary for support/debugging',
       description='Output a compact, plain-text summary of your Hermes setup that can be copy-pasted into Discord/GitHub for support context',

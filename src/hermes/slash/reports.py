@@ -1,0 +1,230 @@
+"""`/status`, `/config`, `/usage`: what a user reads about the running conversation, in main's words.
+
+The surface says what only it knows (`Facts`: the route the conversation runs on, its toolsets,
+when the chat started, the context the last request used); the stored row says the rest (title,
+created and last activity, the tokens and calls summed over the conversation's lineage).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Protocol, cast
+
+from hermes.slash.reply import Call, Reply
+
+if TYPE_CHECKING:
+    from hermes.store.catalog import SessionRow
+
+_STAMP = "%Y-%m-%d %H:%M"
+_APPROVAL_MODES = ("manual", "smart", "off")
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """The running conversation as its surface sees it."""
+
+    model: str
+    provider: str
+    base_url: str
+    api_key: str
+    toolsets: tuple[str, ...]          # enabled, in order
+    started: float                     # wall clock when the chat started
+    context_tokens: int | None         # what the last request used; None before the first
+    context_length: int
+    estimated: bool                    # context_tokens holds a local estimate
+    prompt_tokens: int                 # the last request's prompt
+    max_turns: int | None              # None: no limit
+    verbose: bool
+    messages: int                      # transcript rows, the system prompt excluded
+    compressions: int                  # compactions in this chat
+
+
+class Reports(Protocol):
+    def facts(self) -> Facts: ...
+
+
+def _facts(call: Call) -> Facts:
+    return cast(Reports, call.host).facts()
+
+
+def _row(call: Call) -> SessionRow | None:
+    """The stored conversation, or None before its first message."""
+    import sqlite3
+
+    from hermes.store import StoreError
+    from hermes.store.catalog import Catalog
+    from hermes.store.sessions import open_state_reader
+
+    session_id = call.host.session_id
+    if not session_id:
+        return None
+    try:
+        db = open_state_reader(call.host.home.path)
+    except (sqlite3.Error, StoreError):
+        return None
+    if db is None:
+        return None
+    try:
+        return Catalog(db).get(session_id)
+    except (sqlite3.Error, StoreError):
+        return None
+    finally:
+        db.close()
+
+
+# --- /status ---------------------------------------------------------------------------------------
+
+def status(call: Call) -> Reply:
+    """Session id, home, title, route, reasoning, approvals, context, times, tokens, running."""
+    t, host, facts, row = call.host.strings, call.host, _facts(call), _row(call)
+    created = datetime.fromtimestamp(row.started_at if row else facts.started)
+    last = datetime.fromtimestamp(row.last_active_at) if row and row.last_active_at else created
+    tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens) if row else 0
+    lines = [t("cli.session.status_title"), "", f"Session ID: {host.session_id or ''}", f"Path: {_shown(call)}"]
+    title = (row.title or "").strip() if row else str(host.setting("pending_title") or "").strip()
+    if title:
+        lines.append(f"Title: {title}")
+    lines.append(f"Model: {facts.model or '(unknown)'} ({facts.provider or 'unknown'})")
+    for label, value in ((t("cli.session.label_reasoning"), _reasoning(call)),
+                         (t("cli.session.label_approvals"), _approvals(host.config)),
+                         (t("cli.session.label_context"), _context(call, facts))):
+        if value:
+            lines.append(t("cli.shared.label_value", label=label, value=value))
+    lines += [f"Created: {created.strftime(_STAMP)}", f"Last Activity: {last.strftime(_STAMP)}",
+              f"Tokens: {tokens:,}", f"Agent Running: {'Yes' if host.busy else 'No'}"]
+    return Reply.say(*lines)
+
+
+def _shown(call: Call) -> str:
+    home, user = call.host.home.path, call.host.environ.get("HOME")
+    return "~/" + home.relative_to(user).as_posix() if user and home.is_relative_to(user) else str(home)
+
+
+def _reasoning(call: Call) -> str | None:
+    """The configured effort (`off` when reasoning is switched off), with whether thinking shows."""
+    agent = call.host.config.get("agent")
+    raw = agent.get("reasoning_effort") if isinstance(agent, Mapping) else None
+    if raw is None or raw == "":
+        return None
+    t = call.host.strings
+    word = str(raw).strip().lower()
+    label = t("cli.shared.label_off") if raw is False or word in ("none", "false", "off", "disabled") else word
+    shown = call.host.setting("show_reasoning")
+    if shown is not None:
+        state = t("cli.shared.label_on") if shown else t("cli.shared.label_off")
+        label += t("cli.session.reasoning_display_suffix", state=state)
+    return label
+
+
+def _approvals(config: Mapping[str, Any]) -> str:
+    approvals = config.get("approvals")
+    mode = str(approvals.get("mode", "manual") if isinstance(approvals, Mapping) else "manual").strip().lower()
+    return mode if mode in _APPROVAL_MODES else "manual"
+
+
+def _context(call: Call, facts: Facts) -> str | None:
+    if not facts.context_length:
+        return None
+    t, used = call.host.strings, facts.context_tokens or 0
+    percent = max(0, min(100, round(min(used, facts.context_length) / facts.context_length * 100)))
+    left = t("cli.session.ctx_left_prefix", percent=max(0, 100 - percent))
+    return t("cli.session.ctx_tokens_used", left=left, used=f"{used:,}", max=f"{facts.context_length:,}")
+
+
+# --- /config ---------------------------------------------------------------------------------------
+
+def config(call: Call) -> Reply:
+    """The route, the terminal backend, the agent's limits and the config file, boxed as main does."""
+    t, environ, facts = call.host.strings, call.host.environ, _facts(call)
+    unset = t("cli.config.value_not_set")
+    backend = environ.get("TERMINAL_ENV", "local")
+    terminal = call.host.config.get("terminal")
+    timeout = environ.get("TERMINAL_TIMEOUT") or (terminal.get("timeout") if isinstance(terminal, Mapping) else None)
+    path = call.host.home.path / "config.yaml"
+    sections = (
+        ("cli.config.section_model", (("cli.config.label_model", facts.model),
+                                      ("cli.config.label_base_url", facts.base_url),
+                                      ("cli.config.label_api_key", _masked(facts.api_key, t)))),
+        ("cli.config.section_terminal", (
+            ("cli.config.label_environment", backend),
+            *((("cli.config.label_ssh_target", f"{environ.get('TERMINAL_SSH_USER', unset)}@"
+                f"{environ.get('TERMINAL_SSH_HOST', unset)}:{environ.get('TERMINAL_SSH_PORT', '22')}"),)
+              if backend == "ssh" else ()),
+            ("cli.config.label_working_dir", environ.get("TERMINAL_CWD") or str(call.host.cwd)),
+            ("cli.config.label_timeout", f"{timeout}s"))),
+        ("cli.config.section_agent", (
+            ("cli.config.label_max_turns", "unlimited" if not facts.max_turns else str(facts.max_turns)),
+            ("cli.config.label_toolsets", ", ".join(facts.toolsets) if facts.toolsets else "all"),
+            ("cli.config.label_verbose", str(facts.verbose)))),
+        ("cli.config.section_session", (
+            ("cli.config.label_started", datetime.fromtimestamp(facts.started).strftime("%Y-%m-%d %H:%M:%S")),
+            ("cli.config.label_config_file",
+             f"{path} {t('cli.config.loaded') if path.is_file() else t('cli.config.not_found')}"))),
+    )
+    title, width = t("cli.config.title"), 50
+    pad = width - len(title)
+    lines = ["", "+" + "-" * width + "+", "|" + " " * (pad // 2) + title + " " * (pad - pad // 2) + "|",
+             "+" + "-" * width + "+"]
+    for section, rows in sections:
+        widest = max(len(t(label)) for label, _ in rows)
+        lines += ["", f"  -- {t(section)} --", *(f"  {t(label):<{widest}} {value}" for label, value in rows)]
+    return Reply.say(*lines, "")
+
+
+def _masked(key: str, t: Any) -> str:
+    return f"{key[:8]}...{key[-4:]}" if len(key) > 12 else t("cli.config.api_key_not_set")
+
+
+# --- /usage ----------------------------------------------------------------------------------------
+
+def usage(call: Call) -> Reply:
+    """The conversation's tokens and calls, its duration, and the context the last request used.
+    `/usage reset` redeems a Codex reset credit: not in this build."""
+    from hermes.slash.dispatch import not_built
+
+    t, words = call.host.strings, call.args.split()
+    if words and words[0].lower() == "reset":
+        return not_built("usage reset")
+    if words:
+        return Reply.say(f"  {t('cli.usage.unknown_subcommand', args=' '.join(words))}")
+    row, facts = _row(call), _facts(call)
+    if row is None or not row.api_calls:
+        return Reply.say(t("cli.usage.no_api_calls"))
+    import time
+
+    prompt = row.input_tokens + row.cache_read_tokens
+    lines = [f"  {t('cli.usage.header_session')}", f"  {'─' * 40}"]
+    rows = [("cli.usage.label_model", facts.model), ("cli.usage.label_input_tokens", f"{row.input_tokens:>10,}"),
+            ("cli.usage.label_output_tokens", f"{row.output_tokens:>10,}")]
+    if row.reasoning_tokens:
+        rows.append(("cli.usage.label_reasoning_subset", f"{row.reasoning_tokens:>10,}"))
+    rows += [("cli.usage.label_prompt_tokens_total", f"{prompt:>10,}"),
+             ("cli.usage.label_completion_tokens", f"{row.output_tokens:>10,}"),
+             ("cli.usage.label_total_tokens", f"{prompt + row.output_tokens:>10,}"),
+             ("cli.usage.label_api_calls", f"{row.api_calls:>10,}"),
+             ("cli.usage.label_session_duration", f"{compact_duration(time.time() - facts.started):>10}")]
+    lines += [f"  {t(key):<26} {value}" for key, value in rows]
+    used, window = facts.prompt_tokens, facts.context_length
+    percent = min(100.0, used / window * 100) if window else 0.0
+    mark = "~" if facts.estimated else ""
+    lines += [f"  {'─' * 40}",
+              f"  {t('cli.usage.label_current_context'):<17} {mark}{used:,} / {window:,} ({mark}{percent:.0f}%)",
+              f"  {t('cli.usage.label_messages'):<17} {facts.messages}",
+              f"  {t('cli.usage.label_compressions'):<17} {facts.compressions}"]
+    return Reply.say(*lines)
+
+
+def compact_duration(seconds: float) -> str:
+    """`42s`, `3m`, `2h 5m`, `1.5d`."""
+    if seconds < 60:
+        return f"{seconds:.0f}s"
+    minutes = seconds / 60
+    if minutes < 60:
+        return f"{minutes:.0f}m"
+    hours = minutes / 60
+    if hours < 24:
+        rest = int(minutes % 60)
+        return f"{int(hours)}h {rest}m" if rest else f"{int(hours)}h"
+    return f"{hours / 24:.1f}d"
