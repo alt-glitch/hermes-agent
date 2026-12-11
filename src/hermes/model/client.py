@@ -83,7 +83,11 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
     headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
     target = Endpoint.parse(request.url)
     if target.host.endswith(".amazonaws.com"):  # the AWS modules load only for AWS
-        from hermes.model import aws_auth
+        try:
+            from hermes.model import aws_auth
+        except ImportError as error:  # botocore is the `bedrock` extra, as in `main`
+            raise ModelError(classify(401, f"Amazon Bedrock needs the bedrock extra ({error.name} is not "
+                                           "installed): pip install 'hermes-agent[bedrock]'")) from error
 
         if aws_auth.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
             headers = aws_auth.authorize(request.method, target.request_url, headers, data, environ,

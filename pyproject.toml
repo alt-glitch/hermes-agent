@@ -53,6 +53,11 @@ teams = [
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
+# Amazon Bedrock: SigV4 signing, the AWS credential chain and the event-stream decoder, through botocore
+# (main's [bedrock] pin).
+bedrock = [
+  "boto3==1.43.115",
+]
 # Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
 # the REST APIs it called need only this; the pin is the teams extra's).
 google-chat = [
