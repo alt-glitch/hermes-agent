@@ -1,6 +1,15 @@
-/* Fonts (bundled, SIL OFL / Apache-2.0), the reset, and the shared helpers. Token values live in
-   tokens.css; each component's own CSS sits beside it. */
+/* Fonts (bundled, SIL OFL / Apache-2.0), the reset, and the shared helpers. Token values: the portal's
+   roles in tokens/*.css (main's, carried), everything else main resolves on :root in tokens.css. */
 @import './tokens.css';
+@import './tokens/raw.css';
+@import './tokens/color.css';
+@import './tokens/type.css';
+@import './tokens/space.css';
+@import './tokens/shape.css';
+@import './tokens/motion.css';
+@import './tokens/layers.css';
+@import './tokens/bridge.css';
+@import './tokens/sidebar.css';
 
 @font-face {
   font-family: 'Oswald';
@@ -73,7 +82,7 @@ html {
   color: color-mix(in oklab, currentcolor 50%, transparent);
 }
 
-html[data-theme='dark'] {
+html.dark {
   background: #111111;
 }
 
@@ -99,15 +108,4 @@ select {
 
 button {
   cursor: default;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

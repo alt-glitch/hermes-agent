@@ -21,6 +21,7 @@ import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
+import '../ui/theme.css'
 import '../ui/base.css'
 
 export const hashLocation = (target: Window): AppDeps['location'] => ({
@@ -60,7 +61,7 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   const paint = (): void => {
     const look = basics.look.get()
     root.dataset['shell'] = look.shell
-    root.dataset['theme'] = look.theme
+    root.classList.toggle('dark', look.theme === 'dark')
     // Native controls (a select's menu, scrollbars) take the same appearance, as main sets it.
     root.style.colorScheme = look.theme
   }

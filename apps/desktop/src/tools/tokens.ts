@@ -7,12 +7,16 @@
  *
  * Light is each shell's full set. Dark holds only what main's dark paint changes: main keeps one
  * set of rules and, in dark, puts `.dark` on `:root` and repaints the theme's seeds inline
- * (`themes/context.tsx` `applyTheme`); ours is `data-theme='dark'` on `:root` (`entry/root.tsx`).
+ * (`themes/context.tsx` `applyTheme`); ours puts the same class on `:root` (`entry/root.tsx`).
+ *
+ * A token has one source. Names Tailwind declares (its default theme and our `@theme` blocks) are
+ * Tailwind's; names main's portal role files declare (`ui/tokens/*.css`, carried) are theirs under
+ * the portal shell. Both are left out here.
  *
  *   bun tools/tokens.ts <main layout dir>
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = process.argv[2]
@@ -44,6 +48,26 @@ const tokens = async (theme: Theme, shell: Shell): Promise<ReadonlyMap<string, s
   return new Map(Object.entries(layout.rootVars).filter(([, value]) => !value.endsWith('…')))
 }
 
+/** The custom properties a stylesheet declares; a `@theme reference` block emits none. */
+const declared = (path: string): Set<string> => {
+  const text = readFileSync(path, 'utf8').replace(/@theme[^{]*\breference\b[^{]*\{[^}]*\}/g, '')
+  return new Set(Array.from(text.matchAll(/^\s*(--[\w-]+)\s*:/gm), match => match[1] ?? ''))
+}
+
+const UI = join(import.meta.dir, '../ui')
+const tailwind = new Set([
+  ...declared(join(import.meta.dir, '../node_modules/tailwindcss/theme.css')),
+  ...declared(join(UI, 'theme.css')),
+  ...declared(join(UI, 'tokens/tailwind.css')),
+])
+const portalRoles = new Set(
+  readdirSync(join(UI, 'tokens'))
+    .filter(file => file !== 'tailwind.css')
+    .flatMap(file => [...declared(join(UI, 'tokens', file))]),
+)
+const owned = (shell: Shell, name: string): boolean =>
+  tailwind.has(name) || (shell === 'portal' && portalRoles.has(name))
+
 const rule = (selector: string, entries: Iterable<[string, string]>): string => {
   const lines = [...entries]
     .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -58,9 +82,10 @@ const blocks = async (shell: Shell): Promise<string[]> => {
   if (missing.length > 0)
     throw new Error(`dark ${shell} lacks ${missing.join(', ')}: regenerate both layouts`)
   const changed = [...dark].filter(([name, value]) => light.get(name) !== value)
+  const ours = ([name]: readonly [string, string]): boolean => !owned(shell, name)
   return [
-    rule(`:root[data-shell='${shell}']`, light),
-    rule(`:root[data-shell='${shell}'][data-theme='dark']`, changed),
+    rule(`:root[data-shell='${shell}']`, [...light].filter(ours)),
+    rule(`:root.dark[data-shell='${shell}']`, changed.filter(ours)),
   ]
 }
 

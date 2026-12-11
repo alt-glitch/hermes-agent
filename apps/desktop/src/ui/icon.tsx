@@ -1,7 +1,5 @@
 /** Icons: the codicon font's glyphs by name, and the app's own drawings used as masks. */
 
-import '@vscode/codicons/dist/codicon.css'
-
 import type { CSSProperties } from 'react'
 
 import { PixelIcon, pixelForCodicon, useIconShell } from './pixel-icon'

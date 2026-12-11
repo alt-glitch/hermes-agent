@@ -339,7 +339,7 @@
   pointer-events: none;
 }
 
-:root[data-theme='dark'] .sp-hero {
+:root.dark .sp-hero {
   mix-blend-mode: screen;
 }
 
@@ -363,11 +363,11 @@
   );
 }
 
-:root[data-theme='dark'] .sp-hero[data-art='stream'] {
+:root.dark .sp-hero[data-art='stream'] {
   --hero-art: url('../../assets/page-hero-stream-dark.avif');
 }
 
-:root[data-theme='dark'] .sp-hero[data-art='veil'] {
+:root.dark .sp-hero[data-art='veil'] {
   --hero-art: url('../../assets/page-hero-veil-dark.avif');
 }
 

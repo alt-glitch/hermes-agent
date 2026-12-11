@@ -1,6 +1,6 @@
 /**
  * The renderer's build, as `main` builds its renderer: Vite, React through `@vitejs/plugin-react`,
- * the React Compiler as a Babel pass. `entry/index.html` (the app window) goes to
+ * the React Compiler as a Babel pass, Tailwind through its Vite plugin. `entry/index.html` (the app window) goes to
  * `apps/desktop/dist/renderer/` with relative asset paths, because main loads it from `file://`.
  *
  *   vite build --config src/vite.config.ts               the app
@@ -10,6 +10,7 @@
 import { fileURLToPath } from 'node:url'
 
 import babel from '@rolldown/plugin-babel'
+import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -20,7 +21,7 @@ export default defineConfig(({ mode }) => {
   return {
     root: at('./entry'),
     base: './',
-    plugins: [react(), babel({ presets: [reactCompilerPreset()] })],
+    plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
     // An empty PostCSS config stops Vite looking for one in the directories above the checkout.
     css: { postcss: { plugins: [] } },
     build: {
