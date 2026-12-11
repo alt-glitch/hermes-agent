@@ -34,6 +34,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  factory="hermes.gateway.platforms.whatsapp_cloud:create", env_prefix="WHATSAPP_CLOUD",
                  env=("WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WHATSAPP_CLOUD_ACCESS_TOKEN"), tier="low",
                  allowlist_silences_pairing=True),
+    PlatformSpec(name="mattermost", label="Mattermost", factory="hermes.gateway.platforms.mattermost:create",
+                 env_prefix="MATTERMOST", env=("MATTERMOST_TOKEN",), allowlist_silences_pairing=True, tier="medium"),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
