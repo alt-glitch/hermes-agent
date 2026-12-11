@@ -98,6 +98,11 @@ def find(name: str, directory: Path | None = None) -> CatalogEntry | None:
     return entry if entry is not None and entry.name == name else None
 
 
+def catalog_entry(name: str) -> CatalogEntry | None:
+    """The shipped catalog's entry for *name*, or None (read from this checkout only, never the network)."""
+    return find(name)
+
+
 def removed(directory: Path | None = None) -> dict[str, str]:
     """Recalled names and repositories -> the reason."""
     data = _load((directory or default_dir()) / "removed.yaml")
