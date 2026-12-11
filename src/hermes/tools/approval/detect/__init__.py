@@ -2,6 +2,7 @@
 
 - `_lex`: bash command lines to simple commands (words quote-removed, `$'..'` decoded,
   brace-expanded, heredocs, substitutions), in one linear pass.
+- `_words`: ANSI-C `$'..'` decoding and brace expansion.
 - `_launch`: the launcher table (`sudo`, `timeout`, `env -S`, `xargs` ...) and carrier payloads.
 - `_view`: every program a command line runs, launchers peeled and carried code re-read.
 - `_paths`: the path classes rules ask about (system roots, credentials, Hermes stores).

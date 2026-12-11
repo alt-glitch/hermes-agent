@@ -14,7 +14,6 @@ _SHELL_RC = (".bashrc", ".zshrc", ".profile", ".bash_profile", ".zprofile")
 _CREDENTIALS = (".netrc", ".pgpass", ".npmrc", ".pypirc")
 _HOME_SECRETS = (".aws/credentials", ".git-credentials", ".config/gh/hosts.yml", ".docker/config.json",
                  ".kube/config")
-_STORE_FILES = ("state.db",)
 _STORE_DIRS = ("sessions", "browser-profile", "webapp", "mcp-tokens", "vault", "pairing", "platforms/pairing",
                "whatsapp/session", "platforms/whatsapp/session", "matrix/store", "platforms/matrix/store",
                "backend_migration")
@@ -87,24 +86,10 @@ SENSITIVE_IN = lazy(r"/etc/|/private/(?:etc|var|tmp|home)/|/dev/sd|~/\.ssh(?:/|$
                     r"|~/\.hermes/(?:profiles/[^/]+/)?(?:\.op\.env|\.env|config\.yaml)(?![a-z0-9_])|" + _RC)
 
 
-def user_sensitive(p: str) -> bool:
-    return ssh(p) or shell_rc(p) or credential_file(p)
-
-
 def home_create_target(p: str) -> bool:
     """touch / mkdir / ln targets: the named file must end the word (`~/.bashrc.bak` is a sibling)."""
     return (p.startswith("~/.ssh/") or p == "~/.ssh" or shell_rc(p, exact=True) or credential_file(p, exact=True)
             or hermes_file(p, ".env", exact=True) or hermes_file(p, "config.yaml", exact=True))
-
-
-def secret_file(p: str) -> bool:
-    if ssh(p) or hermes_file(p, ".env") or credential_file(p) or project_env(p.rstrip("\"'")):
-        return True
-    if any(p.startswith("~/" + s) and _bounded(p[len(s) + 2:]) for s in _HOME_SECRETS):
-        return True
-    if p.startswith(("/etc/shadow", "/etc/passwd")) and _bounded(p[11:]):
-        return True
-    return bool(re.search(r"(?<![a-z0-9_])id_(?:rsa|ed25519|ecdsa|dsa)(?![a-z0-9_])", p))
 
 
 def hermes_home_bare(p: str) -> bool:

@@ -22,7 +22,6 @@ from hermes.tools.approval.detect._view import Exec, View, build
 
 PARSER_LIMIT = "command parser limit exceeded"
 SCAN_INCOMPLETE = "command too complex to scan fully; review before running"
-SUDO_STDIN = "sudo password guessing via stdin (sudo -S/--stdin)"
 _MAX_CHARS, _MAX_SEPARATOR_FREE, _MAX_SEGMENTS = 128_000, 4_096, 25_000
 # Terminal escapes (7- and 8-bit), each alternative bounded by its own stop byte so the strip stays linear.
 _ANSI_RE = lazy(r"\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\"
@@ -31,7 +30,6 @@ _ANSI_RE = lazy(r"\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:
 _WINDOWS_RE = lazy("[A-Za-z]:\\\\|\\\\\\\\|[\u2028\u2029\x85]")
 _RELAXED = str.maketrans("'\"", "  ")
 _WINDOWS_LINES = str.maketrans({"\u2028": "\n", "\u2029": "\n", "\x85": "\n"})
-_CONTINUATION_RE = lazy(r"\\\r?\n")
 _EXPANSION_RE = lazy(r"\$\{[A-Za-z_]\w*\}")
 _ENV_EXPANSION_RE = lazy(r"(?:''|\"\")?\$\{[A-Za-z_]\w*\}(?:''|\"\")?")
 _ASSIGN_RE = lazy(r"[A-Za-z_]\w*=")

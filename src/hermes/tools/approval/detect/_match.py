@@ -181,11 +181,6 @@ def win_path(w: Word) -> str:
     return w.raw.replace('"', "").replace("'", "").replace("\\", "/").lower().rstrip()
 
 
-def flag_letters(v: str) -> str:
-    """The letters of a single-dash option bundle (`-rf` -> `rf`), else ``""``."""
-    return v[1:] if v.startswith("-") and not v.startswith("--") and len(v) > 1 else ""
-
-
 def pipe_after(st: Stream, j: int) -> int | None:
     """If token `j` is or ends with a pipe, the index of the token the pipe feeds."""
     t = st.toks[j]

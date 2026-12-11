@@ -50,10 +50,6 @@ def _starts_any(tok: str, names: tuple[str, ...]) -> bool:
     return any(starts(tok, n) for n in names)
 
 
-def _ends_any(tok: str, names: tuple[str, ...]) -> bool:
-    return any(ends(tok, n) for n in names)
-
-
 def _anchored(view: View, names: tuple[str, ...], test: TokTest) -> Hit | None:
     """Tokens closing with one of `names` (`\\bname`), then `test(stream, index)`."""
     for name in names:
@@ -322,5 +318,3 @@ def hermes_secrets(view: View) -> Hit | None:
         return m is not None and (bool(env.search(st.toks[i][m.end():])) or later(st, i, has_env, "line"))
 
     return in_streams(view, "appdata", test)
-
-

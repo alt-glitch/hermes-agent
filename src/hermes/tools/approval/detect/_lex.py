@@ -12,30 +12,23 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from itertools import pairwise
 
 from hermes.tools.approval.detect._rx import lazy
+from hermes.tools.approval.detect._words import CLOSE, COMMA, OPEN, ansi_c, expand_braces
 
 _BLANK = " \t\f\v"
 _STOP = " \t\r\f\v\n;&|()<>"
-_OPEN, _COMMA, _CLOSE, _SPLIT = "\ue001", "\ue002", "\ue003", "\ue004"  # private-use marks
+_SPLIT = "\ue004"  # private-use mark: a split point only the shell sees
 _HOME_VARS = frozenset({"HOME", "home"})
 _HERMES_VARS = frozenset({"HERMES_HOME", "hermes_home"})
 _RESERVED = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}",
                        "coproc", "esac", "in"})
 _DECLARERS = frozenset({"export", "declare", "local", "readonly", "typeset"})
-_MAX_BRACE = 64
-_MAX_BRACE_WORD = 1024
 _MAX_VAR = 4096
 _ASSIGN_RE = lazy(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=")
 _REDIR_RE = lazy(r"(?:\d+|\{[A-Za-z_]\w*\})?(<<<|<<-|<<|<>|<&|>>|>&|>\||&>>|&>|<(?!\()|>(?!\())")
 _PARAM_RE = lazy(r"([#!]?)([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])(.*)", re.DOTALL)
-_ANSI_RE = lazy(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(.))",
-                      re.DOTALL)
-_ANSI_NAMED = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
-               "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 _LITERAL_HOME_RE = lazy(r"\$\{?(?:HERMES_HOME|hermes_home|HOME|home)\}?(?![A-Za-z0-9_])")
-_SEQ_RE = lazy(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])")
 
 
 @dataclass(slots=True, eq=False)
@@ -46,7 +39,6 @@ class Script:
     cmds: list[Cmd] = field(default_factory=list)
     funcs: list[Func] = field(default_factory=list)
     nested: list[Script] = field(default_factory=list)
-    comments: list[str] = field(default_factory=list)
     carrier: str = ""
 
 
@@ -125,21 +117,6 @@ def parse(source: str, limits: Limits) -> Script:
     script = Script(source)
     _Parser(source, 0, script, limits).parse_seq(None)
     return script
-
-
-def ansi_c(body: str) -> str:
-    def one(m: re.Match[str]) -> str:
-        hx, octal, u4, u8, ctl, named = m.groups()
-        if hx or u4 or u8:
-            code = int(hx or u4 or u8, 16)
-            return chr(code) if code <= 0x10FFFF and not 0xD800 <= code <= 0xDFFF else m.group(0)
-        if octal:
-            return chr(int(octal, 8) & 0xFF)
-        if ctl:
-            return chr(ord(ctl) & 0x1F)
-        return _ANSI_NAMED.get(named, m.group(0))
-
-    return _ANSI_RE.sub(one, body).split("\0", 1)[0]
 
 
 class _Pieces:
@@ -253,7 +230,6 @@ class _Parser:
     def comment(self) -> None:
         j = self.s.find("\n", self.i)
         j = self.n if j < 0 else j
-        self.script.comments.append(self.s[self.i:j])
         self.i = j
 
     def skip_inline(self) -> None:
@@ -574,7 +550,7 @@ class _Parser:
         else:
             if c in "*?[":
                 p.glob = True
-            p.add({"{": _OPEN, ",": _COMMA, "}": _CLOSE}.get(c, c))
+            p.add({"{": OPEN, ",": COMMA, "}": CLOSE}.get(c, c))
             self.i += 1
 
     def read_double(self, p: _Pieces, heredoc: bool = False) -> None:
@@ -804,11 +780,13 @@ class _Parser:
 
     def expand(self, raw: str, p: _Pieces) -> list[Word]:
         text = "".join(p.text)
-        values = _expand_braces(text, self) if _OPEN in text else [text]
+        values = expand_braces(text) if OPEN in text else [text]
+        if values is None or not self.spend(sum(len(v) for v in values)):
+            self.lim.capped, values = True, [text]
         braced = len(values) > 1
         out: list[Word] = []
         for v in values:
-            v = v.replace(_OPEN, "{").replace(_COMMA, ",").replace(_CLOSE, "}")
+            v = v.replace(OPEN, "{").replace(COMMA, ",").replace(CLOSE, "}")
             if "$" in v:  # `main` reads a literal '$HOME/.ssh' as the home it names
                 v = _LITERAL_HOME_RE.sub(lambda m: "~/.hermes" if "hermes" in m.group(0).lower() else "~", v)
             parts = [x for x in v.split(_SPLIT) if x] if _SPLIT in v else [v]
@@ -854,63 +832,3 @@ def static_print(words: list[Word]) -> str | None:
     return None
 
 
-def _expand_braces(text: str, parser: _Parser) -> list[str]:
-    """Bash brace expansion over the marked text (unquoted `{` `,` `}` only), capped."""
-    calls = [0]
-    results = _brace(text, calls) if len(text) <= _MAX_BRACE_WORD else [text]
-    if len(text) > _MAX_BRACE_WORD or len(results) > _MAX_BRACE or calls[0] > 2 * _MAX_BRACE \
-            or not parser.spend(sum(len(r) for r in results)):
-        parser.lim.capped = True
-        return [text]
-    return results
-
-
-def _group(text: str) -> tuple[int, int, list[str]] | None:
-    """The leftmost brace group that expands: (open, close, alternatives)."""
-    stack: list[tuple[int, list[int]]] = []
-    best: tuple[int, int, list[str]] | None = None
-    for j, ch in enumerate(text):
-        if ch == _OPEN:
-            stack.append((j, []))
-        elif ch == _COMMA and stack:
-            stack[-1][1].append(j)
-        elif ch == _CLOSE and stack:
-            start, commas = stack.pop()
-            if best is not None and best[0] < start:
-                continue
-            if commas:
-                bounds = [start, *commas, j]
-                best = (start, j, [text[a + 1:b] for a, b in pairwise(bounds)])
-            elif (seq := _sequence(text[start + 1:j])) is not None:
-                best = (start, j, seq)
-    return best
-
-
-def _brace(text: str, calls: list[int]) -> list[str]:
-    calls[0] += 1
-    found = _group(text) if calls[0] <= 2 * _MAX_BRACE else None
-    if found is None:
-        return [text]
-    start, end, alts = found
-    out: list[str] = []
-    for alt in alts:
-        out.extend(_brace(text[:start] + alt + text[end + 1:], calls))
-        if len(out) > _MAX_BRACE:
-            break
-    return out
-
-
-def _sequence(body: str) -> list[str] | None:
-    m = _SEQ_RE.fullmatch(body)
-    if m is None:
-        return None
-    if m.group(4):
-        a, b = ord(m.group(4)), ord(m.group(5))
-        step = 1 if b >= a else -1
-        return [chr(c) for c in range(a, b + step, step)][:_MAX_BRACE + 1]
-    a, b = int(m.group(1)), int(m.group(2))
-    step = abs(int(m.group(3) or 1)) or 1
-    step = step if b >= a else -step
-    if abs(b - a) // abs(step) > _MAX_BRACE:
-        return [str(a)] * (_MAX_BRACE + 1)
-    return [str(v) for v in range(a, b + (1 if step > 0 else -1), step)]
