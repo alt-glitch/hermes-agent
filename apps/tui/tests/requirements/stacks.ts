@@ -174,6 +174,15 @@ export class UiRun {
     return this.front.output(this.outer)
   }
 
+  /**
+   * What reached the terminal itself (under a multiplexer, the multiplexer's redraw, not the UI's
+   * bytes); null where the core records nothing.
+   */
+  async terminalOutput(): Promise<string | null> {
+    const record = this.outer.record
+    return record === null ? null : Buffer.from(await record.raw()).toString('latin1')
+  }
+
   signal(name: NodeJS.Signals): void {
     process.kill(this.pid, name)
   }

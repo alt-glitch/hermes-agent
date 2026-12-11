@@ -46,11 +46,6 @@ class Surface extends Renderable {
   protected override renderSelf(buffer: OptimizedBuffer): void {
     const fg = RGBA.fromInts(215, 215, 215, 255)
     const bg = RGBA.fromInts(0, 0, 0, 0)
-    // OpenTUI clears a frame to white-on-default: without colour, every cell is the terminal's own.
-    if (this.plain) {
-      const blank = ' '.repeat(this.width)
-      for (let y = 0; y < this.height; y++) buffer.drawText(blank, 0, y, PLAIN_FG, PLAIN_BG)
-    }
     this.rows.forEach((row, y) => {
       let x = 0
       for (const s of row) {
@@ -77,32 +72,41 @@ class Surface extends Renderable {
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
-/** How long an open bracketed paste may stay silent before its end marker is taken as lost. */
-const PASTE_QUIET_MS = 500
+/** A mouse report cut off at the end of what arrived (`CSI <` and its numbers, no final). */
+const CUT_MOUSE = /\x1b\[<[0-9;]*$/
+/** How long input may stay silent in an open paste or a cut mouse report before it is unstuck. */
+const STUCK_MS = 500
 
 /**
- * K04: a bracketed paste whose end marker never arrives (a dropped byte, a killed `cat`) would
- * swallow every key after it, Enter and Ctrl+C included. This listens beside the renderer on stdin;
- * when a paste has been open and silent for `PASTE_QUIET_MS`, it hands the renderer the end
- * marker, so the paste lands in the draft and the next key is a key again.
+ * Input the renderer's parser would hold forever, unstuck. This listens beside the renderer on
+ * stdin; when input has been silent for `STUCK_MS`:
+ * - K04: inside a bracketed paste whose end marker never came (a dropped byte, a killed `cat`),
+ *   which would swallow every key after it, Enter and Ctrl+C included: it hands the renderer the
+ *   end marker, so the paste lands in the draft and the next key is a key again;
+ * - K10: after a mouse report cut short, which OpenTUI 0.9.9 waits on without a deadline and, where
+ *   the Kitty keyboard protocol is on (Ghostty, kitty), completes with the next key typed, losing
+ *   it: it hands the renderer a NUL, which ends the report (a fragment, never typed) and is itself
+ *   a Ctrl+@ the app ignores.
+ * A report split across reads by less than `STUCK_MS` still arrives whole.
  */
-function closeLostPastes(stdin: NodeJS.ReadStream): void {
-  let open = false
+function unstickInput(stdin: NodeJS.ReadStream): void {
+  let pasting = false
   let tail = ''
   let timer: ReturnType<typeof setTimeout> | null = null
   stdin.on('data', (chunk: Buffer | string) => {
     const text = tail + (typeof chunk === 'string' ? chunk : chunk.toString('latin1'))
     const start = text.lastIndexOf(PASTE_START)
     const end = text.lastIndexOf(PASTE_END)
-    if (start !== end) open = start > end
-    tail = text.slice(-(PASTE_START.length - 1))
+    if (start !== end) pasting = start > end
+    const unstick = pasting ? PASTE_END : CUT_MOUSE.test(text) ? '\x00' : null
+    tail = text.slice(-32)
     if (timer !== null) clearTimeout(timer)
     timer = null
-    if (open)
+    if (unstick !== null)
       timer = setTimeout(() => {
         timer = null
-        if (open) stdin.emit('data', Buffer.from(PASTE_END, 'latin1'))
-      }, PASTE_QUIET_MS)
+        stdin.emit('data', Buffer.from(unstick, 'latin1'))
+      }, STUCK_MS)
   })
 }
 
@@ -143,7 +147,7 @@ async function main(): Promise<void> {
     debounceDelay: 1,
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
-  closeLostPastes(process.stdin)
+  unstickInput(process.stdin)
   const surface = new Surface(renderer.root.ctx, { width: '100%', height: '100%' })
   surface.plain = (process.env['NO_COLOR'] ?? '') !== ''
   renderer.root.add(surface)

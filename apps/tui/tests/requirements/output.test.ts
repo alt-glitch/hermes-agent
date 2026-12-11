@@ -66,6 +66,62 @@ function colours(bytes: string): Colours {
   return { any, truecolor, indexed, bold }
 }
 
+/** Where an escape sequence starting at `i` (an ESC) ends, exclusive. */
+function escapeEnd(bytes: string, i: number): number {
+  const kind = bytes[i + 1] ?? ''
+  if (kind === '[') {
+    let j = i + 2
+    while (j < bytes.length && !/[@-~]/.test(bytes[j] ?? '')) j++
+    return j + 1
+  }
+  if (kind === ']' || kind === 'P' || kind === '_' || kind === '^' || kind === 'X') {
+    for (let j = i + 2; j < bytes.length; j++) {
+      if (bytes[j] === '\x07') return j + 1
+      if (bytes[j] === '\x1b' && bytes[j + 1] === '\\') return j + 2
+    }
+    return bytes.length
+  }
+  return i + 2
+}
+
+/**
+ * The text a person would see in colour: printable characters drawn while a foreground colour is
+ * set, and any cell drawn on a background colour. (A colour set on blank cells shows nothing: the
+ * renderer clears cells white-on-default before the UI draws.)
+ */
+function colouredText(bytes: string): string {
+  let fg = false
+  let bg = false
+  let seen = ''
+  for (let i = 0; i < bytes.length; ) {
+    const c = bytes[i] ?? ''
+    if (c === '\x1b') {
+      const end = escapeEnd(bytes, i)
+      const sgr = /^\x1b\[([0-9;:]*)m$/.exec(bytes.slice(i, end))
+      if (sgr !== null) {
+        const params = (sgr[1] ?? '').split(/[;:]/).map(p => (p === '' ? 0 : Number(p)))
+        for (let k = 0; k < params.length; k++) {
+          const p = params[k] ?? 0
+          if (p === 0) fg = bg = false
+          else if (p === 39) fg = false
+          else if (p === 49) bg = false
+          else if (p === 38 || p === 48) {
+            if (p === 38) fg = true
+            else bg = true
+            k += params[k + 1] === 2 ? 4 : 2
+          } else if ((p >= 30 && p <= 37) || (p >= 90 && p <= 97)) fg = true
+          else if ((p >= 40 && p <= 47) || (p >= 100 && p <= 107)) bg = true
+        }
+      }
+      i = end
+      continue
+    }
+    if (c >= ' ' && ((fg && c !== ' ') || bg)) seen += c
+    i++
+  }
+  return seen
+}
+
 /** Every mode the UI turned on is off at the end; the cursor is shown; the normal screen is back. */
 function expectRestored(bytes: string): void {
   const { ever, last } = decModes(bytes)
@@ -133,7 +189,12 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
     async () => {
       await withUi(stack, { TERM_PROGRAM: 'Apple_Terminal', TERM: 'xterm-256color' }, async ui => {
         await ui.type('abc')
-        const seen = colours(await ui.output())
+        // Behind a multiplexer the UI talks to the multiplexer (tmux sets its own TERM_PROGRAM),
+        // which converts colour for the terminal outside: what that terminal receives is the row,
+        // read where the core records it.
+        const bytes = stack.mux === null ? await ui.output() : await ui.terminalOutput()
+        if (bytes === null) return
+        const seen = colours(bytes)
         expect(seen.truecolor).toBe(false)
         expect(seen.indexed).toBe(true)
       })
@@ -181,10 +242,17 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
   row('O08', '`NO_COLOR` writes no colour', () =>
     withUi(stack, { NO_COLOR: '1', COLORTERM: 'truecolor' }, async ui => {
       await ui.type('abc')
-      const seen = colours(await ui.output())
-      expect(seen.any).toBe(false)
-      expect(seen.bold).toBe(true) // NO_COLOR is about colour; emphasis stays
-    }),
+      const bytes = await ui.output()
+      expect(colouredText(bytes)).toBe('')
+      expect(colours(bytes).bold).toBe(true) // NO_COLOR is about colour; emphasis stays
+    }).then(
+      // and the same UI without it does draw in colour, so the row is not passed by never using it
+      () =>
+      withUi(stack, { COLORTERM: 'truecolor' }, async ui => {
+        await ui.type('abc')
+        expect(colouredText(await ui.output())).not.toBe('')
+      }),
+    ),
   )
 
   row('O09', 'SIGTERM/SIGHUP restore the terminal and exit 128+n', async () => {
