@@ -1,5 +1,5 @@
 .portal-status-bar {
-  grid-column: 1 / -1;
+  grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -13,7 +13,10 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #fff;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--portal-status-chip-fill);
+  font-weight: 400;
+  line-height: 18px;
 }

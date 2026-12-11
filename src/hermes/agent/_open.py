@@ -33,9 +33,11 @@ from hermes.model import (
     AuthSnapshot,
     AuthStore,
     Caller,
+    Catalog,
     ChatRequest,
     RetryPolicy,
     Route,
+    RouteError,
     RouteRequest,
     Usage,
     auxiliary_request,
@@ -78,6 +80,7 @@ class Setup:
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
     memory_notice: str = ""            # the configured provider is unavailable: what the user is told
+    providers: Catalog | None = None   # the provider table with the plugins' providers; None: the shipped one
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,12 +103,39 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
-    route = (options.child.route if options.child is not None and options.child.route is not None
-             else _route(config, options, environ, AuthStore.at(home.path).read()))
+    plugins = _plugins(home, environ, options)
+    table = _providers(plugins)
+    try:
+        route = (options.child.route if options.child is not None and options.child.route is not None
+                 else _route(config, options, environ, AuthStore.at(home.path).read(), table))
+    except RouteError as error:
+        raise _explained(home, error) from error
     provider, notice = joining(options.memory if options.child is None else None, home)
     memory = Memory(provider, "", options.platform) if provider is not None else None
     return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
-                 _plugins(home, environ, options), notice)
+                 plugins, memory_notice=notice, providers=table)
+
+
+def _explained(home: Home, error: RouteError) -> RouteError:
+    """*error* naming the unloaded previous-API plugin its provider comes from, when one does: every surface
+    (one-shot, REPL, gateway, desktop and terminal UI) shows the route error, so the reason reaches them all."""
+    from hermes.plugins import unloaded
+
+    note = unloaded(home, error.provider) if error.provider else None
+    return RouteError(error.problem, f"{error} ({note})", provider=error.provider) if note else error
+
+
+def _providers(plugins: Plugins | None) -> Catalog | None:
+    """The provider table with the plugins' providers, when a plugin declares one (manifests only)."""
+    if plugins is None or not any(entry.manifest is not None and entry.manifest.providers
+                                  for entry in plugins.enabled):
+        return None
+    from hermes.plugins.providers import catalog
+
+    table, clashes = catalog(plugins)
+    for clash in clashes:
+        log.warning("a plugin's model provider %r is not offered: a provider of that id already exists", clash)
+    return table
 
 
 def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) -> Plugins | None:
@@ -130,8 +160,9 @@ def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
     return {**base, **dotenv}
 
 
-def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot) -> Route:
-    return resolve(_route_request(config, options), environ, auth=auth)
+def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot,
+           table: Catalog | None = None) -> Route:
+    return resolve(_route_request(config, options), environ, auth=auth, table=table)
 
 
 def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, Source] | None:
@@ -146,7 +177,7 @@ def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, 
         return None
     main = _route_request(setup.config, setup.options)
     aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
-    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read())
+    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
     language = str(section.get("language") or "").strip()
     timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
@@ -181,12 +212,18 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages, plugin_specs=_plugin_specs(setup)))
+        packages=setup.packages, plugin_specs=_plugin_specs(setup), plugin_providers=_plugin_providers(setup)))
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def _plugin_providers(setup: Setup) -> frozenset[str]:
+    if setup.providers is None:
+        return frozenset()
+    return frozenset(pid for pid, row in setup.providers.providers.items() if row.transport is not None)
 
 
 def _plugin_specs(setup: Setup) -> tuple[ToolSpec, ...]:
@@ -234,7 +271,7 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
         home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
-        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
+        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=_live_toolsets(tools),
                skip_context_files=options.ignore_rules or options.child is not None,
                skip_memory=options.child is not None, toolchain=toolchain,
                now=Instant(now) if now is not None else None,
@@ -246,6 +283,13 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
 def _disabled(config: Config) -> tuple[str, ...]:
     raw = config.get("agent.disabled_toolsets")
     return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
+
+
+def _live_toolsets(tools: ToolSurface) -> frozenset[str]:
+    """The toolsets the surface serves (a skill's `fallback_for_toolsets: [web]` hides it while web is
+    served; the web toolset's tools are `web_search`/`web_extract`, never `web`), plus the tool names,
+    which the skill conditions also accept."""
+    return frozenset(tools.names) | {tools.toolsets[name] for name in tools.names if name in tools.toolsets}
 
 
 def scratch(home: Home) -> Path:
@@ -288,7 +332,7 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
-                  config=config)
+                  config=config, table=setup.providers)
 
 
 def _ratio(value: object) -> float | None:

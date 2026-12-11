@@ -77,6 +77,21 @@ export const connectionsRows = (d: () => Driver): Rows => ({
       20_000,
       'the local backend again',
     )
+    // "Save for next restart": the list changes, this launch stays on the backend it has.
+    const failures = async (): Promise<number> =>
+      ((await d().pushes('backend.changed')) as { state: string }[]).filter(s => s.state === 'failed').length
+    const before = await failures()
+    expect(
+      ok(await d().invoke<ConnectionsResult>('connections.setPrimary', { id: 'row-gateway', now: false }))
+        .primary,
+    ).toBe('row-gateway')
+    await Bun.sleep(1500)
+    expect(await failures()).toBe(before)
+    expect((await d().invoke<{ state: string }>('backend.status')).state).toBe('ready')
+    expect((await d().invoke<{ ok: boolean }>('backend.connect', {})).ok).toBe(true)
+    expect(ok(await d().invoke<ConnectionsResult>('connections.setPrimary', { id: 'local' })).primary).toBe(
+      'local',
+    )
     const missing = await d().invoke<ConnectionsResult>('connections.setPrimary', { id: 'nope' })
     expect(missing).toEqual({ ok: false, message: 'That connection is no longer saved.' })
   },

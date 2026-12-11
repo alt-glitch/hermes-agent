@@ -76,7 +76,7 @@ def test_output_matches_main(command: str, capture_home: Path) -> None:
 
 
 @pytest.mark.parametrize("argv, what", [
-    (["cron", "list"], "hermes cron list"),
+    (["webhook", "list"], "hermes webhook list"),
     ([], "hermes (the chat REPL) without a terminal"),
     (["--tui", "--model", "m"], "hermes --tui --model"),
     (["webhook"], "hermes webhook"),

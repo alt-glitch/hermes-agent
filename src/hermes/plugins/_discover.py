@@ -33,6 +33,21 @@ _NOT_PLUGINS = frozenset({"node_modules", "__pycache__", "__MACOSX"})
 class Origin(enum.StrEnum):
     USER = "user"
     PROJECT = "project"
+    PORT = "port"  # a port shipped with Hermes, loaded for the user's previous-API plugin of the same id
+
+
+def ports_root() -> Path:
+    """The ports shipped with this Hermes (`<checkout>/plugins`): part of the release the user runs, so their
+    code is pinned by it like the rest of Hermes."""
+    return Path(__file__).resolve().parents[3] / PLUGINS_DIR
+
+
+def port_of(plugin_id: str) -> Path | None:
+    """The shipped port of *plugin_id*, when there is one."""
+    if not _candidate(plugin_id) or "/" in plugin_id or "\\" in plugin_id:
+        return None
+    folder = ports_root() / plugin_id
+    return folder if (folder / "plugin.toml").is_file() else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +86,64 @@ def has_any(home: Home) -> bool:
         return False
 
 
+UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
+WHAT_TO_DO = ("this Hermes cannot load plugins written for the previous plugin API and has no port of it yet; "
+              "its features are off here (the previous Hermes still loads it from the same folder). Remove it "
+              "with `hermes plugins remove {id}` to stop this notice.")
+
+
+def unloaded(home: Home, name: str) -> str | None:
+    """Why nothing answers to *name* (a plugin id, or a model provider or toolset a plugin registered) when the
+    profile has a plugin written for `main`'s plugin API that this build finds and does not load, else None.
+    A plugin of that id costs one stat per manifest name; finding the plugin that registered a provider of
+    another name reads those plugins' Python as text (only on this error path, never imported)."""
+    if not name or not _candidate(name) or "/" in name or "\\" in name:
+        return None
+    if _previous(plugins_root(home) / name):
+        return None if port_of(name) is not None else UNLOADED_NOTE
+    for plugin_id in previous_api(home):
+        if _registers(plugins_root(home) / plugin_id, name):
+            return f"{UNLOADED_NOTE} ({plugin_id})"
+    return None
+
+
+def previous_api(home: Home) -> tuple[str, ...]:
+    """The profile's plugins written for `main`'s plugin API that this build does not load (no shipped port)."""
+    try:
+        with os.scandir(plugins_root(home)) as entries:
+            names = sorted(e.name for e in entries if _candidate(e.name) and e.is_dir())
+    except OSError:
+        return ()
+    return tuple(n for n in names if _previous(plugins_root(home) / n) and port_of(n) is None)
+
+
+def previous_api_notice(home: Home) -> str:
+    """One line naming the plugins `previous_api` finds and what to do, or "" when there are none."""
+    found = previous_api(home)
+    if not found:
+        return ""
+    names = ", ".join(found)
+    what = WHAT_TO_DO.format(id=found[0] if len(found) == 1 else "<name>")
+    return (f"Not loaded: {len(found)} plugin{'s' if len(found) != 1 else ''} written for the previous plugin API "
+            f"({names}): {what}")
+
+
+def _previous(folder: Path) -> bool:
+    return not (folder / "plugin.toml").is_file() and any((folder / old).is_file() for old in PREVIOUS_MANIFESTS)
+
+
+def _registers(folder: Path, name: str) -> bool:
+    """Whether the plugin's Python names a provider *name* (`name="<name>"` beside its profile's fields)."""
+    import re
+
+    pattern = re.compile(r"\bname\s*=\s*['\"]" + re.escape(name) + r"['\"]\s*,\s*(?:aliases|display_name|api_mode)\b")
+    try:
+        sources = [p for p in folder.rglob("*.py") if "tests" not in p.relative_to(folder).parts][:200]
+        return any(pattern.search(p.read_text(errors="replace")) for p in sources)
+    except OSError:
+        return False
+
+
 def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tuple[Found, ...]:
     """Every plugin directory in every root, in root order then name order."""
     seen: set[str] = set()
@@ -99,9 +172,20 @@ def _scan_root(root: Path, origin: Origin) -> list[Found]:
     out = []
     for name in names:
         found = read(root / name, origin)
+        if found is not None and found.previous_api and origin is Origin.USER and (port := port_of(name)):
+            found = _port(name, port, found)
         if found is not None:
             out.append(found)
     return out
+
+
+def _port(name: str, port: Path, previous: Found) -> Found:
+    """The shipped port standing in for the user's previous-API plugin *name*: same id, so the same on/off
+    lists, settings and data folder; the user's directory is left as it is (`main` still finds it there)."""
+    found = read(port, Origin.PORT)
+    if found is None or found.manifest is None or found.problems or found.id != name:
+        return previous
+    return found
 
 
 def read(path: Path, origin: Origin) -> Found | None:

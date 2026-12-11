@@ -13,9 +13,11 @@
  * | `active-profile.json` | `profile` (`defaultRoute`, `connections` kept) | `activeProfile` |
  * | `hud-state.json` | `x y width height` | `hud` (`windows/hud.ts`) |
  * | `quick-entry.json` | `enabled`, `shortcut` | `quickEntry` (`windows/quick-entry.ts`) |
+ * | `project-dir.json` | `dir` (absolute; `{}` for none) | `projectDir` |
+ * | `data-url-read-max.json` | `maxMb` (1-4096, default 16) | `dataUrlReadMaxMb` |
  */
 
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
 import type { DesktopSettings, KeepAwake, ProfileId } from '@hermes/desktop-ipc'
 import { JsonFile } from './json-file.ts'
@@ -48,6 +50,8 @@ export class Settings {
   readonly #zoom: JsonFile<number>
   readonly #prestage: JsonFile<boolean>
   readonly #disableF12: JsonFile<boolean>
+  readonly #projectDir: JsonFile<string | null>
+  readonly #dataUrlMax: JsonFile<number>
   readonly window: JsonFile<WindowGeometry | null>
   readonly activeProfile: JsonFile<ProfileId | null>
   readonly hud: JsonFile<Rect | null>
@@ -70,6 +74,17 @@ export class Settings {
       encode: backgroundPrestage => ({ backgroundPrestage }),
     })
     this.#disableF12 = new JsonFile(join(userData, 'disable-f12.json'), flag('on', false))
+    this.#projectDir = new JsonFile(join(userData, 'project-dir.json'), {
+      decode: raw => {
+        const dir = typeof raw['dir'] === 'string' ? raw['dir'].trim() : ''
+        return dir !== '' && isAbsolute(dir) ? resolve(dir) : null
+      },
+      encode: dir => ({ dir: dir ?? undefined }),
+    })
+    this.#dataUrlMax = new JsonFile(join(userData, 'data-url-read-max.json'), {
+      decode: raw => clampMb(raw['maxMb']),
+      encode: maxMb => ({ maxMb }),
+    })
     this.window = new JsonFile(join(userData, 'window-state.json'), {
       decode: decodeGeometry,
       encode: g => ({ ...g }),
@@ -98,6 +113,8 @@ export class Settings {
       zoomLevel: this.#zoom.get(),
       backgroundPrestage: this.#prestage.get(),
       disableF12: this.#disableF12.get(),
+      projectDir: this.#projectDir.get(),
+      dataUrlReadMaxMb: this.#dataUrlMax.get(),
     }
   }
 
@@ -117,9 +134,23 @@ export class Settings {
     )
     put(this.#prestage, change.backgroundPrestage)
     put(this.#disableF12, change.disableF12)
+    put(
+      this.#projectDir,
+      change.projectDir === undefined ? undefined : change.projectDir && resolve(change.projectDir),
+    )
+    put(
+      this.#dataUrlMax,
+      change.dataUrlReadMaxMb === undefined ? undefined : clampMb(change.dataUrlReadMaxMb),
+    )
     await Promise.all(writes)
     return this.get()
   }
+}
+
+/** `main`'s clamp: 1-4096 MB, 16 when the value is not a number. */
+function clampMb(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(4096, Math.max(1, Math.round(n))) : 16
 }
 
 function decodeGeometry(raw: Raw): WindowGeometry | null {

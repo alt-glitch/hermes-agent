@@ -103,6 +103,27 @@ def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str,
     return Inventory(route, problem, views)
 
 
+def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The providers a login another program keeps signs in to: Claude Code's for `anthropic` (when
+    `auth.adopt_external_logins` allows), the Qwen CLI's for `qwen-oauth`. `main`'s picker offers
+    them whether or not the pool holds a row yet; the pool adopts the login on the first turn that
+    uses the provider. Read only: the files are parsed, never copied or refreshed."""
+    from hermes.core import paths
+    from hermes.model.credentials.seed import Sources, read_file_json
+    from hermes.model.credentials.singletons import claude_code_login, qwen_path
+
+    account = paths.user_home(environ)
+    sources = Sources(environ, config, None, Path(account) if account else None)
+    found = []
+    if claude_code_login(sources) is not None:
+        found.append("anthropic")
+    qwen = qwen_path(sources)
+    data = read_file_json(qwen) if qwen else None
+    if data and str(data.get("access_token") or "").strip():
+        found.append("qwen-oauth")
+    return tuple(found)
+
+
 def turn_request(config: Mapping[str, Any]) -> RouteRequest:
     """The request a turn makes of the `model` section (a bare string is the model)."""
     section: Any = config.get("model")

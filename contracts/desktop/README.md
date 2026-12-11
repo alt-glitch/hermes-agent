@@ -9,6 +9,7 @@ interaction for interaction.
 - Golden files: `contracts/desktop/golden/<scenario>/<capture>.{png,aria.yml,page.json}`.
 - Index of every capture: `contracts/desktop/index.json`.
 - What `main`'s renderer asked of the fake backend and bridge: `contracts/desktop/main-wire.json`.
+- The values behind `main`'s random picks, per capture: `contracts/desktop/main-picks.json`.
 
 Golden files are written only by `capture`, never by hand.
 
@@ -23,6 +24,8 @@ bun scripts/contracts/desktop/judge.ts capture --target main --dist <main-dist> 
 # Compare a renderer against the golden files
 bun scripts/contracts/desktop/judge.ts compare --target new  --dist <new-dist>  [--only ...] [--out <dir>]
 bun scripts/contracts/desktop/judge.ts compare --target main --dist <main-dist> [--only ...]   # self-check
+# ... and record main's random picks into main-picks.json ("Random picks"; capture always records)
+bun scripts/contracts/desktop/judge.ts compare --target main --dist <main-dist> --record-draws [--only ...]
 
 # Run scenarios and write every capture and the run's log, without comparing (for writing scenarios)
 bun scripts/contracts/desktop/judge.ts shoot --target main|new --dist <dist> [--only ...] [--out <dir>]
@@ -85,7 +88,8 @@ and `layout-diff.json` into `--out` (default `scripts/contracts/desktop/out/layo
 
 Each `capture` step stores three files:
 
-- `<capture>.png`: a 1280x800 screenshot.
+- `<capture>.png`: a screenshot of the page: 1280x800, or the window's own size in the scenarios
+  about windows ("Window sizes"), with an alpha channel where the window is transparent.
 - `<capture>.aria.yml`: Playwright's `ariaSnapshot()` of `<body>`: roles, accessible names, states
   and nesting. This compares renderers by what the page means, not by its markup.
 - `<capture>.page.json`: what the aria snapshot leaves out but a user meets: the document language
@@ -106,14 +110,15 @@ reason in `contracts/intended/`, not by raising the tolerance.
 
 Every run, for every target:
 
-- viewport 1280x800, deviceScaleFactor 1, locale `en-US`, timezone UTC, `colorScheme` from the
-  scenario theme (light everywhere today), `reducedMotion: 'reduce'`;
+- viewport 1280x800 (or the scenario's `viewport`), deviceScaleFactor 1, locale `en-US`, timezone
+  UTC, `colorScheme` from the scenario theme, `reducedMotion: 'reduce'`;
 - the page clock is installed and paused at 2026-12-01T12:00:00Z (`CLOCK_START` in `scenario.ts`).
   It moves only in 100 ms steps: 40 steps after a page load, 15 after each user action, 3 after a
   backend push, and `advance` steps for more. Between steps the runner waits for the target's
   in-flight requests and 40 ms of real time, so network and socket answers land, but the amount of
   page time is fixed;
-- `Math.random` is seeded (mulberry32), per page load;
+- `Math.random` is seeded (mulberry32), per page load; the texts `main` picks at random reach the
+  `new` target by name ("Random picks");
 - a stylesheet sets every animation and transition to 0 s and hides the caret; screenshots are taken
   with Playwright's `animations: 'disabled'` and `caret: 'hide'`;
 - Chromium runs with `--font-render-hinting=none --disable-lcd-text --force-color-profile=srgb
@@ -132,7 +137,8 @@ Measured on the capture that wrote these golden files: 0 of 177 captures differ 
 runs, in pixels or structure (the first full capture before it, without the page files, also had 0
 of 175). The measures under "Determinism" were in place from the first capture, so no capture had to
 be flagged; one was added for the same reason: the fake's `gateway.ready` turns the heartbeat off,
-because its pings would run on the stepped page clock.
+because its pings would run on the stepped page clock. The 46 captures added later (dark theme,
+windows at their sizes, relays between windows) were measured the same way: 0 noisy.
 
 ## Scenarios
 
@@ -142,16 +148,89 @@ A scenario is renderer-neutral domain data (types and vocabulary: `scripts/contr
   messages made of parts (text, reasoning, tool call and result, image), config values, files,
   skills, cron jobs, MCP servers, ids for new sessions. A list the seed omits is empty. `seed` may
   name a file in `seeds/`; `seedPatch` overrides its top-level fields.
-- `settings`: shell (`portal` or `classic`), locale, theme, window kind, first run.
+- `settings`: shell (`portal` or `classic`), locale, theme, window kind, first run, and the first
+  page's `viewport` and `transparent` ("Window sizes").
 - `steps`: `navigate` (route path), `reload`, `click`/`hover`/`type`/`press` (targets by ARIA role and
   accessible name, or by visible text; never CSS or test ids), `push` (backend events: turn started,
   text delta with turn, segment and offset, reasoning delta, tool started/progress/completed,
   approval requested/resolved, clarify requested, turn completed, session title, sessions changed),
-  `advance` (page clock), `capture`.
+  `advance` (page clock), `capture`, `open` and `focus` ("Several windows").
+
+## Window sizes
+
+Each window kind opens at the size `main`'s Electron process gives it, and a transparent window is
+shot without a backdrop (`omitBackground`): what the renderer leaves unpainted is transparent in the
+PNG, so a page that paints where `main` keeps the window see-through differs. The table is
+`WINDOW_FRAMES` in `scenario.ts`:
+
+| Window (`?win=`) | Size | Transparent | main |
+|---|---|---|---|
+| main window | 88 % of the work area, 1280x820 to 1760x1100 (the judge keeps 1280x800) | no | `electron/window-state.ts` `WINDOW_SIZES` |
+| `secondary` (session pop-out) | 420x620 | no | `electron/session-windows.ts`, `main.ts` `spawnSecondaryWindow` |
+| `browser` (browser pop-out) | 960x720 | no | `electron/browser-windows.ts` |
+| `hud` | 620x320 | yes, frameless | `electron/hud-geometry.ts` `defaultHudBounds` |
+| `quick` (Quick Entry) | 640x168 | yes, frameless | `electron/quick-entry.ts` `quickEntryWindowBounds` |
+| `wake` (wake cue) | 176x52 | yes, frameless | `electron/wake-indicator.ts` |
+| `overlay` (pet) | the renderer's bounds, else 220x220 | yes, frameless | `main.ts` `spawnPetOverlayWindow` |
+
+The `window-<kind>-*` scenarios keep their 1280x800 page; `windows-{light,dark}-*` open every kind at
+its size. The rewrite's table is `apps/desktop/main/geometry.ts` and `main/windows/kinds.ts`; it
+matches `main` except the session pop-out, which the rewrite opens at 900x900 (capped to the work
+area, `main/windows.ts` `openSession`) where `main` opens 420x620.
+
+## Several windows
+
+A scenario can open more pages: `{"do": "open", "page": <name>, "window": <kind>, "path"?,
+"viewport"?, "transparent"?}` opens a window kind as a new page in the same browser context (same
+origin and storage, as Electron's windows share one session) against the same target, and the steps
+after it act on that page; `{"do": "focus", "page": <name>}` switches (the first page is named after
+its window kind, `main` by default). Every page clock moves with every settle; a page opened later
+starts at the time the run has reached. A capture names its page and window kind in `index.json`.
+
+What `main`'s Electron process carries between windows is played by the fake bridges through the
+runner's `__judgeRelay` binding: a message reaches every other page's `__judgeDeliver`, and each page
+keeps what its window kind receives in `main` (`main.ts` `hermes:quick-entry:*`):
+
+- Quick Entry's `submit` reaches the main window's `onSubmit` with a correlation id; the main
+  window's `ackSubmit` resolves it. The main window's `pushState` reaches Quick Entry's `onState`.
+  Alone (no main page) a submit is accepted, as before.
+- A window request (`openSessionWindow`, `hud.open`) is kept by the runner (`window request` in the
+  log); an `open` step without `path` opens the oldest request of its kind at the route `main`'s
+  process loads (`#/<session id>`).
+- A backend push reaches, in each page, the gateway socket that last spoke for the session (a page
+  after the first tags its socket with `judge_page`), as `main`'s gateway sends a session's events to
+  every window following it. The `new` target hands each push to every open page.
+
+The rewrite's fake bridge (`apps/desktop/src/judge/fake-bridge.ts`) plays the rewrite's main process
+the same way: `quickEntry.submit` becomes `quickEntry.submitted` in the main window, `quickEntry.ack`
+answers it, `window.publish` reaches `window.published` in the kind it names, `window.openSession`
+and `hud.open` are window requests.
+
+Not played: the pet overlay's `pushState`/`control` (`main`'s pet draws nothing without a hatched pet
+and the fake leaves `petOverlay` absent), HUD `onChanged`/`onGoto`, the wake cue's state from the
+voice engine, drag and resize of overlays, focus and stacking between windows.
+
+## Random picks
+
+`main` draws a few texts with `Math.random`: the composer's resting placeholder (`pickPlaceholder`),
+the classic intro line (`Intro`'s mount seed) and the search field's first hint. The seeded
+`Math.random` fixes `main`'s picks, but which value a pick gets depends on every draw `main` made
+before it, which no other renderer reproduces. So:
+
+- During `capture` and `compare --target main --record-draws` the judge finds these call sites in
+  `main`'s bundle by their text (`main/draws.ts` `SITES`; each must match exactly once), wraps
+  `Math.random` to see which site called it (the caller's `file:line:column`), and keeps per capture
+  the value each site last drew on the captured page: the value behind the text `main` shows.
+  `contracts/desktop/main-picks.json` holds them by scenario and capture.
+- The `new` target answers `__HERMES_JUDGE__.pick(site)` (`composer.placeholder`, `intro.seed`,
+  `search.hint`) with `main`'s value at the scenario's next capture, or undefined where `main` showed
+  none. A renderer draws those picks through it (the rewrite: `Services.draw(site)`, fed by
+  `src/entry/judge.tsx`) and gets `main`'s text by the same formula. `main`'s intro adds its intro
+  counter to the seed (`$introSeed`, one per fresh draft: 1 on the landing after start).
 
 ## Coverage
 
-38 scenarios, 177 captures, every one in both shells (`portal`, the default redesign, and
+46 scenarios, 223 captures, every one in both shells (`portal`, the default redesign, and
 `classic`, chosen through the persisted key `hermes.desktop.agentShell.v1`). `index.json` lists each
 capture with its route, shell, locale, theme, window kind, viewport, noise flag and a one-line
 description.
@@ -171,6 +250,9 @@ description.
 | `locale-ar-*`, `locale-ja-*` | chat route, a chat, settings home, appearance and the command palette in Arabic (right to left) and Japanese |
 | `first-run-*` | first launch: the discovery splash a new user sees |
 | `no-provider-*` | first launch with no model provider configured |
+| `theme-dark-*` | dark theme (`hermes-desktop-mode-v1` = `dark`, OS dark): chat route, a chat, settings home, command palette |
+| `windows-{light,dark}-*` | every auxiliary window kind at its real size and transparency, opened beside the main window |
+| `relay-*` | between windows: a Quick Entry prompt becomes a new chat in the main window, and its reply; the HUD on that chat while the main window's next prompt streams; a chat row's New window opens the session pop-out |
 
 Everything else a user sees in `main` and these scenarios do not reach is listed in "What the judge
 does not cover" below.
@@ -212,9 +294,10 @@ The tool side of the contract the new renderer implements:
    an auxiliary window kind adds `?win=<kind>` before the hash (`quick`, `secondary`, `hud`,
    `wake`, `browser`, `overlay`). Routes change in place by setting `location.hash`; `reload`
    reloads the page.
-2. Before any page script: `window.__HERMES_JUDGE__ = { scenario, settings, push: null }`.
+2. Before any page script: `window.__HERMES_JUDGE__ = { scenario, settings, push: null, pick }`.
    `scenario` is the resolved scenario (seed inlined, `seedPatch` applied; types in `scenario.ts`),
-   `settings` is `scenario.settings`.
+   `settings` is `scenario.settings`, or for a page an `open` step added, the same with that page's
+   `window`, `viewport` and `transparent`. `pick(site)` is "Random picks".
 3. The renderer answers every read from `scenario.seed` and sets `__HERMES_JUDGE__.push` to a
    function once it can take backend events. It keeps the state the user's actions change (sessions
    created and sent to, settings saved) for the rest of the run. A `reload` step installs
@@ -230,6 +313,11 @@ The tool side of the contract the new renderer implements:
 6. The page must make no request outside its own origin; such requests are blocked.
 7. The same determinism applies: the page clock is Playwright's, so timers, `Date` and
    `requestAnimationFrame` advance only with the judge's steps.
+8. Several pages ("Several windows"): each page runs its own copy of the renderer against the
+   scenario; a push goes to every open page; what the renderer's main process carries between
+   windows goes through `window.__judgeRelay(channel, payload)` (answers how many pages heard it) and
+   arrives in the other pages' `window.__judgeDeliver(channel, payload, fromPage)`;
+   `__judgeRelay('window.open', { window, path })` is a window request.
 
 The path is tested against a stub page (not in this tree) that implements only this contract.
 
@@ -242,10 +330,9 @@ The path is tested against a stub page (not in this tree) that implements only t
   file watching. The renderer's side of each is captured only in the state the fake answers.
 - **Native surfaces.** Native menus (application menu, context menus), file and folder pickers,
   save dialogs, the macOS traffic lights and window frame, window translucency/vibrancy.
-- **Multiple windows.** Each scenario is one window. Pop-outs (session windows, the Browser, the
-  HUD, Quick Entry, the wake indicator) are captured as their own page with `?win=`; the relay
-  between windows (Quick Entry's submit reaching the main window, HUD session sync) is not
-  exercised, and their real window size, transparency and placement come from Electron.
+- **Multiple windows.** See "Several windows" for what is relayed and what is not. Placement,
+  stacking, focus between windows and the OS compositing a transparent window over the desktop come
+  from Electron and the OS ("What a person must check on macOS and on Windows").
 - **Pet overlay** (`?win=overlay`): renders nothing without a hatched pet; captured as that empty
   state.
 - **The canonical session wire.** See "Wire" above.
@@ -263,9 +350,37 @@ The path is tested against a stub page (not in this tree) that implements only t
   labels (shortcut glyphs `Ctrl` vs `⌘`).
 - **External content.** Connector logos, Google Fonts and the online plugin catalog are blocked;
   their fallbacks are what the golden files show.
-- **Dark theme.** Every scenario is light. The theme setting is wired (`settings.theme`) but no
-  scenario captures dark.
+- **Dark theme.** `theme-dark-*` and `windows-dark-*` cover the main routes and every window in
+  dark; the `system` mode following a live OS switch, non-default skins and per-profile modes
+  (`hermes-desktop-profile-modes-v1`) are not captured.
 - **Plugins.** Bundled plugins load as they do in `main`; Bot Mode and kanban screens, runtime
   plugins from `$HERMES_HOME/desktop-plugins`, and plugin routes are not captured.
 - **Long lists and paging.** Seeds are small; sidebar paging, transcript history windows and large
   transcripts are not covered.
+
+## What a person must check on macOS and on Windows
+
+Every golden file comes from Chromium's headless shell on Linux, inside a browser page: no Electron
+window, no OS. What follows is drawn by Electron or the OS, or by the renderer only on another
+platform, so the judge cannot see it. Check each on a Mac (macOS 26 "Tahoe" and one older release)
+and on Windows 11, with `main`'s build and the rewrite's side by side on the same machine. "Same as
+main" means the same thing appears in the same place, with the same behaviour, in light and dark.
+`main` paths are under `apps/desktop/` in `main`'s checkout; the rewrite's main process is
+`apps/desktop/main/`.
+
+| What | Where `main` does it | Same as `main` means |
+|---|---|---|
+| Title bar and traffic lights (macOS) | `electron/main.ts` `nativeWindowFrameOptions` (`titleBarStyle: 'hidden'` plus `titleBarOverlay`), `electron/window-chrome.ts` (title bar 34 px classic, 60 px portal; `windowButtonPosition` places the lights; `MACOS_TRAFFIC_LIGHTS_HEIGHT`), `electron/titlebar-overlay-width.ts` `macTitleBarOverlayHeight` (Tahoe differs) | Lights at the same x/y in each shell and window kind (main, session, browser pop-out), vertically centred in the bar, nothing of ours under them; double-click on the bar zooms; full screen hides them and the bar's left inset goes away. |
+| Window controls on Windows | No native caption buttons: `titleBarStyle: 'hidden'` with no overlay (`titleBarOverlayOptions` returns false off macOS); the renderer draws minimise, maximise and close (`windowControls.custom`, `OVERLAY_FALLBACK_WIDTH` 144) | Same three buttons, size and order at the right of the bar, hover and close-red the same, maximise toggles to restore, Snap Layouts flyout as in main (none: the buttons are HTML), drag region and double-click-to-maximise the same. |
+| Fonts and fallback | Renderer: Mona Sans and Oswald (portal), JetBrains Mono (`src/styles.css` `@font-face`), system stacks from the theme (`--dt-font-sans`), `src/themes/font-stacks.ts` (emoji: Apple Color Emoji, Segoe UI Emoji; Thai), CJK stacks `src/styles.css` (PingFang / Microsoft YaHei / JhengHei) | Same faces load (none blocked, none substituted), the same fallback for Chinese, Japanese, Arabic, Thai and emoji (Segoe UI Emoji on Windows, Apple Color Emoji on macOS), same weights; ClearType (Windows) and macOS smoothing look the same in both apps. |
+| Native menus | `electron/main.ts` `buildApplicationMenu` (macOS app menu: Hermes, Edit, View with zoom, Window, Help), `Menu.setApplicationMenu(null)` until the first window (`electron/application-menu-startup.ts`); context menus `main.ts` `installContextMenuBridge` (text fields: cut/copy/paste, spellcheck suggestions) | Same menus, items, order, accelerators and enabled states; no menu bar on Windows; right-click in a text field and on a misspelt word gives the same items and the replacement works. |
+| Vibrancy and translucency | `electron/translucency.ts` (`windowBackgroundMaterialOptions`: Windows 11 Mica/Acrylic backdrop material; macOS `vibrancy` per Settings › Appearance glass), `main.ts` `chatWindowSurfaceOptions`; the HUD's frost (`hud.setFrost`, `visualEffectState: 'active'`, rounded corners) | With glass on: the same material shows through the same surfaces, follows the app's light/dark (`setNativeTheme`), keeps rendering while the window is unfocused; with glass off: opaque, no flash of white before the first paint (`show: false` until ready). |
+| Transparent windows over the desktop | HUD, Quick Entry, pet, wake cue: `frame: false`, `transparent: true`, `backgroundColor: '#00000000'`, `hasShadow` off (Quick Entry keeps the OS shadow off macOS) | Only the card, pill or sprite is visible, no rectangle around it, the same shadow; clicks pass through the empty parts (pet, wake); the cue sits top centre of the display under the menu bar or at the screen's top. |
+| Tray | `electron/tray-host.ts`, `electron/minimize-to-tray.ts` | Same icon (template image on macOS, so it follows the menu bar's appearance), same menu items, close-to-tray and restore behave the same; on Linux without a tray host nothing breaks. |
+| Notifications | `electron/notification-ipc.ts` `registerNativeNotifications` (actions in `notification-actions.ts`), `requestAttention` (Dock bounce, taskbar flash) | Same title, body, icon and action buttons; clicking opens the same chat; Focus/Do Not Disturb respected; the Windows toast shows the app's name and icon (AppUserModelID). |
+| File dialogs | `electron/select-paths-dialog.ts` (open: files or folders, multiple), `main.ts` `dialog.showSaveDialog` (save transcript, export), `electron/save-text-file.ts` | Same dialog kind (folder vs file), same title, default folder and file name, filters, multi-select; dialogs are sheets on macOS attached to the window; order of picked files kept. |
+| Global shortcuts | `electron/quick-entry.ts` (Quick Entry, default `CommandOrControl+Shift+Space`, `globalShortcut.register`, reports `taken`), `electron/hud-snap-shortcut.ts` (`CommandOrControl+Shift+G`) | Each chord works with the app in the background, opens Quick Entry centred 22 % down the display under the cursor; a chord another app holds shows "taken" in Settings; changing it in Settings takes effect at once and survives a restart. |
+| Deep links | `electron/deep-link-protocol.ts`, `main.ts` (`hermes://`; macOS `open-url`, registered before ready; Windows/Linux the second instance's argv) | A `hermes://` link from the browser opens the same screen in the running app (or launches it), the same on cold start; the OS asks the same "open Hermes?" question. |
+| Dock and taskbar | `electron/dock-launch-order.ts`, `electron/app-icon.ts`, overlay windows `skipTaskbar` off macOS and `type: 'panel'` on macOS | Same icon in the Dock and taskbar, one entry per app window (none for HUD, Quick Entry, pet, wake), the app stays in Cmd+Tab/Alt+Tab while only an overlay shows, Dock menu and jump list as main's. |
+| Platform labels | `src/lib/platform.ts` (`navigator.platform`): `⌘` vs `Ctrl` in shortcut hints and menus | Every shortcut hint shows `⌘`/`⌥`/`⇧` on macOS and `Ctrl`/`Alt`/`Shift` on Windows, in the same places. |
+| Zoom and display scaling | `electron/zoom.ts` (app zoom, persisted; overlays opt out), Windows display scaling 125 %/150 % | Same zoom steps and default; overlays keep their size; at 150 % scaling text and icons are as sharp and the HUD does not grow when dragged. |

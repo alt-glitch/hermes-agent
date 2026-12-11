@@ -20,7 +20,7 @@ dependencies = [
   # standard library has no AES.
   "cryptography==50.0.2",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
-  "hermes-plugin-sdk==1.0.0",
+  "hermes-plugin-sdk==1.1.0",
   "jsonschema==4.26.0",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
@@ -48,6 +48,7 @@ hermes = "hermes.cli.entry:main"
 
 [dependency-groups]
 dev = [
+  "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
   "hypothesis==6.170.40",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",

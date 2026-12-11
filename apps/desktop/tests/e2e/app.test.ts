@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 import type { ChannelName } from '@hermes/desktop-ipc'
@@ -49,6 +49,16 @@ describe('the app', () => {
 
   // Every channel of the table must appear here, so a new channel cannot skip this test.
   const coreRows: Partial<Record<ChannelName, () => Promise<void>>> = {
+    'backend.recycle': async () => {
+      expect(await refused('backend.recycle', { profile: 'Not A Profile' })).toContain('profile')
+    },
+    'backend.exited': async () => {
+      // Pushed when a ready backend stops answering: real-backend.test.ts kills one.
+    },
+    'backend.startAnyway': async () => {
+      // Nothing holds the install here (the hold runs in update-hold.test.ts).
+      expect(await invoke('backend.startAnyway')).toBe(false)
+    },
     'backend.connect': async () => {
       const result = await invoke<{
         ok: boolean
@@ -157,11 +167,19 @@ describe('the app', () => {
     'dialog.save': async () => {
       expect(await refused('dialog.save', { defaultName: 3 })).toContain('defaultName')
     },
-    'file.read': async () => {
-      expect(await refused('file.read', { path: '/etc/hostname' })).toContain('not chosen')
-    },
     'file.write': async () => {
-      expect(await refused('file.write', { path: '/tmp/x', text: 'x' })).toContain('not chosen')
+      // Any path, as in `main`: no dialog has to have named it first.
+      await invoke('file.write', { path: join(app.dir, 'written.txt'), text: 'written' })
+      expect(readFileSync(join(app.dir, 'written.txt'), 'utf8')).toBe('written')
+    },
+    'file.read': async () => {
+      writeFileSync(join(app.dir, 'read.txt'), 'read me')
+      const read = await invoke<{ name: string; mime: string; base64: string }>('file.read', {
+        path: join(app.dir, 'read.txt'),
+      })
+      expect(read).toMatchObject({ name: 'read.txt', mime: 'text/plain' })
+      expect(Buffer.from(read.base64, 'base64').toString()).toBe('read me')
+      expect(await refused('file.read', { path: app.dir })).toContain('not a file')
     },
     'clipboard.writeText': async () => {
       await send('clipboard.writeText', { text: 'hermes e2e clipboard' })
@@ -199,6 +217,8 @@ describe('the app', () => {
         zoomLevel: 0,
         backgroundPrestage: true,
         disableF12: false,
+        projectDir: null,
+        dataUrlReadMaxMb: 16,
       } as never)
     },
     'settings.set': async () => {

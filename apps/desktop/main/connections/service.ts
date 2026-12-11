@@ -19,6 +19,7 @@ import type { connectionsChannels } from '../../ipc/features/connections.ts'
 import type { Dialer, Endpoint, Target } from '../backend.ts'
 import { answers, isFailure } from '../backend.ts'
 import type { Logger } from '../log.ts'
+import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
 import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
@@ -61,6 +62,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export class Connections {
   readonly #deps: ConnectionsDeps
   #registry: Registry = parseRegistry(null)
+  /** A target kept for this launch after "Save for next restart"; null follows the list. */
+  #kept: BackendTarget | null = null
 
   constructor(deps: ConnectionsDeps) {
     this.#deps = deps
@@ -77,8 +80,21 @@ export class Connections {
 
   /** Where windows dial now. */
   target(): Target {
-    const target = resolveTarget(this.#deps.override, this.#registry)
+    const target = this.#current()
     return { key: JSON.stringify(target), kind: target.kind, dial: this.#dialer(target) }
+  }
+
+  /**
+   * Where `hermes-media://remote` reads a transcript's media: this disk for a local backend,
+   * the gateway's `/api/files/stream` with a bearer for a remote or cloud one. An SSH host's
+   * credential is a single-use ticket, which this route does not take: null.
+   */
+  async mediaSource(): Promise<MediaSource | null> {
+    const target = this.#current()
+    if (target.kind === 'local') return { kind: 'local' }
+    if (target.kind === 'ssh') return null
+    const token = await this.#tokenFor(target)
+    return typeof token === 'string' ? { kind: 'remote', base: target.url, token } : null
   }
 
   view(): ConnectionsView {
@@ -99,11 +115,15 @@ export class Connections {
     }
   }
 
+  #current(): BackendTarget {
+    return this.#kept ?? resolveTarget(this.#deps.override, this.#registry)
+  }
+
   #changed(registry: Registry): void {
     const before = this.target().key
     this.#registry = registry
     this.#deps.onChanged(this.view())
-    const after = resolveTarget(this.#deps.override, registry)
+    const after = this.#current()
     if (JSON.stringify(after) !== before) {
       this.#deps.ssh.closeExcept(after.kind === 'ssh' ? after.id : null)
       this.#deps.redial()
@@ -115,9 +135,9 @@ export class Connections {
       case 'local':
         return this.#deps.local
       case 'ssh':
-        return async (profile, step) => {
+        return async (profile, step, options) => {
           step('ensure')
-          return this.#deps.ssh.open(target.id, target.ssh, profile)
+          return this.#deps.ssh.open(target.id, target.ssh, profile, options.recover)
         }
       case 'remote':
       case 'cloud':
@@ -218,7 +238,7 @@ export class Connections {
     const outcome =
       target.kind === 'ssh'
         ? await this.#deps.ssh.ensure(target.ssh, this.#deps.profile())
-        : await this.#dialer(target)(this.#deps.profile(), () => undefined)
+        : await this.#dialer(target)(this.#deps.profile(), () => undefined, { recover: false })
     return isFailure(outcome) ? { ok: false, failure: outcome } : { ok: true }
   }
 
@@ -241,11 +261,14 @@ export class Connections {
           registry => removeEntry(registry, id),
           () => id,
         ),
-      'connections.setPrimary': ({ id }) =>
-        this.#update(
+      'connections.setPrimary': ({ id, now }) => {
+        // Later: this launch keeps the target it has; an applied change lets go of it.
+        this.#kept = now === false ? this.#current() : null
+        return this.#update(
           registry => setPrimary(registry, id),
           () => id,
-        ),
+        )
+      },
       'connections.test': async ({ id }) => {
         const entry = entryOf(id)
         if (entry === undefined)

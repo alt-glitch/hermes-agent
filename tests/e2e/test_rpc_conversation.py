@@ -148,6 +148,8 @@ def test_a_tool_turn_streams_in_order_with_carried_ids_and_a_resend_runs_nothing
     tool = next(e for e in events if e["kind"] == "tool.started")
     done = next(e for e in events if e["kind"] == "tool.finished")
     assert tool["call"] == call["call"] == done["call"] and done["result"] == committed[1]["id"]
+    # how long a call ran: live from `started_at`, stored from the two rows' `created_at`
+    assert committed[0]["created_at"] - 1 <= tool["started_at"] <= committed[1]["created_at"] + 1
     deltas = [e for e in events if e["kind"] == "text.delta" and e["message"] == committed[2]["id"]]
     assert "".join(d["text"] for d in deltas) == committed[2]["parts"][0]["text"] == "The tool printed hello-from-tool."
     assert [d["offset"] for d in deltas] == [sum(len(x["text"]) for x in deltas[:i]) for i in range(len(deltas))]
@@ -378,3 +380,21 @@ def test_a_steer_sent_during_a_tool_joins_the_running_turn_under_its_request_id(
     again = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
                                     "mode": "steer"})
     assert again["duplicate"] and chat_requests(log) == 2
+
+
+def test_what_a_background_review_saved_reaches_the_clients_as_a_notice(stdio: Any) -> None:
+    """`main` emits `review.summary` with the "💾 Self-improvement review: ..." line; here it is a
+    `notice` on the conversation's stream, after the turn that started the review."""
+    save = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+        {"action": "add", "content": "Likes green tea."}]}}]}
+    peer, log = stdio([{"text": "Noted."}, save, {"text": "Saved."}])
+    home = log.parent / "home"
+    with (home / "config.yaml").open("a") as config:
+        config.write("memory:\n  nudge_interval: 1\nskills:\n  creation_nudge_interval: 0\n")
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "I like green tea.",
+                            "create": {"source": "tui"}})
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    notice = peer.until("notice", timeout=60, since=0)["event"]
+    assert notice["level"] == "info" and notice["text"].startswith("💾 Self-improvement review: ")
+    assert "Likes green tea." in (home / "memories" / "USER.md").read_text()

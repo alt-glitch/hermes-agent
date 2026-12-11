@@ -19,6 +19,7 @@ NODES = (
         S(dest='boards_action'),
     )),
     C(('kanban', 'boards', 'list'),
+      handler='hermes.services.kanban:boards_list_command',
       aliases=('ls',),
       help='List all boards with task counts',
       arguments=(
@@ -125,6 +126,7 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON output'),
     )),
     C(('kanban', 'list'),
+      handler='hermes.services.kanban:list_command',
       aliases=('ls',),
       help='List tasks',
       arguments=(

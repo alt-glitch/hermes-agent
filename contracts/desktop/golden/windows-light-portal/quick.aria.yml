@@ -1,0 +1,9 @@
+- textbox "Quick Entry":
+  - /placeholder: Ask Hermes…
+- text: Send to
+- combobox "Target session":
+  - option "Current chat" [selected]
+  - option "New session"
+  - option "Release checklist"
+  - option "Weekend trip ideas"
+  - option "Fix the flaky upload test"

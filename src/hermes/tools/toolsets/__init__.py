@@ -6,7 +6,8 @@
 - `_platform`: `platform_toolsets` (what config.yaml gives a platform) and `Facts` (xAI credentials,
   plugin MCP servers).
 - `_session`: `selection` (one session's enabled and disabled lists) and the client-surface fold-in.
-- `commands`: `hermes tools list | enable | disable | --summary`, text out, one locked config write.
+- `commands`: `hermes tools list | enable | disable | --summary`, text out, one locked config write;
+  `saved_warnings`, what `hermes config check` says about a saved `platform_toolsets`.
 """
 from hermes.tools.toolsets._platform import Facts, platform_toolsets, string_list
 from hermes.tools.toolsets._session import (
@@ -24,6 +25,7 @@ from hermes.tools.toolsets.commands import (
     list_text,
     platform_error,
     rows,
+    saved_warnings,
     stripped,
     summary_text,
 )
@@ -46,6 +48,7 @@ __all__ = [
     "platform_error",
     "platform_toolsets",
     "rows",
+    "saved_warnings",
     "selection",
     "string_list",
     "stripped",

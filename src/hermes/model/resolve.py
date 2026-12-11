@@ -29,9 +29,12 @@ class RouteProblem(enum.Enum):
 
 
 class RouteError(Exception):
-    def __init__(self, problem: RouteProblem, message: str) -> None:
+    """Why a request does not resolve; `provider` names the provider asked for when that is the cause."""
+
+    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "") -> None:
         super().__init__(message)
         self.problem = problem
+        self.provider = provider
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +122,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = _is_local(endpoint)
     named = row.id not in ("", "custom")
-    found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
+    found = credential_for(auth, row.id, endpoint, environ, table=table) if auth is not None and named else None
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
                  api_key=Secret(request.api_key or (found.secret.value if found else _env_key(row, endpoint, environ)
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),
@@ -139,7 +142,10 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         provider = "custom" if request.base_url else _auto(environ, table, auth)
     row = table.providers.get(provider)
     if row is None:
-        raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build")
+        raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build",
+                         provider=provider)
+    if row.transport is not None:  # code, not an endpoint: `main` stored `process://<id>` as its base_url
+        return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:

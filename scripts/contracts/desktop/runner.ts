@@ -1,13 +1,27 @@
 // Runs one scenario against one target in headless Chromium and returns its captures.
 //
-// Determinism (README: "Determinism"): 1280x800 at deviceScaleFactor 1, en-US, UTC, light color
-// scheme, reduced motion, a page clock frozen at CLOCK_START that moves only in fixed steps, a
-// seeded Math.random, no CSS animations/transitions/caret, and no network outside the judge server.
+// Determinism (README: "Determinism"): 1280x800 (or the scenario's viewport) at deviceScaleFactor 1,
+// en-US, UTC, the scenario's color scheme, reduced motion, a page clock frozen at CLOCK_START that
+// moves only in fixed steps, a seeded Math.random, no CSS animations/transitions/caret, and no
+// network outside the judge server.
+//
+// A scenario may open more than one page (`open`, `focus`): every page lives in one browser context
+// against the same target, all page clocks move together, and the fake bridges relay between pages
+// what main's Electron process relays between windows (README: "Several windows").
 
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core'
 
 import { collectLayout, type Layout } from './layout'
-import { CLOCK_START, type Push, type Scenario, type Settings, type Step, type Target } from './scenario'
+import {
+  CLOCK_START,
+  type Push,
+  type Scenario,
+  type Settings,
+  type Step,
+  type Target,
+  type Viewport,
+  type WindowKind
+} from './scenario'
 
 export const VIEWPORT = { deviceScaleFactor: 1, height: 800, width: 1280 }
 
@@ -24,6 +38,12 @@ export interface Capture {
   name: string
   description: string
   route: string
+  /** The window kind of the page the capture was taken on. */
+  window: WindowKind
+  /** That page's name, when the scenario opened more than one page. */
+  pageName?: string
+  viewport: Viewport
+  transparent: boolean
   png: Buffer
   aria: string
   /** Page facts the aria snapshot leaves out (see pageFacts), as stable JSON text. */
@@ -58,15 +78,39 @@ async function pageFacts(page: Page): Promise<string> {
 export interface TargetSession {
   /** Origin whose requests are allowed; everything else is blocked. */
   origin: string
-  /** URL for the first load of `route` in this scenario's settings. */
-  url(route: string, settings: Settings): string
-  /** Install init scripts on the context before the first page script runs. */
-  prepare(context: BrowserContext, page: Page): Promise<void>
-  /** Deliver a backend push to the page. */
-  push(page: Page, push: Push): Promise<void>
+  /** URL for the first load of `route` in a page with these settings (`settings.window` is its kind). */
+  url(route: string, settings: Settings, page: PageTag): string
+  /** Install init scripts on the page before its first page script runs. */
+  prepare(context: BrowserContext, page: Page, settings: Settings, tag: PageTag): Promise<void>
+  /** Deliver a backend push; `pages` are every open page, the current one first. */
+  push(pages: Page[], push: Push): Promise<void>
   /** Requests the target is still answering. */
   inFlight(): number
+  /** Before each step: the name of the next capture step from here on (null: none left). */
+  upcoming?(capture: null | string): void
+  /** Right after a capture was taken on the page `tag`. */
+  captured?(tag: PageTag, capture: string): void
   close(): Promise<void>
+}
+
+/** Which page of a scenario: `first` is the page the scenario starts on (its tag changes nothing). */
+export type PageTag = 'first' | (string & {})
+
+/** A window request the app made of its (fake) Electron process: open this kind at this route. */
+export interface WindowRequest {
+  window: WindowKind
+  path: string
+  from: string
+}
+
+interface OpenPage {
+  name: string
+  tag: PageTag
+  page: Page
+  settings: Settings
+  viewport: Viewport
+  transparent: boolean
+  loaded: boolean
 }
 
 const DETERMINISM_CSS = `
@@ -121,9 +165,14 @@ export function locate(page: Page, target: Target): Locator {
 }
 
 export class ScenarioRun {
-  private page!: Page
   private context!: BrowserContext
-  private loaded = false
+  private readonly pages = new Map<string, OpenPage>()
+  private current!: OpenPage
+  /** Page time since CLOCK_START; a page opened later starts its clock here. */
+  private elapsedMs = 0
+  private relaying = 0
+  private stepIndex = 0
+  private readonly requests: WindowRequest[] = []
   private readonly pageErrors: string[] = []
   readonly log: string[] = []
 
@@ -134,8 +183,13 @@ export class ScenarioRun {
     private readonly options: RunOptions = {}
   ) {}
 
+  private get page(): Page {
+    return this.current.page
+  }
+
   async start(): Promise<void> {
     const { settings } = this.scenario
+    const viewport = settings.viewport ?? { height: VIEWPORT.height, width: VIEWPORT.width }
     this.context = await this.browser.newContext({
       colorScheme: settings.theme === 'dark' ? 'dark' : 'light',
       deviceScaleFactor: VIEWPORT.deviceScaleFactor,
@@ -143,7 +197,7 @@ export class ScenarioRun {
       reducedMotion: 'reduce',
       serviceWorkers: 'block',
       timezoneId: 'UTC',
-      viewport: { height: VIEWPORT.height, width: VIEWPORT.width }
+      viewport: { height: viewport.height, width: viewport.width }
     })
     const allowed = this.target.origin
 
@@ -159,30 +213,106 @@ export class ScenarioRun {
         void ws.close()
       }
     )
-    this.page = await this.context.newPage()
-    this.page.on('pageerror', error => this.pageErrors.push(error.message))
-    this.page.on('console', message => {
+    // The fake bridges' door to the fake Electron process: relays between pages and window requests.
+    await this.context.exposeBinding('__judgeRelay', (source, channel: string, payload: unknown) =>
+      this.relay(source.page, channel, payload)
+    )
+    this.current = await this.openPage(settings.window ?? 'main', 'first', settings, viewport, settings.transparent ?? false)
+  }
+
+  private async openPage(
+    name: string,
+    tag: PageTag,
+    settings: Settings,
+    viewport: Viewport,
+    transparent: boolean
+  ): Promise<OpenPage> {
+    if (this.pages.has(name)) {
+      throw new Error(`a page named ${name} is already open`)
+    }
+
+    const page = await this.context.newPage()
+
+    if (tag !== 'first') {
+      await page.setViewportSize(viewport)
+    }
+
+    page.on('pageerror', error => this.pageErrors.push(error.message))
+    page.on('console', message => {
       if (message.type() === 'error') {
         this.log.push(`console error: ${message.text().split('\n')[0].slice(0, 300)}`)
       }
     })
-    await this.page.clock.install({ time: new Date(CLOCK_START) })
-    await this.page.clock.pauseAt(new Date(CLOCK_START))
-    await this.page.addInitScript(installDeterminism, DETERMINISM_CSS)
-    await this.target.prepare(this.context, this.page)
+    const now = new Date(Date.parse(CLOCK_START) + this.elapsedMs)
+    await page.clock.install({ time: now })
+    await page.clock.pauseAt(now)
+    await page.addInitScript(installDeterminism, DETERMINISM_CSS)
+    await this.target.prepare(this.context, page, settings, tag)
+    const open: OpenPage = { loaded: false, name, page, settings, tag, transparent, viewport }
+    this.pages.set(name, open)
+
+    return open
   }
 
-  /** Let the page reach a quiet state, moving the page clock a fixed amount. */
+  /**
+   * A fake bridge spoke to the fake Electron process (see installFakeBridge's `relay`). Answers how
+   * many pages heard it (a window request counts as heard).
+   */
+  private async relay(source: Page, channel: string, payload: unknown): Promise<number> {
+    const from = [...this.pages.values()].find(open => open.page === source)?.name ?? '?'
+
+    if (channel === 'window.open') {
+      const request = payload as { window: WindowKind; path: string }
+      this.requests.push({ from, path: request.path, window: request.window })
+      this.log.push(`window request from ${from}: ${request.window} ${request.path}`)
+
+      return 1
+    }
+
+    // Every other page hears it; each fake bridge keeps what its window kind would receive.
+    this.relaying += 1
+    let heard = 0
+
+    try {
+      for (const open of this.pages.values()) {
+        if (open.page !== source && open.loaded) {
+          heard += 1
+          await open.page.evaluate(
+            ([name, body, sender]) =>
+              (window as unknown as { __judgeDeliver?: (c: string, p: unknown, f: string) => void }).__judgeDeliver?.(
+                name as string,
+                body,
+                sender as string
+              ),
+            [channel, payload, from] as const
+          )
+        }
+      }
+    } finally {
+      this.relaying -= 1
+    }
+
+    return heard
+  }
+
+  /** Let the pages reach a quiet state, moving every page clock a fixed amount. */
   private async settle(steps = SETTLE_STEPS): Promise<void> {
     for (let index = 0; index < steps; index += 1) {
       const deadline = Date.now() + REAL_IDLE_CAP_MS
 
-      while (this.target.inFlight() > 0 && Date.now() < deadline) {
+      while ((this.target.inFlight() > 0 || this.relaying > 0) && Date.now() < deadline) {
         await Bun.sleep(10)
       }
 
       await Bun.sleep(REAL_PAUSE_MS)
-      await this.page.clock.runFor(STEP_MS)
+
+      for (const open of this.pages.values()) {
+        if (open.loaded) {
+          await open.page.clock.runFor(STEP_MS)
+        }
+      }
+
+      this.elapsedMs += STEP_MS
     }
 
     await this.page.evaluate(() => document.fonts.ready.then(() => undefined))
@@ -199,9 +329,9 @@ export class ScenarioRun {
   }
 
   private async navigate(path: string): Promise<void> {
-    if (!this.loaded) {
-      await this.page.goto(this.target.url(path, this.scenario.settings), { waitUntil: 'domcontentloaded' })
-      this.loaded = true
+    if (!this.current.loaded) {
+      await this.page.goto(this.target.url(path, this.current.settings, this.current.tag), { waitUntil: 'domcontentloaded' })
+      this.current.loaded = true
       await this.settle(BOOT_SETTLE_STEPS)
 
       return
@@ -219,7 +349,36 @@ export class ScenarioRun {
     return hash || '/'
   }
 
+  private async open(step: Extract<Step, { do: 'open' }>): Promise<void> {
+    let path = step.path
+
+    if (path === undefined) {
+      const at = this.requests.findIndex(request => request.window === step.window)
+
+      if (at < 0) {
+        throw new Error(`the app asked for no ${step.window} window`)
+      }
+
+      path = this.requests.splice(at, 1)[0].path
+    }
+
+    const settings: Settings = {
+      ...this.scenario.settings,
+      transparent: step.transparent,
+      viewport: step.viewport,
+      window: step.window
+    }
+    const viewport = step.viewport ?? { height: VIEWPORT.height, width: VIEWPORT.width }
+    this.current = await this.openPage(step.page, step.page, settings, viewport, step.transparent ?? false)
+    await this.navigate(path)
+  }
+
   async step(step: Step): Promise<Capture | null> {
+    const at = this.scenario.steps.indexOf(step, this.stepIndex)
+    this.stepIndex = at < 0 ? this.stepIndex : at + 1
+    const next = this.scenario.steps.slice(at < 0 ? this.stepIndex : at).find(item => item.do === 'capture')
+    this.target.upcoming?.(next && next.do === 'capture' ? next.name : null)
+
     switch (step.do) {
       case 'navigate':
         await this.navigate(step.path)
@@ -259,7 +418,10 @@ export class ScenarioRun {
 
         return null
       case 'push':
-        await this.target.push(this.page, step.event)
+        await this.target.push(
+          [this.page, ...[...this.pages.values()].filter(open => open.loaded && open !== this.current).map(open => open.page)],
+          step.event
+        )
         await this.settle(3)
 
         return null
@@ -269,20 +431,48 @@ export class ScenarioRun {
 
         return null
       }
+      case 'open':
+        await this.open(step)
+
+        return null
+      case 'focus': {
+        const open = this.pages.get(step.page)
+
+        if (!open) {
+          throw new Error(`no page named ${step.page}`)
+        }
+
+        this.current = open
+        await open.page.bringToFront()
+
+        return null
+      }
       case 'capture': {
-        const png = await this.page.screenshot({ animations: 'disabled', caret: 'hide', fullPage: false, type: 'png' })
+        const { transparent, viewport } = this.current
+        const png = await this.page.screenshot({
+          animations: 'disabled',
+          caret: 'hide',
+          fullPage: false,
+          omitBackground: transparent,
+          type: 'png'
+        })
         const aria = await this.page.locator('body').ariaSnapshot({ timeout: 10_000 })
         const facts = await pageFacts(this.page)
         const layout = this.options.layout?.(step.name) ? await collectLayout(this.page) : undefined
+        this.target.captured?.(this.current.tag, step.name)
 
         return {
           aria: `${aria.trimEnd()}\n`,
           description: step.description,
           ...(layout ? { layout } : {}),
           name: step.name,
+          ...(this.pages.size > 1 ? { pageName: this.current.name } : {}),
           page: facts,
           png,
-          route: this.currentRoute()
+          route: this.currentRoute(),
+          transparent,
+          viewport,
+          window: (this.current.settings.window ?? 'main') as WindowKind
         }
       }
     }

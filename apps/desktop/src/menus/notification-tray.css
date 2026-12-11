@@ -1,0 +1,171 @@
+/* The portal's notification tray. Values from main's resolved styles. */
+
+.tray {
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 344px;
+  padding: 12px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 7.2px;
+  background: color-mix(in srgb, var(--ui-bg-elevated) 96%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--dt-foreground) 8%, transparent),
+    0 4px 16px rgb(0 0 0 / 0.08),
+    0 16px 32px -24px rgb(0 0 0 / 0.18);
+  color: var(--foreground);
+  outline: none;
+}
+
+/* Clear of the rail's edge, as main's rail popovers sit. */
+.tray[data-side='right'] {
+  margin-inline-start: var(--portal-rail-popover-offset, 20px);
+}
+
+.tray-heading {
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18.9px;
+}
+
+.tray-empty,
+.tray-footnote {
+  padding: 0 4px;
+  color: var(--dt-muted-foreground);
+  font-size: 12px;
+  line-height: 16.8px;
+}
+
+.tray-items {
+  padding: 4px 12px;
+  border-radius: 15px;
+  background: rgb(255 255 255 / 0.85);
+  list-style: none;
+}
+
+.tray-items > li {
+  position: relative;
+}
+
+.tray-items > li + li::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: color-mix(in srgb, var(--dt-foreground) 10%, transparent);
+  content: '';
+}
+
+.tray-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 28px 8px 0;
+}
+
+.tray-glyph {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2.5px;
+  font-size: 16px;
+}
+
+.tray-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tray-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 21px;
+}
+
+.tray-badge {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-primary) 10%, transparent);
+  color: var(--theme-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.tray-card-line {
+  color: var(--dt-muted-foreground);
+  font-size: 12px;
+  line-height: 16.8px;
+}
+
+.tray-card-action {
+  display: flex;
+  font-family: var(--font-mono);
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  border-radius: 3px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.tray-card-clear {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+.tray-actions {
+  display: flex;
+  gap: 12px;
+  padding: 0 4px;
+}
+
+.tray-primary,
+.tray-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 6px 12px;
+  border-radius: 3px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.tray-primary {
+  padding: 6px 16px;
+  background: var(--theme-primary);
+  color: var(--portal-text-on-brand, #f2f2f2);
+  font-size: 14px;
+}
+
+.tray-secondary {
+  background: color-mix(in srgb, var(--dt-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dt-foreground) 26%, transparent);
+  font-size: 12px;
+}
+
+.tray-card-clear .codicon {
+  font-size: 12px;
+}

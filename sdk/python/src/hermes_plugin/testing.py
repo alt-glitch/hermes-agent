@@ -71,6 +71,7 @@ class FakePlugin:
     sessions: FakeSessions = field(default_factory=FakeSessions)
     completer: Callable[[str, str, str, bool], Completion] | None = None
     emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
+    auth: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     closers: list[Callable[[], None]] = field(default_factory=list)
     log: logging.Logger = field(default_factory=lambda: logging.getLogger("hermes.plugins.test"))
 
@@ -88,6 +89,15 @@ class FakePlugin:
 
     def set_setting(self, key: str, value: Any) -> None:
         self.settings = {**self.settings, key: value}
+
+    def auth_state(self, name: str) -> Mapping[str, Any] | None:
+        return self.auth.get(name)
+
+    def set_auth_state(self, name: str, state: Mapping[str, Any] | None) -> None:
+        if state is None:
+            self.auth.pop(name, None)
+        else:
+            self.auth[name] = dict(state)
 
     def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
         if self.events and event not in self.events:

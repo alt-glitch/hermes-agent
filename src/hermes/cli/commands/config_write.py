@@ -143,6 +143,8 @@ def _set(p: Profile, key: str, text: str, *, force: bool) -> None:
         _save_env(store, terminal, paths.env_text(writes.value))
     _touch_skin(p, writes.final, writes.value)
     print(f"✓ Set {key} = {_masked(key, writes.value)} in {store.config_path}")
+    for line in writes.after:
+        print(line)
     if not known and not force:
         for line in _unknown_notice(p, key, suggestion):
             print(line)

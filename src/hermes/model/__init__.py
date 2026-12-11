@@ -24,7 +24,7 @@
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
-from hermes.model._catalog import Provider, providers
+from hermes.model._catalog import Catalog, Provider, Transport, catalog, providers
 from hermes.model._reasoning import Reasoning, parse_reasoning
 from hermes.model.cache_tier import (
     CacheTier,
@@ -42,7 +42,7 @@ from hermes.model.context_probe import cached_windows, probe_context, remember_w
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
-from hermes.model.inventory import CredentialState, Inventory, ProviderView, inventory, models, turn_request
+from hermes.model.inventory import CredentialState, Inventory, ProviderView, borrowed, inventory, models, turn_request
 from hermes.model.metadata import context_window
 from hermes.model.recovery import (
     Caller,
@@ -89,6 +89,7 @@ __all__ = [
     "Caller",
     "Cancel",
     "Cancelled",
+    "Catalog",
     "ChatRequest",
     "Classified",
     "Credential",
@@ -123,12 +124,15 @@ __all__ = [
     "TextDelta",
     "Timeouts",
     "ToolCall",
+    "Transport",
     "Usage",
     "Waiting",
     "auxiliary_request",
+    "borrowed",
     "build_request",
     "cached_windows",
     "canonical_arguments",
+    "catalog",
     "classify",
     "complete",
     "context_window",

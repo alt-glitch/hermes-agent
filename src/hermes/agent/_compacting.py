@@ -63,7 +63,7 @@ _MIN_MESSAGES = 4                      # `/compress` below this has nothing to s
 def policy(setup: _open.Setup) -> CompactionPolicy:
     """`compression.*` over the route's window: configured, an endpoint's stated one, else the tables."""
     route = setup.route
-    window = context_window(route.model, route.provider, base_url=route.endpoint.url,
+    window = context_window(route.model, route.provider, route.quirks.context_window, base_url=route.endpoint.url,
                             cache=cached_windows(setup.home.path))
     learned = image_cost(setup.home.path, route.model, route.endpoint.url)
     return replace(CompactionPolicy.from_config(setup.config, window), image_cost=learned)

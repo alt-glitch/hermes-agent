@@ -8,13 +8,9 @@
   align-items: center;
   gap: 0 4px;
   padding: 7px;
-  border: 1px solid color-mix(in srgb, #171719 32%, transparent);
+  border: 1px solid var(--portal-stroke-field);
   border-radius: 12px;
-  background: color-mix(
-    in srgb,
-    #fff 98%,
-    color-mix(in srgb, #000 2%, color-mix(in srgb, #fff 96%, #f2f2f2))
-  );
+  background: var(--portal-composer-fill);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   font-weight: 500;
 }
@@ -40,13 +36,13 @@
   display: inline-grid;
   place-items: center;
   border-radius: 10px;
-  color: color-mix(in srgb, #171719 72%, transparent);
+  color: var(--portal-tab-ink);
   font-size: 12px;
   font-weight: 600;
 }
 
 .portal-composer-add {
-  color: color-mix(in srgb, #171719 80%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 .portal-composer-field {
@@ -61,7 +57,7 @@
   right: 4px;
   overflow: hidden;
   white-space: pre;
-  color: color-mix(in srgb, #171719 72%, transparent);
+  color: var(--portal-composer-prompt-ink);
   font-size: 15px;
   line-height: 22px;
   pointer-events: none;
@@ -93,7 +89,7 @@
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  color: color-mix(in srgb, #171719 72%, transparent);
+  color: var(--portal-tab-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -101,7 +97,7 @@
 }
 
 .portal-composer-model {
-  color: color-mix(in srgb, #171719 90%, transparent);
+  color: var(--portal-tab-ink-active);
 }
 
 .portal-composer-pill .codicon {
@@ -116,6 +112,6 @@
 
 .portal-composer-voice {
   border-radius: 999px;
-  background: color-mix(in srgb, #171719 90%, transparent);
-  color: color-mix(in srgb, #fff 99%, #000);
+  background: var(--portal-composer-cta-fill);
+  color: var(--portal-composer-cta-ink);
 }

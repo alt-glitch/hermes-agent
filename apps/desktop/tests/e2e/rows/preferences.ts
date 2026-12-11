@@ -15,16 +15,27 @@ const file = (d: Driver): string => join(d.app.home, 'ui-preferences.json')
 
 export const preferencesRows = (d: () => Driver): Rows => ({
   'prefs.write': async () => {
-    const first = await d().invoke<{ snapshot: Snapshot; conflicts: string[] }>('prefs.write', {
-      changes: [{ key: 'hermes.desktop.theme', value: 'dark' }],
+    const first = await d().invoke<{ snapshot: Snapshot }>('prefs.write', {
+      changes: [
+        { key: 'hermes.desktop.theme', value: 'dark' },
+        { key: 'hermes.desktop.guidance.v1', value: '{"firstTimeSplash":"seen","renameSplash":"seen"}' },
+      ],
     })
     expect(first.snapshot.values['hermes.desktop.theme']).toBe('dark')
-    // An edit made on a stale view is refused for that key and leaves the value alone.
-    const stale = await d().invoke<{ snapshot: Snapshot; conflicts: string[] }>('prefs.write', {
-      changes: [{ key: 'hermes.desktop.theme', value: 'light', base: 'system' }],
+    // An edit made on a stale view of a record is rebased: the field the other writer set stays.
+    const stale = await d().invoke<{ snapshot: Snapshot }>('prefs.write', {
+      changes: [
+        {
+          key: 'hermes.desktop.guidance.v1',
+          value: '{"firstTimeSplash":"not_applicable"}',
+          base: '{"firstTimeSplash":"seen"}',
+        },
+      ],
     })
-    expect(stale.conflicts).toEqual(['hermes.desktop.theme'])
-    expect(stale.snapshot.values['hermes.desktop.theme']).toBe('dark')
+    expect(JSON.parse(stale.snapshot.values['hermes.desktop.guidance.v1'] ?? '{}')).toEqual({
+      firstTimeSplash: 'not_applicable',
+      renameSplash: 'seen',
+    })
     expect(await d().refused('prefs.write', { changes: [{ key: 'other.key', value: 'x' }] })).toContain('key')
   },
   'prefs.read': async () => {

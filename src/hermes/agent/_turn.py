@@ -299,7 +299,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
                                                       attempts=error.attempts, partial=_acted(turn, state),
                                                       home=_shown_home(turn)))
     if correction is not None:
-        return _redirected(turn, state, correction)
+        return _redirected(turn, state, correction, uid)
     assert reply is not None
     state.api_calls += 1
     state.redirects = 0
@@ -335,11 +335,13 @@ def _call(turn: Turn, request: ChatRequest) -> tuple[AssistantTurn | None, Corre
     return reply, turn.live.take()
 
 
-def _redirected(turn: Turn, state: _State, correction: Correction) -> Outcome:
+def _redirected(turn: Turn, state: _State, correction: Correction, uid: str) -> Outcome:
     """`main`'s redirect: the cut reply's visible text stays as an assistant row (a hidden
     placeholder when there was none), the correction follows as the user's row (the model is sent
     it with the interruption's context), and the same iteration asks again. Bounded like `main`:
-    past `agent.api_max_retries` restarts the turn ends and the correction comes back to the host."""
+    past `agent.api_max_retries` restarts the turn ends and the correction comes back to the host.
+    The cut reply keeps the uid its `MessageStarted` announced: a host merging by id retires the
+    streamed copy."""
     state.redirects += 1
     if state.redirects > turn.limits.max_retries:
         if turn.live is not None:
@@ -350,7 +352,7 @@ def _redirected(turn: Turn, state: _State, correction: Correction) -> Outcome:
     messages = turn.transcript.messages
     if not messages or messages[-1].get("role") != "assistant":
         visible = correction.visible
-        turn.transcript.append_assistant(AssistantTurn(visible or PLACEHOLDER, (), Finish.OTHER),
+        turn.transcript.append_assistant(AssistantTurn(visible or PLACEHOLDER, (), Finish.OTHER), uid=uid,
                                          shown=None if visible else "", display_kind=None if visible else "hidden")
     turn.transcript.append_user(correction.wire(), uid=correction.uid, shown=correction.text)
     return Continue(Phase.REQUEST)

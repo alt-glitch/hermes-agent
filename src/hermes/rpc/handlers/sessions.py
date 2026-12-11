@@ -32,6 +32,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_DELETE)(delete)
     handlers.add(m.SESSIONS_BRANCH)(branch)
     handlers.add(m.SESSIONS_EXPORT)(export)
+    handlers.add(m.SESSIONS_REWIND)(rewind)
 
 
 def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage:
@@ -116,6 +117,51 @@ def branch(call: Call[Services], params: m.BranchSession) -> Session:
         raise Fail("conflict", f"session {params.new_session} already exists", path="$.new_session") from None
     call.services.streams.emit(None, ev.SessionsChanged(session=SessionId(row.id), change="created"))
     return session_of(row)
+
+
+def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
+    """Undo, retry, edit: the user message `through` and everything after it leave the conversation.
+    The removed ids are the shown messages from `through` on that are gone afterwards, so a client
+    drops exactly those (a failed turn's notice after them included)."""
+    from hermes.agent import SessionBusy
+    from hermes.rpc._app import newest_message
+    from hermes.rpc._live import Busy, BusyElsewhere
+
+    services = call.services
+    key = SessionId(_row(services.catalog, params.session).id)
+
+    def change() -> tuple[m.Rewound, ev.Event | None]:
+        before = _tail(services.catalog, key, params.through)
+        if not before:  # gone already: a repeat removes nothing
+            return m.Rewound(removed=(), text="", last_message=newest_message(services.catalog, key)), None
+        text = services.engine.rewind(key, params.through)
+        if text is None:
+            raise Fail("invalid_params", f"{params.through} is not a user message of {params.session}",
+                       path="$.through")
+        kept = set(_tail(services.catalog, key, before[0]))
+        removed = tuple(uid for uid in before if uid not in kept)
+        last = newest_message(services.catalog, key)
+        return m.Rewound(removed=removed, text=text, last_message=last), ev.HistoryRewound(removed=removed,
+                                                                                          last_message=last)
+
+    try:
+        return services.live.exclusive(key, change)
+    except (Busy, BusyElsewhere, SessionBusy) as busy:
+        raise Fail("busy", f"{busy}; take it back when the turn ends") from None
+
+
+def _tail(catalog: Catalog, key: SessionId, through: MessageId) -> list[MessageId]:
+    """The shown messages from *through* to the newest, oldest first ([] when *through* is not shown)."""
+    found: list[MessageId] = []
+    before: str | None = None
+    while True:
+        rows, more = catalog.messages(key, before=before, limit=MAX_PAGE)
+        found[:0] = [MessageId(row.uid) for row in rows]
+        if through in found:
+            return found[found.index(through):]
+        if not more or not rows:
+            return []
+        before = rows[0].uid
 
 
 def export(call: Call[Services], params: m.ExportSession) -> m.Export:

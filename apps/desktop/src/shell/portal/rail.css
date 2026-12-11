@@ -1,25 +1,27 @@
 .portal-rail {
   display: flex;
   flex-direction: column;
-  padding: 50px 12px 12px;
+  gap: 8px;
+  padding: 56px 12px 16px;
   position: relative;
 }
 
 .portal-nav-header {
-  position: absolute;
-  top: 58px;
-  left: 18px;
-  right: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 32px;
+  padding-left: 6px;
+  margin-bottom: 8px;
 }
 
 .portal-nav-wing-badge {
   width: 20px;
   height: 28px;
-  border-radius: 3px;
-  background: #2323e6;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  color: var(--ui-bg-chrome);
+  overflow: hidden;
   display: grid;
   place-items: center;
 }
@@ -34,28 +36,42 @@
 
 .portal-nav-brand {
   font-family: var(--portal-font-display);
-  font-weight: 300;
+  font-weight: 400;
   font-size: var(--portal-type-display-sm-size);
+  line-height: 32px;
+  letter-spacing: -1px;
+  white-space: nowrap;
+  color: var(--portal-nav-brand-ink);
   flex: 1;
 }
 
 .portal-nav-search-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-tertiary);
 }
 
 .portal-rail-core {
-  margin-top: 54px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  padding: 3px;
+  margin: -3px;
 }
 
 .portal-rail-foot {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 3px;
+  margin: -3px;
 }
 
 .portal-nav-row {
@@ -65,14 +81,23 @@
   height: 32px;
   padding: 0 8px;
   border-radius: 6px;
-  font-size: var(--portal-type-body-size);
-  color: var(--portal-fg);
-  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--portal-nav-ink);
+  text-align: start;
 }
 
-.portal-nav-row[aria-current='page'] {
-  background: var(--portal-row-active);
-  font-weight: 500;
+.portal-nav-row-label {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.portal-nav-row[aria-current='page'],
+.portal-nav-row[aria-expanded='true'] {
+  background: var(--portal-nav-fill-selected);
+  color: var(--portal-nav-ink-active);
+  font-weight: 600;
 }
 
 .portal-nav-row-icon {
@@ -86,7 +111,7 @@
 }
 
 .portal-nav-row-count {
-  color: var(--portal-fg-muted);
+  color: var(--portal-nav-count-ink);
   font-size: var(--portal-type-meta-size);
 }
 

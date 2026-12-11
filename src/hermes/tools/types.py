@@ -97,6 +97,8 @@ class SurfaceContext:
     assume_available: bool = False     # inspection only: every availability check passes
     mcp: Hub | None = None             # the profile's MCP servers; None offers no MCP tools
     plugin_specs: tuple[ToolSpec, ...] = ()   # enabled plugins' tools (`hermes.plugins`), on unless disabled
+    # Model providers served by plugin code (no key or endpoint to look for): a side task can always reach one.
+    plugin_providers: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

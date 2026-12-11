@@ -88,6 +88,7 @@ class StoredMessage:
     reasoning: str | None
     finish_reason: str | None
     timestamp: float
+    display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,7 +204,7 @@ _BY_IDS = "SELECT value, key FROM json_each(?)"
 _LIST_ORDER = "r.pinned DESC, r.lineage_activity_at DESC, r.started_at DESC, r.id DESC"
 _LINEAGE = "SELECT id FROM sessions WHERE lineage_root_id = ?"
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
-                    " m.reasoning, m.finish_reason, m.timestamp")
+                    " m.reasoning, m.finish_reason, m.timestamp, m.display_kind")
 
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
@@ -244,11 +245,32 @@ def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
     return row[0]
 
 
+# What history shows: each message once, at the place and with the content it was first stored
+# with. A compaction that carries a row over stores a copy under the same uid (later in the file,
+# a tool result possibly cut to a stub); the copy proves the message is still part of the
+# conversation, the first row is what the user saw. Rows a rewind took back have no live or
+# archived row left; compaction summaries are the model's view and never shown.
+_SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) AND f.message_uid IN ("
+          f"SELECT s.message_uid FROM messages s WHERE s.session_id IN ({_LINEAGE})"
+          " AND (s.active = 1 OR s.compacted = 1) AND s._compressed_summary = 0) GROUP BY f.message_uid"
+          f" UNION ALL SELECT n.id FROM messages n WHERE n.session_id IN ({_LINEAGE}) AND n.message_uid IS NULL"
+          " AND (n.active = 1 OR n.compacted = 1) AND n._compressed_summary = 0")
+
+
+def _shown_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
+    """Where history shows the message stored under *uid* (its first row)."""
+    row = conn.execute(f"SELECT MIN(id) FROM messages WHERE message_uid = ? AND session_id IN ({_LINEAGE})",
+                       (uid, root)).fetchone()
+    if row is None or row[0] is None:
+        raise KeyError(uid)
+    return row[0]
+
+
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
-    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp = row
+    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind = row
     content, images = decode_content(raw)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
-                         reasoning, finish, timestamp)
+                         reasoning, finish, timestamp, kind)
 
 
 def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[str, ...],
@@ -323,16 +345,15 @@ class Catalog:
     def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` messages of the conversation older than message `before` (None: the
         newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
-        archived (a row it carried over shows once, under its uid). Compression summaries are the
-        model's view of rows the user already has, so they are left out."""
+        archived, each once, where and as it was first stored (`_SHOWN`). Compression summaries are
+        the model's view of rows the user already has, so they are left out."""
         def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
             root = _root(conn, session_id)
-            bound = _message_id(conn, root, before) if before is not None else None
+            bound = _shown_id(conn, root, before) if before is not None else None
             rows = conn.execute(
-                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.session_id IN ({_LINEAGE})"
-                " AND (m.active = 1 OR m.compacted = 1) AND m._compressed_summary = 0 AND (? IS NULL OR m.id < ?)"
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id IN ({_SHOWN}) AND (? IS NULL OR m.id < ?)"
                 " ORDER BY m.id DESC LIMIT ?",
-                (root, bound, bound, limit + 1)).fetchall()
+                (root, root, root, bound, bound, limit + 1)).fetchall()
             return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
 
         return self.db.read(query)
@@ -350,7 +371,7 @@ class Catalog:
             hits = self.db.read(lambda conn: _search(conn, "messages_fts_trigram", phrase, limit, roles))
         return hits
 
-    def update(self, session_id: str, *, title: str | None | Unset = UNSET, pinned: bool | None = None,
+    def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None) -> SessionRow:
         """Change what was given: title, pin and archive mark the conversation (its root row);
         model and provider set what the next turn uses (its tip row). An empty title clears it."""

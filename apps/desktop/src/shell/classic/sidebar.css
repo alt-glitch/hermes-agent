@@ -1,7 +1,7 @@
 .classic-sidebar {
   display: flex;
   flex-direction: column;
-  background: #f7f8fa;
+  background: var(--ui-sidebar-surface-background);
   padding-top: 34px;
   min-height: 0;
 }
@@ -9,22 +9,27 @@
 .classic-sidebar-tabs {
   display: flex;
   align-items: center;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
 }
 
 .classic-sidebar-tabs > [role='tablist'] {
   display: flex;
   flex: 1;
+  gap: 17px;
 }
 
 .classic-sidebar-tab {
-  padding: 6px 8px;
+  padding: 0;
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.025em;
   text-transform: uppercase;
 }
 
 .classic-sidebar-tab[aria-selected='true'] {
-  border-bottom: 2px solid #2b5fd9;
+  border-bottom: 2px solid var(--dt-primary);
 }
 
 .classic-minimize {
@@ -32,17 +37,21 @@
 }
 
 .classic-nav {
+  display: grid;
+  gap: 1px;
   list-style: none;
-  padding: 6px;
+  padding: 6px 10px;
 }
 
 .classic-nav-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 29px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 8px;
+  font-weight: 500;
+  line-height: 1.4286;
 }
 
 .classic-nav-label {
@@ -51,20 +60,26 @@
 }
 
 .classic-nav-row kbd {
+  min-width: 18px;
   font-size: 10px;
-  padding: 1px 4px;
-  border: 1px solid #ddd;
+  line-height: 16px;
+  text-align: center;
+  padding: 0 4px;
+  border: 1px solid var(--ui-stroke-secondary);
   border-radius: 3px;
-  color: #888;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-search {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 20px;
-  color: #aaa;
+  height: 28px;
+  margin-top: 6px;
+  padding: 0 20px;
+  color: var(--ui-text-primary);
   font-size: 12px;
+  line-height: 16px;
 }
 
 .classic-search input {
@@ -93,7 +108,7 @@
   font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #2b5fd9;
+  color: var(--ui-text-primary);
 }
 
 .classic-section-tool {
@@ -101,7 +116,7 @@
   height: 20px;
   display: inline-grid;
   place-items: center;
-  color: #999;
+  color: var(--ui-text-quaternary);
 }
 
 .classic-session-row {
@@ -125,7 +140,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #bbb;
+  background: var(--ui-text-quaternary);
 }
 
 .classic-session-title {
@@ -135,7 +150,7 @@
 
 .classic-session-age {
   font-size: 11px;
-  color: #999;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-session-actions {
@@ -156,7 +171,7 @@
   font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #999;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-profile-rail {
@@ -171,7 +186,7 @@
   height: 22px;
   border-radius: 4px;
   font-size: 10px;
-  background: #e7efff;
+  background: var(--ui-control-active-background);
 }
 
 .classic-profile-spacer {
