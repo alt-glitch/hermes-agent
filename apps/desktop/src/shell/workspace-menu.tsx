@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { Codicon } from '../ui/icon'
+import { Tip } from '../ui/tooltip'
 
 const NO_TRANSCRIPT: ReadStore<Transcript | null> = { get: () => null, subscribe: () => () => undefined }
 
@@ -81,11 +82,13 @@ export const WorkspaceMenu = ({
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button aria-label={ariaLabel} className={className} title={title} type="button">
-          {children}
-        </button>
-      </DropdownMenuTrigger>
+      <Tip label={title}>
+        <DropdownMenuTrigger asChild>
+          <button aria-label={ariaLabel} className={className} type="button">
+            {children}
+          </button>
+        </DropdownMenuTrigger>
+      </Tip>
       <DropdownMenuContent align="start" side="top" sideOffset={6}>
         <DropdownMenuItem disabled={home && draft} onSelect={startAtHome}>
           <Codicon name="home" size="0.875rem" />

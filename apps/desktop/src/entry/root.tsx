@@ -21,6 +21,7 @@ import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
+import { TipRoot } from '../ui/tooltip'
 import '../ui/theme.css'
 import '../ui/base.css'
 
@@ -41,7 +42,9 @@ const Provide = ({ services }: { readonly services: Services }) => {
   const t = useStore(services.translator)
   return (
     <ServicesContext value={t === services.t ? services : { ...services, t }}>
-      <App />
+      <TipRoot>
+        <App />
+      </TipRoot>
     </ServicesContext>
   )
 }

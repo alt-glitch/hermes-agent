@@ -22,6 +22,7 @@ import {
   type ConfirmState,
 } from '../../ui/confirm'
 import { kbdShapeClass } from '../../ui/kbd'
+import { keyboardFocusVisible } from '../../ui/tooltip'
 import { holds } from './support/holds'
 
 type Action =
@@ -152,6 +153,26 @@ describe('class lists', () => {
         expect(kbdShapeClass(word, size)).toMatch(/^h-\[[\d.]+rem\] min-w-\[[\d.]+rem\] px-/)
       }),
       100,
+    )
+  })
+})
+
+describe('tooltip focus gate', () => {
+  // Focus opens a tip only for a keyboard focus ring: a menu giving focus back to its trigger after
+  // a mouse pick leaves `:focus-visible` matching, and the tip must still stay shut.
+  const element = (focusVisible: boolean): { matches(selector: string): boolean } => ({
+    matches: (selector: string) => selector === ':focus-visible' && focusVisible,
+  })
+  test('focus opens a tip exactly when the last input was the keyboard and the ring shows', () => {
+    holds(
+      fc.property(
+        fc.constantFrom('keyboard' as const, 'pointer' as const),
+        fc.boolean(),
+        (modality, ring) => {
+          expect(keyboardFocusVisible(element(ring), modality)).toBe(modality === 'keyboard' && ring)
+        },
+      ),
+      50,
     )
   })
 })

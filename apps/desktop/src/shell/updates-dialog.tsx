@@ -12,6 +12,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
+import { Loader } from '../ui/loader'
+import { Tip } from '../ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -54,14 +56,11 @@ export const VersionButton = ({
   const { t } = useServices()
   return (
     <>
-      <button
-        className={className}
-        onClick={() => setOpen(true)}
-        title={t.t('shell.statusbar.toggleVersion')}
-        type="button"
-      >
-        {children}
-      </button>
+      <Tip label={t.t('shell.statusbar.toggleVersion')}>
+        <button className={className} onClick={() => setOpen(true)} type="button">
+          {children}
+        </button>
+      </Tip>
       {open && <UpdatesDialog onClose={() => setOpen(false)} />}
     </>
   )
@@ -87,6 +86,9 @@ const UpdatesDialog = ({ onClose }: { readonly onClose: () => void }) => {
           <DialogTitle>{view.title}</DialogTitle>
           <DialogDescription>{t.t('updates.version', { value: bridge.boot.version })}</DialogDescription>
         </DialogHeader>
+        {(status === null || status.state === 'checking') && (
+          <Loader className="mx-auto size-12" label={t.t('updates.checking')} type="lemniscate-bloom" />
+        )}
         {view.body !== null && <p className="text-sm text-(--ui-text-secondary)">{view.body}</p>}
         {status?.state === 'downloading' && (
           <div

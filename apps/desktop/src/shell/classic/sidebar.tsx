@@ -9,6 +9,7 @@ import { useState } from 'react'
 
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
+import { settingsRoute } from '../../settings/tabs'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useOpenSession, useRowLive } from '../../sessions/open'
@@ -280,7 +281,7 @@ const ProfileRail = ({
       >
         <Codicon name="add" />
       </button>
-      {/* Importing a profile archive and connecting a gateway are not built yet: drawn disabled. */}
+      {/* Importing a profile archive is not built yet: drawn disabled. */}
       <button
         aria-label={t.t('profiles.importProfile')}
         className="classic-section-tool"
@@ -300,7 +301,7 @@ const ProfileRail = ({
       <button
         aria-label={t.t('profiles.connectGateway')}
         className="classic-section-tool"
-        disabled
+        onClick={() => navigate(settingsRoute('gateway'))}
         type="button"
       >
         <Codicon name="plug" />

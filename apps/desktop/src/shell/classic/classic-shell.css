@@ -248,3 +248,27 @@
   visibility: hidden;
   overflow: hidden;
 }
+
+/* Swap sidebar sides (main's `$panesFlipped`): the chat list moves to the right edge. */
+.classic-shell[data-flipped] {
+  grid-template-columns: 1fr 1px 260px;
+}
+
+.classic-shell[data-flipped][data-sidebar='hidden'] {
+  grid-template-columns: 1fr 0 0;
+}
+
+.classic-shell[data-flipped] > .classic-sidebar {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.classic-shell[data-flipped] > .classic-pane-resize {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.classic-shell[data-flipped] > .classic-workspace {
+  grid-column: 1;
+  grid-row: 1;
+}

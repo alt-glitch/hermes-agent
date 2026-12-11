@@ -128,10 +128,17 @@ const Intro = () => {
   )
 }
 
+/** Main's key for Swap sidebar sides (`lib/layout-persistence.ts`), kept in the window's prefs. */
+const PANES_FLIPPED = 'hermes.desktop.panesFlipped'
+
+const usePanesFlipped = (): boolean =>
+  useStore(useServices().prefs, values => values[PANES_FLIPPED] === 'true')
+
 const Titlebar = () => {
   const services = useServices()
-  const { t, navigate, chatsOpen } = services
+  const { t, navigate, chatsOpen, writePrefs } = services
   const shown = useStore(chatsOpen)
+  const flipped = usePanesFlipped()
   return (
     <>
       <button
@@ -151,7 +158,7 @@ const Titlebar = () => {
         >
           <Codicon name="settings-gear" />
         </button>
-        {/* The layout editor, side swap and right sidebar are not built yet: drawn disabled. */}
+        {/* The layout editor and the right sidebar are not built yet: drawn disabled. */}
         <button
           aria-label={t.t('titlebar.layoutEditor')}
           className="classic-titlebar-button"
@@ -171,7 +178,7 @@ const Titlebar = () => {
         <button
           aria-label={t.t('titlebar.swapSidebarSides')}
           className="classic-titlebar-button"
-          disabled
+          onClick={() => void writePrefs({ [PANES_FLIPPED]: flipped ? null : 'true' })}
           type="button"
         >
           <Codicon name="arrow-swap" />
@@ -445,10 +452,16 @@ const ClassicFrame = () => {
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
   const { chatsOpen } = useServices()
   const sidebarShown = useStore(chatsOpen)
+  const flipped = usePanesFlipped()
   const { newChat } = useCommands()
   return (
     <CompletionHost.Provider value={completionHost}>
-      <div className="classic-shell" data-shell="classic" data-sidebar={sidebarShown ? undefined : 'hidden'}>
+      <div
+        className="classic-shell"
+        data-flipped={flipped ? '' : undefined}
+        data-shell="classic"
+        data-sidebar={sidebarShown ? undefined : 'hidden'}
+      >
         {overlay === null && <Titlebar />}
         <ClassicSidebar />
         <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
