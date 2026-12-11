@@ -4,8 +4,8 @@
 - `request`: argv parsed once into one frozen request per verb; `ProjectRef`, slugs and folder paths.
 - `verbs`: each request run against the store, with `main`'s screens and exit codes.
 
-Binding a board stores its slug. `main` also points the bound board's `board.json` `default_workdir` at the
-project's primary folder; that is a kanban write and belongs to the kanban service (not done here).
+Binding a board stores its slug and, as `main` does, points the bound board's `board.json` `default_workdir`
+at the project's primary folder through the kanban service's writer (`point_board_at`, best effort).
 """
 
 from __future__ import annotations
@@ -44,7 +44,10 @@ def command(ctx: Invocation) -> int:
         except Invalid as invalid:
             print(f"project: {invalid}", file=sys.stderr)
             return 2
-        return run(store, request, print)
+        from hermes.services.kanban import point_board_at
+
+        return run(store, request, print,
+                   lambda board, folder: point_board_at(ctx.home.root, ctx.environ, board, folder))
     finally:
         store.close()
 

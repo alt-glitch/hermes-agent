@@ -32,9 +32,14 @@ class Missing(Exception):
     """A project or folder the request names is not there (exit 1)."""
 
 
-def run(store: ProjectStore, request: Request, say: Say) -> int:
+PointBoard = Callable[[str, str], object]  # (board, folder): the bound board's default folder (kanban's writer)
+
+
+def run(store: ProjectStore, request: Request, say: Say, point_board: PointBoard | None = None) -> int:
+    """*point_board* is called after a bind with the board and the project's primary folder, when it has
+    one (`main` points the bound board's `default_workdir` there, best effort)."""
     try:
-        return _run(store, request, say)
+        return _run(store, request, say, point_board)
     except Missing as missing:
         print(f"project: {missing}", file=sys.stderr)
         return 1
@@ -48,7 +53,7 @@ def run(store: ProjectStore, request: Request, say: Say) -> int:
         return 2
 
 
-def _run(store: ProjectStore, request: Request, say: Say) -> int:
+def _run(store: ProjectStore, request: Request, say: Say, point_board: PointBoard | None) -> int:
     match request:
         case Create():
             return _create(store, request, say)
@@ -91,6 +96,8 @@ def _run(store: ProjectStore, request: Request, say: Say) -> int:
         case BindBoard(project=ref, board=board, typed=typed):
             project = _project(store, ref)
             store.set_board(project.id, board)
+            if board and project.primary_path and point_board is not None:
+                point_board(typed, project.primary_path)
             say(f"Bound {project.slug} -> board {typed}" if board else f"Unbound board from {project.slug}")
         case _:
             assert_never(request)
