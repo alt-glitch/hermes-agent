@@ -631,6 +631,64 @@
    "search.hint": 0.07199231465347111
   }
  },
+ "settings-pages-classic": {
+  "appearance-search": {
+   "search.hint": 0.19190555019304156
+  },
+  "advanced-search": {
+   "search.hint": 0.9570224457420409
+  },
+  "providers-keys": {
+   "search.hint": 0.7588422442786396
+  },
+  "providers-custom-endpoints": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-auxiliary": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-delegation": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-moa": {
+   "search.hint": 0.7588422442786396
+  },
+  "appearance-theme": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-typography": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-window-layout": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-chat-display": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-pet": {
+   "search.hint": 0.8895876500755548
+  },
+  "keybinds-hud-gesture": {
+   "search.hint": 0.8895876500755548
+  },
+  "keybinds-screen-capture": {
+   "search.hint": 0.8895876500755548
+  },
+  "gateway-devices": {
+   "search.hint": 0.8895876500755548
+  },
+  "gateway-managed-updates": {
+   "search.hint": 0.8895876500755548
+  }
+ },
+ "settings-pages-portal": {
+  "appearance-search": {
+   "search.hint": 0.9570224457420409
+  },
+  "advanced-search": {
+   "search.hint": 0.8126537748612463
+  }
+ },
  "settings-portal": {
   "config-appearance": {
    "search.hint": 0.8126537748612463

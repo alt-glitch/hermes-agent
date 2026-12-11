@@ -2500,6 +2500,326 @@
     "window": "main"
   },
   {
+    "capture": "appearance-search",
+    "description": "Appearance filtered by \"font\".",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=general",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "advanced-search",
+    "description": "Advanced filtered by \"quick\".",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aadvanced&page=desktop",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers-keys",
+    "description": "Providers › API keys.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers&pview=keys",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers-custom-endpoints",
+    "description": "Providers › Custom endpoints.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers&pview=custom-endpoints",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "model-auxiliary",
+    "description": "Model › Auxiliary.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:model&page=auxiliary",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "model-delegation",
+    "description": "Model › Subagents.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:model&page=delegation",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "model-moa",
+    "description": "Model › Mixture of Agents.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:model&page=moa",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-theme",
+    "description": "Appearance › Theme.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=theme",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-typography",
+    "description": "Appearance › Typography.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=typography",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-window-layout",
+    "description": "Appearance › Window layout.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=window-layout",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-chat-display",
+    "description": "Appearance › Chat display.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=chat-display",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-pet",
+    "description": "Appearance › Pet.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config:appearance&page=pet",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keybinds-hud-gesture",
+    "description": "Shortcuts › HUD gesture.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keybinds&page=hud-gesture",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "keybinds-screen-capture",
+    "description": "Shortcuts › Screen capture.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=keybinds&page=screen-capture",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "gateway-devices",
+    "description": "Machines › Devices.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=gateway&page=devices",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "gateway-managed-updates",
+    "description": "Machines › Managed updates.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=gateway&page=managed-updates",
+    "scenario": "settings-pages-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers-keys",
+    "description": "Providers › API keys.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers&pview=keys",
+    "scenario": "settings-pages-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "providers-custom-endpoints",
+    "description": "Providers › Custom endpoints.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=providers&pview=custom-endpoints",
+    "scenario": "settings-pages-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "appearance-search",
+    "description": "Appearance filtered by \"font\".",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aappearance&page=general",
+    "scenario": "settings-pages-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "advanced-search",
+    "description": "Advanced filtered by \"quick\".",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?tab=config%3Aadvanced&page=desktop",
+    "scenario": "settings-pages-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
     "capture": "home",
     "description": "Settings home.",
     "locale": "en",
