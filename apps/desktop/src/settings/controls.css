@@ -668,6 +668,35 @@
   border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
 }
 
+/* Portal key rows (credential-key-ui): a name cell as tall as the field, a 288px field column with
+   the box 8px in from its end. */
+:root[data-shell='portal'] .s-key-row {
+  grid-template-columns: minmax(0, 1fr) 288px;
+  align-items: start;
+  gap: 6px 12px;
+}
+
+:root[data-shell='portal'] .s-key-name {
+  min-height: 32px;
+}
+
+:root[data-shell='portal'] .s-key-dot {
+  background: color-mix(in srgb, var(--color-foreground) 14%, transparent);
+}
+
+:root[data-shell='portal'] .s-key-field {
+  padding-inline-end: 8px;
+}
+
+:root[data-shell='portal'] .s-key-input {
+  display: block;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  line-height: 19.6px;
+}
+
 .s-key-list {
   display: grid;
   gap: 8px;
