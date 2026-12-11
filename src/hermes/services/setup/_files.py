@@ -29,6 +29,7 @@ from hermes.services.setup.changes import (
     SetKey,
     SetRoute,
     SetSecretRef,
+    SetTree,
     SetValue,
     Stamp,
     Value,
@@ -70,6 +71,11 @@ class Files:
                     stamp = True
                 case SetSecretRef(path=path, name=name):
                     edits.append(_setter(path, f"${{{name}}}" if name else "", False))
+                    stamp = True
+                case SetTree(path=path, value=tree):
+                    if schema.is_secret(path):
+                        raise SecretInConfig(".".join(path))
+                    edits.append(lambda doc, p=path, v=tree: doc.set(p, v))
                     stamp = True
                 case DropValue(path=path):
                     edits.append(lambda doc, p=path: _drop(doc, p))

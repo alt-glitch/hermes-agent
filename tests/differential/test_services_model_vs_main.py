@@ -419,11 +419,38 @@ SCENARIOS += (
              ("moa", "delete", "default"), ()),
 )
 
+SCENARIOS += (
+    Scenario(
+        "moa-configure",
+        "hermes moa configure fast on an OpenRouter home: one reference model (OpenRouter's second), Done, the "
+        "aggregator (OpenRouter's first)",
+        ("moa", "configure", "fast"),
+        (*_menu("Select provider", "enter"), *_menu("Select model for openrouter", "down", "enter"),
+         *_menu("Add another reference model?", "enter"), ("idle", 1500), ("keys", ["enter"]),
+         *_menu("Select model for openrouter", "enter")),
+        seed=_OPENROUTER_HOME,
+    ),
+    Scenario(
+        "moa-configure-two",
+        "hermes moa configure (the default preset) on an OpenRouter home: two reference models, the aggregator",
+        ("moa", "configure"),
+        (*_menu("Select provider", "enter"), *_menu("Select model for openrouter", "enter"),
+         *_menu("Add another reference model?", "up", "enter"), ("idle", 1500), ("keys", ["enter"]),
+         *_menu("Select model for openrouter", "down", "down", "enter"),
+         *_menu("Add another reference model?", "enter"), ("idle", 1500), ("keys", ["enter"]),
+         *_menu("Select model for openrouter", "enter")),
+        seed=_OPENROUTER_HOME,
+    ),
+    Scenario("moa-configure-none", "hermes moa configure on a new home: no provider is set up", ("moa", "configure"),
+             ()),
+)
+
 # scenario name -> why the rewrite's record differs from main's (a REASONS.md row when a user can notice it)
 KNOWN: dict[str, str] = {
     # main saves its whole normalized read view (each slot's `enabled`, the policies, a flattened copy of the
     # default preset under `moa:`); the rewrite removes the preset and moves the default (REASONS.md)
     "moa-delete": "the preset and the default change; nothing else is rewritten",
+    "moa-configure-none": "no provider set up: one line and exit 1 where main shows a RuntimeError traceback",
 }
 # scenario name -> the step another package builds that this build does not have yet
 ELSEWHERE_STEPS: dict[str, str] = {}
@@ -453,11 +480,21 @@ RENAMED: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+_SLOT_ROW = (("openrouter  (openrouter)", "OpenRouter  (openrouter)"),)
+RENAMED |= {"moa-configure": _SLOT_ROW, "moa-configure-two": _SLOT_ROW}
+# scenario name: main saves its whole normalized MoA view; the rewrite the preset's slots (REASONS.md,
+# `hermes moa delete`), so config.yaml is compared as the presets it means, everything else as written
+AS_PRESETS = frozenset({"moa-configure", "moa-configure-two"})
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_recorded(scenario: Scenario) -> None:
     """The rewrite's record of the scenario equals `main`'s (`contracts/setup/<scenario>.txt`)."""
     if scenario.name in VARIANT:
         _judge_variant(scenario, *VARIANT[scenario.name])
+        return
+    if scenario.name in AS_PRESETS:
+        _judge_presets(scenario)
         return
     judge(scenario, KNOWN, ELSEWHERE_STEPS, CAPTURE / "main", RENAMED.get(scenario.name, ()))
 
@@ -480,3 +517,25 @@ def _judge_variant(scenario: Scenario, steps: tuple[Step, ...], set_aside: str) 
             assert _auth_data(got[title]) == _auth_data(want[title])
         elif title == "=== terminal after exit ===" or title.startswith("=== file "):
             assert got.get(title) == want[title], title
+
+
+def _judge_presets(scenario: Scenario) -> None:
+    from hermes.core.config.yaml import parse
+    from hermes.services.setup.moa import presets
+
+    home = CAPTURE / "main" / scenario.name
+    shutil.rmtree(home, ignore_errors=True)
+    got = _sections(_same_install(render(scenario, drive("new", home, scenario), home)))
+    record = _same_install((CONTRACTS / f"{scenario.name}.txt").read_text())
+    for theirs, ours in RENAMED.get(scenario.name, ()):
+        record = record.replace(theirs, ours)
+    want = _sections(record)
+    for title in (*ELSEWHERE, "=== file auth.json ==="):  # auth.json: main's pool seeding only
+        want.pop(title, None)
+        got.pop(title, None)
+    config = "=== file config.yaml ==="
+    ours, theirs = presets(parse(got.pop(config))), presets(parse(want.pop(config)))
+    # the aggregator is judged by the summary on the terminal: main's file can lose it (REASONS.md)
+    assert [(p.name, p.references) for p in ours.presets] == [(p.name, p.references) for p in theirs.presets]
+    assert (ours.default, ours.active) == (theirs.default, theirs.active)
+    assert got == want

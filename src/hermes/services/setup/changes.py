@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from hermes.core.ids import ModelId, ProviderId
+from hermes.core.json import JsonValue
 from hermes.core.secret import Secret
 from hermes.services.setup.steps import EnvName
 
@@ -86,6 +87,14 @@ class SetValue:
 
 
 @dataclass(frozen=True, slots=True)
+class SetTree:
+    """A list or section written whole where `main` keeps one (a MoA preset's slots); never a secret path."""
+
+    path: Path
+    value: JsonValue
+
+
+@dataclass(frozen=True, slots=True)
 class DropValue:
     path: Path
 
@@ -101,7 +110,7 @@ class Reset:
     """`--reset`: every setting back to its default; comments and settings already at their default stay."""
 
 
-Change = SetRoute | SetEnv | SetKey | ClearEnv | SetSecretRef | SetValue | DropValue | Stamp | Reset
+Change = SetRoute | SetEnv | SetKey | ClearEnv | SetSecretRef | SetValue | SetTree | DropValue | Stamp | Reset
 
 
 class SecretInConfig(ValueError):

@@ -17,6 +17,7 @@ NODES = (
     C(('moa', 'configure'),
       aliases=('config',),
       help='Interactively pick MoA models',
+      handler='hermes.services.setup.moa:configure_command',
       arguments=(
         A('name', nargs='?', help='Preset name to create or update'),
     )),
