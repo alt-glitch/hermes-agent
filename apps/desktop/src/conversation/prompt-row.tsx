@@ -88,7 +88,7 @@ const EditBubble = ({
     }
   }
   return (
-    <div className="prompt-edit">
+    <div className="prompt-edit" data-glass-raised="">
       <div
         aria-label={t.t('assistant.thread.editMessage')}
         className="prompt-edit-field"
