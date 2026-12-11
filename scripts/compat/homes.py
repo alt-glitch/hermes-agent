@@ -60,7 +60,7 @@ READ = [  # (argv, allowed exit codes)
     (["plugins", "list"], {0}),
     (["mcp", "list"], {0}),
     (["auth", "list"], {0}),
-    (["auth", "status"], {2})  # main: a usage error, the provider is required,
+    (["auth", "status"], {2}),  # main: a usage error, the provider is required
     (["cron", "list"], {0}),
     (["cron", "status"], {0, 1}),
     (["kanban", "list"], {0}),
@@ -68,7 +68,7 @@ READ = [  # (argv, allowed exit codes)
     (["gateway", "status"], {0, 1, 3}),
     (["gateway", "list"], {0}),
     (["pairing", "list"], {0}),
-    (["webhook", "list"], {0, 1})  # main: 1 when the webhook platform is off,
+    (["webhook", "list"], {0, 1}),  # main: 1 when the webhook platform is off
     (["memory", "status"], {0}),
     (["insights"], {0}),
     (["logs", "--lines", "5"], {0, 1}),  # main: 1 when the profile has no agent.log yet
