@@ -14,7 +14,7 @@ import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import { shownStatus } from '../transcript/view'
-import { Thread } from './thread'
+import { Thread, type ThreadDensity } from './thread'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
@@ -25,7 +25,8 @@ export type ComposerSlot = (props: {
   readonly onStop: () => void
 }) => ReactNode
 
-const useLive = (profile: string | null, session: string): LiveSession | null => {
+/** The open conversation for a session, opened (and followed) on first use. */
+export const useLive = (profile: string | null, session: string): LiveSession | null => {
   const { conversations } = useServices()
   const [live, setLive] = useState<LiveSession | null>(() =>
     conversations.peek(profile, session as SessionId),
@@ -86,17 +87,19 @@ const SessionChat = ({
   live,
   composer,
   header,
+  density = 'full',
 }: {
   readonly live: LiveSession
   readonly composer: ComposerSlot
   readonly header?: ReactNode
+  readonly density?: ThreadDensity
 }) => {
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
   return (
     <>
-      <Thread header={header} live={live} />
+      <Thread density={density} header={header} live={live} />
       {composer({
         onSend: sender(live, !stored),
         busy,
@@ -110,12 +113,14 @@ export const OpenChat = ({
   route,
   composer,
   header,
+  density = 'full',
 }: {
   readonly route: Extract<Route, { kind: 'session' }>
   readonly composer: ComposerSlot
   readonly header?: ReactNode
+  readonly density?: ThreadDensity
 }) => {
   const live = useLive(route.owner?.profile ?? null, route.session)
   if (live === null) return null
-  return <SessionChat composer={composer} header={header} live={live} />
+  return <SessionChat composer={composer} density={density} header={header} live={live} />
 }

@@ -32,6 +32,7 @@ import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import { BackendMenu } from '../../menus/backend-menu'
 import { Commands, useCommands } from '../../commands/commands'
+import { openHud } from '../../hud/handoff'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -64,7 +65,8 @@ const Intro = () => {
 }
 
 const Titlebar = () => {
-  const { t, navigate } = useServices()
+  const services = useServices()
+  const { t, navigate } = services
   return (
     <>
       <button
@@ -86,7 +88,12 @@ const Titlebar = () => {
         <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
           <Codicon name="layout" />
         </button>
-        <button aria-label={t.t('titlebar.enterHud')} className="classic-titlebar-button" type="button">
+        <button
+          aria-label={t.t('titlebar.enterHud')}
+          className="classic-titlebar-button"
+          onClick={() => openHud(services)}
+          type="button"
+        >
           <Codicon name="comment-discussion" />
         </button>
         <button

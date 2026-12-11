@@ -12,13 +12,15 @@ import { useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
+import { ViewMenu } from '../../panes/view-menu'
 import './stage.css'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
 
 export const Stage = () => {
-  const { t, chatsOpen, route: location, backends } = useServices()
+  const { t, chatsOpen, route: location, backends, rightSidebarOpen } = useServices()
   const chatsShown = useStore(chatsOpen)
+  const rightShown = useStore(rightSidebarOpen)
   const route = useStore(location)
   const title = useTabTitle()
   const draft = useStore(useCommands().draftProfile)
@@ -50,18 +52,18 @@ export const Stage = () => {
           </button>
           <button
             aria-label={t.t('titlebar.showRightSidebar')}
+            aria-pressed={rightShown}
             className="portal-titlebar-button"
+            onClick={() => rightSidebarOpen.set(!rightShown)}
             type="button"
           >
             <Codicon name="layout-sidebar-right" />
           </button>
-          <button
-            aria-label={t.t('keybinds.categories.view')}
+          <ViewMenu
             className="portal-titlebar-button"
-            type="button"
-          >
-            <Codicon name="chevron-down" />
-          </button>
+            onToggleRight={() => rightSidebarOpen.set(!rightShown)}
+            rightOpen={rightShown}
+          />
         </div>
       </div>
       {route.kind === 'session' ? (

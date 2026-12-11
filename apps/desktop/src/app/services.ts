@@ -81,6 +81,8 @@ export interface Services extends WindowBasics {
   /** The chat panel beside the rail is shown. */
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
+  /** The right sidebar (files, terminal, git, browser) beside the chat is shown. */
+  readonly rightSidebarOpen: Store<boolean>
   /** Settings: config per profile, schema defaults, unconfirmed edits. */
   readonly settings: SettingsStore
   /** Show the app in `locale` and save it as the agent's `display.language`. */
@@ -204,6 +206,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     conversations,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
+    rightSidebarOpen: createStore(false),
     settings,
     setLocale: async locale => {
       await window.speak(locale)

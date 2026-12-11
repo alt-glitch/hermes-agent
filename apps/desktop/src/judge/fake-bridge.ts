@@ -51,12 +51,13 @@ const roleFor = (settings: Settings): WindowRole => {
     case 'secondary':
       return { kind: 'session', sessionId: '', profile: null }
     case 'hud':
+      // The judge's page is an X11-like host: the HUD stays solid and main moves it.
       return {
         kind: 'hud',
         sessionId: null,
         profile: null,
-        windowing: { clickThrough: true, transparent: true, drag: true, cursorFeed: true },
-      } as unknown as WindowRole
+        windowing: { clickThrough: false, drag: 'main', cursorFeed: false },
+      }
     case 'browser':
       return { kind: 'browser', tabId: '' }
     case 'quick':
@@ -200,6 +201,7 @@ export const fakeBridge = (settings: Settings, defaultProfile: string): Bridge =
       void relay('window.open', { window: 'hud', path })
       return { open: true, sessionId: sessionId ?? null }
     },
+    'hud.reset': () => true,
     'settings.get': () => desktop,
     'settings.set': change => {
       desktop = { ...desktop, ...change }

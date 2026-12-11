@@ -111,6 +111,17 @@ const preview = (session: SeedSession): string => {
   return text?.kind === 'text' ? text.text.slice(0, 120) : ''
 }
 
+/** What the scenario's server stored beyond its seed, as the pages share it. */
+interface SharedWire {
+  readonly created: readonly SeedSession[]
+  readonly added: readonly (readonly [string, Message[]])[]
+  readonly pending: readonly (readonly [string, { request: RequestId; text: string; at: number }])[]
+  readonly newIds: readonly string[]
+  /** The session last sent to: where a push without a session goes. */
+  readonly last: string | null
+  readonly aliases: readonly (readonly [string, string])[]
+}
+
 /** One live turn the scenario drives with pushes. */
 interface LiveTurn {
   readonly session: SessionId
@@ -134,6 +145,12 @@ export class FakeBackend {
   private readonly pendingRequests = new Map<string, { request: RequestId; text: string; at: number }>()
   private readonly newIds: string[]
   private lastSession: string | null = null
+  /** Messages the server stored after the seed (prompts at turn start, replies at turn end). */
+  private readonly added = new Map<string, Message[]>()
+  /** main's id for a chat the rewrite's client created (the seed's `newSessionIds`) -> its real id. */
+  private readonly aliases = new Map<string, string>()
+  /** Where this server's state lives across the scenario's pages and reloads; null: nowhere. */
+  private wireKey: string | null = null
 
   constructor(
     private readonly seed: Seed,
@@ -153,7 +170,63 @@ export class FakeBackend {
         : { ...scenario.seed, config: { 'display.language': locale, ...scenario.seed.config } }
     const backend = new FakeBackend(seed, clock)
     backend.configKey = `hermes-judge-config:${scenario.name}`
+    backend.wireKey = `hermes-judge-wire:${scenario.name}`
+    backend.restore()
     return backend
+  }
+
+  /**
+   * One server for the whole scenario: every page of it (the main window, the HUD, a pop-out)
+   * runs its own copy of this backend, so what one copy stores (a new chat, its prompts and
+   * replies, a prompt waiting to start) is written to the scenario's shared browser storage and
+   * read by a copy that starts later, as windows of the app share one Hermes server.
+   */
+  private restore(): void {
+    if (this.wireKey === null || typeof localStorage === 'undefined') return
+    const raw = localStorage.getItem(this.wireKey)
+    if (raw === null) return
+    const saved = JSON.parse(raw) as SharedWire
+    for (const session of saved.created) this.sessions.set(session.id, session)
+    for (const [id, messages] of saved.added) {
+      const known = this.added.get(id) ?? []
+      const ids = new Set(known.map(message => message.id))
+      this.added.set(id, [...known, ...messages.filter(message => !ids.has(message.id))])
+    }
+    for (const [id, pending] of saved.pending) this.pendingRequests.set(id, pending)
+    this.newIds.splice(0, this.newIds.length, ...saved.newIds)
+    this.lastSession = saved.last ?? this.lastSession
+    for (const [alias, id] of saved.aliases) this.aliases.set(alias, id)
+  }
+
+  /** The chat a session id names: itself, or the chat main's id for a new chat stands for. */
+  resolve(session: string): string {
+    return this.aliases.get(session) ?? session
+  }
+
+  private persist(): void {
+    if (this.wireKey === null || typeof localStorage === 'undefined') return
+    const seeded = new Set(this.seed.sessions.map(session => session.id))
+    const shared: SharedWire = {
+      created: [...this.sessions.values()].filter(session => !seeded.has(session.id)),
+      added: [...this.added],
+      pending: [...this.pendingRequests],
+      newIds: this.newIds,
+      last: this.lastSession,
+      aliases: [...this.aliases],
+    }
+    localStorage.setItem(this.wireKey, JSON.stringify(shared))
+  }
+
+  /** Store a message once (another page may have stored the same one already). */
+  private store(session: string, message: Message): void {
+    const list = this.added.get(session) ?? []
+    if (list.some(stored => stored.id === message.id)) return
+    this.added.set(session, [...list, message])
+    this.persist()
+  }
+
+  private rowsOf(session: SeedSession): Message[] {
+    return [...session.messages.flatMap((_, i) => storedRows(session, i)), ...(this.added.get(session.id) ?? [])]
   }
 
   /**
@@ -330,8 +403,7 @@ export class FakeBackend {
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {
-        const session = this.session(params['session'])
-        return { messages: session.messages.flatMap((_, i) => storedRows(session, i)), more: false }
+        return { messages: this.rowsOf(this.session(params['session'])), more: false }
       }
       case 'session.info': {
         const id = typeof params['session'] === 'string' ? params['session'] : ''
@@ -392,7 +464,7 @@ export class FakeBackend {
     this.follows.set(connection, set)
     const seq = this.seqs.get(key) ?? 0
     const stored = this.sessions.get(key)
-    const rows = stored === undefined ? [] : stored.messages.flatMap((_, i) => storedRows(stored, i))
+    const rows = stored === undefined ? [] : this.rowsOf(stored)
     const last = rows.at(-1)?.id ?? null
     const state =
       key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
@@ -415,7 +487,10 @@ export class FakeBackend {
     let id = typeof params['session'] === 'string' ? params['session'] : ''
     if (!this.sessions.has(id)) {
       // The rewrite's client mints a new chat's id; main's backend minted it (the seed's ids).
-      const minted = id !== '' ? id : (this.newIds.shift() ?? id)
+      // The seed's id stays an alias of the chat, for a page the judge opens on main's id.
+      const seedId = this.newIds.shift() ?? null
+      const minted = id !== '' ? id : (seedId ?? id)
+      if (seedId !== null && seedId !== minted) this.aliases.set(seedId, minted)
       const now = new Date(this.clock()).toISOString()
       this.sessions.set(minted, { id: minted, title: '', createdAt: now, updatedAt: now, messages: [] })
       id = minted
@@ -423,6 +498,7 @@ export class FakeBackend {
     }
     this.lastSession = id
     this.pendingRequests.set(id, { request, text, at: this.clock() / 1000 })
+    this.persist()
     return { request, status: 'started', turn: null, duplicate: false }
   }
 
@@ -490,6 +566,8 @@ export class FakeBackend {
 
   /** Deliver one scenario push as the wire's events. */
   push(push: Push): void {
+    // Another page may have stored or sent since: read the scenario's server state first.
+    this.restore()
     if (push.type === 'sessions.changed') {
       for (const id of this.sessions.keys())
         this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'updated' })
@@ -510,6 +588,7 @@ export class FakeBackend {
           created_at: pending?.at ?? this.clock() / 1000,
           display_kind: null,
         }
+        this.store(session, message)
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
         return
       }
@@ -581,6 +660,7 @@ export class FakeBackend {
           created_at: this.clock() / 1000,
           display_kind: null,
         }
+        this.store(session, message)
         this.emit(session, { kind: 'message.committed', message, turn: push.turn as TurnId })
         this.emit(session, {
           kind: 'tool.finished',
@@ -625,17 +705,15 @@ export class FakeBackend {
             ...(body.text === '' ? [] : [{ kind: 'text' as const, text: body.text }]),
             ...body.calls,
           ]
-          this.emit(session, {
-            kind: 'message.committed',
-            message: {
-              id: message,
-              role: 'assistant',
-              parts,
-              created_at: this.clock() / 1000,
-              display_kind: null,
-            },
-            turn: push.turn as TurnId,
-          })
+          const stored: Message = {
+            id: message,
+            role: 'assistant',
+            parts,
+            created_at: this.clock() / 1000,
+            display_kind: null,
+          }
+          this.store(session, stored)
+          this.emit(session, { kind: 'message.committed', message: stored, turn: push.turn as TurnId })
         }
         this.emit(session, {
           kind: 'turn.finished',
@@ -650,6 +728,7 @@ export class FakeBackend {
         if (stored === undefined) return
         const next = { ...stored, title: push.title }
         this.sessions.set(session, next)
+        this.persist()
         this.emit(session, { kind: 'session.updated', session: this.wireSession(next) })
         this.emit(null, { kind: 'sessions.changed', session: session as SessionId, change: 'updated' })
         return

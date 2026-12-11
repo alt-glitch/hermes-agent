@@ -277,7 +277,62 @@ const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; reado
   )
 }
 
-const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly onStop: () => void }) => {
+/**
+ * How much of the conversation a host has room for. `compact` (the HUD, a narrow window): no
+ * timeline rail, and in the portal shell each prompt offers the pin (main's
+ * `usePromptPinOffered`: the redesign at the compact width, or anywhere while unpinned).
+ */
+export type ThreadDensity = 'full' | 'compact'
+
+/** Prompts stay pinned to the top while their reply scrolls; only an explicit 'false' unpins (main's key). */
+const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
+
+/** Whether prompts are pinned, and the flip; null where the pin is not offered. */
+interface PinState {
+  readonly pinned: boolean
+  toggle(): void
+}
+
+/** Offered in the portal shell at the compact width, and anywhere once unpinned (the way back). */
+const usePinState = (density: ThreadDensity): PinState | null => {
+  const { kv, t } = useServices()
+  const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
+  return t.shell === 'portal' && (density === 'compact' || !pinned)
+    ? {
+        pinned,
+        toggle: () => {
+          kv.set(PROMPT_PIN_KEY, String(!pinned))
+          setPinned(!pinned)
+        },
+      }
+    : null
+}
+
+const PromptPin = ({ pin }: { readonly pin: PinState }) => {
+  const { t } = useServices()
+  return (
+    <button
+      aria-label={t.t('assistant.thread.pinPrompts')}
+      aria-pressed={pin.pinned}
+      className="prompt-pin"
+      onClick={pin.toggle}
+      title={pin.pinned ? t.t('assistant.thread.unpinPrompts') : t.t('assistant.thread.pinPrompts')}
+      type="button"
+    >
+      <Codicon name={pin.pinned ? 'pinned' : 'pin'} />
+    </button>
+  )
+}
+
+const PromptRow = ({
+  block,
+  onStop,
+  pin,
+}: {
+  readonly block: PromptBlock
+  readonly onStop: () => void
+  readonly pin: PinState | null
+}) => {
   const { t, clock } = useServices()
   return (
     <div className="prompt-row" data-pending={block.pending}>
@@ -298,6 +353,7 @@ const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly on
               <span className="prompt-text">{block.text}</span>
             </button>
           )}
+          {pin !== null && block.text !== '' && <PromptPin pin={pin} />}
         </div>
         <div className="prompt-meta">
           <time className="prompt-time">{clockTime(block.at, t.locale, clock())}</time>
@@ -329,15 +385,17 @@ const BlockView = ({
   block,
   timings,
   onStop,
+  pin,
 }: {
   readonly block: Block
   readonly timings: Timings
   readonly onStop: () => void
+  readonly pin: PinState | null
 }) => {
   const { t } = useServices()
   switch (block.kind) {
     case 'prompt':
-      return <PromptRow block={block} onStop={onStop} />
+      return <PromptRow block={block} onStop={onStop} pin={pin} />
     case 'response':
       return <ResponseView block={block} timings={timings} />
     case 'turn-end':
@@ -406,8 +464,17 @@ export const AgentChip = ({ name, profile }: { readonly name: string; readonly p
   </div>
 )
 
-export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
+export const Thread = ({
+  live,
+  header,
+  density = 'full',
+}: {
+  readonly live: LiveSession
+  readonly header?: ReactNode
+  readonly density?: ThreadDensity
+}) => {
   const { t, route, navigate } = useServices()
+  const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
       const here = route.get()
@@ -441,14 +508,19 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
     [questions],
   )
   return (
-    <div className="thread" data-running={status.running}>
+    <div
+      className="thread"
+      data-density={density}
+      data-pinned={pin?.pinned ?? true}
+      data-running={status.running}
+    >
       <div className="thread-scroll" ref={scroller}>
         {header}
         <div className="thread-body">
           <BranchFrom value={branch}>
             <AskedCalls value={asked}>
               {blocks.map(block => (
-                <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
+                <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
               ))}
             </AskedCalls>
           </BranchFrom>
@@ -467,17 +539,19 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
           <div className="thread-tail" />
         </div>
       </div>
-      <nav aria-label="Conversation timeline" className="thread-timeline">
-        <div>
+      {density === 'full' && (
+        <nav aria-label="Conversation timeline" className="thread-timeline">
           <div>
-            {promptBlocks.map(block => (
-              <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
-                <span />
-              </button>
-            ))}
+            <div>
+              {promptBlocks.map(block => (
+                <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
+                  <span />
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
     </div>
   )
 }
