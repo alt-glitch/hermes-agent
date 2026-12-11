@@ -9,7 +9,6 @@ stdout, `password: ...` on stderr, exit 44 when there is none) and `-i` with an 
 ... -X <hex>` line on stdin, as Apple's program does. On a Mac, check by hand with
 `security find-generic-password -s "Claude Code-credentials" -g` before and after `hermes auth status anthropic`.
 """
-from __future__ import annotations
 
 import json
 import sys
@@ -23,7 +22,7 @@ import pytest
 
 from hermes.model.credentials import AuthStore, GrantRef, RefreshUnavailable, refresh
 from hermes.model.credentials.keychain import Keychain, Unreadable
-from hermes.model.credentials.login._flow import transport
+from hermes.model.credentials.login.flow import transport
 from hermes.model.credentials.oauth import Places, TokenRequest
 from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.singletons import claude_code_login

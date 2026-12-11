@@ -6,7 +6,6 @@ boto3 Converse call or AnthropicBedrock client, taken below them with no AWS net
 `bedrock.guardrail`, inference-profile and foundation-model ARNs as model ids, and the resend after
 Bedrock refuses a cache point. SigV4 headers are computed per request and left out on both sides.
 """
-from __future__ import annotations
 
 import json
 from pathlib import Path

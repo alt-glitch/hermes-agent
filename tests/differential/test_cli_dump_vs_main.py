@@ -2,8 +2,6 @@
 code must be identical but for the two lines that name the install itself (`version:`, this tree's
 commit; `openai_sdk:`, a package this build does not use). New code must leave the home as it was."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

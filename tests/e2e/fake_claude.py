@@ -16,8 +16,6 @@ This is the wire of that provider: `main` running the original plugin and this b
 hand the same files, frames and steering variables to the CLI for the same conversation.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sys

@@ -5,7 +5,6 @@ connection per process per file, so writes from this process never contend with 
 Every write is one `BEGIN IMMEDIATE` transaction with a bounded, jittered retry; contention past
 that is `StoreBusy`, never an empty answer.
 """
-from __future__ import annotations
 
 import random
 import sqlite3

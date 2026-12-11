@@ -10,7 +10,6 @@ and says 502 when the comment fails; a burst past the rate limit gets 429; a scr
 a route added to `webhook_subscriptions.json` is live without a restart; a route without a secret
 keeps the platform down and says why.
 """
-from __future__ import annotations
 
 import json
 import sys

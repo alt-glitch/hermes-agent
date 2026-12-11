@@ -8,8 +8,6 @@ home path and the install folder are replaced by placeholders. Skipped when the 
 is absent.
 """
 
-from __future__ import annotations
-
 import json
 import random
 import shutil

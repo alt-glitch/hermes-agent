@@ -36,7 +36,6 @@ HERMES_GATEWAY_LOCK_DIR under BENCH_HOME, GIT_OPTIONAL_LOCKS=0 (the pause's read
 of the baseline tree must not refresh its index) and no HERMES_ACTION_ID (CLI update, no
 dashboard cancel gate).
 """
-from __future__ import annotations
 
 import json
 import os

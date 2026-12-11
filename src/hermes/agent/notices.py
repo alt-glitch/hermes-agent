@@ -7,7 +7,6 @@ model sees it, and `recognise` also knows `main`'s older bracket forms for rows 
 `POLICY` says, per kind, where it goes, when it is delivered, whether it may start a turn and how
 a client labels its stored row. The ruleset in words: `notes/plans/notices.md`.
 """
-from __future__ import annotations
 
 import enum
 import re

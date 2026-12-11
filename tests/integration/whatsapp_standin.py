@@ -5,7 +5,6 @@ points at it); this side only talks to its `/_standin/*` routes on the bridge po
 shaped as `main`'s bridge emits them (`scripts/whatsapp-bridge/bridge_helpers.js`
 `extractBridgeEvent`).
 """
-from __future__ import annotations
 
 import itertools
 import json

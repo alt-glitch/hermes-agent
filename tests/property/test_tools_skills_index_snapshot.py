@@ -15,7 +15,6 @@ The cache is driven directly with a 20 ms settle window (this kernel's timestamp
 that both paths, records reused and records re-parsed, run inside one example; `render_index`
 uses the 2 s default, which a test cannot wait out per step.
 """
-from __future__ import annotations
 
 import os
 import tempfile
@@ -28,9 +27,9 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills._catalog import load_catalog
-from hermes.tools.skills._settings import SkillSettings
-from hermes.tools.skills._snapshot import SNAPSHOT_NAME, RecordCache
+from hermes.tools.knowledge.skills.catalog import load_catalog
+from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.knowledge.skills.snapshot import SNAPSHOT_NAME, RecordCache
 
 SETTLE_NS = 20_000_000
 SLOTS = 3

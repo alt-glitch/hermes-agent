@@ -5,7 +5,6 @@ Best effort: a failed write turns that log off and never reaches the agent. Ever
 credential-redacted (forced: the cache directory is mounted into remote backends). Directories
 older than seven days are pruned when a new delegation starts.
 """
-from __future__ import annotations
 
 import contextlib
 import json
@@ -16,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.events import Event, MessageStarted, ToolFinished, ToolStarted, TurnEnded
 from hermes.core.redact import Mode, Redactor

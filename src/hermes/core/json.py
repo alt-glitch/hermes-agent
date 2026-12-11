@@ -8,8 +8,6 @@ When code must look inside a `JsonValue`, it narrows with the `as_*` functions, 
 `None` for the wrong shape instead of raising or guessing.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping, Sequence
 

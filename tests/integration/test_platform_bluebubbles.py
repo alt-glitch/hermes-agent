@@ -9,7 +9,6 @@ word; a burst refusal (429) is waited out and the reply arrives once; a picture 
 and a voice note the model names arrives as an iMessage audio message; a password the server
 rejects keeps BlueBubbles down and says why.
 """
-from __future__ import annotations
 
 import sys
 import time

@@ -9,7 +9,6 @@ Baseline counterexample (platforms plan, needs 1 and 11a): the run-2 reader igno
 at the `:` into chat `group`, thread `<id>`. Broken variant (the id split at `:` again):
 `_refs/tmp/gateway/broken/run3/home-split.txt`.
 """
-from __future__ import annotations
 
 from hypothesis import example, given
 from hypothesis import strategies as st

@@ -6,7 +6,6 @@ parks), the `ExecStart` that runs this profile's gateway and an `ExecStop` that 
 stop` a planned stop; `start` with no unit says to install one (exit 1); `stop` goes through
 systemd while the unit is active (a bare SIGTERM would be revived by `Restart=always`).
 """
-from __future__ import annotations
 
 import os
 import subprocess

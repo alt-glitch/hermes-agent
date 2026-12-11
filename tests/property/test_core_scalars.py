@@ -1,7 +1,5 @@
 """One truth table for scalars (UNS-4 booleans, KB-6 integer caps, CRON-3 duration bounds)."""
 
-from __future__ import annotations
-
 import math
 
 import pytest

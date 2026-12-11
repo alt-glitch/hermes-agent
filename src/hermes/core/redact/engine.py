@@ -3,8 +3,6 @@ merged span is masked once. No rule ever reads another rule's output, so a mask 
 (``R(R(x)) == R(x)``) and the order of the rules does not matter.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass

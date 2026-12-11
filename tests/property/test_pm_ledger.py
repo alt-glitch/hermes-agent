@@ -8,8 +8,6 @@ that accepted is either discharged by a successor that started after it and was 
 recorded, or is still owed; an intent is voided only once no update holds the lease.
 """
 
-from __future__ import annotations
-
 import contextlib
 import subprocess
 import sys
@@ -23,14 +21,14 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from pm import ObligationLedger, ProcessId
-from pm._ledger import LedgerRefused, Phase
+from pm.disk.ledger import LedgerRefused, Phase
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
 UPDATER = """
 import sys, time
 sys.path.insert(0, {src!r})
 from pathlib import Path
-from pm._lease import acquire
+from pm.disk.lease import acquire
 lease = acquire(Path(sys.argv[1]), timeout=0)
 print("held", flush=True)
 time.sleep(600)

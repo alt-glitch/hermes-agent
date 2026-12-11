@@ -8,7 +8,6 @@ holds no credential and holds every granted name of the user's own (`MY_ASR_TOKE
 Baseline counterexample (`main`): `ANTHROPIC_AUTH_TOKEN` passes `hermes_subprocess_env()`, the scrub
 command providers use, because its blocklist names only ANTHROPIC_API_KEY and ANTHROPIC_TOKEN.
 """
-from __future__ import annotations
 
 import json
 import tempfile

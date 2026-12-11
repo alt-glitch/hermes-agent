@@ -10,7 +10,6 @@ comes in and one goes out; an invite from someone who may use the bot is joined 
 is not; password login works; a rejected token, or encryption required, keeps Matrix down and says
 why.
 """
-from __future__ import annotations
 
 import json
 import sys

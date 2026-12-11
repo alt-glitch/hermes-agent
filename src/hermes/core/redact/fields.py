@@ -5,8 +5,6 @@ A bare keyword never classifies a value: the value must pass the shared gate in 
 (``should_redact_assignment``), so ``fn(api_key=api_key)`` and ``auth=basic`` stay as written.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections.abc import Iterator

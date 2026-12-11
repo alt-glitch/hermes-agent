@@ -6,8 +6,6 @@ tool's error. `run` is the whole tool as data (the `/spotify` command uses it to
 Hermes calls turn its failures into `ToolError`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import Any
 

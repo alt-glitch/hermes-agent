@@ -8,7 +8,6 @@ exactly one completion notice unless a wait, log or kill consumed it. The bug-cl
 baseline counterexample (not exercised in `main`); the `@example` is the race `main` fixed in
 0724a6a0fd (a kill landing while the reader finalises the exit).
 """
-from __future__ import annotations
 
 import json
 import os
@@ -24,10 +23,10 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec import completions, next_completion
-from hermes.tools.exec._completion import Completion, Outcome, Reason
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.completion import Completion, Outcome, Reason
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 OBSERVERS = ("poll", "wait", "kill", "list", "close", "ack")

@@ -13,7 +13,6 @@ fixed notice in the `runtime_session` DM from `raft-bridge`, keyed by the wake's
 reads and answers its Raft messages with the Raft CLI, so `send` writes nothing. Activity events
 (`raft-activity.v1`) wait in a bounded queue the bridge drains.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -30,7 +29,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway._http import Request, Response, Served, serve
+from hermes.gateway.listener.server import Request, Response, Served, serve
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.types import (
     AdapterCaps,

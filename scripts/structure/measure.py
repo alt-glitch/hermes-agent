@@ -10,8 +10,6 @@ Prints, for `src/` (`hermes`, `pm`) and the plugin SDK:
 - boundary violations by `scripts/lint/boundaries.py`'s rules, and the size of its baseline.
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from collections import Counter

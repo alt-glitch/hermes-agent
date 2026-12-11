@@ -1,7 +1,6 @@
 """`Session` against a real home, real `state.db` and the scripted provider over real HTTP: the
 events a host hears, interrupting a turn from another thread, and resuming a stored session so
 its next request extends the last one it sent."""
-from __future__ import annotations
 
 import json
 import os

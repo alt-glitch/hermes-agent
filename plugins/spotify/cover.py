@@ -6,8 +6,6 @@ neither is open to a plugin under API 1, so this one fetches the image itself (p
 redirects re-checked) or decodes a `data:` URL, and sends it as it is: a JPEG that fits.
 """
 
-from __future__ import annotations
-
 import base64
 import ipaddress
 import socket

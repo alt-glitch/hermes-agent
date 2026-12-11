@@ -21,8 +21,6 @@ readable but its scrollback is not meaningful. Scrollback follows xterm: rows en
 a line feed scrolls the whole screen, and `ESC [ 3 J` empties it.
 """
 
-from __future__ import annotations
-
 import contextlib
 import fcntl
 import os

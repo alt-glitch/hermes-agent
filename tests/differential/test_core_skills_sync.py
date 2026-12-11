@@ -3,7 +3,6 @@
 
 Both sides sync this checkout's `skills/` (HERMES_BUNDLED_SKILLS), so the comparison is of the
 sync rules, not of the skill set."""
-from __future__ import annotations
 
 from pathlib import Path
 

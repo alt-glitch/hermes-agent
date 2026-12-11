@@ -5,7 +5,6 @@ interrupt, or closing the conversation) cancels it and waits at most two seconds
 request to stop, as `main` does; a review asked for while one still runs is dropped. What a cut
 review already wrote is still reported. The listener hears `ReviewSaved` from the review's thread.
 """
-from __future__ import annotations
 
 import logging
 import threading

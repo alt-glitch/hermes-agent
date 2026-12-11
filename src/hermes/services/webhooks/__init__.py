@@ -7,8 +7,6 @@ owner-only before it lands. Routes are kept as the JSON they are; a reader that 
 not an object sees no routes.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Callable
 from pathlib import Path

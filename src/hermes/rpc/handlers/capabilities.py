@@ -1,13 +1,12 @@
 """What the agent can do: skills, toolsets, memory, slash commands, path completion, attachments,
 voice.
 
-Skills come from `hermes.tools.skills` (the same catalog `skill_view` resolves names with); a skill
+Skills come from `hermes.tools.knowledge.skills` (the same catalog `skill_view` resolves names with); a skill
 is switched off by listing it in `skills.disabled`, toolsets by `platform_toolsets.cli` (the
 platform key the desktop and terminal UI share), both written through `ConfigStore`. Memory is
 `memories/MEMORY.md` and `memories/USER.md` under the profile home, written under the same
 `<file>.lock` the memory tool takes.
 """
-from __future__ import annotations
 
 import base64
 import binascii
@@ -18,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import _config
+from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 
@@ -26,8 +25,8 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
-    from hermes.rpc._app import Services
-    from hermes.tools.skills import Catalog, SkillEntry, SkillSettings
+    from hermes.rpc.assembly import Services
+    from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
 
 # The toolsets the settings screen offers, with the labels `hermes tools` shows (emoji dropped).
 TOOLSET_LABELS = {
@@ -72,9 +71,9 @@ def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
     """The home's skills (the bundled ones were synced in when the server first used the agent
     stack, `_app.Modules`)."""
     from hermes.core.config.store import ConfigStore
-    from hermes.tools.skills import SkillSettings, load_catalog
+    from hermes.tools.knowledge.skills import SkillSettings, load_catalog
 
-    environ = _config.environ(home)
+    environ = config_files.environ(home)
     config = ConfigStore(home.path).load(lookup=environ.get)
     settings = SkillSettings.parse(home, config, environ)
     return settings, load_catalog(settings)
@@ -93,7 +92,7 @@ def skills_view(call: Call[Services], params: m.SkillRef) -> m.SkillDocument:
 
 
 def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
-    from hermes.tools.skills import ESSENTIAL_SKILLS, string_list
+    from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, string_list
 
     home = call.services.home
     _settings, catalog = skill_catalog(home)
@@ -108,14 +107,14 @@ def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
         if updated != set(current):
             doc.set(("skills", "disabled"), sorted(updated))
 
-    _config.write(home, change)
-    _config.changed(call.services, "skills.disabled")
+    config_files.write(home, change)
+    config_files.changed(call.services, "skills.disabled")
     settings, catalog = skill_catalog(home)
     return _skill(_lookup(catalog, params.name), settings, _bundled(settings))
 
 
 def _lookup(catalog: Catalog, name: str) -> SkillEntry:
-    from hermes.tools.skills import Ambiguous
+    from hermes.tools.knowledge.skills import Ambiguous
 
     found = catalog.lookup(name.strip())
     if found is None:
@@ -127,7 +126,7 @@ def _lookup(catalog: Catalog, name: str) -> SkillEntry:
 
 
 def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) -> Skill:
-    from hermes.tools.skills import TIER_LOCAL
+    from hermes.tools.knowledge.skills import TIER_LOCAL
 
     record = entry.record
     return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
@@ -138,7 +137,7 @@ def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) 
 
 
 def _bundled(settings: SkillSettings) -> frozenset[str]:
-    from hermes.tools.skills.sync import MANIFEST, read_manifest_file
+    from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file
 
     return frozenset(read_manifest_file(settings.local / MANIFEST))
 
@@ -149,14 +148,14 @@ def _bundled(settings: SkillSettings) -> frozenset[str]:
 def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
     from hermes.core.config.store import Config
 
-    enabled = enabled_toolsets(Config(_config.read(call.services.home).merged))
+    enabled = enabled_toolsets(Config(config_files.read(call.services.home).merged))
     return m.Toolsets(toolsets=tuple(_toolset(name, name in enabled) for name in TOOLSET_LABELS))
 
 
 def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
     from hermes.core.config import layers
     from hermes.core.config.store import Config
-    from hermes.tools.skills import string_list
+    from hermes.tools.knowledge.skills import string_list
 
     name = params.name.strip()
     if name not in TOOLSET_LABELS:
@@ -174,8 +173,8 @@ def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
         if params.enabled and name in disabled:  # that global list is applied last; enabling here clears it
             doc.set(("agent", "disabled_toolsets"), [entry for entry in disabled if entry != name])
 
-    snapshot = _config.write(call.services.home, change)
-    _config.changed(call.services, f"platform_toolsets.{_PLATFORM}")
+    snapshot = config_files.write(call.services.home, change)
+    config_files.changed(call.services, f"platform_toolsets.{_PLATFORM}")
     return _toolset(name, name in enabled_toolsets(Config(snapshot.merged)))
 
 
@@ -263,7 +262,7 @@ def _working_dir(home: Home) -> str:
     from hermes.core.config import layers
     from hermes.core.paths import TaskHome, effective_cwd, parse_cwd
 
-    raw = layers.get(_config.read(home).merged, "terminal", "cwd")
+    raw = layers.get(config_files.read(home).merged, "terminal", "cwd")
     try:
         cwd = parse_cwd(raw, TaskHome(str(Path.home())))
     except ValueError:
@@ -315,7 +314,7 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
     path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
     try:
         path.write_bytes(audio)
-        heard = transcribe(path, HomeSpeech.of(home, _config.environ(home)))
+        heard = transcribe(path, HomeSpeech.of(home, config_files.environ(home)))
     finally:
         path.unlink(missing_ok=True)
     if heard.success:
@@ -342,14 +341,14 @@ def skill_commands(home: Home) -> list[tuple[str, Any]]:
             if entry.status == "unique" and not entry.is_disabled(disabled) and skill_slug(entry.name)]
 
 
-# Slash commands: the shared registry (`hermes.slash`), bound in `_slash`. Three run here because
+# Slash commands: the shared registry (`hermes.slash`), bound in `slash`. Three run here because
 # they change what this server publishes: /title and /branch (sessions.changed), /model.
 
 _OWN = frozenset({"title", "branch", "model"})
 
 
 def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
-    from hermes.rpc.handlers import _slash
+    from hermes.rpc.handlers import slash as _slash
 
     listed = _slash.listed(_strings(call.services.home)[0])
     known = {name for command in listed for name in (command.name, *command.aliases)}
@@ -362,7 +361,7 @@ def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
 
 
 def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
-    from hermes.rpc.handlers import _slash
+    from hermes.rpc.handlers import slash as _slash
     from hermes.slash import registry, split
 
     line = params.line.strip()
@@ -392,7 +391,7 @@ def _strings(home: Home) -> tuple[Any, dict[str, str], dict[str, Any]]:
     from hermes.core.config.store import ConfigStore, Unreadable
     from hermes.core.i18n import Strings
 
-    environ = _config.environ(home)
+    environ = config_files.environ(home)
     try:
         config = ConfigStore(home.path).load(lookup=environ.get).to_dict()
     except Unreadable:

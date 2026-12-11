@@ -17,8 +17,6 @@ of the urllib and httpx requests, nothing in either program. A proxy at a dead l
 request the shim would miss. `BROWSER=true` makes "open the browser" a no-op that succeeds.
 """
 
-from __future__ import annotations
-
 import base64
 import json
 import os

@@ -13,7 +13,6 @@ text are answered with empty TwiML and dropped. The answer (empty TwiML) goes ba
 admitted the message. Out: `Messages.json` with `From`/`To`/`Body`, Markdown stripped (a phone
 shows it literally), 1,600 characters per message (about ten segments).
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -26,10 +25,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._plain import strip_markdown
-from hermes.gateway.platforms._web import Reply, Web, write
+from hermes.gateway.platforms.plain_text import strip_markdown
+from hermes.gateway.platforms.http_client import Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

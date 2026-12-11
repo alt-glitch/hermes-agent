@@ -5,15 +5,14 @@
 The translation is the ruleset's before-and-after table (`notes/plans/notices.md`) as code: each
 old form is parsed into its parts and rendered with `hermes.agent.render`.
 """
-from __future__ import annotations
 
 import re
 from typing import Any
 
 from hermes.agent import Kind, Notice, render
-from hermes.agent._turn import STEER_LEAD
-from hermes.agent.compaction._policy import texts
-from hermes.agent.prompt._texts import NOTICE_NOTE
+from hermes.agent.turn import STEER_LEAD
+from hermes.agent.compaction.policy import texts
+from hermes.agent.prompt.texts import NOTICE_NOTE
 
 _STEER = re.compile(
     r"\[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "

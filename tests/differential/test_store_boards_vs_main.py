@@ -10,7 +10,6 @@ index is equal after the rewrite's open, and a second open writes nothing.
 Needs `HERMES_MAIN`. `HERMES_BOARD_FIXTURES` names a directory holding already built `kfx/` and
 `pfx/` to skip the build.
 """
-from __future__ import annotations
 
 import json
 import os

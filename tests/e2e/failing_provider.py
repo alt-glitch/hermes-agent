@@ -28,7 +28,6 @@ shim sends the providers' fixed token URLs here, naming the real host in `X-Orig
 next step of a second script, `tokens`: `{"status": 200, "body": {...}}`. They are recorded with
 `"token": true`, the grant they carried and the refresh token they spent.
 """
-from __future__ import annotations
 
 import json
 import threading

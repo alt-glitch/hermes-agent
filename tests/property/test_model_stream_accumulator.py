@@ -7,7 +7,6 @@ every later request). A cut call is either reported as truncated (never dispatch
 that does not parse, which dispatch refuses before any handler runs: nothing repairs it into
 different values.
 """
-from __future__ import annotations
 
 import json
 

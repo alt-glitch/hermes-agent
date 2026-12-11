@@ -3,7 +3,6 @@
 Built once per conversation, persisted with the session, restored byte for byte. Nothing
 re-parses prompt text: the facts a later step needs ride in `PromptSnapshot.meta`.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass

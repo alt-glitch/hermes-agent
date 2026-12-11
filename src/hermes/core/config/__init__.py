@@ -9,3 +9,17 @@
   ``Config``, the effective snapshot.
 - ``migrations``: the ``_config_version`` ladder that upgrades an older file.
 """
+
+__all__ = [
+    "backups",
+    "env",
+    "layers",
+    "migration_table",
+    "migrations",
+    "schema",
+    "section",
+    "store",
+    "table",
+    "views",
+    "yaml",
+]
