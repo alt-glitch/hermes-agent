@@ -14,7 +14,7 @@ against Microsoft's service (no account needed) and KittenTTS runs for real on t
 container, codec and duration are compared (Edge's bytes differ between two identical requests).
 
 Not reachable: NeuTTS (`neutts[all]==1.4.1` requires Python < 3.14 and both trees run 3.14, so `main`'s own
-extra is empty here; only the refusal is compared) and Piper (no case runs it yet; the refusal is compared).
+extra is empty here; only the refusal is compared).
 """
 
 import base64
@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,8 +35,21 @@ from hermes.tools.media.tts import spoken_text, text_to_speech
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main, needs_ffmpeg]
 
-# The local engines' model weights, shared by both sides and kept between runs.
-_HF_HOME = (CHECKOUT.parent / "tmp" / "main-extras" / "hf") if CHECKOUT is not None else Path("hf")
+# The local engines' model weights and Piper's voices, shared by both sides and kept between runs.
+HF_HOME = (CHECKOUT.parent / "tmp" / "main-extras" / "hf") if CHECKOUT is not None else Path("hf")
+PIPER_VOICES = HF_HOME.with_name("piper-voices")
+_PIPER_VOICE = "en_US-lessac-medium"
+
+
+def piper_voice() -> Path:
+    """The default Piper voice, downloaded once with piper's own downloader. Both sides then find it in
+    `tts.piper.voices_dir` and run no download (`main` would run its downloader in a child interpreter that
+    lacks the extra packages it was given)."""
+    if not (PIPER_VOICES / f"{_PIPER_VOICE}.onnx.json").is_file():
+        PIPER_VOICES.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, "-m", "piper.download_voices", _PIPER_VOICE, "--download-dir",
+                        str(PIPER_VOICES)], check=True, timeout=600, env={**os.environ, "HF_HOME": str(HF_HOME)})
+    return PIPER_VOICES
 
 # `main`'s pins for the packages behind its speech extras, grouped as they are installed beside it.
 MAIN_EXTRAS: dict[str, tuple[str, ...]] = {
@@ -45,10 +59,11 @@ MAIN_EXTRAS: dict[str, tuple[str, ...]] = {
         "kittentts @ https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl",
         "misaki[en] @ git+https://github.com/NousResearch/misaki.git@f03fd2be7346952a83d3d4845c217fc7667f322d",
         "soundfile==0.14.0"),
+    "piper": ("piper-tts==1.8.0",),
 }
 # Our extra -> the group that gives `main` the same engine.
 FOR_MAIN = {"edge-tts": "sdk", "tts-premium": "sdk", "mistral": "sdk", "stt-whisper": "whisper",
-            "kittentts": "kittentts"}
+            "kittentts": "kittentts", "piper": "piper"}
 # main's own override: misaki lists spacy-curated-transformers, whose fitting release caps Python below 3.14.
 _OVERRIDES = "spacy-curated-transformers; sys_platform == 'never'\n"
 
@@ -193,6 +208,11 @@ def _cases(url: str) -> list[tuple[str, str, dict[str, str], dict[str, Any]]]:
         ("kittentts-voice-telegram", "tts:\n  provider: kittentts\n  kittentts:\n    voice: Bella\n    speed: 1.2\n",
          {"HERMES_SESSION_PLATFORM": "telegram"}, {"text": "A voice note."}),
         ("neutts-missing", "tts:\n  provider: neutts\n", {}, {"text": "Hi."}),
+        ("piper", f"tts:\n  provider: piper\n  piper:\n    voices_dir: {PIPER_VOICES}\n", {},
+         {"text": "Hello there, this is Piper."}),
+        ("piper-knobs-telegram", f"tts:\n  provider: piper\n  piper:\n    voices_dir: {PIPER_VOICES}\n"
+                                 "    length_scale: 1.3\n    noise_scale: 0\n    noise_w_scale: 0\n",
+         {"HERMES_SESSION_PLATFORM": "telegram"}, {"text": "A voice note."}),
     ]
 
 
@@ -202,6 +222,7 @@ INSTALLED: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("mistral", "mistral-telegram", "mistral-422"), ("mistral",)),
     **dict.fromkeys(("edge", "edge-voice-speed", "edge-telegram"), ("edge-tts",)),
     **dict.fromkeys(("kittentts", "kittentts-voice-telegram"), ("kittentts",)),
+    **dict.fromkeys(("piper", "piper-knobs-telegram"), ("piper",)),
 }
 
 
@@ -263,11 +284,12 @@ def _facts(result: dict[str, Any], out: Path) -> dict[str, Any] | None:
 
 
 def test_text_to_speech_as_main(tmp_path: Path) -> None:
+    piper_voice()
     differences = []
     with StandIn() as vendor:
         _routes(vendor)
         for label, config, env, args in _cases(vendor.url):
-            env = {**_KEYS, "HF_HOME": str(_HF_HOME), **env}
+            env = {**_KEYS, "HF_HOME": str(HF_HOME), **env}
             sides = {}
             for side, runner in (("main", _main), ("ours", _ours)):
                 home, out = tmp_path / side / label / "home", tmp_path / side / label / "out"
