@@ -218,6 +218,29 @@ def test_tools_commands_equal_main(tmp_path: Path) -> None:
     assert not diffs, f"{len(diffs)} of {CONFIGS} differ; first: {diffs[0]}"
 
 
+SENTINEL = {"mcp_servers": {"on1": {"command": "a"}, "on2": {"command": "b"},
+                            "off1": {"command": "c", "enabled": False}},
+            "platform_toolsets": {"cli": '["on1", "no_mcp"]'}}
+
+
+@pytest.mark.parametrize("op", ["disable", "enable"])
+def test_a_saved_list_written_as_a_string_loses_its_no_mcp_sentinel_as_in_main(tmp_path: Path, op: str) -> None:
+    """The toolsets property's counterexample (overall lead, 22:00): `platform_toolsets.cli` saved as the string
+    `'["on1", "no_mcp"]'`. `main` reads a list-literal string as the list (`_coerce_platform_toolsets_value`) and a
+    save from `hermes tools` drops `no_mcp` ("consent to clear it"), so `on1` is on after the change; so here."""
+    table, text = Table.load(), _yaml(SENTINEL)
+    case = {"op": op, "platform": "cli", "names": ["browser"], "yaml": text}
+    want = _main(tmp_path / "main", [case])[0]
+    got = _ours(tmp_path / "ours", table, case)
+    assert (_text(got["text"]), _written(got["saved"])) == (_text(want["text"]), _written(want["saved"]))
+    after = _yaml(got["saved"])
+    resolved = _main(tmp_path / "main2", [{"op": "resolve", "yaml": after, "platforms": ["cli"]}])[0]["cli"]
+    config = _load(tmp_path / "ours2", after)
+    assert [sorted(platform_toolsets(table, config, "cli")),
+            sorted(platform_toolsets(table, config, "cli", include_default_mcp=False))] == resolved
+    assert "on1" in resolved[1]
+
+
 def test_summary_equals_main(tmp_path: Path) -> None:
     table = Table.load()
     cases = [{"op": "summary", "yaml": _yaml(generate(seed)), "env": env}

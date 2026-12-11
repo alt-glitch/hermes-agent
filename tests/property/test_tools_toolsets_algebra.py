@@ -155,7 +155,18 @@ def test_saved_lists_are_tri_state(config: dict[str, Any], platform: str) -> Non
 # unchecked toolset back (`{api_server: [hermes]}`, then `disable browser`: browser stays on). This build
 # matches `main` there (listed for the operator), so the round trip is checked without it. Saving also
 # clears the `no_mcp` sentinel (main: "saving from the picker is consent to clear it"), so a saved list
-# holding it is left out too.
+# holding it is left out too, whether saved as a list or as the list-literal string both read as that list
+# (`test_tools_toolsets_vs_main.py::test_a_saved_list_written_as_a_string_loses_its_no_mcp_sentinel_as_in_main`).
+def _listed(saved: object) -> object:
+    """A saved row as both sides read it: a list-literal string is that list."""
+    if isinstance(saved, str):
+        try:
+            return json.loads(saved)
+        except ValueError:
+            return saved
+    return saved
+
+
 @given(configs(disabled=False, legacy=False), st.sampled_from(PLATFORMS[:6]), st.sampled_from(CONFIGURABLE),
        st.booleans())
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -163,7 +174,7 @@ def test_saved_lists_are_tri_state(config: dict[str, Any], platform: str) -> Non
 def test_enable_and_disable_round_trip(tmp_path: Path, config: dict[str, Any], platform: str, toolset: str,
                                        enable: bool) -> None:
     saved = (config.get("platform_toolsets") or {}).get(platform)
-    assume(not (isinstance(saved, list) and "no_mcp" in saved))
+    assume(not (isinstance(names := _listed(saved), list) and "no_mcp" in names))
     home = Path(tempfile.mkdtemp(dir=tmp_path))
     (home / "config.yaml").write_text(json.dumps(config) + "\n")
     before = platform_toolsets(SHIPPED, layers.user_layer(config), platform, include_default_mcp=False)
