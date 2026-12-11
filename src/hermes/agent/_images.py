@@ -49,6 +49,7 @@ from hermes.model import (
     tool_result_images,
 )
 from hermes.tools import ToolOutcome
+from hermes.tools.vision.routing import image_mode, pictures_in_results
 
 if TYPE_CHECKING:
     from hermes.agent._open import Setup
@@ -130,34 +131,21 @@ class UserMessage:
 
 
 def decide(config: Mapping[str, Any], route: Route, requested: str = "") -> Mode:
-    """`agent.image_input_mode`: `native` and `text` are absolute; `auto` sends text when the user
-    named an `auxiliary.vision` backend, else pictures to a model known to see them."""
-    agent = config.get("agent")
-    raw = agent.get("image_input_mode") if isinstance(agent, Mapping) else None
-    mode = raw.strip().lower() if isinstance(raw, str) else ""
-    if mode in ("native", "text"):
-        return Mode(mode)
-    if _explicit_vision_backend(config):
-        return Mode.TEXT
-    return Mode.NATIVE if supports_vision(route.provider, route.model, config, requested=requested) else Mode.TEXT
+    """`agent.image_input_mode` for this route (`hermes.tools.vision.routing.image_mode`)."""
+    return Mode(image_mode(config, route.provider, route.model, requested))
 
 
 def tool_pictures(config: Mapping[str, Any], route: Route, requested: str = "") -> bool:
-    """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`): images go to
-    the model natively (`decide`), and the route takes them inside a tool result (known to, or a
-    model known to see, unless it refuses list-type tool content)."""
-    if decide(config, route, requested) is not Mode.NATIVE:
-        return False
-    carries = tool_result_images(route.provider, route.model)
-    return carries is True or (carries is None and supports_vision(route.provider, route.model, config,
-                                                                   requested=requested) is True)
+    """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`); the one gate the
+    surface build also asks (`hermes.tools.vision.routing.pictures_in_results`)."""
+    return pictures_in_results(config, route.provider, route.model, requested)
 
 
 def tool_message(outcome: ToolOutcome, tool: str, *, sees: bool, takes_parts: bool) -> ToolOutcome:
     """What the tool row carries for *outcome* on a route whose model *sees* images and whose provider
     *takes_parts* in a tool message: the pictures, else the text (for `computer_use` on a model that
     sees nothing, an error naming the text, as `main` refuses a desktop it cannot show)."""
-    if not any(part.get("type") in IMAGE_PARTS for part in outcome.parts):
+    if not outcome.pictures:
         return replace(outcome, parts=()) if outcome.parts else outcome
     if sees and takes_parts:
         return outcome
@@ -165,15 +153,6 @@ def tool_message(outcome: ToolOutcome, tool: str, *, sees: bool, takes_parts: bo
         return replace(outcome, parts=())
     blind = json.dumps({"error": COMPUTER_USE_BLIND, "text_summary": outcome.content})
     return replace(outcome, parts=(), content=blind)
-
-
-def _explicit_vision_backend(config: Mapping[str, Any]) -> bool:
-    auxiliary = config.get("auxiliary")
-    vision = auxiliary.get("vision") if isinstance(auxiliary, Mapping) else None
-    if not isinstance(vision, Mapping) or not vision:
-        return False
-    return not (str(vision.get("provider") or "").strip().lower() in ("", "auto")
-                and not str(vision.get("model") or "").strip() and not str(vision.get("base_url") or "").strip())
 
 
 def sniff(raw: bytes) -> str | None:
