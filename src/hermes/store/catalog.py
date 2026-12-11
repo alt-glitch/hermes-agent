@@ -174,7 +174,8 @@ def text_sql(column: str) -> str:
 
 
 PREVIEW_SOURCE_CHARS: Final = 2000
-"""What a preview reads of a first message: enough for `PREVIEW_CHARS` after whitespace is collapsed."""
+"""What a preview reads of a first message, after its leading whitespace (`main` 65cca66545: whitespace must not eat
+the cut): enough for `PREVIEW_CHARS` once inner runs of whitespace collapse."""
 
 
 def _preview(raw: str | None) -> str:
@@ -207,7 +208,7 @@ agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity)
     FROM lineage_members lm JOIN sessions m ON m.id = lm.id GROUP BY lm.root)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
        COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
-       (SELECT substr({text_sql("m.content")}, 1, {PREVIEW_SOURCE_CHARS}) FROM messages m
+       (SELECT substr(ltrim({text_sql("m.content")}, char(32, 9, 10, 13)), 1, {PREVIEW_SOURCE_CHARS}) FROM messages m
         WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1 ORDER BY m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
        COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
