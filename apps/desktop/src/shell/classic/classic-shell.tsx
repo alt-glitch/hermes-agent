@@ -53,7 +53,7 @@ const Intro = () => {
 }
 
 const Titlebar = () => {
-  const { t } = useServices()
+  const { t, navigate } = useServices()
   return (
     <>
       <button
@@ -64,7 +64,12 @@ const Titlebar = () => {
         <Codicon name="layout-sidebar-left" />
       </button>
       <div className="classic-titlebar-right">
-        <button aria-label={t.t('titlebar.openSettings')} className="classic-titlebar-button" type="button">
+        <button
+          aria-label={t.t('titlebar.openSettings')}
+          className="classic-titlebar-button"
+          onClick={() => navigate({ kind: 'page', page: 'settings', query: {} })}
+          type="button"
+        >
           <Codicon name="settings-gear" />
         </button>
         <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
@@ -185,7 +190,7 @@ export const ClassicShell = () => {
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   return (
     <div className="classic-shell" data-shell="classic">
-      <Titlebar />
+      {overlay === null && <Titlebar />}
       <ClassicSidebar />
       <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
       <div className="classic-workspace">
@@ -209,12 +214,16 @@ export const ClassicShell = () => {
           </div>
         </div>
         <div className="classic-stage">
-          <Intro />
-          <section
-            aria-label={t.t('notifications.native.approvalTitle')}
-            className="classic-approval-region"
-          />
-          <Composer />
+          {route.kind !== 'page' && (
+            <>
+              <Intro />
+              <section
+                aria-label={t.t('notifications.native.approvalTitle')}
+                className="classic-approval-region"
+              />
+              <Composer />
+            </>
+          )}
         </div>
       </div>
       <StatusBar />

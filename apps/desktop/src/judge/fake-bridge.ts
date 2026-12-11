@@ -63,9 +63,34 @@ const roleFor = (settings: Settings): WindowRole => {
   }
 }
 
+/** Preference writes survive a reload, as ui-preferences.json does; a new page starts clean. */
+const PREFS_KEY = 'hermes-judge-prefs'
+
+const storedPrefs = (): Record<string, string> | null => {
+  if (typeof sessionStorage === 'undefined') return null
+  const raw = sessionStorage.getItem(PREFS_KEY)
+  return raw === null ? null : (JSON.parse(raw) as Record<string, string>)
+}
+
+/** What main's own settings are on a machine nobody changed them on. */
+const DESKTOP_DEFAULTS = {
+  minimizeToTray: false,
+  keepAwake: 'while-working',
+  zoomLevel: 0,
+  backgroundPrestage: true,
+  disableF12: false,
+} as const
+
 export const fakeBridge = (settings: Settings, defaultProfile: string): Bridge => {
-  let values = preferencesFor(settings)
+  let values = storedPrefs() ?? preferencesFor(settings)
   let revision = 1
+  let desktop: ResultOf<'settings.get'> = DESKTOP_DEFAULTS
+  let quickEntry: ResultOf<'quickEntry.settings'> = {
+    enabled: true,
+    shortcut: 'CommandOrControl+Shift+Space',
+    registered: true,
+    error: null,
+  }
   const snapshot = () => ({ generation: 'judge', revision, values })
   const handlers: Handlers = {
     'prefs.read': () => snapshot(),
@@ -77,8 +102,20 @@ export const fakeBridge = (settings: Settings, defaultProfile: string): Bridge =
       }
       values = next
       revision += 1
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(PREFS_KEY, JSON.stringify(values))
       return { snapshot: snapshot(), conflicts: [], changed: true }
     },
+    'settings.get': () => desktop,
+    'settings.set': change => {
+      desktop = { ...desktop, ...change }
+      return desktop
+    },
+    'quickEntry.settings': () => quickEntry,
+    'quickEntry.configure': change => {
+      quickEntry = { ...quickEntry, ...change }
+      return quickEntry
+    },
+    'updates.status': () => ({ state: 'idle', current: '0.0.0-judge', checkedAt: null }),
     'backend.connect': ({ profile }) => ({
       ok: true,
       connection: {

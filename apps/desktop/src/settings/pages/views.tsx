@@ -1,0 +1,15 @@
+/**
+ * Pages drawn by their own component rather than from config rows. A view gets the sub-page the
+ * link named and the shell, and draws the same data in that shell's layout.
+ */
+
+import type { ComponentType } from 'react'
+
+import type { SettingsTab } from '../tabs'
+
+export interface PageViewProps {
+  readonly page: string | null
+  readonly shell: 'portal' | 'classic'
+}
+
+export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {}

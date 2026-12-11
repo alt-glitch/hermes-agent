@@ -19,22 +19,24 @@ export const PortalShell = () => {
   return (
     <div className="portal-shell" data-shell="portal">
       <Rail notifications={0} />
-      <div className="portal-frame">
-        {chatsShown && <ChatsPanel now={clock()} />}
-        {chatsShown && (
-          <div
-            aria-label="Resize panes"
-            aria-orientation="vertical"
-            className="portal-pane-resize"
-            role="separator"
-            tabIndex={0}
-          />
-        )}
-        <Stage />
-      </div>
+      {overlay === null && (
+        <div className="portal-frame">
+          {chatsShown && <ChatsPanel now={clock()} />}
+          {chatsShown && (
+            <div
+              aria-label="Resize panes"
+              aria-orientation="vertical"
+              className="portal-pane-resize"
+              role="separator"
+              tabIndex={0}
+            />
+          )}
+          <Stage />
+        </div>
+      )}
       <WindowControls bridge={bridge} t={t} />
-      <StatusBar />
       {overlay !== null && <PageHost route={overlay} />}
+      <StatusBar />
       <section aria-label={t.t('notifications.region')} className="portal-toasts" />
     </div>
   )

@@ -1,0 +1,366 @@
+/* Settings rows and controls. One set of elements; each shell sizes and colours them its own way
+   (portal: 14px text, grey rounded cards, #0000f2 accent; classic: 13px/12px text, a fixed 352px
+   control column, #0053fd accent). */
+
+.s-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 0;
+}
+
+.s-row-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.s-row-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.s-row-control:empty {
+  display: none;
+}
+
+:root[data-shell='portal'] .s-row {
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-row + .s-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+:root[data-shell='portal'] .s-row-desc {
+  margin-top: 2px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+:root[data-shell='classic'] .s-row {
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 12px;
+}
+
+:root[data-shell='classic'] .s-row-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-row-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-foreground);
+}
+
+/* Switch */
+
+.s-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+
+.s-switch[data-state='checked'] {
+  background: var(--color-primary);
+}
+
+.s-switch[data-disabled] {
+  opacity: 0.5;
+}
+
+.s-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-left: 1px;
+  border-radius: 999px;
+  background: var(--background);
+}
+
+.s-switch[data-state='checked'] .s-switch-thumb {
+  margin-left: 16px;
+}
+
+:root[data-shell='classic'] .s-switch {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #1f2328 7.52%, transparent);
+}
+
+:root[data-shell='classic'] .s-switch[data-state='checked'] {
+  background: var(--color-primary);
+}
+
+:root[data-shell='classic'] .s-switch-thumb {
+  background: #1f2328;
+}
+
+:root[data-shell='classic'] .s-switch[data-state='checked'] .s-switch-thumb {
+  background: #fefefe;
+  box-shadow: 0 1px 3px rgb(254 254 254 / 0.5);
+}
+
+/* Choice (select trigger) */
+
+.s-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 7%, transparent);
+  border-radius: 2.5px;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.s-choice[data-variant='search'] {
+  width: 176px;
+  justify-content: space-between;
+  color: var(--color-muted-foreground);
+}
+
+.s-choice-value {
+  overflow: hidden;
+}
+
+.s-choice-icon {
+  display: flex;
+  font-size: 16px;
+  opacity: 0.6;
+}
+
+.s-choice-icon .codicon {
+  font-size: 16px;
+}
+
+:root[data-shell='portal'] .s-choice[data-variant='default'] {
+  gap: 10px;
+  padding: 6px 12px 6px 16px;
+  border-color: color-mix(in srgb, var(--color-foreground) 28%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-choice[data-variant='search'] {
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-choice-menu {
+  z-index: 50;
+  min-width: var(--radix-select-trigger-width);
+  max-height: 320px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+}
+
+.s-choice-item {
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+}
+
+.s-choice-item[data-highlighted] {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+/* Text and number boxes */
+
+.s-input {
+  width: 176px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 7%, transparent);
+  border-radius: 2.5px;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  color: inherit;
+}
+
+.s-input::placeholder {
+  color: var(--color-muted-foreground);
+}
+
+.s-number {
+  appearance: textfield;
+}
+
+.s-number::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.s-combo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.s-combo-toggle {
+  width: 24px;
+  height: 24px;
+}
+
+/* Values, pills, buttons */
+
+.s-value {
+  color: color-mix(in srgb, var(--color-foreground) 74%, transparent);
+}
+
+.s-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 10.4px;
+  font-weight: 500;
+  line-height: 15.6px;
+  white-space: nowrap;
+}
+
+.s-pill[data-tone='good'] {
+  color: oklch(0.596 0.145 163.225);
+  background: oklab(0.696 -0.162114 0.0511766 / 0.1);
+}
+
+.s-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.s-segments {
+  display: flex;
+  gap: 2px;
+}
+
+.s-segment {
+  padding: 4px 10px;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+}
+
+.s-segment[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+/* Applies to */
+
+.s-scope {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.s-scope-label {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.s-scope-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.s-scope-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  border: 1px solid transparent;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.s-avatar {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.s-avatar > span {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+:root[data-shell='portal'] .s-scope-label {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+:root[data-shell='portal'] .s-scope-chip {
+  padding: 0 12px;
+  border-radius: 3px;
+  border-color: color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  font-size: 14px;
+  line-height: 19.6px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+:root[data-shell='portal'] .s-scope-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, #0000f2 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px #0000f2;
+  color: var(--color-foreground);
+}
+
+:root[data-shell='classic'] .s-scope-label {
+  font-weight: 500;
+  color: color-mix(in srgb, #1f2328 74%, transparent);
+}
+
+:root[data-shell='classic'] .s-scope-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border-color: color-mix(in srgb, #0a44bb 14.5%, transparent);
+  background: color-mix(in srgb, #0f3b94 5.9%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-foreground);
+}
+
+:root[data-shell='classic'] .s-scope-chip[aria-pressed='true'] {
+  border-color: color-mix(in srgb, #0846c4 21.9%, transparent);
+  background: color-mix(in srgb, #0b42af 12.6%, transparent);
+  color: var(--color-foreground);
+}

@@ -14,6 +14,7 @@ import { createStore, type ReadStore, type Store } from '../core/store'
 import { loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createBackends, type Backends, type Dial } from './backends'
 import { formatRoute, parseRoute, type Route } from './routes'
+import { createSettingsStore, type SettingsStore } from '../settings/store'
 
 /** What a window is given by its entry point. */
 export interface AppDeps {
@@ -41,6 +42,8 @@ export interface Services {
   readonly backends: Backends
   readonly t: Translator
   readonly look: ReadStore<Look>
+  /** The machine's UI preferences as stored (`prefs.read`), kept current. */
+  readonly prefs: ReadStore<Readonly<Record<string, string>>>
   readonly route: ReadStore<Route>
   navigate(route: Route): void
   readonly profiles: Resource<Profiles>
@@ -52,6 +55,10 @@ export interface Services {
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
   readonly clock: () => number
+  /** Settings: config per profile, schema defaults, unconfirmed edits. */
+  readonly settings: SettingsStore
+  /** Write machine UI preferences (null removes a key); the look follows the stored result. */
+  writePrefs(changes: Readonly<Record<string, string | null>>): Promise<void>
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -68,7 +75,11 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
   const prefs = await bridge.invoke('prefs.read')
   const kind = bridge.boot.window.kind
   const look = createStore(lookFrom(prefs.values, kind))
-  bridge.on('prefs.changed', snapshot => look.set(lookFrom(snapshot.values, kind)))
+  const stored = createStore<Readonly<Record<string, string>>>(prefs.values)
+  bridge.on('prefs.changed', snapshot => {
+    stored.set(snapshot.values)
+    look.set(lookFrom(snapshot.values, kind))
+  })
   const [backends, t] = await Promise.all([
     createBackends(deps.dial, bridge.boot.version),
     loadTranslator(bridge.boot.locale, look.get().shell),
@@ -100,6 +111,7 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     backends,
     t,
     look,
+    prefs: stored,
     route,
     navigate: next => deps.location.write(formatRoute(next)),
     profiles,
@@ -109,6 +121,14 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     clock: deps.clock,
+    settings: createSettingsStore({ client: profile => backends.client(profile), home: scope }),
+    writePrefs: async changes => {
+      const written = await bridge.invoke('prefs.write', {
+        changes: Object.entries(changes).map(([key, value]) => ({ key, value })),
+      })
+      stored.set(written.snapshot.values)
+      look.set(lookFrom(written.snapshot.values, kind))
+    },
   }
 }
 

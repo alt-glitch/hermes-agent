@@ -1,0 +1,131 @@
+/**
+ * The settings feature's state: one profile's config as its server has it, the schema's defaults,
+ * and the writes the user made that the server has not confirmed yet.
+ *
+ * Config belongs to the server. A value shown is the server's (or the schema default when the
+ * server's config lacks the key), overlaid by the user's own unconfirmed edit so a switch moves
+ * the moment it is clicked. A write sends one key with the revision it was made against; a
+ * conflict (another window or the CLI wrote meanwhile) re-reads and applies the same edit to what
+ * is there now, so an edit never overwrites a change it did not see, and never vanishes either.
+ * A write that fails drops the overlay: the control falls back to what the server holds and the
+ * failure is reported, never shown as saved. Nothing is ever written that the user did not change.
+ */
+
+import { RpcError, type ConfigField, type Json, type WireClient } from '@hermes/wire'
+
+import { createResource, type Resource } from '../core/latest'
+import { createStore, type ReadStore, type Store } from '../core/store'
+
+export interface ConfigView {
+  /** The merged config, nested as config.yaml is. */
+  readonly values: Readonly<Record<string, Json>>
+  readonly revision: string
+}
+
+export type WriteState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'failed'; readonly key: string; readonly message: string }
+
+export interface SettingsStore {
+  /** The profile the scoped pages read and write ("Applies to"). */
+  readonly scope: Store<string>
+  config(profile: string): Resource<ConfigView>
+  readonly schema: Resource<ReadonlyMap<string, ConfigField>>
+  /** Unconfirmed edits per `profile\u0000key`. */
+  readonly pending: ReadStore<ReadonlyMap<string, Json>>
+  readonly lastWrite: ReadStore<WriteState>
+  /** Read the scope's config and the schema if they are not read yet. */
+  open(profile: string): void
+  write(profile: string, key: string, value: Json): Promise<void>
+}
+
+/** A dotted key's value in a nested config; `undefined` when a step is missing. */
+export const pick = (values: Readonly<Record<string, Json>>, key: string): Json | undefined => {
+  let node: Json | undefined = values as Json
+  for (const step of key.split('.')) {
+    if (node === null || typeof node !== 'object' || Array.isArray(node)) return undefined
+    node = (node as Readonly<Record<string, Json>>)[step]
+  }
+  return node
+}
+
+export const pendingKey = (profile: string, key: string): string => `${profile}\u0000${key}`
+
+export const createSettingsStore = (deps: {
+  readonly client: (profile: string) => Promise<WireClient>
+  readonly home: string
+}): SettingsStore => {
+  const configs = new Map<string, Resource<ConfigView>>()
+  const pending = createStore<ReadonlyMap<string, Json>>(new Map())
+  const lastWrite = createStore<WriteState>({ status: 'idle' })
+  const config = (profile: string): Resource<ConfigView> => {
+    let resource = configs.get(profile)
+    if (resource === undefined) {
+      resource = createResource(async () => {
+        const snapshot = await (await deps.client(profile)).call('config.get', {})
+        return { values: snapshot.values, revision: snapshot.revision }
+      })
+      configs.set(profile, resource)
+    }
+    return resource
+  }
+  const schema = createResource(async () => {
+    const result = await (await deps.client(deps.home)).call('config.schema')
+    return new Map(result.fields.map(field => [field.key, field]))
+  })
+  const setPending = (id: string, value: Json | undefined): void =>
+    pending.update(current => {
+      const next = new Map(current)
+      if (value === undefined) next.delete(id)
+      else next.set(id, value)
+      return next
+    })
+
+  const send = async (profile: string, key: string, value: Json): Promise<void> => {
+    const client = await deps.client(profile)
+    const resource = config(profile)
+    const attempt = () =>
+      client.call('config.set', {
+        changes: { [key]: value },
+        revision: resource.state.get().value?.revision ?? null,
+      })
+    try {
+      await attempt()
+    } catch (error) {
+      // Someone else wrote first: read what is there now and apply the same edit to it, once.
+      if (!(error instanceof RpcError) || error.kind !== 'conflict') throw error
+      await resource.load(profile)
+      await attempt()
+    }
+  }
+
+  return {
+    scope: createStore(deps.home),
+    config,
+    schema,
+    pending,
+    lastWrite,
+    open: profile => {
+      if (schema.state.get().status === 'idle') void schema.load('schema')
+      const resource = config(profile)
+      if (resource.state.get().status === 'idle') void resource.load(profile)
+    },
+    write: async (profile, key, value) => {
+      const id = pendingKey(profile, key)
+      setPending(id, value)
+      try {
+        await send(profile, key, value)
+        await config(profile).load(profile)
+        lastWrite.set({ status: 'idle' })
+      } catch (error) {
+        lastWrite.set({
+          status: 'failed',
+          key,
+          message: error instanceof Error ? error.message : String(error),
+        })
+      } finally {
+        if (pending.get().get(id) === value) setPending(id, undefined)
+      }
+    },
+  }
+}

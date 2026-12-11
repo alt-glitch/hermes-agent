@@ -7,13 +7,16 @@
 import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
+import { SettingsPage } from '../settings/settings-page'
 
 export interface PageProps {
   /** The route's query (`?tab=...`). */
   readonly query: Readonly<Record<string, string>>
 }
 
-const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {}
+const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
+  settings: SettingsPage,
+}
 
 export type PageRoute = Extract<Route, { kind: 'page' }>
 
