@@ -106,8 +106,8 @@
    "proven": 1
   },
   "desktop": {
-   "built": 540,
-   "absent": 1059,
+   "built": 562,
+   "absent": 1037,
    "proven": 6
   }
  },
@@ -47355,216 +47355,180 @@
    "id": "desktop.library.@codemirror/commands.defaultKeymap",
    "label": "@codemirror/commands: defaultKeymap",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/commands.history",
    "label": "@codemirror/commands: history",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/commands.historyKeymap",
    "label": "@codemirror/commands: historyKeymap",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/commands.indentWithTab",
    "label": "@codemirror/commands: indentWithTab",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language-data.languages",
    "label": "@codemirror/language-data: languages",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:3",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language.HighlightStyle",
    "label": "@codemirror/language: HighlightStyle",
    "where": "apps/desktop/src/components/chat/code-editor-theme.ts:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language.LanguageDescription",
    "label": "@codemirror/language: LanguageDescription",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:2",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language.bracketMatching",
    "label": "@codemirror/language: bracketMatching",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:2",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language.indentOnInput",
    "label": "@codemirror/language: indentOnInput",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:2",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/language.syntaxHighlighting",
    "label": "@codemirror/language: syntaxHighlighting",
    "where": "apps/desktop/src/components/chat/code-editor-theme.ts:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/state.Compartment",
    "label": "@codemirror/state: Compartment",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/state.EditorState",
    "label": "@codemirror/state: EditorState",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/view.Decoration",
    "label": "@codemirror/view: Decoration",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:5",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/view.EditorView",
    "label": "@codemirror/view: EditorView",
    "where": "apps/desktop/src/components/chat/code-editor-theme.ts:3",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/view.drawSelection",
    "label": "@codemirror/view: drawSelection",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:5",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/view.keymap",
    "label": "@codemirror/view: keymap",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:5",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@codemirror/view.lineNumbers",
    "label": "@codemirror/view: lineNumbers",
    "where": "apps/desktop/src/components/chat/code-editor.tsx:5",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@lezer/highlight.tags",
    "label": "@lezer/highlight: tags",
    "where": "apps/desktop/src/components/chat/code-editor-theme.ts:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59137,12 +59101,10 @@
    "id": "desktop.library.@xterm/addon-fit.FitAddon",
    "label": "@xterm/addon-fit: FitAddon",
    "where": "apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59171,36 +59133,30 @@
    "id": "desktop.library.@xterm/addon-web-links.WebLinksAddon",
    "label": "@xterm/addon-web-links: WebLinksAddon",
    "where": "apps/desktop/src/app/right-sidebar/terminal/links.ts:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@xterm/addon-webgl.WebglAddon",
    "label": "@xterm/addon-webgl: WebglAddon",
    "where": "apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.@xterm/xterm.Terminal",
    "label": "@xterm/xterm: Terminal",
    "where": "apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",

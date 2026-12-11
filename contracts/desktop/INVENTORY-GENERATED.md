@@ -32,7 +32,7 @@ calls; `judge_rows` makes a row `proven` only when every judge capture mapped to
 e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
 control, not the value reaching config).
 
-Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-bfe59a2fd8.log`.
+Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-312ffb8e7c.log`.
 Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
 Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
@@ -41,10 +41,10 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 106 | 300 | 407 |
+| conversation | 1 | 124 | 282 | 407 |
 | sessions | 1 | 23 | 137 | 161 |
 | settings | 0 | 202 | 81 | 283 |
-| shell | 4 | 142 | 283 | 429 |
+| shell | 4 | 146 | 279 | 429 |
 | capabilities | 0 | 9 | 26 | 35 |
 | cron | 0 | 4 | 4 | 8 |
 | messaging | 0 | 6 | 41 | 47 |
@@ -52,7 +52,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 | profiles | 0 | 11 | 59 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
 | other | 0 | 14 | 32 | 46 |
-| **total** | 6 | 540 | 1059 | 1605 |
+| **total** | 6 | 562 | 1037 | 1605 |
 
 ## Counts by area x kind
 
@@ -318,24 +318,24 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@assistant-ui/react.useMessagePartText` | @assistant-ui/react: useMessagePartText | library | absent |  | property | `apps/desktop/src/components/assistant-ui/markdown-text.tsx:3` |
 | `desktop.library.@assistant-ui/react.useMessageRuntime` | @assistant-ui/react: useMessageRuntime | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2` |
 | `desktop.library.@assistant-ui/react.useThreadRuntime` | @assistant-ui/react: useThreadRuntime | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2` |
-| `desktop.library.@codemirror/commands.defaultKeymap` | @codemirror/commands: defaultKeymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.history` | @codemirror/commands: history | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.historyKeymap` | @codemirror/commands: historyKeymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.indentWithTab` | @codemirror/commands: indentWithTab | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/language-data.languages` | @codemirror/language-data: languages | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:3` |
-| `desktop.library.@codemirror/language.HighlightStyle` | @codemirror/language: HighlightStyle | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
-| `desktop.library.@codemirror/language.LanguageDescription` | @codemirror/language: LanguageDescription | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.bracketMatching` | @codemirror/language: bracketMatching | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.indentOnInput` | @codemirror/language: indentOnInput | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.syntaxHighlighting` | @codemirror/language: syntaxHighlighting | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
-| `desktop.library.@codemirror/state.Compartment` | @codemirror/state: Compartment | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
-| `desktop.library.@codemirror/state.EditorState` | @codemirror/state: EditorState | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
-| `desktop.library.@codemirror/view.Decoration` | @codemirror/view: Decoration | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.EditorView` | @codemirror/view: EditorView | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:3` |
-| `desktop.library.@codemirror/view.drawSelection` | @codemirror/view: drawSelection | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.keymap` | @codemirror/view: keymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.lineNumbers` | @codemirror/view: lineNumbers | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@lezer/highlight.tags` | @lezer/highlight: tags | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:4` |
+| `desktop.library.@codemirror/commands.defaultKeymap` | @codemirror/commands: defaultKeymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.history` | @codemirror/commands: history | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.historyKeymap` | @codemirror/commands: historyKeymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.indentWithTab` | @codemirror/commands: indentWithTab | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/language-data.languages` | @codemirror/language-data: languages | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:3` |
+| `desktop.library.@codemirror/language.HighlightStyle` | @codemirror/language: HighlightStyle | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
+| `desktop.library.@codemirror/language.LanguageDescription` | @codemirror/language: LanguageDescription | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.bracketMatching` | @codemirror/language: bracketMatching | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.indentOnInput` | @codemirror/language: indentOnInput | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.syntaxHighlighting` | @codemirror/language: syntaxHighlighting | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
+| `desktop.library.@codemirror/state.Compartment` | @codemirror/state: Compartment | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
+| `desktop.library.@codemirror/state.EditorState` | @codemirror/state: EditorState | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
+| `desktop.library.@codemirror/view.Decoration` | @codemirror/view: Decoration | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.EditorView` | @codemirror/view: EditorView | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:3` |
+| `desktop.library.@codemirror/view.drawSelection` | @codemirror/view: drawSelection | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.keymap` | @codemirror/view: keymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.lineNumbers` | @codemirror/view: lineNumbers | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@lezer/highlight.tags` | @lezer/highlight: tags | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:4` |
 | `desktop.library.@streamdown/code.(lazy)` | @streamdown/code: (lazy) | library | absent |  | property | `apps/desktop/src/components/assistant-ui/markdown-text.tsx:108` |
 | `desktop.library.@tabler/icons-react` | @tabler/icons-react: 146 symbols in 5 files | library | built |  | property | `apps/desktop/src/components/assistant-ui/github-pr-link.tsx:4` |
 | `desktop.library.fence.listing` | rich code fence ```listing | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/registry.tsx:13` |
@@ -1375,12 +1375,12 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@streamdown/math` | @streamdown/math: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:107` |
 | `desktop.library.@tailwindcss/typography.(css)` | @tailwindcss/typography: (css) | library | built |  | property | `apps/desktop/src/styles.css:2` |
 | `desktop.library.@vscode/codicons/dist/codicon.css.(css)` | @vscode/codicons/dist/codicon.css: (css) | library | built |  | property | `apps/desktop/src/styles.css:5` |
-| `desktop.library.@xterm/addon-fit.FitAddon` | @xterm/addon-fit: FitAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1` |
+| `desktop.library.@xterm/addon-fit.FitAddon` | @xterm/addon-fit: FitAddon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1` |
 | `desktop.library.@xterm/addon-serialize.SerializeAddon` | @xterm/addon-serialize: SerializeAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2` |
 | `desktop.library.@xterm/addon-unicode11.Unicode11Addon` | @xterm/addon-unicode11: Unicode11Addon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:2` |
-| `desktop.library.@xterm/addon-web-links.WebLinksAddon` | @xterm/addon-web-links: WebLinksAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/links.ts:1` |
-| `desktop.library.@xterm/addon-webgl.WebglAddon` | @xterm/addon-webgl: WebglAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3` |
-| `desktop.library.@xterm/xterm.Terminal` | @xterm/xterm: Terminal | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4` |
+| `desktop.library.@xterm/addon-web-links.WebLinksAddon` | @xterm/addon-web-links: WebLinksAddon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/links.ts:1` |
+| `desktop.library.@xterm/addon-webgl.WebglAddon` | @xterm/addon-webgl: WebglAddon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3` |
+| `desktop.library.@xterm/xterm.Terminal` | @xterm/xterm: Terminal | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4` |
 | `desktop.library.blobatar` | blobatar: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:120` |
 | `desktop.library.class-variance-authority` | class-variance-authority: 1 symbols in 12 files | library | built |  | property | `apps/desktop/src/components/ui/alert.tsx:1` |
 | `desktop.library.clsx` | clsx: 1 symbols in 1 files | library | built |  | property | `apps/desktop/src/lib/utils.ts:1` |

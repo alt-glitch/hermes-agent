@@ -187,24 +187,24 @@ desktop	desktop.library.@assistant-ui/react.useMessagePartReasoning	@assistant-u
 desktop	desktop.library.@assistant-ui/react.useMessagePartText	@assistant-ui/react: useMessagePartText	apps/desktop/src/components/assistant-ui/markdown-text.tsx:3	absent		conversation	library		property
 desktop	desktop.library.@assistant-ui/react.useMessageRuntime	@assistant-ui/react: useMessageRuntime	apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2	absent		conversation	library		property
 desktop	desktop.library.@assistant-ui/react.useThreadRuntime	@assistant-ui/react: useThreadRuntime	apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.defaultKeymap	@codemirror/commands: defaultKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.history	@codemirror/commands: history	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.historyKeymap	@codemirror/commands: historyKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.indentWithTab	@codemirror/commands: indentWithTab	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language-data.languages	@codemirror/language-data: languages	apps/desktop/src/components/chat/code-editor.tsx:3	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.HighlightStyle	@codemirror/language: HighlightStyle	apps/desktop/src/components/chat/code-editor-theme.ts:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.LanguageDescription	@codemirror/language: LanguageDescription	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.bracketMatching	@codemirror/language: bracketMatching	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.indentOnInput	@codemirror/language: indentOnInput	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.syntaxHighlighting	@codemirror/language: syntaxHighlighting	apps/desktop/src/components/chat/code-editor-theme.ts:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/state.Compartment	@codemirror/state: Compartment	apps/desktop/src/components/chat/code-editor.tsx:4	absent		conversation	library		property
-desktop	desktop.library.@codemirror/state.EditorState	@codemirror/state: EditorState	apps/desktop/src/components/chat/code-editor.tsx:4	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.Decoration	@codemirror/view: Decoration	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.EditorView	@codemirror/view: EditorView	apps/desktop/src/components/chat/code-editor-theme.ts:3	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.drawSelection	@codemirror/view: drawSelection	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.keymap	@codemirror/view: keymap	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.lineNumbers	@codemirror/view: lineNumbers	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@lezer/highlight.tags	@lezer/highlight: tags	apps/desktop/src/components/chat/code-editor-theme.ts:4	absent		conversation	library		property
+desktop	desktop.library.@codemirror/commands.defaultKeymap	@codemirror/commands: defaultKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.history	@codemirror/commands: history	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.historyKeymap	@codemirror/commands: historyKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.indentWithTab	@codemirror/commands: indentWithTab	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/language-data.languages	@codemirror/language-data: languages	apps/desktop/src/components/chat/code-editor.tsx:3	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.HighlightStyle	@codemirror/language: HighlightStyle	apps/desktop/src/components/chat/code-editor-theme.ts:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.LanguageDescription	@codemirror/language: LanguageDescription	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.bracketMatching	@codemirror/language: bracketMatching	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.indentOnInput	@codemirror/language: indentOnInput	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.syntaxHighlighting	@codemirror/language: syntaxHighlighting	apps/desktop/src/components/chat/code-editor-theme.ts:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/state.Compartment	@codemirror/state: Compartment	apps/desktop/src/components/chat/code-editor.tsx:4	built		conversation	library		property
+desktop	desktop.library.@codemirror/state.EditorState	@codemirror/state: EditorState	apps/desktop/src/components/chat/code-editor.tsx:4	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.Decoration	@codemirror/view: Decoration	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.EditorView	@codemirror/view: EditorView	apps/desktop/src/components/chat/code-editor-theme.ts:3	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.drawSelection	@codemirror/view: drawSelection	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.keymap	@codemirror/view: keymap	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.lineNumbers	@codemirror/view: lineNumbers	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@lezer/highlight.tags	@lezer/highlight: tags	apps/desktop/src/components/chat/code-editor-theme.ts:4	built		conversation	library		property
 desktop	desktop.library.@streamdown/code.(lazy)	@streamdown/code: (lazy)	apps/desktop/src/components/assistant-ui/markdown-text.tsx:108	absent		conversation	library		property
 desktop	desktop.library.@tabler/icons-react	@tabler/icons-react: 146 symbols in 5 files	apps/desktop/src/components/assistant-ui/github-pr-link.tsx:4	built		conversation	library		property
 desktop	desktop.library.fence.listing	rich code fence ```listing	apps/desktop/src/components/assistant-ui/embeds/registry.tsx:13	absent		conversation	library		property
@@ -1229,12 +1229,12 @@ desktop	desktop.library.@nanostores/react	@nanostores/react: 1 symbols in 442 fi
 desktop	desktop.library.@streamdown/math	@streamdown/math: 0 symbols in 0 files	apps/desktop/package.json:107	absent		shell	library		property
 desktop	desktop.library.@tailwindcss/typography.(css)	@tailwindcss/typography: (css)	apps/desktop/src/styles.css:2	built		shell	library		property
 desktop	desktop.library.@vscode/codicons/dist/codicon.css.(css)	@vscode/codicons/dist/codicon.css: (css)	apps/desktop/src/styles.css:5	built		shell	library		property
-desktop	desktop.library.@xterm/addon-fit.FitAddon	@xterm/addon-fit: FitAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1	absent		shell	library		property
+desktop	desktop.library.@xterm/addon-fit.FitAddon	@xterm/addon-fit: FitAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1	built		shell	library		property
 desktop	desktop.library.@xterm/addon-serialize.SerializeAddon	@xterm/addon-serialize: SerializeAddon	apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2	absent		shell	library		property
 desktop	desktop.library.@xterm/addon-unicode11.Unicode11Addon	@xterm/addon-unicode11: Unicode11Addon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:2	built		shell	library		property
-desktop	desktop.library.@xterm/addon-web-links.WebLinksAddon	@xterm/addon-web-links: WebLinksAddon	apps/desktop/src/app/right-sidebar/terminal/links.ts:1	absent		shell	library		property
-desktop	desktop.library.@xterm/addon-webgl.WebglAddon	@xterm/addon-webgl: WebglAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3	absent		shell	library		property
-desktop	desktop.library.@xterm/xterm.Terminal	@xterm/xterm: Terminal	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4	absent		shell	library		property
+desktop	desktop.library.@xterm/addon-web-links.WebLinksAddon	@xterm/addon-web-links: WebLinksAddon	apps/desktop/src/app/right-sidebar/terminal/links.ts:1	built		shell	library		property
+desktop	desktop.library.@xterm/addon-webgl.WebglAddon	@xterm/addon-webgl: WebglAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3	built		shell	library		property
+desktop	desktop.library.@xterm/xterm.Terminal	@xterm/xterm: Terminal	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4	built		shell	library		property
 desktop	desktop.library.blobatar	blobatar: 0 symbols in 0 files	apps/desktop/package.json:120	absent		shell	library		property
 desktop	desktop.library.class-variance-authority	class-variance-authority: 1 symbols in 12 files	apps/desktop/src/components/ui/alert.tsx:1	built		shell	library		property
 desktop	desktop.library.clsx	clsx: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:1	built		shell	library		property
