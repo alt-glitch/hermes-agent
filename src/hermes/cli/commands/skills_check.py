@@ -183,7 +183,7 @@ def _skill_files(optional: Path) -> Iterator[Path]:
 def _points_upstream(skill_md: Path) -> bool:
     """`metadata.hermes.upstream: {repo: owner/name, path: ...}`: a catalog stub for content kept in
     another repository."""
-    from hermes.tools.skills._manifest import Manifest, read_manifest
+    from hermes.tools.skills import Manifest, read_manifest
 
     manifest = read_manifest(skill_md, lenient=True) if skill_md.is_file() else None
     upstream = manifest.hermes.get("upstream") if isinstance(manifest, Manifest) else None
