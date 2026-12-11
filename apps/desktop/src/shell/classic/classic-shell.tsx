@@ -48,8 +48,11 @@ const Wing = () => (
 )
 
 const Intro = () => {
-  const [seed] = useState(() => Math.floor(Math.random() * 100000))
-  const body = NEUTRAL_INTROS[seed % Math.max(NEUTRAL_INTROS.length, 1)] ?? ''
+  const { draw } = useServices()
+  const [seed] = useState(() => Math.floor(draw('intro.seed') * 100000))
+  // main adds one per new chat it starts, and the window starts one as it opens: the first line
+  // shown is the seed's next.
+  const body = NEUTRAL_INTROS[(seed + 1) % Math.max(NEUTRAL_INTROS.length, 1)] ?? ''
   return (
     <div className="classic-intro">
       <Wing />
@@ -104,7 +107,7 @@ const Titlebar = () => {
 }
 
 const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
-  const { t, models } = useServices()
+  const { t, models, draw } = useServices()
   const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useEffort()
@@ -116,7 +119,7 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
   }, [])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
-    return pool[Math.floor(Math.random() * pool.length)] ?? ''
+    return pool[Math.floor(draw('composer.placeholder') * pool.length)] ?? ''
   })
   return (
     <div className="classic-composer" {...dropHandlers(attachments)}>
