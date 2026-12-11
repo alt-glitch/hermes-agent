@@ -47,7 +47,7 @@ def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -
     ours = run("ours", tmp_path, PRIMARY, ONE_KEY, steps)
     assert (ours["stdout"], ours["exit"]) == (main["stdout"], main["exit"])
     assert ours["sent"] == as_intended(main["sent"])
-    assert tails(tmp_path, "ours") == tails(tmp_path, "main")
+    assert tails(tmp_path, "ours") == as_intended(tails(tmp_path, "main"))
 
 
 CAPPED = {
