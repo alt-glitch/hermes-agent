@@ -11,13 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.config import effective
 from hermes.cli.table.mcp import McpList
-from hermes.core.redact import Mode
+from hermes.core.redact import Mode, Redactor
 from hermes.tools.mcp.config import Context as McpContext
 from hermes.tools.mcp.config import parse, server_enabled
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.core.redact import Redactor
 
 CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\033[0m"
 

@@ -28,13 +28,12 @@ from hermes.cli.install import managed_system
 from hermes.cli.table.profile import ProfileExport, ProfileImport
 from hermes.core import fs, paths, platform
 from hermes.core import home as homes
-from hermes.core.redact import Mode
+from hermes.core.redact import Mode, Redactor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from hermes.cli.context import Context
-    from hermes.core.redact import Redactor
 
 # --- what an export leaves out: on-disk names, a user-visible contract --------------------------
 

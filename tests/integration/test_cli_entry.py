@@ -183,6 +183,25 @@ def test_container_mode_runs_the_same_argv_in_the_container(tmp_path: Path) -> N
     assert bad.returncode == 1 and "has backend='rm -rf', which container routing does not accept" in bad.stderr
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="NixOS container mode is POSIX only")
+@pytest.mark.parametrize("argv", [["--version"], ["-V"], ["--help"]])
+def test_container_mode_wins_over_the_start_up_fast_paths(argv: list[str], tmp_path: Path) -> None:
+    """main 797c1712ef: routing is decided before every fast path, so `--version` in a routed home is the
+    container's answer, not the host's."""
+    home, tools = tmp_path / "home", tmp_path / "bin"
+    home.mkdir()
+    tools.mkdir()
+    record = tmp_path / "argv"
+    docker = tools / "docker"
+    docker.write_text(f'#!/bin/sh\n[ "$1" = inspect ] && exit 0\nprintf "%s\\n" "$@" > {record}\n')
+    docker.chmod(docker.stat().st_mode | stat.S_IEXEC)
+    (home / ".container-mode").write_text("backend=docker\ncontainer_name=box\nexec_user=me\nhermes_bin=/x/hermes\n")
+    proc = run(argv, home, PATH=f"{tools}:/usr/bin:/bin", TERM="xterm", COLORTERM="", LANG="")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == ""
+    assert record.read_text().split("\n")[:-1][-len(argv) - 1:] == ["/x/hermes", *argv]
+
+
 def test_pm_runs_its_own_command_line(capture_home: Path) -> None:
     """`hermes pm ...` hands the rest of argv to `pm.cli` (the pm lead's package); until it lands
     the command says it is not in this build."""

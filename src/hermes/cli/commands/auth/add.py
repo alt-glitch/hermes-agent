@@ -16,12 +16,11 @@ from hermes.cli.table.auth import AuthAdd
 from hermes.core.home import Home
 from hermes.model import sign_in
 from hermes.model.credentials import providers as known
-from hermes.model.credentials.login import LoginFailed
+from hermes.model.credentials.login import Console, LoginFailed
 from hermes.model.credentials.signin import NotSaved, Unfinished
 from hermes.plugins import signin
 
 if TYPE_CHECKING:
-    from hermes.model.credentials.login import Console
     from hermes.plugins.signin import Found
 
 OAUTH_CAPABLE = frozenset(

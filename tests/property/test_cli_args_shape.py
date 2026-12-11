@@ -120,8 +120,9 @@ def test_each_field_is_argparse_dest_and_admits_what_argparse_stores(spec: Comma
 def _argv(spec: CommandSpec, draw: st.DrawFn) -> list[str]:
     argv = list(spec.path)
     skipped = False   # positionals fill in order: after an optional one is left out, the later ones are too
+    taken: set[int] = set()   # one option per mutually exclusive group
     for declared in spec.arguments:
-        if isinstance(declared, Sub):
+        if isinstance(declared, Sub) or (declared.mutex and declared.mutex in taken):
             continue
         o = declared.options
         positional = not declared.flags[0].startswith("-")
@@ -137,6 +138,8 @@ def _argv(spec: CommandSpec, draw: st.DrawFn) -> list[str]:
                 continue
             argv.append(draw(word))
         elif o.get("required") or draw(st.booleans()):
+            if declared.mutex:
+                taken.add(declared.mutex)
             flag = declared.flags[-1]
             if o.get("action") in ("store_true", "store_false", "count", "store_const"):
                 argv.append(flag)

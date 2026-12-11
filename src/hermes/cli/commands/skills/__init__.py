@@ -23,11 +23,12 @@ from hermes.tools.knowledge.skills import package_files
 from hermes.cli.box_table import console_width, table
 from hermes.cli.box_table import console_width, wrap
 
+from hermes.tools.knowledge.skills import SkillSettings
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.cli.table.skills import SkillsDiff, SkillsList, SkillsListModified
     from hermes.core.config.store import Config
-    from hermes.tools.knowledge.skills import SkillEntry, SkillSettings
+    from hermes.tools.knowledge.skills import SkillEntry
 
 # Slash commands a skill's /<name> may not take: the built-in commands, their aliases and retired names.
 RESERVED_COMMANDS = frozenset((

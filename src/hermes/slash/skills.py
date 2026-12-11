@@ -10,11 +10,10 @@ from typing import TYPE_CHECKING
 from hermes.core.config import yaml
 from hermes.core.config.store import Config
 from hermes.slash.registry import registry
-from hermes.tools.knowledge.skills import load_catalog
+from hermes.tools.knowledge.skills import SkillSettings, load_catalog
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
-    from hermes.tools.knowledge.skills import SkillSettings
 
 _SCAN_SKIP = frozenset({".git", ".github", ".hub", ".archive", ".locks"})
 
