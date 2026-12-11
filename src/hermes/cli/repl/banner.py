@@ -123,7 +123,7 @@ def _tools(config: Mapping[str, Any], environ: Mapping[str, str], model: str,
            provider: str, pinned: ToolSurface | None = None) -> tuple[tuple[Group, ...], frozenset[str], int, bool]:
     """The CLI's tools[] grouped by toolset, plus every enabled toolset none of whose tools is
     available yet (main shows those in yellow); and whether the skills toolset is on."""
-    from hermes.tools import SurfaceContext, build_surface, registry
+    from hermes.tools import SurfaceContext, build_surface, toolsets
 
     ctx = SurfaceContext(platform="cli", model=model, provider=provider, oneshot=False, config=_config(config),
                          environ=environ)
@@ -133,15 +133,7 @@ def _tools(config: Mapping[str, Any], environ: Mapping[str, str], model: str,
         spec = surface.lookup(name)
         toolset = surface.toolset_of(name) if pinned else spec.toolset if spec else None
         groups.setdefault(_toolset_label(toolset), set()).add(name)
-    enabled: set[str] = set()
-    for name in registry.platform_toolsets(ctx):
-        if name in ("all", "*"):
-            enabled |= set(registry.TOOLSETS)
-        elif name.startswith("hermes-"):
-            enabled |= set(registry.PLATFORM_TOOLSETS.get(name.removeprefix("hermes-"), ()))
-        else:
-            enabled.add(name)
-    enabled -= set(registry.disabled_toolsets(ctx))
+    enabled = set(toolsets.platform_toolsets(toolsets.Table.load(), ctx.config.data, "cli"))
     members: dict[str, list[str]] = {}
     for name, toolset in surface.toolsets.items():
         members.setdefault(toolset, []).append(name)

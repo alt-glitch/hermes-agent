@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
     from hermes.tools.ask import Asker
+    from hermes.tools.mcp import Hub
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -81,6 +82,7 @@ class SurfaceContext:
     disabled_toolsets: tuple[str, ...] = ()
     packages: Provisioner = NoProvisioner()
     assume_available: bool = False     # inspection only: every availability check passes
+    mcp: Hub | None = None             # the profile's MCP servers; None offers no MCP tools
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,8 @@ class ToolSpec:
     - `render(schema, ctx) -> schema | None`: the per-surface schema; None drops the tool.
     - `deferred`: listed in the `tool_search` catalog instead of `tools[]`.
     - `parallel_safe`: may run concurrently with the other calls of the same round.
+    - `guard`: names what the approval gate must clear before the handler runs (a command line,
+      a script); None means the tool needs no consent.
     """
 
     name: str
@@ -104,6 +108,7 @@ class ToolSpec:
     deferred: bool = False
     parallel_safe: bool = False
     max_result_chars: int | None = None
+    guard: Ref | None = None           # guard(args, ctx) -> approval Request | None: what needs consent
 
 
 class Status(enum.Enum):
@@ -126,12 +131,82 @@ class ToolOutcome:
 
 
 @dataclass(slots=True)
+class ApprovalState:
+    """One conversation's approval memory: `/yolo`, the keys the user allowed "for this session",
+    and the run of consecutive guardian denials (the circuit breaker)."""
+
+    yolo: bool = False
+    session_keys: set[str] = field(default_factory=set)
+    denials: int = 0
+
+
+@dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
-    background processes, ...). Owned by the conversation, never global."""
+    background processes, ...). Owned by the conversation, never global.
+
+    A tool that starts something outliving one call (a background process, a sandbox) registers its
+    teardown with `on_close`; the conversation's owner calls `close()` once when the conversation
+    ends."""
 
     read_stamps: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    approvals: ApprovalState = field(default_factory=ApprovalState)
+    closers: list[Callable[[], None]] = field(default_factory=list)
+
+    def on_close(self, teardown: Callable[[], None]) -> None:
+        self.closers.append(teardown)
+
+    def close(self) -> None:
+        """Run every registered teardown, newest first. Idempotent."""
+        while self.closers:
+            teardown = self.closers.pop()
+            try:
+                teardown()
+            except Exception:
+                continue
+
+
+Guardian = Callable[[str, str], str]
+"""`(system, user) -> answer`: one call to the auxiliary `approval` model. Raising, or an answer
+other than APPROVE/DENY, escalates to a person."""
+
+Sampler = Callable[[str, list[tuple[str, str]], int, str | None], tuple[str, str]]
+"""`(system, [(role, text)], max_tokens, model or None) -> (reply text, model used)`: one call to the
+auxiliary `mcp` model on behalf of an MCP server (`sampling/createMessage`). Raising refuses it."""
+
+
+Desktop = Callable[[str, Mapping[str, Any]], Any]
+"""`(method, params) -> reply`: one request to the Hermes desktop app this conversation is shown in
+(routed to the window that owns the turn, or for `message.react` to the chat session). It blocks until
+answered. The reply is a JSON object or its JSON text; None or "" means no window answered in time.
+It raises, with a reason the model may read, when the request cannot be delivered. `ToolContext.desktop`
+is None outside a desktop session, and every desktop tool then answers with `main`'s "only available in
+the Hermes desktop app" wording. Methods and params, as `main`'s tools send them:
+
+Events (the reply is ignored):
+    pane.reveal      {pane}                                      focus_pane
+    preview.open     {url, label}                                desktop_preview open
+    preview.close    {url}  ("" closes the whole pane)           desktop_preview close
+    tip.show         {selector, text, title?, side?}             show_tip
+    terminal.close   {process_id}  (hides the tab, never kills)  close_terminal
+Renderer requests (the reply reaches the model as is):
+    terminal.read    {start?, count?} -> {total_lines, start, end, viewport_rows, cursor_row, text}
+    preview.read     {start?, count?} -> {kind, url, title, text, start, end, total_chars}
+    preview.act      drive_preview: {action, ref?, selector?, text?, key?, submit?, full?, to?,
+                     allow_shortcut?, amount?, max?} -> the inventory or its delta;
+                     annotate_preview: {action: pin|hold|unpin, ref?, selector?, text?}
+    window.read      {} -> {window: {app, title, bounds, id}, frontmost, platform, note?} | {error, platform}
+    tour             {action, surface, selector?, title?, text?, side?, steps?, step_index?, preset?}
+    theme            {accent?, mode?, layout?} -> what was applied | {picker} -> the user's pick
+Host operations (the desktop backend owns the store, the cards and the run records):
+    message.react    {emoji ("" retracts), message_row_id?, messages_back} -> {success, row_id, reactions}
+    project          {action: create|switch|list, name?, path? (absolute)} -> `main`'s desktop_project result
+    catalog.search   {query, kind?} -> {results: [{id, kind, display, tier, platforms, installed}], installed_in}
+    catalog.install  {items: [{kind, id}], reason?} -> the approval card's settled rows
+    onboarding.beat  {beat, question?, value?, skip?, suggest?, options?} -> {..., reminder?}; the host
+                     ends the turn (`cancel`) when the user wrote past the card
+"""
 
 
 def _quiet(_text: str) -> None:
@@ -154,6 +229,16 @@ class ToolContext:
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
+    oneshot: bool = False              # `-z` / `-q`: a person asked, but nobody can answer a prompt
+    guardian: Guardian | None = None   # the smart-approval model call; None escalates to a person
+    approval_note: str | None = None   # set by the gate: why a flagged call was allowed
+    async_delivery: bool = True        # a notice can reach the conversation after the turn ends
+                                       # (False: one-shot runs, cron, a kanban worker)
+    programmatic: bool = False         # an execute_code script made the call: code reads the result, not
+                                       # the model (no read dedup or char budget, the page's plain `text`)
+    mcp: Hub | None = None             # the profile's MCP servers (manage_connections); None: none here
+    sampler: Sampler | None = None     # answers an MCP server's sampling request; None refuses it
+    desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
 

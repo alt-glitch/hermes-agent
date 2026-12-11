@@ -132,13 +132,15 @@ def render_delegate_task(fn: dict[str, Any], rctx: RenderContext) -> dict[str, A
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("clarify", "clarify", s["clarify"], handler="hermes.tools.clarify:clarify"),
-        ToolSpec("cronjob_manage", "cronjob", s["cronjob_manage"], available=f"{_M}:cronjob_available",
+        ToolSpec("cronjob_manage", "cronjob", s["cronjob_manage"], handler="hermes.tools.cron.manage:cronjob_manage",
+                 available=f"{_M}:cronjob_available",
                  render=f"{_M}:render_cronjob_manage"),
         ToolSpec("delegate_task", "delegation", s["delegate_task"], handler="hermes.tools.delegate:delegate_task",
                  render=f"{_M}:render_delegate_task"),
         ToolSpec("memory", "memory", s["memory"], handler="hermes.tools.memory.handler:memory",
                  available=f"{_M}:memory_available", render=f"{_M}:render_memory"),
-        ToolSpec("session_search", "session_search", s["session_search"], available=f"{_M}:session_search_available",
+        ToolSpec("session_search", "session_search", s["session_search"],
+                 handler="hermes.tools.sessions.search:session_search", available=f"{_M}:session_search_available",
                  parallel_safe=True),
         ToolSpec("todo_list", "todo", s["todo_list"], handler="hermes.tools.todo.handler:todo_list"),
     )

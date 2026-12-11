@@ -9,12 +9,12 @@ from __future__ import annotations
 import ast
 import json
 import os
-import subprocess
 import tomllib
 from collections.abc import Callable
 from typing import Any
 
 from hermes.core import platform
+from hermes.tools.exec import child_environ, run_text
 from hermes.tools.types import ToolContext
 
 _SKIP = "__SKIP__"
@@ -89,10 +89,11 @@ def _node_check(path: str, ctx: ToolContext) -> dict[str, Any]:
     if node is None:
         return {"status": "skipped", "message": "node not available (Hermes-managed Node not installed)"}
     try:
-        proc = subprocess.run([node, "--check", path], cwd=ctx.cwd, env=dict(ctx.environ), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30, check=False)
-        code, out = proc.returncode, proc.stdout.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired:
+        code, out, _, late = run_text([node, "--check", path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
+                                      timeout=30)
+    except OSError as exc:
+        code, out, late = 127, str(exc), False
+    if late:
         code, out = 124, "node timed out after 30s"
     return {"status": "ok" if code == 0 else "error", "output": out.strip()}
 

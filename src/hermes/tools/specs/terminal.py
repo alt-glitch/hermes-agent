@@ -1,20 +1,30 @@
 """terminal, process_manage."""
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from hermes.tools.specs import RenderContext, _host, fragments
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.types import SurfaceContext, ToolContext, ToolSpec
+
+if TYPE_CHECKING:
+    from hermes.tools.approval import Request
 
 _M = "hermes.tools.specs.terminal"
 _FILE_TOOLS = frozenset({"read_file", "search_files", "patch", "write_file"})
 
 
 def terminal_available(ctx: SurfaceContext) -> bool:
-    """The configured backend can run commands. Only the local backend exists in this build, so a
-    session configured for another backend gets no terminal rather than one that runs on the host it
-    meant to sandbox."""
-    return _host.terminal_backend(ctx) == "local"
+    """The configured backend can run here, judged from configuration, PATH and the package
+    provisioner only (no subprocess). A backend that cannot run gives no terminal rather than one
+    that runs on the host it meant to sandbox."""
+    from hermes.tools.exec.policy import PolicyError, policy, unavailable
+
+    try:
+        chosen = policy(ctx.config, ctx.environ)
+    except PolicyError:
+        return True     # the call itself reports the bad value, in main's words
+    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: _host.which(ctx, name)) is None
 
 
 def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
@@ -27,9 +37,22 @@ def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     return {**fn, "description": fn.get("description", "") + hint}
 
 
+def terminal_guard(args: Mapping[str, Any], ctx: ToolContext) -> Request | None:
+    """The command line the approval gate must clear before `terminal` runs it."""
+    from hermes.tools.approval import Kind, Request
+    from hermes.tools.exec import isolated
+
+    command = args.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return None
+    return Request(Kind.COMMAND, command, isolated=isolated(ctx.config, ctx.environ))
+
+
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("terminal", "terminal", s["terminal"], handler="hermes.tools.exec.terminal:terminal",
-                 available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000),
-        ToolSpec("process_manage", "terminal", s["process_manage"]),
+                 available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000,
+                 guard=f"{_M}:terminal_guard"),
+        ToolSpec("process_manage", "terminal", s["process_manage"],
+                 handler="hermes.tools.exec.process_manage:process_manage"),
     )

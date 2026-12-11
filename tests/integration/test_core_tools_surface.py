@@ -10,12 +10,12 @@ import sys
 from pathlib import Path
 from types import MappingProxyType
 
-from hermes.tools import dispatch
-from hermes.tools.surface import ToolSurface, build
-from hermes.model import ToolCall
-from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolContext, ToolSpec
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.model import ToolCall
+from hermes.tools import dispatch
+from hermes.tools.surface import ToolSurface, build
+from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolContext, ToolSpec
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:1/v1\n"
@@ -82,7 +82,9 @@ def test_building_imports_no_handler(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, "-c", code], env=_environ(home), capture_output=True, text=True,
                          check=True, cwd=tmp_path)
     loaded = json.loads(out.stdout.splitlines()[-1])
-    handlers = ("hermes.tools.files", "hermes.tools.exec", "hermes.tools.skills.tools", "hermes.tools.skills.view")
+    handlers = ("hermes.tools.files", "hermes.tools.exec.terminal", "hermes.tools.exec.process_manage",
+                "hermes.tools.exec._environment", "hermes.tools.exec.backends", "hermes.tools.skills.tools",
+                "hermes.tools.skills.view")
     assert [m for m in loaded if m.startswith(handlers)] == []
 
 
@@ -108,7 +110,7 @@ def test_config_and_session_shape_the_surface(tmp_path: Path) -> None:
     delegate = next(t for t in interactive.tools if t["function"]["name"] == "delegate_task")["function"]
     assert "clarify" in interactive.names and "action" in delegate["parameters"]["properties"]
     assert "clarify" not in flat.names
-    no_terminal = build(_ctx(home, environ={**_environ(home), "TERMINAL_ENV": "docker"}))
+    no_terminal = build(_ctx(home, environ={**_environ(home), "TERMINAL_ENV": "ssh"}))  # no host configured
     assert not {"terminal", "read_file", "browser_exec"} & no_terminal.names  # browser_exec needs the terminal
 
 
@@ -135,10 +137,11 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     blind = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "process_manage", "arguments": {}}]}'),
                          surface, ctx)
     assert blind.status is Status.INVALID and "missing required argument(s): action" in blind.content
-    unported = dispatch.run(ToolCall("c", "tool_call",
-                                     '{"calls": [{"name": "session_search", "arguments": {"query": "x"}}]}'),
-                            surface, ctx)
-    assert unported.status is Status.ERROR and "not available in this build" in unported.content
+    # The bridge reaches a deferred tool's handler (text_to_speech, its engine not installed here).
+    spoken = dispatch.run(ToolCall("c", "tool_call",
+                                   '{"calls": [{"name": "text_to_speech", "arguments": {"text": "x"}}]}'),
+                          surface, ctx)
+    assert spoken.status is Status.OK and json.loads(spoken.content)["success"] is False
     alias = dispatch.normalize(ToolCall("p", "process", '{"action": "list"}'), surface)
     assert (alias.name, json.loads(alias.arguments)) == ("tool_call", {"calls": [{"name": "process_manage",
                                                                                      "arguments": {"action": "list"}}]})

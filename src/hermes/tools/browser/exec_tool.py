@@ -1,0 +1,272 @@
+"""browser_exec: run the model's Python against a real browser through browser-harness.
+
+Where the harness connects is decided per call, in `main`'s order: an operator's own `BU_CDP_URL` /
+`BU_CDP_WS`; the CDP override (`/browser connect`, `BROWSER_CDP_URL`, `browser.cdp_url`); the hybrid
+local sidecar when the code names a private URL under a cloud provider; Browser Use's own cloud browser
+when its key is set (the harness starts it); another cloud provider's session; else the local engine.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
+from hermes.core.scalars import parse_bool
+from hermes.tools.browser import _harness, _settings, _shot, _state
+from hermes.tools.browser._local import LaunchError
+from hermes.tools.browser._settings import BROWSER_USE, Settings
+from hermes.tools.browser._state import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
+from hermes.tools.browser._urls import CODE_URL, Gate
+from hermes.tools.net import UrlPolicy, WebsitePolicy
+from hermes.tools.types import ToolContext
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_TIMEOUT, MIN_TIMEOUT, MAX_TIMEOUT = 300, 5, 1800
+_STDERR_CAP = 4000
+_SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_TASK_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+_IMAGE = re.compile(r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE)
+# A named session on a shared browser (a CDP override) pins itself to a tab it made, once per daemon:
+# a fresh daemon attaches to the browser's first page, which a sibling session may already hold.
+_OWN_TAB = """\
+def _hermes_own_tab():
+    import os, tempfile
+    from browser_harness import _ipc
+    name = os.environ.get("BU_NAME", "default")
+    try:
+        daemon = _ipc.pid_path(name).read_text().strip() or "0"
+    except OSError:
+        daemon = "0"
+    marker = os.path.join(tempfile.gettempdir(), f"hermes-bu-owntab-{os.getuid()}-{name}-{daemon}")
+    if os.path.exists(marker):
+        return
+    try:
+        target = cdp("Target.createTarget", url="about:blank").get("targetId")
+        if target:
+            switch_tab(target)
+    except Exception:
+        pass
+    try:
+        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600))
+    except OSError:
+        pass
+_hermes_own_tab()
+del _hermes_own_tab
+"""
+
+
+def _error(message: str) -> str:
+    return json.dumps({"error": message}, ensure_ascii=False)
+
+
+@dataclass
+class Route:
+    env: dict[str, str]
+    sidecar: bool
+    activate: str = _shot.NEVER
+    private_browser: bool = False       # the browser serves only this session name
+    supervise: str = ""                 # the ws endpoint the supervisor attaches to
+    note: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def _cdp_env(env: dict[str, str], url: str) -> None:
+    env["BU_CDP_URL" if url.startswith(("http://", "https://")) else "BU_CDP_WS"] = url
+
+
+def _session_route(ctx: ToolContext, state: BrowserState, settings: Settings, key: str, route: Route) -> str | None:
+    cloud = settings.cloud
+    try:
+        session = state.session(ctx, settings, key)
+    except LaunchError as exc:
+        if settings.engine == "lightpanda" and (cloud is None or key.endswith(LOCAL_SUFFIX)):
+            return (f"Lightpanda could not be started: {exc} Set browser.engine to auto to use local Chrome, or switch "
+                    "backends via `hermes tools` → Browser Automation.")
+        if cloud is not None and not key.endswith(LOCAL_SUFFIX):
+            return (f"Cloud browser provider {PROVIDER_CLASS[cloud.name]} failed to provide a session: {exc}. "
+                    "Fix the provider configuration or switch backends via `hermes tools` → Browser Automation.")
+        return (f"The local browser could not be started: {exc} "
+                "Run `hermes tools` → Browser Automation to (re)install Chromium, or switch backends.")
+    _cdp_env(route.env, session.cdp_url)
+    if session.kind is Kind.CLOUD:
+        route.activate = _shot.ALWAYS
+        route.private_browser = bool(route.env.get("BU_NAME") not in (None, "default"))
+    else:
+        route.private_browser = not (session.kind is Kind.CHROMIUM and session.local is None)
+    if session.fallback_reason:
+        logger.warning("browser_exec: %s failed (%s); using local Chromium for this session",
+                       PROVIDER_CLASS.get(cloud.name if cloud else "", ""), session.fallback_reason)
+    if session.kind is not Kind.LIGHTPANDA and session.cdp_url.startswith(("ws://", "wss://")):
+        route.supervise = session.cdp_url
+    return None
+
+
+def _route(ctx: ToolContext, state: BrowserState, settings: Settings, name: str, local: bool,
+           sidecar: bool, env: dict[str, str]) -> tuple[Route, str | None]:
+    route = Route(env, sidecar)
+    if env.get("BU_CDP_URL") or env.get("BU_CDP_WS"):
+        return route, None
+    if local and not settings.real_profile:
+        return route, ("local=true was requested but browser.use_real_profile is off. Enable it in config.yaml "
+                       "(browser.use_real_profile: true) or the desktop Settings → Browser section, then retry.")
+    if settings.real_profile and not settings.cdp_override and (local or settings.cloud is None):
+        route.note = ("Real-profile browsing is not available in this build. Using a fresh browser without the "
+                      "user's logins for this session instead; tell the user if the task needs their accounts.")
+        route.sidecar = route.sidecar or (local and settings.cloud is not None)
+    if settings.cdp_override:
+        url = _state.resolve_cdp(settings.cdp_override, ctx)
+        _cdp_env(env, url)
+        route.sidecar = False
+        route.supervise = url if url.startswith(("ws://", "wss://")) else ""
+        return route, None
+    base = f"bu-named-{name}" if name else ctx.session_id or "browser-exec-default"
+    if route.sidecar:
+        return route, _session_route(ctx, state, settings, base + LOCAL_SUFFIX, route)
+    cloud = settings.cloud
+    if cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
+            and (ctx.environ.get("BROWSER_USE_API_KEY") or "").strip():
+        route.private_browser, route.activate = True, _shot.IF_CLOUD
+        return route, None
+    return route, _session_route(ctx, state, settings, base, route)
+
+
+def _workspace(ctx: ToolContext) -> str | None:
+    if ws := (ctx.environ.get("BH_AGENT_WORKSPACE") or "").strip():
+        return ws
+    safe = _TASK_SAFE.sub("_", ctx.session_id or "default")[:80] or "default"
+    try:
+        path = Path(ctx.home.path) / "cache" / "browser-use" / "workspace" / safe
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        logger.debug("browser_exec workspace unavailable: %s", exc)
+        return None
+    return str(path)
+
+
+def _screenshot(stdout: str, since: float) -> str | None:
+    for path in reversed(_IMAGE.findall(stdout or "")):
+        try:
+            if os.path.isfile(path) and os.path.getmtime(path) >= since - 1:
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _clamp(value: Any) -> int:
+    try:
+        return max(MIN_TIMEOUT, min(int(value), MAX_TIMEOUT))
+    except (TypeError, ValueError):
+        return DEFAULT_TIMEOUT
+
+
+def redactor(ctx: ToolContext, state: BrowserState) -> Redactor:
+    enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+    return Redactor(RedactPolicy(enabled=enabled), sorted(state.secrets))
+
+
+def _verdict(code: str, gate: Gate, settings: Settings) -> tuple[str | None, bool]:
+    """One pass over the code's URL literals: the refusal, and whether the call runs on the sidecar.
+    Each URL's routing answer is computed once and feeds both (a rebinding host asked twice could
+    relax the floor and still be sent to the cloud)."""
+    sidecar = False
+    for url in CODE_URL.findall(code):
+        local = bool(not settings.cdp_override and settings.cloud is not None and settings.auto_local
+                     and gate.is_private(url))
+        sidecar = sidecar or local
+        if (refused := gate.refusal(url, sidecar=local)) is not None:
+            return refused.error, sidecar
+    return None, sidecar
+
+
+def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str:
+    code = str(args.get("code") or "")
+    if not code.strip():
+        return _error("No code provided. Pass Python that uses the pre-imported helpers, e.g. "
+                      "new_tab(\"https://example.com\") then print(page_info()).")
+    state = _state.of(ctx.state)
+    settings = _settings.read(ctx, state.live_cdp)
+    state.new_turn(ctx.turn, settings.headed)
+    gate = Gate(UrlPolicy.from_settings(ctx.config, ctx.environ), WebsitePolicy.load(ctx.config.user, ctx.home.path),
+                settings.local_backend)
+    blocked, sidecar = _verdict(code, gate, settings)
+    if blocked:
+        return _error(blocked)
+    if not _harness.available():
+        return _error("browser-harness is missing from Hermes's Python environment. Run `hermes update` to re-sync it.")
+    name = str(args.get("session") or "")
+    if name and not _SESSION.match(name):
+        return _error(f"Invalid session name {name!r}: use 1-64 letters, digits, dashes, or underscores (e.g. 'r7k2').")
+    route_key = f"bu-named-{name}" if name else ctx.session_id
+    if not CODE_URL.search(code):
+        sidecar = state.sidecar_routes.get(route_key, False)
+    workspace = _workspace(ctx)
+    env = _harness.environ(ctx, name=name or "default", workspace=workspace)
+    route, error = _route(ctx, state, settings, name, bool(args.get("local")), sidecar, env)
+    if error:
+        return _error(error)
+    state.sidecar_routes[route_key] = route.sidecar
+    if route.sidecar:
+        env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
+    if name and not route.private_browser:
+        code = _OWN_TAB + code
+    cloud = settings.cloud
+    if "BU_AUTOSPAWN" not in env and cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
+            and env.get("BROWSER_USE_API_KEY"):
+        env["BU_AUTOSPAWN"] = "1"
+    return _run(ctx, state, settings, route, code, args, workspace, name, route_key)
+
+
+def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route, code: str, args: dict[str, Any],
+         workspace: str | None, name: str, route_key: str) -> str:
+    scrub = redactor(ctx, state)
+    supervisor = state.supervise(ctx, route.supervise, settings, lambda t: scrub.redact(t, Mode(force=True))) \
+        if route.supervise else None
+    daemon = _harness.daemon_of(route.env)
+    with state.lock:
+        state.daemons.add(daemon)
+    timeout = _clamp(args.get("timeout_s", DEFAULT_TIMEOUT))
+    started = time.time()
+    try:
+        done = _harness.execute(ctx, route.env, code, timeout, route.activate)
+    except OSError as exc:
+        return _error(f"Failed to launch browser-use CLI: {exc}")
+    finally:
+        state.touch(settings.inactivity_timeout)
+    if supervisor is not None:
+        supervisor.driven_target = _harness.current_target(daemon) or supervisor.driven_target
+    if done.timed_out:
+        return _error(f"browser-use exec timed out after {timeout}s. The daemon may still be working; retry with a "
+                      f"larger timeout_s (max {MAX_TIMEOUT}), or split the work into several calls that append to "
+                      "workspace files — anything already written to the workspace is preserved.")
+    if done.interrupted:
+        return _error("browser_exec was interrupted.")
+    stdout = done.output.decode("utf-8", "replace")
+    return json.dumps(_result(ctx, state, scrub, route, done.returncode, stdout, done.stderr, workspace, name,
+                              route_key, started), ensure_ascii=False)
+
+
+def _result(ctx: ToolContext, state: BrowserState, scrub: Redactor, route: Route, code: int, stdout: str,
+            stderr_raw: bytes, workspace: str | None, name: str, route_key: str, started: float) -> dict[str, Any]:
+    result: dict[str, Any] = {"success": code == 0, "exit_code": code,
+                              "output": str(scrub.redact(stdout, Mode(force=True)))}
+    if workspace:
+        result["workspace"] = workspace
+    if name:
+        result["session"] = name
+    if route.note and route_key not in state.noted:
+        state.noted.add(route_key)
+        result["real_profile_unavailable"] = route.note
+    stderr: Redacted = scrub.redact(stderr_raw.decode("utf-8", "replace").strip(), Mode(force=True))
+    if stderr:   # cut only after the mask: a cut through a raw secret leaves a fragment no rule knows (TS11)
+        result["stderr"] = stderr if len(stderr) <= _STDERR_CAP else stderr[:_STDERR_CAP] + "\n… (stderr truncated)"
+    if shot := _screenshot(stdout, started):
+        result["screenshot_path"] = shot
+    return result

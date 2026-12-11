@@ -37,5 +37,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
                  parallel_safe=True),
         ToolSpec("skill_view", "skills", s["skill_view"], handler="hermes.tools.skills.tools:skill_view",
                  parallel_safe=True),
-        ToolSpec("skill_manage", "skills", s["skill_manage"], render=f"{_M}:render_skill_manage"),
+        ToolSpec("skill_manage", "skills", s["skill_manage"], handler="hermes.tools.skills.manage:skill_manage",
+                 render=f"{_M}:render_skill_manage"),
     )

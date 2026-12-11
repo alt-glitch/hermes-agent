@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.fs import atomic_write
+from hermes.core.fs import FileLock, LockTimeout, atomic_write
 from hermes.tools.skills._catalog import is_excluded_path
 from hermes.tools.skills._manifest import skill_name_of
 from hermes.tools.skills._settings import ESSENTIAL_SKILLS, SkillSettings
@@ -47,6 +47,7 @@ MANIFEST = ".bundled_manifest"
 # `cache/` dirs and dotfiles may be shipped content, so they count.
 _CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 _BYTECODE = (".pyc", ".pyo")
+_LOCK_WAIT = 120.0   # seconds; a first sync of the whole bundle on a slow disk takes a few
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +138,18 @@ def ensure_bundled(home: Home, *, bundled_dir: Path | None = None, config: Confi
         return SyncResult(essential_only=essential_only)
     skills = Path(home.path) / "skills"
     skills.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The CLI, the RPC server and the gateway each sync at start: one at a time, or two copies race
+    # into one directory and one process's crash recovery undoes another's update half way.
+    try:
+        with FileLock.beside(skills / MANIFEST, timeout=_LOCK_WAIT):
+            return _sync_locked(home, bundle, skills, essential_only, config, environ)
+    except LockTimeout:
+        logger.warning("bundled skills not synced: another process held the sync lock for %ss", _LOCK_WAIT)
+        return SyncResult(essential_only=essential_only)
+
+
+def _sync_locked(home: Home, bundle: Path, skills: Path, essential_only: bool, config: Config | None,
+                 environ: Mapping[str, str]) -> SyncResult:
     shipped = [(skill_name_of(md, md.parent.name), md.parent) for md in _skill_files(bundle, relative=True)]
     if essential_only:
         shipped = [(name, src) for name, src in shipped if name in ESSENTIAL_SKILLS]

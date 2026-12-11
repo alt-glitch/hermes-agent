@@ -1,0 +1,176 @@
+"""The local session kernel: one Python child per conversation (and interpreter, directory, mode and
+tool set), started through the exec spawn primitive, one cell per execute_code call.
+
+The host side runs in the calling thread: it sends the cell, then reads the child's stdout and
+stderr through one selector, answers each tool call frame as it arrives (through `dispatch`), and
+returns when the cell's `done` frame lands, the child exits, the deadline passes or the turn is
+cancelled. A timeout or cancel kills the whole tree: a cell cannot be stopped in place safely."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import selectors
+import shutil
+import tempfile
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from hermes.tools.code import _runner
+from hermes.tools.exec import _spawn
+
+_STDERR_CAP = 10_000
+_RAW_CAP = 5_000_000
+
+
+@dataclass(frozen=True, slots=True)
+class Spec:
+    """What one kernel is for: a different value needs a different child."""
+
+    python: str
+    cwd: str                           # "" = the kernel's own staging directory (strict mode)
+    mode: str
+    tools: frozenset[str]
+
+
+@dataclass(slots=True)
+class Settled:
+    """How a cell ended, before the tool's result is assembled."""
+
+    status: str                        # success | timeout | interrupted | error (the child died)
+    payload: dict[str, Any] = field(default_factory=dict)
+    raw: str = ""                      # what the cell's subprocesses wrote to fd 1
+    stderr: str = ""                   # what reached fd 2 outside the cell's capture
+
+
+class Kernel:
+    def __init__(self, spec: Spec, environ: Mapping[str, str], scratch: str | None) -> None:
+        self.spec = spec
+        self.staging = tempfile.mkdtemp(prefix="hermes_kernel_", dir=scratch)
+        self.sentinel = ("@@HERMES-KERNEL-" + secrets.token_urlsafe(16) + "@@").encode()
+        Path(self.staging, "hermes_tools.py").write_text(_runner.tools_module(spec.tools, "kernel"), encoding="utf-8")
+        Path(self.staging, "hermes_kernel.py").write_text(_runner.KERNEL, encoding="utf-8")
+        env = {**environ, "HERMES_KERNEL_SENTINEL": self.sentinel.decode(),
+               "PYTHONPATH": os.pathsep.join(p for p in (self.staging, environ.get("PYTHONPATH", "")) if p)}
+        self.child = _spawn.spawn([spec.python, os.path.join(self.staging, "hermes_kernel.py")],
+                                  cwd=spec.cwd or self.staging, env=env, stdin=_spawn.Stdin.PIPE, merge=False)
+        self.count = 0
+        self.last_used = time.monotonic()
+        self._out = bytearray()        # unparsed stdout: raw output and frames
+
+    @property
+    def alive(self) -> bool:
+        return self.child.poll() is None
+
+    def close(self) -> None:
+        self.child.kill()
+        self.child.close()
+        shutil.rmtree(self.staging, ignore_errors=True)
+
+    def _send(self, message: Mapping[str, Any]) -> None:
+        data = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass")
+        sent = 0
+        while sent < len(data):
+            try:
+                sent += self.child.write(data[sent:])
+            except BlockingIOError:
+                time.sleep(0.005)
+
+    def drain(self) -> None:
+        """Discard what arrived between cells; a late tool call there gets a refusal."""
+        while (chunk := _spawn.read_some(self.child.fd)) and chunk:
+            self._out += chunk
+        raw: list[bytes] = []
+        for frame in self._frames(raw):
+            if frame.get("t") == "call":
+                self._reply(frame, json.dumps({"error": "No active execute_code cell: the cell this kernel call "
+                                                        "belonged to has settled, so its tool authority is retired."}))
+        if self.child.err_fd is not None:
+            while (chunk := _spawn.read_some(self.child.err_fd)) and chunk:
+                pass
+
+    def _reply(self, frame: Mapping[str, Any], result: str) -> None:
+        with contextlib.suppress(OSError):  # the child is gone: its own read sees the end
+            self._send({"t": "reply", "id": frame.get("id"), "result": result})
+
+    def _frames(self, raw: list[bytes]) -> list[dict[str, Any]]:
+        """Split the stdout buffer into complete frames; bytes outside frames go to *raw*."""
+        marker = b"\n" + self.sentinel + b" "
+        frames = []
+        while True:
+            at = self._out.find(marker)
+            if at < 0:
+                keep = len(marker)
+                if len(self._out) > keep:
+                    raw.append(bytes(self._out[:-keep]))
+                    del self._out[:-keep]
+                return frames
+            raw.append(bytes(self._out[:at]))
+            head_end = self._out.find(b"\n", at + len(marker))
+            if head_end < 0:
+                del self._out[:at]
+                return frames
+            length = self._out[at + len(marker):head_end]
+            if not length.isdigit():
+                raw.append(bytes(self._out[at:at + len(marker)]))
+                del self._out[:at + len(marker)]
+                continue
+            end = head_end + 1 + int(length)
+            if len(self._out) < end:
+                del self._out[:at]
+                return frames
+            try:
+                frames.append(json.loads(bytes(self._out[head_end + 1:end]).decode("utf-8", "replace")))
+            except ValueError:
+                frames.append({"t": "done", "status": "protocol-error"})
+            del self._out[:end]
+
+    def run(self, code: str, *, timeout: float, cancelled: Callable[[], bool],
+            dispatch: Callable[[str, Any], str]) -> Settled:
+        self.drain()
+        self.count += 1
+        self._send({"t": "cell", "n": self.count, "code": code})
+        return self._await(time.monotonic() + timeout if timeout else None, cancelled, dispatch)
+
+    def _await(self, deadline: float | None, cancelled: Callable[[], bool],
+               dispatch: Callable[[str, Any], str]) -> Settled:
+        raw: list[bytes] = []
+        stderr = bytearray()
+        sel = selectors.DefaultSelector()
+        sel.register(self.child.fd, selectors.EVENT_READ)
+        if self.child.err_fd is not None:
+            sel.register(self.child.err_fd, selectors.EVENT_READ)
+        try:
+            while True:
+                if cancelled():
+                    return Settled("interrupted", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
+                if deadline is not None and time.monotonic() > deadline:
+                    return Settled("timeout", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
+                if not sel.get_map():
+                    return Settled("error", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
+                for key, _ in sel.select(0.05):
+                    chunk = _spawn.read_some(key.fd)
+                    if chunk is None:
+                        sel.unregister(key.fd)
+                    elif key.fd == self.child.fd:
+                        self._out += chunk
+                    elif len(stderr) < _STDERR_CAP:
+                        stderr += chunk[:_STDERR_CAP - len(stderr)]
+                for frame in self._frames(raw):
+                    if frame.get("t") == "call":
+                        self._reply(frame, dispatch(str(frame.get("tool", "")), frame.get("args", {})))
+                    elif frame.get("status") == "protocol-error":
+                        return Settled("error", raw=_text(raw), stderr=stderr.decode("utf-8", "replace"))
+                    else:
+                        return Settled("success", frame, _text(raw), stderr.decode("utf-8", "replace"))
+        finally:
+            sel.close()
+
+
+def _text(chunks: list[bytes]) -> str:
+    data = b"".join(chunks)
+    return data[:_RAW_CAP].decode("utf-8", "replace")

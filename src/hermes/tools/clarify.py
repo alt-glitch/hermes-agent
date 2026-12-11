@@ -28,14 +28,16 @@ def clarify(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if ctx.ask is None:
         return tool_error(_UNAVAILABLE)
     offered = [choices for _text, (choices, _multi) in parsed]
-    question = Clarify(tuple(ClarifyQuestion(f"q{i}", text, _recommended(choices), multi)
+    shown = _Shown(ctx)
+    question = Clarify(tuple(ClarifyQuestion(f"q{i}", shown.one(text), _recommended(shown.labels(choices)), multi)
                              for i, (text, (choices, multi)) in enumerate(parsed)))
     try:
         reply = ctx.ask(question)
     except Exception as error:  # a host bug ends this call, not the turn
         return tool_error(f"Failed to get user input: {error}")
     answers = reply.answers if isinstance(reply, ClarifyReply) else {}
-    responses = [_response(q, choices, answers) for q, choices in zip(question.questions, offered, strict=True)]
+    responses = [_response(q, text, choices, answers)
+                 for q, (text, _), choices in zip(question.questions, parsed, offered, strict=True)]
     result: dict[str, object] = {"responses": responses, "outcome": _outcome(reply)}
     if isinstance(reply, NoReply) and reply.notice:
         result["notice"] = reply.notice
@@ -85,12 +87,39 @@ def _unmarked(text: str) -> str:
     return stripped
 
 
-def _response(question: ClarifyQuestion, offered: Sequence[str],
+class _Shown:
+    """The copy a person reads: secrets masked as the profile's redaction says, characters that could
+    hide or reorder text spelled out. Two choices that come out alike get ` (2)`, so a pick maps
+    back to its own raw choice; the result always carries the raw text."""
+
+    def __init__(self, ctx: ToolContext) -> None:
+        from hermes.core.redact import Mode, Redactor, RedactPolicy
+        from hermes.core.scalars import parse_bool
+        from hermes.tools.approval.display import visible
+
+        redactor = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
+        self.one = lambda text: visible(str(redactor.redact(text, Mode())), prose=True)
+
+    def labels(self, texts: tuple[str, ...]) -> tuple[str, ...]:
+        out: list[str] = []
+        for text in map(self.one, texts):
+            label, n = text, 1
+            while label in out:
+                n += 1
+                label = f"{text} ({n})"
+            out.append(label)
+        return tuple(out)
+
+
+def _response(question: ClarifyQuestion, text: str, offered: Sequence[str],
               answers: Mapping[str, str | tuple[str, ...] | None]) -> dict[str, object]:
     raw = answers.get(question.id)
     value = _clean(raw, question.multi_select) if raw not in (None, "") else None
+    back = dict(zip((_unmarked(c) for c in question.choices), offered, strict=True))
+    if back and value:
+        value = [back.get(v, v) for v in value] if isinstance(value, list) else back.get(value, value)
     status = "answered" if value else ("skipped" if question.id in answers else "unanswered")
-    return {"question": question.question, "choices_offered": list(offered) or None, "status": status,
+    return {"question": text, "choices_offered": list(offered) or None, "status": status,
             "user_response": value or None}
 
 
