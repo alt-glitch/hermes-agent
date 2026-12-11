@@ -1,29 +1,36 @@
 // A typed JSON-RPC client for the Hermes wire, over any line or message transport.
 //
-// - `call(method, params)` is typed by the generated `Methods` map and checks the result's shape.
+// - `call(method, params)` is typed by the generated `Methods` map and decodes the result.
 // - `follow(session, onEvent)` delivers a stream's events exactly once and in seq order. The
 //   client keeps (epoch, seq) per stream; frames at or below the cursor are dropped, and a gap
 //   makes it ask the server to replay from the cursor. Reconnecting is `attach(newTransport)`:
 //   it says hello again and re-follows every stream from its cursor, so nothing is lost and
 //   nothing is applied twice.
 // - Reconnect policy (when and how often to dial) belongs to the caller.
+//
+// Everything the server sends is decoded here, once: the envelope by hand (`readEnvelope`), the
+// frame header before the cursor moves (`readHeader`), then the event or result against its
+// generated shape. Nothing past this file sees an unchecked value.
 
 import {
+  ERROR_CODES,
   EVENT_KINDS,
   METHODS,
   NO_PARAMS,
   PROTOCOL,
+  type Epoch,
   type ErrorKind,
   type Event,
   type EventFrame,
+  type EventKind,
   type Hello,
   type MethodName,
   type Params,
-  type RequestId,
   type Result,
   type SessionId,
 } from './contract'
-import { parse, ShapeError } from './validate'
+import { assertShape, ShapeError } from './decode'
+import { isId } from './ids'
 
 export interface Transport {
   send(text: string): void
@@ -49,24 +56,98 @@ type Args<M extends MethodName> = M extends NoParams ? [params?: Params<M>] : [p
 export type EventHandler = (event: Event, frame: EventFrame) => void
 
 interface Stream {
-  epoch: string | null
+  epoch: Epoch | null
   seq: number
   handlers: Set<EventHandler>
 }
 
 interface Pending {
-  method: MethodName
-  resolve: (value: never) => void
-  reject: (error: RpcError) => void
+  readonly method: MethodName
+  /** Decodes the raw result as this call's result type and resolves the caller's promise. */
+  readonly settle: (result: unknown) => void
+  readonly reject: (error: RpcError) => void
+}
+
+/** What a server message is, read from its JSON-RPC envelope. */
+type Envelope =
+  | { readonly kind: 'event'; readonly params: unknown }
+  /** Well-formed, but not for this client (another notification, or no id): ignored. */
+  | { readonly kind: 'other' }
+  | { readonly kind: 'result'; readonly id: number; readonly result: unknown }
+  | { readonly kind: 'error'; readonly id: number; readonly error: RpcError }
+
+/** The part of a frame the cursor logic needs, read before the event itself is decoded. */
+interface Header {
+  readonly session: SessionId | null
+  readonly epoch: Epoch
+  readonly seq: number
+  readonly kind: string | null
 }
 
 const KNOWN_EVENTS: ReadonlySet<string> = new Set(EVENT_KINDS)
+
+function isKnownEvent(kind: string | null): kind is EventKind {
+  return kind !== null && KNOWN_EVENTS.has(kind)
+}
+
+function isErrorKind(value: unknown): value is ErrorKind {
+  return typeof value === 'string' && Object.hasOwn(ERROR_CODES, value)
+}
+
+function readEnvelope(text: string): Envelope | null {
+  let message: unknown
+  try {
+    message = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof message !== 'object' || message === null) return null
+  if ('method' in message && message.method === 'event') {
+    return { kind: 'event', params: 'params' in message ? message.params : undefined }
+  }
+  if (!('id' in message) || typeof message.id !== 'number') return { kind: 'other' }
+  if ('error' in message && typeof message.error === 'object' && message.error !== null) {
+    const error = message.error
+    const text = 'message' in error && typeof error.message === 'string' ? error.message : 'error'
+    const code = 'code' in error && typeof error.code === 'number' ? error.code : 0
+    const data = 'data' in error && error.data !== undefined ? error.data : null
+    const kind =
+      typeof data === 'object' && data !== null && 'kind' in data && isErrorKind(data.kind) ? data.kind : 'internal'
+    return { kind: 'error', id: message.id, error: new RpcError(kind, text, code, data) }
+  }
+  return { kind: 'result', id: message.id, result: 'result' in message ? message.result : undefined }
+}
+
+function readHeader(params: unknown): Header | null {
+  if (typeof params !== 'object' || params === null) return null
+  if (!('seq' in params) || !Number.isInteger(params.seq) || typeof params.seq !== 'number') return null
+  if (!('epoch' in params) || typeof params.epoch !== 'string' || !isId('Epoch', params.epoch)) return null
+  const session = 'session' in params ? params.session : undefined
+  let stream: SessionId | null
+  if (session === null) stream = null
+  else if (typeof session === 'string' && isId('SessionId', session)) stream = session
+  else return null
+  const event = 'event' in params ? params.event : undefined
+  const kind =
+    typeof event === 'object' && event !== null && 'kind' in event && typeof event.kind === 'string' ? event.kind : null
+  return { session: stream, epoch: params.epoch, seq: params.seq, kind }
+}
+
+/** Throws `ShapeError` unless `value` is the result type of `method`. */
+function assertResult<M extends MethodName>(method: M, value: unknown): asserts value is Result<M> {
+  assertShape(METHODS[method].result, value)
+}
+
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
+}
 
 export class WireClient {
   private transport: Transport | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
-  private readonly streams = new Map<string, Stream>()
+  /** Keyed by session; `null` is the server stream. */
+  private readonly streams = new Map<SessionId | null, Stream>()
   hello: Hello | null = null
 
   constructor(
@@ -103,113 +184,110 @@ export class WireClient {
     if (transport === null) return Promise.reject(new RpcError('disconnected', 'not connected'))
     const id = this.nextId++
     return new Promise<Result<M>>((resolve, reject) => {
-      this.pending.set(id, { method, resolve: resolve as (value: never) => void, reject })
+      const settle = (result: unknown): void => {
+        try {
+          assertResult(method, result)
+          resolve(result)
+        } catch (error) {
+          reject(new RpcError('bad_response', `${method}: ${asError(error).message}`))
+        }
+      }
+      this.pending.set(id, { method, settle, reject })
       transport.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: args[0] ?? {} }))
     })
   }
 
   /** Receive a stream's events (a session, or null for the server stream). Returns an unfollow. */
   async follow(session: SessionId | null, onEvent: EventHandler): Promise<() => void> {
-    const key = session ?? ''
-    let stream = this.streams.get(key)
+    let stream = this.streams.get(session)
     const first = stream === undefined
     if (stream === undefined) {
       stream = { epoch: null, seq: 0, handlers: new Set() }
-      this.streams.set(key, stream)
+      this.streams.set(session, stream)
     }
     stream.handlers.add(onEvent)
-    if (first && this.transport !== null) await this.refollow(key)
+    if (first && this.transport !== null) await this.refollow(session)
     return () => {
-      const current = this.streams.get(key)
+      const current = this.streams.get(session)
       if (current === undefined) return
       current.handlers.delete(onEvent)
       if (current.handlers.size === 0) {
-        this.streams.delete(key)
+        this.streams.delete(session)
         if (this.transport !== null) void this.call('session.unfollow', { session }).catch(() => undefined)
       }
     }
   }
 
   /** The cursor held for a stream, for callers that persist it across restarts. */
-  cursor(session: SessionId | null): { epoch: string | null; seq: number } | null {
-    const stream = this.streams.get(session ?? '')
+  cursor(session: SessionId | null): { epoch: Epoch | null; seq: number } | null {
+    const stream = this.streams.get(session)
     return stream === undefined ? null : { epoch: stream.epoch, seq: stream.seq }
   }
 
-  private async refollow(key: string): Promise<void> {
-    const stream = this.streams.get(key)
+  private async refollow(session: SessionId | null): Promise<void> {
+    const stream = this.streams.get(session)
     if (stream === undefined) return
-    const session = (key === '' ? null : key) as SessionId | null
     await this.call('session.follow', {
       session,
-      epoch: stream.epoch as Hello['epoch'] | null,
+      epoch: stream.epoch,
       after: stream.epoch === null ? null : stream.seq,
     })
   }
 
   private receive(text: string): void {
-    let message: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: { kind?: ErrorKind } } }
-    try {
-      message = JSON.parse(text)
-    } catch {
+    const envelope = readEnvelope(text)
+    if (envelope === null) {
       this.options.onError?.(new RpcError('bad_response', `not JSON: ${text.slice(0, 80)}`))
       return
     }
-    if (message.method === 'event') {
-      this.frame(message.params)
-      return
-    }
-    const pending = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
-    if (pending === undefined || message.id === undefined) return
-    this.pending.delete(message.id)
-    if (message.error !== undefined) {
-      const { code, message: text, data } = message.error
-      pending.reject(new RpcError(data?.kind ?? 'internal', text, code, data ?? null))
-      return
-    }
-    try {
-      pending.resolve(parse(METHODS[pending.method].result, message.result) as never)
-    } catch (error) {
-      pending.reject(new RpcError('bad_response', `${pending.method}: ${(error as Error).message}`))
+    switch (envelope.kind) {
+      case 'other':
+        return
+      case 'event':
+        this.frame(envelope.params)
+        return
+      case 'result':
+      case 'error': {
+        const pending = this.pending.get(envelope.id)
+        if (pending === undefined) return
+        this.pending.delete(envelope.id)
+        if (envelope.kind === 'error') pending.reject(envelope.error)
+        else pending.settle(envelope.result)
+        return
+      }
+      default: {
+        const _exhaustive: never = envelope
+        return _exhaustive
+      }
     }
   }
 
   private frame(params: unknown): void {
-    const raw = params as EventFrame
-    const stream = this.streams.get(raw?.session ?? '')
+    const header = readHeader(params)
+    if (header === null) {
+      this.options.onError?.(new RpcError('bad_response', 'an event frame without a valid session, epoch or seq'))
+      return
+    }
+    const stream = this.streams.get(header.session)
     if (stream === undefined) return
-    const kind = (raw.event as { kind?: unknown } | undefined)?.kind
     // A reset is only ever the first frame of a follow, and replacing state is idempotent, so it
     // is always applied and moves the cursor to its seq.
-    if (kind !== 'reset') {
-      if (raw.epoch !== stream.epoch || raw.seq <= stream.seq) return // another epoch's, or already applied
-      if (raw.seq !== stream.seq + 1) {
-        void this.refollow(raw.session ?? '').catch((error) => this.options.onError?.(error))
+    if (header.kind !== 'reset') {
+      if (header.epoch !== stream.epoch || header.seq <= stream.seq) return // another epoch's, or already applied
+      if (header.seq !== stream.seq + 1) {
+        void this.refollow(header.session).catch((error: unknown) => this.options.onError?.(asError(error)))
         return
       }
     }
-    stream.epoch = raw.epoch
-    stream.seq = raw.seq
-    if (typeof kind !== 'string' || !KNOWN_EVENTS.has(kind)) return // from a newer server: skip, keep order
-    let frame: EventFrame
+    stream.epoch = header.epoch
+    stream.seq = header.seq
+    if (!isKnownEvent(header.kind)) return // from a newer server: skip, keep order
     try {
-      frame = parse<EventFrame>('EventFrame', raw)
+      assertShape('EventFrame', params)
     } catch (error) {
-      this.options.onError?.(error instanceof ShapeError ? new RpcError('bad_response', error.message) : (error as Error))
+      this.options.onError?.(error instanceof ShapeError ? new RpcError('bad_response', error.message) : asError(error))
       return
     }
-    for (const handler of stream.handlers) handler(frame.event, frame)
+    for (const handler of stream.handlers) handler(params.event, params)
   }
-}
-
-/** A fresh request id for a user action (Enter, branch, run command). Journal it before sending. */
-export function newRequestId(): RequestId {
-  return crypto.randomUUID() as RequestId
-}
-
-/** A fresh id for a conversation the user is starting. */
-export function newSessionId(now = new Date()): SessionId {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-  return `${stamp}_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}` as SessionId
 }

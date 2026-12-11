@@ -1,8 +1,8 @@
 {
   "wire": {
-    "casts": 13,
+    "casts": 0,
     "asUnknownAs": 0,
-    "record": 2,
+    "record": 1,
     "jsonParse": 1,
     "any": 0,
     "nonNull": 0,
