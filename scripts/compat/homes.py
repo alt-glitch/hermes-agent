@@ -15,8 +15,10 @@ Batteries:
   config  every `config.yaml*` generation in the profile (the `.bak` copies are a corpus of old
           config versions) is put in place in turn and `config check` / `config show` run on it.
   turn    a one-shot turn against tests/e2e/fake_provider.py with the profile's model pointed at
-          it, so the prompt assembly meets the home's memories, skills and SOUL files; the request
-          body is kept and, with --main, compared with the one `main` sent.
+          it (by the hermes under test's own `config set`), so the prompt assembly meets the home's
+          memories, skills and SOUL files; each side runs in a network namespace with only loopback,
+          where the fake provider listens. The first request body is kept and, with --main,
+          compared with the one `main` sent.
 
 A command passes when it exits with a code in its allowed set, prints no Python traceback and does
 not answer "not in this build". With --main, `main` runs the same command on its own copy and the
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import difflib
 import hashlib
 import json
@@ -105,14 +108,14 @@ class Side:
     outputs: dict[str, tuple[int, str]] = field(default_factory=dict)
 
     def run(self, profile: str, argv: list[str], extra_env: dict[str, str] | None = None,
-            timeout: int = 120) -> tuple[int, str, float]:
+            timeout: int = 120, prefix: list[str] | None = None) -> tuple[int, str, float]:
         env = {**os.environ, "BENCH_HOME": str(self.home), "HERMES_HOME": str(self.home), "NO_COLOR": "1",
                "COLUMNS": "120", "BENCH_CWD": str(self.cwd), "TZ": "UTC", "HERMES_NO_UPDATE_CHECK": "1",
                **(extra_env or {})}
         for key in [k for k in env if k.endswith("_API_KEY") or k.endswith("_TOKEN")]:
             env.pop(key)
-        command = [*(OFFLINE if self.offline else []), *self.hermes,
-                   *(["-p", profile] if profile != "default" else []), *argv]
+        where = prefix if prefix is not None else (OFFLINE if self.offline else [])
+        command = [*where, *self.hermes, *(["-p", profile] if profile != "default" else []), *argv]
         start = time.monotonic()
         try:
             done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace",
@@ -293,58 +296,118 @@ def generation_label(name: str) -> str:
 
 
 def battery_turn(b: Battery, profiles: list[str]) -> None:
-    """One `hermes -z` turn per profile, with model.* pointed at a local fake provider."""
+    """One `hermes -z` turn per profile against a fake provider. Each side runs in a network namespace
+    of its own with only loopback up: the fake provider listens there, nothing else is reachable."""
     sides = [b.new] + ([b.main] if b.main else [])
     for profile in profiles:
-        logs = []
-        procs = []
-        try:
-            ports = []
-            for side in sides:
-                log = b.scratch / "turn" / side.name / b.name / f"{profile}.jsonl"
-                log.parent.mkdir(parents=True, exist_ok=True)
-                log.unlink(missing_ok=True)
-                proc = subprocess.Popen([sys.executable, str(FAKE_PROVIDER), "--log", str(log)],
-                                        stdout=subprocess.PIPE, text=True)
-                procs.append(proc)
-                assert proc.stdout is not None
-                ports.append(json.loads(proc.stdout.readline())["port"])
-                logs.append(log)
-            for side, port in zip(sides, ports, strict=True):
-                for key, value in (("model.provider", "custom"), ("model.base_url", f"http://127.0.0.1:{port}/v1"),
-                                   ("model.default", "fake-model"), ("model.api_key", "fake-key")):
-                    side.run(profile, ["config", "set", key, value])
-            # Loopback must work: run without the network namespace for this battery.
-            offline = [s.offline for s in sides]
-            for side in sides:
-                side.offline = False
+        if is_shell(b.new.home, profile):
+            continue
+        logs = [b.scratch / "turn" / side.name / b.name / f"{profile}.jsonl" for side in sides]
+        for log in logs:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.unlink(missing_ok=True)
+        prefix = [*loopback_only(), sys.executable, str(Path(__file__).resolve()), "--turn-inside"]
+
+        def turn(pair: tuple[Side, Path], profile: str = profile, prefix: list[str] = prefix) -> tuple[int, str, float]:
+            # A state dir of its own: main's one-shot starts a gateway, which must not meet the machine's
+            # per-user host-gateway record (another Hermes's gateway) or the other side's.
+            state = b.scratch / "state" / pair[0].name / b.name
+            state.mkdir(parents=True, exist_ok=True)
+            env = {"COMPAT_TURN_LOG": str(pair[1]), "XDG_STATE_HOME": str(state)}
             try:
-                result = b.compare(profile, ["-z", "<turn>"], ["-z", "Say hello."], {0})
+                return pair[0].run(profile, [], env, timeout=400, prefix=prefix)
             finally:
-                for side, was in zip(sides, offline, strict=True):
-                    side.offline = was
-            bodies = [first_turn_body(log) for log in logs]
-            if b.main:
-                result.same = result.same and bodies[0] == bodies[1]
-                if bodies[0] != bodies[1]:
-                    diff = b.scratch / "diff" / b.name / profile / "turn-request.diff"
-                    diff.parent.mkdir(parents=True, exist_ok=True)
-                    diff.write_text("".join(difflib.unified_diff(
-                        bodies[1].splitlines(True), bodies[0].splitlines(True), "main", "rewrite", n=2)))
-        finally:
-            for proc in procs:
-                proc.terminate()
-                proc.wait()
+                stop_strays(pair[0].home)
+
+        with concurrent.futures.ThreadPoolExecutor(len(sides)) as pool:
+            runs = list(pool.map(turn, zip(sides, logs, strict=True)))
+        code, text, seconds = runs[0]
+        verdict, first = verdict_of(code, text, {0})
+        if profile != "default":
+            first = first.replace(profile, "<profile>")
+        result = Result(b.name, profile, "-z <turn>", code, round(seconds, 3), verdict, first[:200])
+        bodies = [first_turn_body(log, side) for log, side in zip(logs, sides, strict=True)]
+        for side, (c, t, _), body in zip(sides, runs, bodies, strict=True):
+            out = b.scratch / "out" / side.name / b.name / profile / "turn.txt"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(f"exit {c}\n" + normalize(t, side) + "--- first request with tools ---\n" + body)
+        if b.main:
+            result.main_exit = runs[1][0]
+            result.same = bodies[0] == bodies[1] and code == runs[1][0]
+            if bodies[0] != bodies[1]:
+                diff = b.scratch / "diff" / b.name / profile / "turn-request.diff"
+                diff.parent.mkdir(parents=True, exist_ok=True)
+                diff.write_text("".join(difflib.unified_diff(
+                    bodies[1].splitlines(True), bodies[0].splitlines(True), "main", "rewrite", n=2)))
+        b.results.append(result)
 
 
-def first_turn_body(log: Path) -> str:
-    """The first request that carried tools, pretty-printed with home paths normalized."""
+def stop_strays(home: Path) -> None:
+    """Terminate any process left running with HERMES_HOME on this copy (main's one-shot gateway)."""
+    import signal
+
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            environ = (entry / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if f"HERMES_HOME={home}".encode() in environ or f"BENCH_HOME={home}".encode() in environ:
+            with contextlib.suppress(OSError):
+                os.kill(int(entry.name), signal.SIGTERM)
+
+
+def loopback_only() -> list[str]:
+    """A new network namespace with loopback up, then a nested user namespace mapping back to our own
+    uid so hermes runs as the user, not as namespace root."""
+    uid, gid = os.getuid(), os.getgid()
+    return ["unshare", "-rn", "sh", "-c",
+            f'ip link set lo up && exec unshare --user --map-user={uid} --map-group={gid} "$@"', "sh"]
+
+
+def turn_inside(hermes: list[str]) -> int:
+    """Inside the namespace: start the fake provider, point the profile's model at it with the hermes
+    under test's own `config set`, run one `-z` turn, print its output."""
+    log = Path(os.environ["COMPAT_TURN_LOG"])
+    script = log.with_suffix(".script.json")
+    script.write_text(json.dumps([{"text": "Hello from the fake provider."}]))
+    fake = subprocess.Popen([sys.executable, str(FAKE_PROVIDER), "--script", str(script), "--log", str(log)],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        assert fake.stdout is not None
+        port = json.loads(fake.stdout.readline())["port"]
+        for key, value in (("model.provider", "custom"), ("model.base_url", f"http://127.0.0.1:{port}/v1"),
+                           ("model.default", "fake-model"), ("model.api_key", "fake-key")):
+            subprocess.run([*hermes, "config", "set", key, value], capture_output=True, timeout=120,
+                           stdin=subprocess.DEVNULL)
+        done = subprocess.run([*hermes, "-z", "Say hello."], capture_output=True, text=True, errors="replace",
+                              timeout=360, stdin=subprocess.DEVNULL)
+        sys.stdout.write(done.stdout)
+        sys.stderr.write(done.stderr)
+        return done.returncode
+    finally:
+        fake.terminate()
+        fake.wait()
+
+
+def first_turn_body(log: Path, side: Side) -> str:
+    """The first request that carried tools: its system prompt as plain lines, then the rest of the
+    body pretty-printed, with the side's home and working directory normalized."""
     if not log.exists():
         return "<no request>\n"
     for line in log.read_text().splitlines():
-        record = json.loads(line)
-        if record["body"].get("tools"):
-            return json.dumps(record["body"], indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+        body = json.loads(line)["body"]
+        if not body.get("tools"):
+            continue
+        messages = body.get("messages") or []
+        system = ""
+        if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+            system = messages[0]["content"]
+            body = {**body, "messages": [{"role": "system", "content": "<below>"}, *messages[1:]]}
+        text = "--- system ---\n" + system + "\n--- body ---\n" + json.dumps(body, indent=1, sort_keys=True,
+                                                                           ensure_ascii=False) + "\n"
+        return text.replace(str(side.home), "$HERMES_HOME").replace(str(side.cwd), "$CWD")
     return "<no request with tools>\n"
 
 
@@ -434,6 +497,8 @@ def summarize(reports: list[dict[str, object]], compare: bool) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--turn-inside"]:
+        return turn_inside(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
