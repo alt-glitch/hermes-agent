@@ -9,9 +9,11 @@ never run through the agent.
 - `gate`: the state machine from a decision to a verdict (guardian, then a person through
   `ToolContext.ask`); `check(request, ctx)`.
 - `grants`: "always" answers written to `command_allowlist`.
+- `display`: `visible`, the copy of a command a person is shown (invisible characters spelled out).
 """
 
 from hermes.tools.approval.decide import Allow, Ask, Block, Decision, Kind, Request, allowlist_entry, decide
+from hermes.tools.approval.display import visible
 from hermes.tools.approval.gate import TRANSITIONS, Event, Stage, Verdict, blocked_summary, check
 from hermes.tools.approval.policy import Mode, Policy, Unattended, parse_mode
 from hermes.tools.types import Guardian
@@ -19,4 +21,5 @@ from hermes.tools.types import Guardian
 __all__ = [
     "TRANSITIONS", "Allow", "Ask", "Block", "Decision", "Event", "Guardian", "Kind", "Mode", "Policy", "Request",
     "Stage", "Unattended", "Verdict", "allowlist_entry", "blocked_summary", "check", "decide", "parse_mode",
+    "visible",
 ]

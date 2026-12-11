@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from hermes.tools.approval import _text as text
 from hermes.tools.approval.decide import LOCAL_VIEWERS, Allow, Ask, Block, Kind, Request, decide
+from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
 from hermes.tools.approval.policy import Policy
 from hermes.tools.ask import Approval, ApprovalReply, NoReply, Outcome
@@ -181,7 +182,8 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
     if request.kind is Kind.CODE or run.ctx.platform not in LOCAL_VIEWERS:
         detail = _redacted(detail)
     choices = ("once", "deny") if one_shot else ("once", "session", "always", "deny")
-    reply = run.ctx.ask(Approval(title=ask.description, detail=detail, choices=choices))
+    # The person sees every character that will run; the command itself is untouched.
+    reply = run.ctx.ask(Approval(title=visible(ask.description), detail=visible(detail), choices=choices))
     breaker = _breaker(state, policy)
 
     def refuse(template: str, outcome: str, **fmt: str) -> None:

@@ -204,3 +204,15 @@ def test_smart_mode_asks_the_guardian_first(tmp_path: Path, answer: str, asked: 
         assert person.asked[0].choices == ("once", "deny")
     if answer == "APPROVE":
         assert result["approval"].endswith("and auto-approved by smart approval.")
+
+
+def test_the_person_sees_every_character_that_would_run(tmp_path: Path) -> None:
+    """A zero-width space and a right-to-left override in a flagged command are spelled out in the
+    question, as `main`'s approval display does; the command that runs keeps them."""
+    world = World(tmp_path)
+    marker = world.work / "keep​me"
+    marker.mkdir()
+    person = Person(ApprovalReply("deny"))
+    world.call(f"rm -rf {marker} # ‮enod", ask=person)
+    assert person.asked[0].detail == f"rm -rf {world.work}/keep\\u200bme # \\u202eenod"
+    assert "​" not in person.asked[0].detail and marker.exists()
