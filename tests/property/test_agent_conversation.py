@@ -14,25 +14,33 @@
 """
 
 import itertools
+import json
 from pathlib import Path
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.agent.compaction.summary import body_of, with_prefix
 from hermes.agent.conversation import codec, legacy, wire
 from hermes.agent.conversation.legacy import find
 from hermes.agent.conversation.parts import (
+    AssistantMessage,
     Bare,
     Detail,
     Image,
     ImageText,
     Inline,
     Kept,
+    Layout,
     Linked,
     Part,
     PluginContext,
     Recalled,
     Relayed,
+    Stub,
+    StubKind,
+    Summary,
+    ToolResult,
     Typed,
     Unattached,
     UserMessage,
@@ -149,3 +157,44 @@ def test_c5_only_a_typed_request_takes_the_next_row_in(rows: list[UserMessage]) 
             text = f"{text}\n\n{now}" if text and now else text or now
         expected.append(text)
     assert [m["content"] for m in transcript.wire()[1:]] == expected
+
+
+SUMMARY_WORDS = st.text(st.characters(categories=("L", "N", "Zs")), min_size=1, max_size=60).map(str.strip).filter(bool)
+
+
+@settings(max_examples=200, deadline=None)
+@given(SUMMARY_WORDS, st.sampled_from(list(Layout)), SUMMARY_WORDS, st.one_of(st.just(""), SUMMARY_WORDS),
+       st.sampled_from(["user", "assistant"]))
+def test_c6_a_carrier_this_build_writes_is_read_back_as_the_same_summary(
+        body: str, layout: Layout, prior: str, restated: str, role: str) -> None:
+    """The serializer's carrier text, stored without parts (as `main` would see or edit it), is read by the
+    store's decoder into the summary it was made from; with its parts the codec gives it back exactly."""
+    summary = Summary(with_prefix(body), body_of(with_prefix(body)), layout,
+                      prior if layout is not Layout.OWN_ROW else "", None,
+                      restated if role == "user" and layout is not Layout.MERGED else "")
+    text = wire.carrier(summary)
+    read = legacy.carrier(text, role)
+    assert read is not None and read.raw == text and wire.carrier(read) == text
+    # `main` reads everything after the restating frame as the request (the row it sat ahead of included).
+    after = f"{summary.restated}\n\n{summary.prior}" if summary.restated and layout is Layout.AHEAD else summary.restated
+    assert read.body == summary.body and read.restated == after
+    # A restated request after the end line reads as kept text after it, as `main` reads it.
+    assert read.layout is summary.layout or (summary.restated and read.layout is Layout.AHEAD)
+    if layout is Layout.MERGED:
+        assert read.prior == summary.prior
+    assert codec.decode_summary(codec.carried(summary, text) or {}, text) == summary
+    message = UserMessage((summary,)) if role == "user" else AssistantMessage((summary,))
+    json.dumps(codec.message_json(message))
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.sampled_from(list(StubKind)), st.text(max_size=80), st.one_of(st.none(), st.just("cache/pruned/a.json")),
+       st.lists(st.sampled_from(["git", "pdf"]), max_size=2, unique=True), st.booleans())
+def test_c7_a_stub_keeps_what_it_is(kind: StubKind, content: str, archive: str | None, skills: list[str],
+                                    failed: bool) -> None:
+    """A stub's kind, archive, skills and verdict come back from its parts; edited text is not trusted."""
+    stub = Stub(kind, content, archive, tuple(skills), failed)
+    kept = codec.stubbed(stub, content)
+    assert codec.decode_stub(kept, content) == stub
+    assert codec.decode_stub(kept, content + "edited") is None
+    json.dumps(codec.message_json(ToolResult("c1", "terminal", stub)))

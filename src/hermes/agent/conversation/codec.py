@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import assert_never
 
 from hermes.agent.conversation.parts import (
+    AssistantMessage,
     Bare,
+    Call,
     Detail,
     Earlier,
     Image,
@@ -23,14 +25,18 @@ from hermes.agent.conversation.parts import (
     Kept,
     Layout,
     Linked,
+    Message,
     Part,
     PluginContext,
     Recalled,
     Relayed,
     Restated,
+    Said,
     Stub,
     StubKind,
     Summary,
+    Thought,
+    ToolResult,
     Typed,
     Unattached,
     UserMessage,
@@ -283,3 +289,47 @@ def _decode_part(value: object) -> Part:
         if isinstance(error, Undecodable):
             raise
         raise Undecodable(str(error)) from error
+
+
+def message_json(message: Message) -> JsonObject:
+    """*message* as the JSON a client is given (the wire's `message` beside a stored row): its role and
+    its parts, each tagged by `t` as the store keeps them. A row read from text gives its text as one
+    `earlier` part (what the model was sent and what clients show)."""
+    match message:
+        case UserMessage(parts):
+            out: list[JsonValue] = []
+            for part in parts:
+                if isinstance(part, Earlier):
+                    out.append({"t": "earlier", "sent": part.sent, "shown": part.shown,
+                                **({"kind": str(part.kind)} if part.kind is not None else {})})
+                elif isinstance(part, Summary) and part.raw is not None:
+                    out.append({"t": "summary", "text": part.raw, "body": part.body})
+                else:
+                    out.append(_part(part))
+            return {"role": "user", "parts": out}
+        case AssistantMessage(parts, finish):
+            said: list[JsonValue] = []
+            for piece in parts:
+                match piece:
+                    case Said(text):
+                        said.append({"t": "said", "text": text})
+                    case Thought(text):
+                        said.append({"t": "thought", "text": text})
+                    case Call(call_id, name, arguments):
+                        said.append({"t": "call", "id": call_id, "name": name, "arguments": arguments})
+                    case Summary():
+                        said.append({"t": "summary", "text": piece.raw, "body": piece.body} if piece.raw is not None
+                                    else _summary(piece))
+                    case _:
+                        assert_never(piece)
+            return {"role": "assistant", "parts": said, **({"finish": str(finish)} if finish is not None else {})}
+        case ToolResult(call, name, body, state):
+            content = body.content
+            items: list[JsonValue] = [{"t": "text", "text": content}] if isinstance(content, str) else \
+                [dict(p) for p in content]
+            if isinstance(body, Stub):
+                items = [{"t": "stub", "kind": body.kind.value, "content": items,
+                          **({"archive": body.archive} if body.archive else {})}]
+            return {"role": "tool", "call": call, "name": name, "state": state.value, "parts": items}
+        case _:
+            assert_never(message)

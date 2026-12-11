@@ -19,7 +19,10 @@ from hermes.agent.conversation.parts import (
     AssistantMessage,
     Call,
     Earlier,
+    Layout,
     Message,
+    Part,
+    Restated,
     Said,
     Stub,
     Summary,
@@ -143,6 +146,13 @@ def prior_content(entry: Entry) -> Entry | None:
     summary = entry.summary
     if summary is None:
         return entry
+    if summary.raw is None and summary.restated and summary.layout is not Layout.MERGED:
+        # As `main` reads its own carrier: what follows the end line is a kept row (the restated request,
+        # then the row the summary sat ahead of).
+        text = serializer.restated(summary.restated) + (f"\n\n{summary.prior}" if summary.prior else "")
+        prior: tuple[Part, ...] = (Earlier(summary.prior, summary.prior, summary.prior_kind, True, summary.prior),) \
+            if summary.prior else ()
+        return Entry({**entry.row, "content": text}, UserMessage((Restated(summary.restated), *prior)))
     if not summary.prior:
         return None
     message: Message
