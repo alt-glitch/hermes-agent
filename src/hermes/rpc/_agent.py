@@ -7,9 +7,9 @@ connection), the least recently used closed first. The agent's events become the
 (`_Relay`); an interrupt reaches the agent through the job's cancel hook.
 
 Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
-the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced. A steer's
-row is the one the agent does not yet take a uid for (asked of the `agent` lead, `notes/plans/rpc.md`):
-`_adopt` writes the steer's request id onto it before anyone is told of it.
+the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced, a steer
+under its request id (`steer(uid=)`; steers joined into one row carry the first one's, and
+`SteersLanded` names them all), a redirect's correction under its request id.
 
 Questions: the agent hands each one to the host as an `OpenQuestion` handle (`QuestionOpened`); it
 becomes a `prompt.opened`, and `turn.respond` answers the handle. The session's `ask` callable is a
@@ -49,6 +49,7 @@ from hermes.agent import (
     SecretReply,
     Session,
     SessionOptions,
+    SteersLanded,
     TextDelta,
     ToolFinished,
     ToolProgress,
@@ -133,7 +134,7 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
-                    result = opened.session.run_turn(job.text, relay, uid=job.request)
+                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job))
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -146,6 +147,12 @@ class AgentEngine:
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
         return Ended(outcome, result.notice or result.error or None)
+
+    def _images(self, job: Job) -> tuple[Path, ...]:
+        """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
+        as images or describes them, per route); other files stay referenced by the text only."""
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+                     if a.mime.startswith("image/"))
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
@@ -326,6 +333,10 @@ class _Relay:
                                       model_seconds=time.monotonic() - self.asked))
             case Retrying(reason, delay, attempt):
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
+            case SteersLanded(uids):
+                for uid in uids:
+                    self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
+                    self.host.steer_landed(RequestId(uid))
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:
@@ -337,11 +348,8 @@ class _Relay:
             self.began = True
             self._name()
             self.host.begin(self._message(rowid), self.created)
-        elif role == "user" and self.pushed:
-            request, _text = self.pushed.popleft()
-            _adopt(self.catalog, rowid, request)
+        elif role == "user":  # steers (under the first one's request id) and a redirect's correction
             self.host.committed(self._message(rowid))
-            self.host.steer_landed(request)
         elif role == "assistant":
             self.streaming = None
             self.host.committed(self._message(rowid))
@@ -371,7 +379,7 @@ class _Relay:
         taken = self.host.take_steer()
         if taken is None:
             return
-        if self.session.steer(taken[1]):
+        if self.session.steer(taken[1], uid=taken[0]):
             self.pushed.append(taken)
         else:
             self.host.steers_returned([taken])
@@ -445,8 +453,3 @@ def _reply(answer: Answer | Unanswered) -> Reply:
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
-
-
-def _adopt(catalog: Catalog, rowid: int, uid: str) -> None:
-    """Stopgap until `Session.steer` takes the steer row's uid (`notes/plans/rpc.md`)."""
-    catalog.db.write(lambda conn: conn.execute("UPDATE messages SET message_uid = ? WHERE id = ?", (uid, rowid)))
