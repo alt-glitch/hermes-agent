@@ -107,9 +107,9 @@
    "proven": 1
   },
   "terminal": {
-   "built": 40,
+   "built": 42,
    "different on purpose": 7,
-   "absent": 15
+   "absent": 13
   }
  },
  "rows": [
@@ -45719,12 +45719,12 @@
    "id": "terminal.sessions.rewind",
    "label": "/rewind and Esc Esc on an empty composer edits the previous message",
    "where": "ui-tui/src/app/backtrackStore.ts:4",
-   "state": "absent",
+   "state": "built",
    "owner": "terminal",
    "evidence": [
-    "declared by terminal lead"
+    "apps/tui/tests/integration/terminal.test.ts"
    ],
-   "rewrite_where": ""
+   "rewrite_where": "declared"
   },
   {
    "surface": "terminal",
@@ -45863,12 +45863,12 @@
    "id": "terminal.life.exit-scrollback",
    "label": "after exit, the last exchange stays on the normal screen",
    "where": "ui-tui/src/app/interfaces.ts:382",
-   "state": "absent",
+   "state": "built",
    "owner": "terminal",
    "evidence": [
-    "declared by terminal lead"
+    "apps/tui/tests/integration/terminal.test.ts"
    ],
-   "rewrite_where": ""
+   "rewrite_where": "declared"
   },
   {
    "surface": "terminal",
