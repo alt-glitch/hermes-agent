@@ -470,11 +470,19 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
         b.set_aside_state = args.set_aside_state_db
         battery_turn(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
+    (scratch / f"report-{fixture.name}.json").write_text(json.dumps(report, indent=1))
     if not args.keep:
         for side in (new, main):
             if side:
-                shutil.rmtree(side.home)
+                stop_strays(side.home)
+                # A process stopping as we delete may remove its own pid file first: that is not an error.
+                shutil.rmtree(side.home, onexc=_gone_is_fine)
     return report
+
+
+def _gone_is_fine(_function: object, _path: str, error: BaseException) -> None:
+    if not isinstance(error, FileNotFoundError):
+        raise error
 
 
 def summarize(reports: list[dict[str, object]], compare: bool) -> int:
