@@ -2,12 +2,12 @@
 (output reader, poll, wait, kill, environment close) sees the end first. Later observers read
 the outcome that won; they never write it (TS14)."""
 
-import enum
 import threading
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
+
+from hermes.tools.exec.process import Finished, Process
 
 if TYPE_CHECKING:
     from hermes.tools.exec.processes import Processes
@@ -16,32 +16,18 @@ if TYPE_CHECKING:
 PROCESSES_KEY = "exec.processes"     # where the conversation's `Processes` lives in `ConversationState.extra`
 
 
-class Reason(enum.Enum):
-    EXITED = "exited"      # the process ended on its own
-    KILLED = "killed"      # process_manage kill, or the conversation closed while it ran
-    LOST = "lost"          # its environment went away and the exit status cannot be known
-
-
-@dataclass(frozen=True, slots=True)
-class Outcome:
-    exit_code: int
-    reason: Reason
-    source: str | None = None          # what ended it: "process.kill", "agent_close", ...
-    at: float = field(default_factory=time.time)
-
-
 class Completion:
-    """Set once; `wait` blocks until set; subscribers run once, outside the lock, with the outcome."""
+    """Set once; `wait` blocks until set; subscribers run once, outside the lock, with the finished state."""
 
     __slots__ = ("_done", "_lock", "_outcome", "_subscribers")
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._done = threading.Event()
-        self._outcome: Outcome | None = None
-        self._subscribers: list[Callable[[Outcome], None]] = []
+        self._outcome: Finished | None = None
+        self._subscribers: list[Callable[[Finished], None]] = []
 
-    def set_once(self, outcome: Outcome) -> bool:
+    def set_once(self, outcome: Finished) -> bool:
         """Publish *outcome* if nothing was published yet. True for the one call that published."""
         with self._lock:
             if self._outcome is not None:
@@ -53,14 +39,14 @@ class Completion:
             notify(outcome)
         return True
 
-    def get(self) -> Outcome | None:
+    def get(self) -> Finished | None:
         return self._outcome
 
-    def wait(self, timeout: float | None) -> Outcome | None:
+    def wait(self, timeout: float | None) -> Finished | None:
         self._done.wait(timeout)
         return self._outcome
 
-    def subscribe(self, notify: Callable[[Outcome], None]) -> None:
+    def subscribe(self, notify: Callable[[Finished], None]) -> None:
         """Call *notify* once with the outcome: now if it is already published."""
         with self._lock:
             if self._outcome is None:
@@ -84,6 +70,8 @@ class Notice:
     text: str
     title: str
     payload: Mapping[str, Any] = field(default_factory=dict)
+    process: Process | None = None
+    """The process the notice is about, as a value: a surface renders it, the agent's serializer may word it."""
 
 
 # --- what the agent delivers (no import of the process machinery: a conversation that never started

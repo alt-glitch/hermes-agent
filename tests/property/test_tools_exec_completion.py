@@ -22,8 +22,20 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.core.units import EpochSeconds
 from hermes.tools.exec import completions, next_completion
-from hermes.tools.exec.completion import Completion, Outcome, Reason
+from hermes.tools.exec.completion import Completion
+from hermes.tools.exec.environment import existing_processes
+from hermes.tools.exec.process import (
+    Exited,
+    Finished,
+    Lost,
+    Process,
+    Running,
+    Signalled,
+    completion_reason,
+    exit_code,
+)
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.registry.types import ConversationState, ToolContext
@@ -68,6 +80,10 @@ def test_one_completion_with_the_first_outcome(code: int, delay: float, observer
         ctx = _ctx(Path(tmp))
         sid = json.loads(terminal({"command": f"sleep {delay}; exit {code}", "background": True,
                                    "notify": notify}, ctx))["session_id"]
+        procs = existing_processes(ctx.state)
+        assert procs is not None
+        told: list[Process] = []
+        procs.observe = told.append  # the value every surface is told, from here on
         answers: list[dict[str, Any]] = []
         lock = threading.Lock()
 
@@ -88,6 +104,15 @@ def test_one_completion_with_the_first_outcome(code: int, delay: float, observer
         ends = {e for a in [*answers, final] if (e := _end(a)) is not None}
         assert len(ends) == 1, ends
         assert ends <= {(code, "exited"), (-15, "killed")}
+        # The value: one terminal state, the same every observer reported, told to the observer once.
+        proc = procs.find(sid)
+        assert proc is not None
+        value = procs.value(proc)
+        assert not isinstance(value.state, Running) and value.output.receipt is not None
+        assert ends == {(exit_code(value.state), completion_reason(value.state))}
+        assert isinstance(value.state, Exited) or (isinstance(value.state, Signalled)
+                                                   and value.state.stopped_by in ("model", "session_close"))
+        assert [p.state for p in told if p.finished] in ([], [value.state])
         receipts = list((Path(tmp) / "home" / "logs" / "process-results").glob("proc_*.json"))
         assert [r.stem for r in receipts] == [sid]
         notices = [n for n in completions(ctx.state) if n.kind == "completion"]
@@ -96,8 +121,19 @@ def test_one_completion_with_the_first_outcome(code: int, delay: float, observer
 
 
 @settings(max_examples=200, deadline=None)
-@given(st.lists(st.tuples(st.integers(-20, 3), st.sampled_from(list(Reason))), min_size=2, max_size=8))
-def test_the_cell_publishes_once_under_racing_writers(outcomes: list[tuple[int, Reason]]) -> None:
+def _finished(code: int, kind: str) -> Finished:
+    at = EpochSeconds(0.0)
+    match kind:
+        case "lost":
+            return Lost(cause="backend_gone", at=at)
+        case "killed":
+            return Signalled(signal=15, code=-15, stopped_by="model", at=at)
+    return Exited(code=code, at=at)
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.lists(st.tuples(st.integers(-20, 3), st.sampled_from(["exited", "killed", "lost"])), min_size=2, max_size=8))
+def test_the_cell_publishes_once_under_racing_writers(outcomes: list[tuple[int, str]]) -> None:
     """The cell alone, because the system test above cannot tell it from the locking around it
     (`Processes` also serializes its observers): racing `set_once` calls publish exactly one outcome,
     every reader sees that one, and each subscriber hears it once."""
@@ -105,9 +141,9 @@ def test_the_cell_publishes_once_under_racing_writers(outcomes: list[tuple[int, 
     cell.subscribe(heard.append)
     barrier = threading.Barrier(len(outcomes))
 
-    def write(code: int, reason: Reason) -> None:
+    def write(code: int, kind: str) -> None:
         barrier.wait()
-        outcome = Outcome(code, reason)
+        outcome = _finished(code, kind)
         if cell.set_once(outcome):
             wins.append(outcome)
     threads = [threading.Thread(target=write, args=pair) for pair in outcomes]
@@ -115,6 +151,6 @@ def test_the_cell_publishes_once_under_racing_writers(outcomes: list[tuple[int, 
         thread.start()
     for thread in threads:
         thread.join()
-    late: list[Outcome] = []
+    late: list[Finished] = []
     cell.subscribe(late.append)
     assert len(wins) == 1 and heard == wins and late == wins and cell.get() is wins[0]
