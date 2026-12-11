@@ -125,6 +125,10 @@ class Repl:
                                          surface=session.surface if session else None))
         if session is not None:
             self._show_resumed(session)
+        from hermes.plugins import previous_api_notice
+
+        if note := previous_api_notice(self.conversation.home):
+            self.view.write(self.view.prompt_line(note))
         self.view.write(self.view.welcome(random_tip(self.strings)))
         self.app = self._build()
         if self.launch.query:

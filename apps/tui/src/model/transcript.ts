@@ -262,6 +262,8 @@ export class Transcript {
         return true
       }
       case 'message.committed':
+        // A failed turn's stored notice: its end line already says it live; pages show it on reopening.
+        if (event.message.display_kind === 'failed_turn') return false
         this.storeMessage(event.message, event.turn)
         return true
       case 'turn.finished': {
@@ -290,8 +292,22 @@ export class Transcript {
       case 'reset':
         if (event.state !== null) this.adopt(event.state)
         return true
-      default:
+      case 'config.changed':
+      case 'history.rewound':
+      case 'notice':
+      case 'plugin.event':
+      case 'prompt.closed':
+      case 'prompt.opened':
+      case 'queue.changed':
+      case 'session.updated':
+      case 'sessions.changed':
+      case 'turn.phase':
+      case 'turn.stopping':
         return false
+      default: {
+        const _exhaustive: never = event
+        return _exhaustive
+      }
     }
   }
 

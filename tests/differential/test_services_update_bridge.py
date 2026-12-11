@@ -52,13 +52,17 @@ def _reset() -> Path:
     return live
 
 
-def _publish(tmp_path: Path, *, break_lock: bool) -> str:
-    """Make this tree (its HEAD plus the working copy of the update package) upstream's `main`."""
+def _publish(tmp_path: Path, *, break_lock: bool, on_top: bool = False) -> str:
+    """Make this tree (its HEAD plus the working copy of the update package) upstream's `main`; `on_top`: one
+    more commit on upstream's current `main` instead (a release after the one already installed)."""
     clone = tmp_path / "target"
     subprocess.run(["git", "clone", "-q", "--no-checkout", str(SANDBOX / "upstream.git"), str(clone)], check=True)
     git = ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run([*git, "fetch", "-q", str(REPO), "HEAD"], check=True)
-    subprocess.run([*git, "checkout", "-q", "-B", "main", "FETCH_HEAD"], check=True)
+    if on_top:
+        subprocess.run([*git, "checkout", "-q", "main"], check=True)
+    else:
+        subprocess.run([*git, "fetch", "-q", str(REPO), "HEAD"], check=True)
+        subprocess.run([*git, "checkout", "-q", "-B", "main", "FETCH_HEAD"], check=True)
     for relative in ("hermes_cli/update_completion.py", "hermes_bootstrap.py", "src/hermes/services/update"):
         source, target = REPO / relative, clone / relative
         if source.is_dir():
@@ -136,6 +140,96 @@ def test_failed_install_puts_main_back(tmp_path: Path) -> None:
     assert answered.returncode == 0, answered.stdout + answered.stderr
     assert "pm._boot" not in (live / "home/hermes-agent/.hermes/bin/hermes").read_text(encoding="utf-8")
     assert _changed(before, _user_data(live / "home")) == []
+
+
+def _desktop_reads(home: Path, since_ms: int, check_stdout: str) -> dict[str, object]:
+    """What the desktop app makes of our output: its own `parseCheck` and `handoffOutcome`, run by bun."""
+    desktop = REPO / "apps/desktop/main"
+    script = (
+        f"import {{ parseCheck }} from '{desktop}/update-handoff.ts'\n"
+        f"import {{ handoffOutcome }} from '{desktop}/update-report.ts'\n"
+        f"const check = parseCheck(await Bun.stdin.text())\n"
+        f"console.log(JSON.stringify({{ check, outcome: handoffOutcome({str(home)!r}, {since_ms}) }}))\n"
+    )
+    run = subprocess.run(
+        ["bun", "--no-install", "-e", script],
+        input=check_stdout,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=REPO / "apps/desktop",
+    )
+    assert run.returncode == 0, run.stderr
+    import json
+
+    return json.loads(run.stdout)
+
+
+def _desktop_hands_off(live: Path) -> subprocess.CompletedProcess[str]:
+    """The desktop's two calls as its main process makes them: `--check --json`, then the detached hand-off
+    with output appended to `logs/desktop-update-handoff.log`, waiting on the app's pid (a `sleep` here)."""
+    hermes = live / "user/.local/bin/hermes"
+    log = live / "home/logs/desktop-update-handoff.log"
+    app = live / "app.sh"
+    app.write_text(f'#!/bin/sh\necho "$@" > {live}/relaunched\n', encoding="utf-8")
+    app.chmod(0o755)
+    script = (
+        f"{hermes} update --check --json > {live}/check.out 2>&1; echo $? > {live}/check.code; "
+        f"sleep 2 & app=$!; mkdir -p {log.parent}; "
+        f"{hermes} update --desktop-handoff --desktop-pid $app --relaunch {app} --relaunch-arg=--after "
+        f">> {log} 2>&1; echo $? > {live}/handoff.code; "
+        f"for i in 1 2 3 4 5 6 7 8 9 10; do [ -f {live}/relaunched ] && break; sleep 0.5; done"
+    )
+    return subprocess.run(
+        [str(SANDBOX / "sbx.sh"), "sh", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=1800,
+        stdin=subprocess.DEVNULL,
+        env={**os.environ, "S": "s1"},
+    )
+
+
+@pytest.mark.parametrize("target", ["installs", "breaks"])
+def test_desktop_update_through_the_real_command(tmp_path: Path, target: str) -> None:
+    """`plans/desktop-main.md`'s hand-off, end to end: a `main` install crosses to this tree, a newer commit
+    appears upstream, and the desktop's own parsers read our `--check --json` and the hand-off's receipt."""
+    import time
+
+    _publish(tmp_path / "first", break_lock=False)
+    live = _reset()
+    assert _hermes(live, "update", "-y").returncode == 0
+    for name in ("check.out", "check.code", "handoff.code", "relaunched"):
+        (live / name).unlink(missing_ok=True)
+    newer = _publish(tmp_path / "second", break_lock=target == "breaks", on_top=True)
+    since_ms = int(time.time() * 1000)
+    ran = _desktop_hands_off(live)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    check_out = (live / "check.out").read_text(encoding="utf-8")
+    assert (live / "check.code").read_text().strip() == "0", check_out
+    seen = _desktop_reads(live / "home", since_ms, check_out)
+    check = seen["check"]
+    assert isinstance(check, dict) and check["available"] is True, check_out
+    assert str(check["latest"]).startswith(newer), check_out
+    assert (live / "relaunched").read_text().strip() == "--after"
+    log = (live / "home/logs/desktop-update-handoff.log").read_text(encoding="utf-8")
+    head = subprocess.run(
+        ["git", "-C", str(live / "home/hermes-agent"), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if target == "installs":
+        assert (live / "handoff.code").read_text().strip() == "0", log
+        assert seen["outcome"] == {"ok": True, "detail": None}, log
+        assert head.startswith(newer)
+    else:
+        assert (live / "handoff.code").read_text().strip() == "1", log
+        outcome = seen["outcome"]
+        assert isinstance(outcome, dict) and outcome["ok"] is False and "certifi" in str(outcome["detail"]), log
+        assert not head.startswith(newer)
+    version = _hermes(live, "--version", timeout=120)
+    assert version.returncode == 0, version.stdout + version.stderr
 
 
 def test_main_launcher_left_over_a_moved_checkout_finishes_the_move(tmp_path: Path) -> None:

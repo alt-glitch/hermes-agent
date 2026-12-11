@@ -1,0 +1,788 @@
+{
+ "dialogs-classic": {
+  "command-palette": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "model-menu": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "effort-menu": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "profile-switcher": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "session-row-menu": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.9814585107378662,
+   "intro.seed": 0.3216730465646833
+  },
+  "notifications": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.9814585107378662,
+   "intro.seed": 0.3216730465646833
+  },
+  "new-chat": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.9814585107378662,
+   "intro.seed": 0.3216730465646833
+  },
+  "session-row-hover": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.9814585107378662,
+   "intro.seed": 0.3216730465646833
+  }
+ },
+ "dialogs-portal": {
+  "command-palette": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "model-menu": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "effort-menu": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "profile-switcher": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "session-row-menu": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "agent-row-menu": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "notifications": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "new-chat": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "session-row-hover": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "first-run-classic": {
+  "first-launch": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "first-run-portal": {
+  "first-launch": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "flow-approval-classic": {
+  "approval-card": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "approved": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "result": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "flow-approval-portal": {
+  "approval-card": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "approved": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "result": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "flow-locale-classic": {
+  "language-picker": {
+   "search.hint": 0.6627592032309622
+  },
+  "settings-fr": {
+   "search.hint": 0.6627592032309622
+  },
+  "chat-fr": {
+   "search.hint": 0.6627592032309622,
+   "composer.placeholder": 0.7588422442786396,
+   "intro.seed": 0.8895876500755548
+  },
+  "session-fr": {
+   "search.hint": 0.6627592032309622,
+   "composer.placeholder": 0.3216730465646833,
+   "intro.seed": 0.8895876500755548
+  }
+ },
+ "flow-locale-portal": {
+  "language-picker": {
+   "search.hint": 0.9570224457420409
+  },
+  "settings-fr": {
+   "search.hint": 0.9570224457420409
+  },
+  "chat-fr": {
+   "search.hint": 0.9570224457420409,
+   "composer.placeholder": 0.8126537748612463
+  },
+  "session-fr": {
+   "search.hint": 0.9570224457420409,
+   "composer.placeholder": 0.3216730465646833
+  }
+ },
+ "flow-send-classic": {
+  "composer-filled": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "sent": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "reasoning": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "tool-running": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "streaming": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "done": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "flow-send-portal": {
+  "composer-filled": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "sent": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "reasoning": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "tool-running": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "streaming": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "done": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "flow-settings-classic": {
+  "before": {
+   "search.hint": 0.2617428053636104
+  },
+  "toggled": {
+   "search.hint": 0.2617428053636104
+  },
+  "after-reload": {
+   "search.hint": 0.2617428053636104
+  },
+  "session": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.9570224457420409
+  }
+ },
+ "flow-settings-portal": {
+  "session": {
+   "composer.placeholder": 0.6627592032309622
+  }
+ },
+ "flow-shell-classic": {
+  "appearance": {
+   "search.hint": 0.6627592032309622
+  },
+  "switched": {
+   "search.hint": 0.8126537748612463
+  },
+  "chat": {
+   "search.hint": 0.8126537748612463,
+   "composer.placeholder": 0.8895876500755548
+  },
+  "after-reload": {
+   "search.hint": 0.8126537748612463,
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "flow-shell-portal": {
+  "appearance": {
+   "search.hint": 0.9570224457420409
+  },
+  "switched": {
+   "search.hint": 0.8126537748612463
+  },
+  "chat": {
+   "search.hint": 0.8126537748612463,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.3216730465646833
+  },
+  "after-reload": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "flow-switch-session-classic": {
+  "first": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.9570224457420409
+  },
+  "second": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.9814585107378662,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "flow-switch-session-portal": {
+  "first": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "second": {
+   "composer.placeholder": 0.25235051033087075
+  }
+ },
+ "locale-ar-classic": {
+  "chat": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.7588422442786396
+  },
+  "session": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "settings": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "appearance": {
+   "search.hint": 0.9814585107378662,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "command-palette": {
+   "search.hint": 0.9814585107378662,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  }
+ },
+ "locale-ar-portal": {
+  "chat": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "session": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "settings": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "appearance": {
+   "composer.placeholder": 0.8126537748612463,
+   "search.hint": 0.3216730465646833
+  },
+  "command-palette": {
+   "composer.placeholder": 0.8126537748612463,
+   "search.hint": 0.3216730465646833
+  }
+ },
+ "locale-ja-classic": {
+  "chat": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.7588422442786396
+  },
+  "session": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "settings": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "appearance": {
+   "search.hint": 0.9814585107378662,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  },
+  "command-palette": {
+   "search.hint": 0.9814585107378662,
+   "composer.placeholder": 0.8895876500755548,
+   "intro.seed": 0.7588422442786396
+  }
+ },
+ "locale-ja-portal": {
+  "chat": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "session": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "settings": {
+   "composer.placeholder": 0.8126537748612463
+  },
+  "appearance": {
+   "composer.placeholder": 0.8126537748612463,
+   "search.hint": 0.3216730465646833
+  },
+  "command-palette": {
+   "composer.placeholder": 0.8126537748612463,
+   "search.hint": 0.3216730465646833
+  }
+ },
+ "no-provider-classic": {
+  "chat": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "no-provider-portal": {
+  "chat": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "relay-classic": {
+  "main-took-prompt": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "main-replied": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "hud-on-chat": {
+   "composer.placeholder": 0.8498548057395965
+  },
+  "hud-busy": {
+   "composer.placeholder": 0.8498548057395965
+  },
+  "main-busy": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "popout": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "relay-portal": {
+  "main-took-prompt": {
+   "composer.placeholder": 0.3216730465646833
+  },
+  "main-replied": {
+   "composer.placeholder": 0.3216730465646833
+  },
+  "hud-on-chat": {
+   "composer.placeholder": 0.8498548057395965
+  },
+  "hud-busy": {
+   "composer.placeholder": 0.8498548057395965
+  },
+  "main-busy": {
+   "composer.placeholder": 0.3216730465646833
+  },
+  "popout": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "routes-classic": {
+  "chat": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "settings": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "command-center": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "session-import": {
+   "search.hint": 0.8895876500755548,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "connections": {
+   "search.hint": 0.49205141491256654,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "capabilities": {
+   "search.hint": 0.1513727328274399,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "messaging": {
+   "search.hint": 0.3544890230987221,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "webhooks": {
+   "search.hint": 0.3544890230987221,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "artifacts": {
+   "search.hint": 0.3544890230987221,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "cron": {
+   "search.hint": 0.26625452446751297,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "inbox": {
+   "search.hint": 0.26625452446751297,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "profiles": {
+   "search.hint": 0.3607683931477368,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "agents": {
+   "search.hint": 0.3607683931477368,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "starmap": {
+   "search.hint": 0.3607683931477368,
+   "composer.placeholder": 0.25235051033087075,
+   "intro.seed": 0.5297229420393705
+  },
+  "design-system": {
+   "search.hint": 0.3607683931477368,
+   "composer.placeholder": 0.16579160350374877,
+   "intro.seed": 0.5110031100921333
+  }
+ },
+ "routes-portal": {
+  "chat": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "settings": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "command-center": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.8126537748612463
+  },
+  "session-import": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.8126537748612463
+  },
+  "connections": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.8126537748612463
+  },
+  "capabilities": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.8496213557664305
+  },
+  "messaging": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.49205141491256654
+  },
+  "webhooks": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.49205141491256654
+  },
+  "artifacts": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "cron": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "inbox": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "profiles": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "agents": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "starmap": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.048892699647694826
+  },
+  "design-system": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.9470415331888944
+  }
+ },
+ "settings-classic": {
+  "home": {
+   "search.hint": 0.2617428053636104
+  },
+  "config-model": {
+   "search.hint": 0.2617428053636104
+  },
+  "config-chat": {
+   "search.hint": 0.2617428053636104
+  },
+  "config-appearance": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-workspace": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-safety": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-browser": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-memory": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-voice": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-advanced": {
+   "search.hint": 0.6531552360393107
+  },
+  "providers": {
+   "search.hint": 0.6531552360393107
+  },
+  "gateway": {
+   "search.hint": 0.6531552360393107
+  },
+  "web-access": {
+   "search.hint": 0.6531552360393107
+  },
+  "keybinds": {
+   "search.hint": 0.49205141491256654
+  },
+  "keys": {
+   "search.hint": 0.49205141491256654
+  },
+  "vault": {
+   "search.hint": 0.49205141491256654
+  },
+  "notifications": {
+   "search.hint": 0.49205141491256654
+  },
+  "billing": {
+   "search.hint": 0.49205141491256654
+  },
+  "usage": {
+   "search.hint": 0.49205141491256654
+  },
+  "system": {
+   "search.hint": 0.07199231465347111
+  },
+  "sessions": {
+   "search.hint": 0.07199231465347111
+  },
+  "backup": {
+   "search.hint": 0.07199231465347111
+  },
+  "plugins": {
+   "search.hint": 0.07199231465347111
+  },
+  "about": {
+   "search.hint": 0.07199231465347111
+  }
+ },
+ "settings-portal": {
+  "config-appearance": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-workspace": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-safety": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-browser": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-memory": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-voice": {
+   "search.hint": 0.8126537748612463
+  },
+  "config-advanced": {
+   "search.hint": 0.6531552360393107
+  },
+  "providers": {
+   "search.hint": 0.6531552360393107
+  },
+  "gateway": {
+   "search.hint": 0.6531552360393107
+  },
+  "web-access": {
+   "search.hint": 0.6531552360393107
+  },
+  "keybinds": {
+   "search.hint": 0.49205141491256654
+  },
+  "keys": {
+   "search.hint": 0.49205141491256654
+  },
+  "vault": {
+   "search.hint": 0.49205141491256654
+  },
+  "notifications": {
+   "search.hint": 0.49205141491256654
+  },
+  "billing": {
+   "search.hint": 0.49205141491256654
+  },
+  "usage": {
+   "search.hint": 0.49205141491256654
+  },
+  "system": {
+   "search.hint": 0.3544890230987221
+  },
+  "sessions": {
+   "search.hint": 0.3544890230987221
+  },
+  "backup": {
+   "search.hint": 0.3544890230987221
+  },
+  "plugins": {
+   "search.hint": 0.3544890230987221
+  },
+  "about": {
+   "search.hint": 0.3544890230987221
+  }
+ },
+ "theme-dark-classic": {
+  "chat": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  },
+  "session": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.898851542500779,
+   "intro.seed": 0.9570224457420409
+  },
+  "settings": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.898851542500779,
+   "intro.seed": 0.9570224457420409
+  },
+  "command-palette": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.6531552360393107,
+   "intro.seed": 0.8496213557664305
+  }
+ },
+ "theme-dark-portal": {
+  "chat": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "session": {
+   "composer.placeholder": 0.7588422442786396
+  },
+  "settings": {
+   "composer.placeholder": 0.7588422442786396
+  },
+  "command-palette": {
+   "composer.placeholder": 0.898851542500779
+  }
+ },
+ "window-hud-classic": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "window-hud-portal": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "window-secondary-classic": {
+  "secondary": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.6627592032309622
+  }
+ },
+ "window-secondary-portal": {
+  "secondary": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "windows-dark-classic": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "secondary": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "windows-dark-portal": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "secondary": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "windows-light-classic": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "secondary": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ },
+ "windows-light-portal": {
+  "hud": {
+   "composer.placeholder": 0.2617428053636104
+  },
+  "secondary": {
+   "composer.placeholder": 0.19190555019304156
+  }
+ }
+}

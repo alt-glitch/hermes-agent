@@ -24,7 +24,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 
 from hermes.rpc import events as ev
 from hermes.rpc._streams import Streams
-from hermes.rpc.types import Epoch, SessionId
+from hermes.rpc.types import Epoch, NoticeId, SessionId
 
 SESSIONS = (SessionId("a"), SessionId("b"), None)
 
@@ -110,7 +110,7 @@ class EventOrder(RuleBasedStateMachine):
         def emit(key: SessionId | None) -> None:
             barrier.wait()
             for index in range(each):
-                self.streams.emit(key, ev.Notice(level="info", text=f"{key}:{index}"))
+                self.streams.emit(key, ev.Notice(id=NoticeId(f"{key}:{index}"), level="info", text=f"{key}:{index}"))
 
         threads = [threading.Thread(target=emit, args=(key,)) for key in keys]
         for thread in threads:

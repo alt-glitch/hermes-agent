@@ -3,7 +3,7 @@
  * list pickers (`INVENTORY.md` §6.1, §7). Each is a pure function of its state and width.
  */
 
-import type { ApprovalPrompt, ClarifyPrompt } from '@hermes/wire'
+import type { ApprovalDecision, ApprovalPrompt, ClarifyPrompt, SessionId } from '@hermes/wire'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { wrap } from '../text/wrap'
@@ -38,9 +38,12 @@ export interface ApprovalState {
 }
 
 /** The choices an approval card offers, in order: the prompt's, then "tell Hermes instead". */
-export function approvalChoices(prompt: ApprovalPrompt): string[] {
-  const base: string[] =
-    prompt.choices.length > 0 ? [...prompt.choices] : ['once', 'session', 'always', 'deny']
+/** A choice on the approval card: a decision, or `tell` (deny and say why in the composer). */
+export type ApprovalChoice = ApprovalDecision | 'tell'
+
+export function approvalChoices(prompt: ApprovalPrompt): readonly ApprovalChoice[] {
+  const base: readonly ApprovalDecision[] =
+    prompt.choices.length > 0 ? prompt.choices : ['once', 'session', 'always', 'deny']
   return base.includes('deny') ? [...base, 'tell'] : base
 }
 
@@ -232,14 +235,16 @@ export function picker(theme: Theme, state: PickerState, width: number): Line[] 
 }
 
 /** One row of the session switcher, its columns as main lays them out. */
-export interface SwitcherRow {
-  readonly kind: 'new' | 'live' | 'stored'
+/** A row of the session switcher: a stored row names its session; the others are labels. */
+export type SwitcherRow = {
   readonly number: string
-  readonly id: string
   readonly status: string
   readonly model: string
   readonly title: string
-}
+} & (
+  | { readonly kind: 'new' | 'live'; readonly id: string }
+  | { readonly kind: 'stored'; readonly id: SessionId }
+)
 
 /** A styled line cut to `cells`, the last span ending in `…` when it did not fit. */
 function cut(line: readonly Span[], cells: number): Span[] {
@@ -273,7 +278,7 @@ export function switcher(
     readonly rows: readonly SwitcherRow[]
     readonly selected: number
     /** The stored row whose delete is armed: its title asks for the second `d`. */
-    readonly armed: string | null
+    readonly armed: SessionId | null
   },
   width: number,
 ): Line[] {

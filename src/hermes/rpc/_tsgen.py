@@ -224,23 +224,33 @@ def render() -> str:
                "{ readonly [key: string]: Json };\n\n")
     for name, doc in collector.brands.items():
         out.append(f"{_comment(doc)}export type {name} = string & {{ readonly __brand: {json.dumps(name)} }};\n")
-    out.append("\n")
+    out.append("\n/** Every id type by name; `isId` in `ids.ts` is the one guard that makes one. */\n"
+               "export interface Brands {\n"
+               + "".join(f"  {name}: {name};\n" for name in collector.brands)
+               + "}\n\nexport type BrandName = keyof Brands;\n\n"
+               f"export const BRANDS = {json.dumps(list(collector.brands))} as const satisfies readonly BrandName[];\n\n")
     out.extend(decl + "\n" for decl in collector.decls.values())
+    out.append("/** The kind of every event, and the event of one kind. */\n"
+               "export type EventKind = Event['kind'];\n"
+               "export type EventOf<K extends EventKind> = Extract<Event, { readonly kind: K }>;\n\n")
+    out.append("/** Every named type, by name: what `decode(name, value)` returns. */\nexport interface Types {\n"
+               + "".join(f"  {name}: {name};\n" for name in collector.shapes)
+               + "}\n\nexport type TypeName = keyof Types;\n\n")
     out.append(_methods_block(entries))
     out.append(f"export const ERROR_CODES: {{ readonly [K in ErrorKind]: number }} = "
                f"{json.dumps(dict(methods.ERROR_CODES), indent=2)};\n\n")
     event_kinds = sorted(tag_of(m) or "" for m in union_members(Event.__value__) or ())
-    out.append(f"export const EVENT_KINDS = {json.dumps(event_kinds)} as const;\n\n")
+    out.append(f"export const EVENT_KINDS = {json.dumps(event_kinds)} as const satisfies readonly EventKind[];\n\n")
     out.append("export type Shape =\n"
                "  | { readonly t: 'str' | 'int' | 'num' | 'bool' | 'null' | 'json' }\n"
                "  | { readonly t: 'lit'; readonly v: readonly (string | number | boolean)[] }\n"
                "  | { readonly t: 'arr' | 'map'; readonly of: Shape }\n"
                "  | { readonly t: 'union'; readonly of: readonly Shape[] }\n"
-               "  | { readonly t: 'ref'; readonly name: string }\n"
+               "  | { readonly t: 'ref'; readonly name: TypeName }\n"
                "  | { readonly t: 'obj'; readonly fields: readonly (readonly [string, Shape, boolean])[] }\n"
-               "  | { readonly t: 'tagged'; readonly of: { readonly [kind: string]: string } };\n\n")
+               "  | { readonly t: 'tagged'; readonly of: { readonly [kind: string]: TypeName } };\n\n")
     out.append("/** Runtime shapes of every named type, walked by `validate.ts`. */\n")
-    out.append(f"export const SHAPES: {{ readonly [name: string]: Shape }} = {json.dumps(collector.shapes)};\n")
+    out.append(f"export const SHAPES: {{ readonly [N in TypeName]: Shape }} = {json.dumps(collector.shapes)};\n")
     return "".join(out)
 
 
@@ -255,9 +265,9 @@ def _methods_block(entries: list[tuple[methods.Method, str, str]]) -> str:
     meta = {m.name: {"params": p, "result": r, "lane": m.lane.value, "emits": [tag_of(e) for e in m.emits]}
             for m, p, r in entries}
     lines.append("/** Per-method metadata: the type names, how the server schedules it, and the events it may"
-                 " cause. */\nexport const METHODS: { readonly [M in MethodName]: { readonly params: string;"
-                 " readonly result: string; readonly lane: 'read' | 'write' | 'control';"
-                 " readonly emits: readonly string[] } } = ")
+                 " cause. */\nexport const METHODS: { readonly [M in MethodName]: { readonly params: TypeName;"
+                 f" readonly result: TypeName; readonly lane: {' | '.join(repr(lane.value) for lane in methods.Lane)};"
+                 " readonly emits: readonly EventKind[] } } = ")
     lines.append(json.dumps(meta, indent=2) + ";\n\n")
     lines.append("/** Methods whose params are all optional, so a client may call them with no argument. */\n")
     no_args = [m.name for m, _, _ in entries if not any(required(f) for f in dataclasses.fields(m.params))]

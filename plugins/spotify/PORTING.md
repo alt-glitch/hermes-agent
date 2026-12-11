@@ -32,7 +32,7 @@ New settings: `default_device_name` (was `spotify.default_device_name` in `confi
 | Old import | New |
 |---|---|
 | `tools.registry.tool_error`, `tool_result` | raise `ToolError(msg)`; return the dict |
-| `hermes_cli.auth`: `_auth_store_lock`, `_load_auth_store`, `_save_auth_store`, `_store_provider_state`, `_load_provider_state`, `get_provider_auth_state`, `clear_provider_auth`, `_quarantine_flat_oauth_state`, `_is_expiring`, `_coerce_ttl_seconds` | `auth.py`: `plugin.data_dir / "tokens.json"` written 0600 and whole, under a file lock; the same state keys and the same "drop dead tokens" rule |
+| `hermes_cli.auth`: `_auth_store_lock`, `_load_auth_store`, `_save_auth_store`, `_store_provider_state`, `_load_provider_state`, `get_provider_auth_state`, `clear_provider_auth`, `_quarantine_flat_oauth_state`, `_is_expiring`, `_coerce_ttl_seconds` | `plugin.auth_state("spotify")` / `plugin.set_auth_state(...)` (API 1.1, declared as `[plugin] auth = ["spotify"]`): the same `providers.spotify` entry of `auth.json`, written by Hermes in one locked replace; a file lock in the data folder keeps a refresh single-flight; the same state keys and the same "drop dead tokens" rule |
 | `hermes_cli.auth_constants.AuthError` | the plugin's own `auth.AuthError` |
 | `hermes_cli.auth_device_flow`: `_bind_loopback_callback_server`, `_make_loopback_callback_handler`, `_serve_loopback_callback`, `_pkce_code_verifier`, `_pkce_code_challenge`, `_is_remote_session`, `_can_open_graphical_browser`, `_print_loopback_ssh_hint` | `loopback.py` and `auth.py`, standard library (`http.server`, `hashlib`); same port and path, now bound *before* the URL is shown |
 | `hermes_cli.config.get_env_value` | `plugin.settings[...]` (user value, else its `env` from `.env` or the environment, else default) |
@@ -46,8 +46,10 @@ New settings: `default_device_name` (was `spotify.default_device_name` in `confi
 
 ## What changed for users, and why
 
-- **Sign in once more.** Tokens were in Hermes' `auth.json` (`providers.spotify`); plugins may not write
-  that file, so they now live in `<profile>/plugin-data/spotify/tokens.json`. The old entry is not read.
+- **Your login carries over** (3.1.0). It stays in `auth.json` `providers.spotify`, now written through the
+  plugin API; the previous Hermes and this one read the same entry. (3.0.0 kept it in
+  `<profile>/plugin-data/spotify/tokens.json` and asked you to sign in again; 3.1.0 moves such a file into
+  the store the first time it reads it.)
 - **Playlist covers must already be a JPEG of at most 256 KB.** Re-encoding needed Pillow, and Hermes'
   image resolver is not part of the plugin API.
 - `hermes spotify login` ends with `Auth state: <tokens.json path>` (the `providers.spotify` line is gone).

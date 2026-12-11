@@ -194,6 +194,9 @@ const toolEvent = (t: Transcript, event: Event): Transcript => {
                   arguments: event.arguments,
                   status: 'running',
                   progress: '',
+                  preview: event.preview,
+                  labels: event.labels,
+                  started_at: event.started_at,
                 },
               ],
             },
@@ -377,11 +380,16 @@ export const receivePage = (t: Transcript, request: PageRequest, page: MessagePa
 /** The prompt the user sent, drawn at Enter under the request id its `turn.send` carries. */
 export const draw = (
   t: Transcript,
-  prompt: { readonly request: RequestId; readonly text: string; readonly attachments: readonly Attachment[] },
+  prompt: {
+    readonly request: RequestId
+    readonly text: string
+    readonly attachments: readonly Attachment[]
+    readonly at?: number
+  },
 ): Transcript => {
   if (t.pending.has(prompt.request) || t.stored.has(messageOf(prompt.request))) return t
   const pending = new Map(t.pending)
-  pending.set(prompt.request, { ...prompt, order: t.nextOrder })
+  pending.set(prompt.request, { ...prompt, at: prompt.at ?? null, order: t.nextOrder })
   return { ...t, pending, nextOrder: t.nextOrder + 1 }
 }
 

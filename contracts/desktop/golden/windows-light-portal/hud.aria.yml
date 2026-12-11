@@ -1,0 +1,10 @@
+- region "Approval needed"
+- button "Add context"
+- textbox "Message": Give the agent a task
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Voice"
+- button "Send" [disabled]
+- button "Reset HUD size and position"
+- button "Exit HUD mode"
+- region "Notifications"

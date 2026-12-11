@@ -1,13 +1,13 @@
 /**
- * Round trips for the terminal, git and file channels on the shared app. The shared app starts
- * with no grant; the rows make a project folder (a git repository with a local remote) its
- * default project folder (`project-dir.json`, which main reads on each check), the way the
- * Settings screen would. Whole flows, the trash and the quit run in `workspace.test.ts`.
+ * Round trips for the terminal, git and file channels on the shared app, on a project folder (a
+ * git repository with a local remote) and on a file in no project at all: any folder opens, as
+ * in `main`, with no grant and no prompt. Whole flows, the trash and the quit run in
+ * `workspace.test.ts`.
  */
 
 import { expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from '../harness.ts'
 import type { Driver } from '../harness.ts'
@@ -44,8 +44,7 @@ function projectOf(d: Driver): Project {
   const root = join(d.app.dir, 'work', 'project')
   makeRepository(root)
   const outside = join(d.app.dir, 'outside.txt')
-  writeFileSync(outside, 'not yours')
-  writeFileSync(join(d.app.userData, 'project-dir.json'), JSON.stringify({ dir: root }))
+  writeFileSync(outside, 'in no project')
   project = { root, outside }
   return project
 }
@@ -60,18 +59,11 @@ export const workspaceRows = (d: () => Driver): Rows => {
   const p = (): Project => projectOf(d())
   const terminal = { id: '' }
   return {
-    'workspace.grant': async () => {
-      // A folder the default project folder holds is granted without asking.
-      expect(await d().invoke('workspace.grant', { path: join(p().root, 'sub') })).toBe(p().root)
-      expect(await d().refused('workspace.grant', { path: '' })).toContain('length')
-    },
-    'workspace.roots': async () => {
-      expect(await d().invoke('workspace.roots')).toEqual([p().root])
-    },
     'fs.list': async () => {
       const listed = await d().invoke<Result<{ name: string }[]>>('fs.list', { path: p().root })
       expect(listed.value.map(e => e.name)).toEqual(['README.md'])
-      expect((await d().invoke<Result<unknown>>('fs.list', { path: d().app.dir })).error.kind).toBe('outside')
+      const anywhere = await d().invoke<Result<{ name: string }[]>>('fs.list', { path: d().app.dir })
+      expect(anywhere.value.map(e => e.name)).toContain('outside.txt')
     },
     'fs.gitRoot': async () => {
       expect(await d().invoke('fs.gitRoot', { path: join(p().root, 'README.md') })).toBe(p().root)
@@ -81,17 +73,22 @@ export const workspaceRows = (d: () => Driver): Rows => {
         path: join(p().root, 'README.md'),
       })
       expect(read.value).toMatchObject({ text: '# project\n', mime: 'text/markdown' })
-      expect((await d().invoke<Result<unknown>>('fs.readText', { path: p().outside })).error.kind).toBe(
-        'outside',
-      )
+      const anywhere = await d().invoke<Result<{ text: string }>>('fs.readText', { path: p().outside })
+      expect(anywhere.value.text).toBe('in no project')
     },
     'fs.readDataUrl': async () => {
       const read = await d().invoke<Result<{ dataUrl: string }>>('fs.readDataUrl', {
         path: join(p().root, 'README.md'),
-        purpose: 'attach',
       })
       expect(read.value.dataUrl).toStartWith('data:text/markdown;base64,')
       expect(await d().refused('fs.readDataUrl', { path: p().root, purpose: 'steal' })).toContain('purpose')
+      // The cap is Settings > Chat's (1 MB here): a larger file is refused as too large.
+      writeFileSync(join(p().root, 'big.bin'), Buffer.alloc(1024 * 1024 + 1))
+      await d().invoke('settings.set', { dataUrlReadMaxMb: 1 })
+      const big = await d().invoke<Result<unknown>>('fs.readDataUrl', { path: join(p().root, 'big.bin') })
+      expect(big.error.kind).toBe('too-large')
+      await d().invoke('settings.set', { dataUrlReadMaxMb: 16 })
+      rmSync(join(p().root, 'big.bin'))
     },
     'fs.writeText': async () => {
       const wrote = await d().invoke<Result<string>>('fs.writeText', {
@@ -99,8 +96,8 @@ export const workspaceRows = (d: () => Driver): Rows => {
         text: 'n',
       })
       expect(wrote.value).toBe(join(p().root, 'notes.txt'))
-      const outside = await d().invoke<Result<unknown>>('fs.writeText', { path: p().outside, text: 'pwned' })
-      expect(outside.error.kind).toBe('outside')
+      const anywhere = await d().invoke<Result<string>>('fs.writeText', { path: p().outside, text: 'kept' })
+      expect(anywhere.value).toBe(p().outside)
     },
     'fs.rename': async () => {
       const renamed = await d().invoke<Result<string>>('fs.rename', {
@@ -113,11 +110,9 @@ export const workspaceRows = (d: () => Driver): Rows => {
       )
     },
     'fs.trash': async () => {
-      // The real trash runs in workspace.test.ts (with its own XDG data folder); here, refusals.
-      expect((await d().invoke<Result<unknown>>('fs.trash', { path: p().outside })).error.kind).toBe(
-        'outside',
-      )
-      expect((await d().invoke<Result<unknown>>('fs.trash', { path: p().root })).error.kind).toBe('outside')
+      // The real trash runs in workspace.test.ts (with its own XDG data folder); here, a gone file.
+      const gone = await d().invoke<Result<unknown>>('fs.trash', { path: join(p().root, 'gone.txt') })
+      expect(gone.error.kind).toBe('missing')
     },
     'watch.start': async () => {
       const started = await d().invoke<Result<string>>('watch.start', { path: join(p().root, 'README.md') })
@@ -145,14 +140,33 @@ export const workspaceRows = (d: () => Driver): Rows => {
       })
       expect(started).toMatchObject({ ok: true, cwd: p().root })
       terminal.id = started.id
-      // A folder outside the workspaces starts in the home folder instead.
-      const home = await d().invoke<{ ok: boolean; id: string; cwd: string }>('terminal.start', {
+      // Any folder is a working folder; a missing one starts in the home folder instead.
+      const anywhere = await d().invoke<{ ok: boolean; id: string; cwd: string }>('terminal.start', {
         cwd: d().app.dir,
         cols: 80,
         rows: 24,
       })
-      expect(home.cwd).not.toBe(d().app.dir)
-      await d().send('terminal.dispose', { id: home.id })
+      expect(anywhere.cwd).toBe(d().app.dir)
+      await d().send('terminal.dispose', { id: anywhere.id })
+      const missing = await d().invoke<{ ok: boolean; id: string; cwd: string }>('terminal.start', {
+        cwd: join(d().app.dir, 'gone'),
+        cols: 80,
+        rows: 24,
+      })
+      expect(missing.cwd).not.toBe(join(d().app.dir, 'gone'))
+      await d().send('terminal.dispose', { id: missing.id })
+      // No folder asked: the default project directory from Settings (`project-dir.json`).
+      await d().invoke('settings.set', { projectDir: p().root })
+      const inProject = await d().invoke<{ id: string; cwd: string }>('terminal.start', {
+        cols: 80,
+        rows: 24,
+      })
+      expect(inProject.cwd).toBe(p().root)
+      expect(JSON.parse(readFileSync(join(d().app.userData, 'project-dir.json'), 'utf8'))).toEqual({
+        dir: p().root,
+      })
+      await d().send('terminal.dispose', { id: inProject.id })
+      await d().invoke('settings.set', { projectDir: null })
     },
     'terminal.attach': async () => {
       await d().send('terminal.attach', { id: terminal.id })
@@ -237,10 +251,10 @@ export const workspaceRows = (d: () => Driver): Rows => {
       expect(
         await d().invoke('git.diff', { repo: p().root, file: 'change.txt', scope: 'worktree' }),
       ).toContain('+one')
-      // A file named outside the workspace through the repository is refused, not diffed.
-      expect(
-        await d().refused('git.diff', { repo: p().root, file: '../../outside.txt', scope: 'head' }),
-      ).toContain('not in a folder')
+      // A file outside the repository is git's to refuse: a read answers empty.
+      expect(await d().invoke('git.diff', { repo: p().root, file: '../../outside.txt', scope: 'head' })).toBe(
+        '',
+      )
     },
     'git.stage': async () => {
       await d().invoke('git.stage', { repo: p().root, files: ['change.txt'] })

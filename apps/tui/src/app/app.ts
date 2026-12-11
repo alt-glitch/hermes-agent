@@ -9,6 +9,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newSessionId,
+  parseId,
   type ApprovalDecision,
   type Command,
   type Event,
@@ -31,6 +32,7 @@ import type { InputEvent, Key, Mouse } from '../term/input'
 import { InlineWriter } from '../term/inline'
 import { Frame, paint } from '../term/screen'
 import type { Terminal } from '../term/terminal'
+import { errorMessage } from '../errors'
 import type { Backend, Connection } from '../wire/backend'
 import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
@@ -83,7 +85,11 @@ export interface Picker {
   /** The model picker's save scope (^g toggles it). */
   scope?: 'session' | 'global'
   /** The session switcher's rows, drawn in its own columns; `armed`: the stored row a `d` armed. */
-  readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[]; armed: string | null }
+  readonly switcher?: {
+    readonly counts: string
+    readonly rows: readonly SwitcherRow[]
+    armed: SessionId | null
+  }
 }
 
 /** main's danger confirmation in the prompt zone (`/new`, `/clear`): Enter, y or n answers. */
@@ -280,10 +286,11 @@ export class App {
     }
   }
 
+  /** `target`: `latest`, or an id as typed (`--resume <id>`, `/resume <id>`). */
   private async openStored(target: string): Promise<void> {
     const client = this.backend.client
-    let id = target
     try {
+      let id: SessionId
       if (target === 'latest') {
         const page = await client.call('sessions.list', { limit: 1 })
         const newest = page.sessions[0]
@@ -293,10 +300,15 @@ export class App {
           return
         }
         id = newest.id
+      } else {
+        const typed = parseId('SessionId', target)
+        // What the server answers for an id it does not have.
+        if (typed === null) throw new Error(`no session ${target}`)
+        id = typed
       }
       const [info, page] = await Promise.all([
-        client.call('sessions.get', { session: id as SessionId }),
-        client.call('sessions.messages', { session: id as SessionId }),
+        client.call('sessions.get', { session: id }),
+        client.call('sessions.messages', { session: id }),
       ])
       this.useSession(info.id)
       this.stored.add(info.id)
@@ -305,7 +317,7 @@ export class App {
       this.facts.systemPromptChars = info.system_prompt_chars ?? 0
       this.transcript.history(page.messages)
     } catch (error) {
-      this.transcript.note('error', `error: ${(error as Error).message}`)
+      this.transcript.note('error', `error: ${errorMessage(error)}`)
       this.useSession(newSessionId())
     }
   }
@@ -390,10 +402,11 @@ export class App {
       this.confirmDestructive = values['approvals.destructive_slash_confirm'] !== false
       const skin = values['display.skin']
       if (typeof skin === 'string' && skin !== '') this.theme = skinned(this.theme, skin)
-      // `interrupt` is also what an unset key reads as (the config default every surface shares),
-      // and an unset key means the TUI's own default, `queue`; config.get cannot tell them apart.
+      // An unset key means the TUI's own default, `queue` (the shared config default reads `interrupt`):
+      // only a value config.yaml sets itself counts.
       const mode = config.value.values['display.busy_input_mode']
-      if (mode === 'steer' || mode === 'queue') this.inputs.mode = mode
+      const set = config.value.explicit.includes('display.busy_input_mode')
+      if (set && (mode === 'steer' || mode === 'queue' || mode === 'interrupt')) this.inputs.mode = mode
     }
   }
 
@@ -464,8 +477,26 @@ export class App {
           event.text,
         )
         break
-      default:
+      case 'config.changed':
+      case 'history.rewound':
+      case 'message.committed':
+      case 'message.started':
+      case 'plugin.event':
+      case 'prompt.closed':
+      case 'prompt.opened':
+      case 'reasoning.delta':
+      case 'sessions.changed':
+      case 'text.delta':
+      case 'tool.finished':
+      case 'tool.progress':
+      case 'tool.started':
+      case 'turn.phase':
+        // The transcript and the prompts above took these.
         break
+      default: {
+        const _exhaustive: never = event
+        return _exhaustive
+      }
     }
     this.syncPromptUi()
     if (event.kind === 'turn.started' || event.kind === 'message.started') this.scroll = 0
@@ -669,8 +700,7 @@ export class App {
     this.scroll = Math.max(0, this.scroll + rows)
   }
 
-  private act(action: Action, context: Context, key: Key): void {
-    void key
+  private act(action: Action, context: Context, _key: Key): void {
     switch (action) {
       case 'cancel':
         this.cancel(context)
@@ -754,8 +784,22 @@ export class App {
           this.promptUi.typing = this.promptUi.typing.slice(0, -1)
         else if (context === 'composer' || context === 'palette') this.draft.backspace()
         return
-      default:
+      case 'left':
+      case 'right':
+      case 'home':
+      case 'end':
+      case 'word-left':
+      case 'word-right':
+      case 'delete':
+      case 'delete-word':
+      case 'kill-start':
+      case 'pick':
         this.edit(action, context)
+        return
+      default: {
+        const _exhaustive: never = action
+        return _exhaustive
+      }
     }
   }
 
@@ -913,7 +957,7 @@ export class App {
     this.paletteItems ??= paletteItems(
       this.commands,
       this.skillList,
-      command => !('shared' in command) || command.shared !== false,
+      command => !('shared' in command) || command.shared,
     )
     return offered(this.paletteItems, text)
   }
@@ -1004,7 +1048,7 @@ export class App {
     try {
       edited = await this.term.suspend(() => editInEditor(this.draft.text()))
     } catch (error) {
-      this.transcript.note('system', `failed to open editor: ${(error as Error).message}`)
+      this.transcript.note('system', `failed to open editor: ${errorMessage(error)}`)
     }
     if (edited !== null) {
       this.draft.set(edited)
@@ -1033,8 +1077,7 @@ export class App {
     const ui = this.promptUi
     if (prompt?.kind !== 'approval' || ui === null || this.session === null) return
     const choice = approvalChoices(prompt)[ui.selected]
-    const decision: ApprovalDecision =
-      force ?? (choice === 'tell' || choice === undefined ? 'deny' : (choice as ApprovalDecision))
+    const decision: ApprovalDecision = force ?? (choice === 'tell' || choice === undefined ? 'deny' : choice)
     this.prompts.answered(prompt.id)
     this.syncPromptUi()
     void this.backend.client

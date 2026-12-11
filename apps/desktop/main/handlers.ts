@@ -18,7 +18,8 @@ import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { Caller, coreChannels, Handlers, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
-import type { FileGrants } from './files.ts'
+import { resolve } from 'node:path'
+import { pickedFiles, readFileContent, writeFileText } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
@@ -27,21 +28,33 @@ import type { Windows } from './windows.ts'
 
 export interface HandlerContext {
   readonly platform: NodeJS.Platform
+  /** The user's home folder, for `~` in a path. */
+  readonly home: string
   readonly logPath: string
   readonly log: Logger
   readonly lifecycle: Lifecycle
   readonly windows: Windows
   readonly backends: Backends
   readonly deepLinks: DeepLinks
-  readonly files: FileGrants
   readonly settings: Settings
   readonly updater: Updater
   readonly relaunch: () => void
   readonly settingsChanged: () => void
+  /** Lets a local dial held by an update go on (`update-hold.ts`). */
+  readonly startAnyway: () => boolean
+  /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
+  readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
 }
 
 const EXTERNAL = /^(https?|mailto):/i
+
+/** Opens a web or mail link in the user's default app; anything else is refused (false). */
+export async function openExternal(url: string): Promise<boolean> {
+  if (!EXTERNAL.test(url)) return false
+  await shell.openExternal(url)
+  return true
+}
 
 /** The handlers each feature module builds for its own rows (`ipc/features/*.ts`). */
 export type FeatureHandlers = Omit<Handlers, keyof HandlersOf<typeof coreChannels>>
@@ -62,6 +75,8 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
   return {
     'backend.status': () => ctx.backends.get(ctx.backends.primary).status,
     'backend.connect': ({ profile }) => ctx.backends.get(profileOf(profile)).connect(),
+    'backend.startAnyway': () => ctx.startAnyway(),
+    'backend.recycle': ({ profile }) => ctx.backends.get(profileOf(profile)).recycle(),
     'backend.retry': async () => {
       const backend = ctx.backends.get(ctx.backends.primary)
       await backend.retry()
@@ -93,6 +108,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
     'window.setAppearance': ({ theme, titleBarColor }, caller) => {
       nativeTheme.themeSource = theme
+      ctx.pinTheme(theme)
       if (titleBarColor !== undefined) windowOf(caller).setBackgroundColor(titleBarColor)
     },
     'window.find': ({ text, forward, next }, caller) => {
@@ -101,11 +117,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 
-    'shell.openExternal': async ({ url }) => {
-      if (!EXTERNAL.test(url)) return false
-      await shell.openExternal(url)
-      return true
-    },
+    'shell.openExternal': ({ url }) => openExternal(url),
     'shell.reveal': ({ path }) => shell.showItemInFolder(path),
     'dialog.open': async ({ mode, multiple, title, filters }, caller) => {
       const properties: OpenDialogOptions['properties'] = [
@@ -119,7 +131,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
           ? {}
           : { filters: filters.map(f => ({ name: f.name, extensions: [...f.extensions] })) }),
       })
-      return result.canceled ? [] : ctx.files.picked(result.filePaths)
+      return result.canceled ? [] : pickedFiles(result.filePaths)
     },
     'dialog.save': async ({ defaultName, filters }, caller) => {
       const result = await dialog.showSaveDialog(windowOf(caller), {
@@ -128,10 +140,10 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
           ? {}
           : { filters: filters.map(f => ({ name: f.name, extensions: [...f.extensions] })) }),
       })
-      return result.canceled || result.filePath === undefined ? null : ctx.files.savable(result.filePath)
+      return result.canceled || result.filePath === undefined ? null : resolve(result.filePath)
     },
-    'file.read': ({ path }) => ctx.files.read(path),
-    'file.write': ({ path, text }) => ctx.files.write(path, text),
+    'file.read': ({ path }) => readFileContent(path, ctx.home),
+    'file.write': ({ path, text }) => writeFileText(path, text, ctx.home),
     'clipboard.writeText': ({ text }) => void clipboard.writeText(text),
     'clipboard.readText': () => clipboard.readText(),
     'clipboard.writeImage': async ({ dataUrl }) => {

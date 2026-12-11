@@ -1,6 +1,7 @@
-html:has(.pet-window),
-html:has(.pet-window) body,
-html:has(.pet-window) #root {
+/* `:root`, not `html`: the window stays see-through over the dark theme's page colour (ui/base.css). */
+:root:has(.pet-window),
+:root:has(.pet-window) body,
+:root:has(.pet-window) #root {
   background: transparent;
   overflow: hidden;
 }

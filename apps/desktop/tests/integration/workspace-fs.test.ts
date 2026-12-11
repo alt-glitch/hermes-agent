@@ -1,10 +1,10 @@
 /**
- * The file channels and watches on real files inside a granted folder: listing hides dependency
- * trees, previews cap and detect binary, a write keeps a symlink's link, rename refuses to
- * replace, trash takes the entry (not what it links to), and everything outside the grant is
- * refused. Grants persist and the default project folder counts as one. Watches report edits, a
- * save that replaces the file, a deletion, and the final state after an event storm that turned
- * the watch into a poll; they stop when asked and when their window goes.
+ * The file channels and watches on real files: listing hides dependency trees, previews cap and
+ * detect binary, a write keeps a symlink's link, rename refuses to replace, trash takes the entry
+ * (not what it links to). Any folder opens, as in `main`: a symlink out of the project is
+ * followed, and the result names the path as the user named it. Watches report edits, a save
+ * that replaces the file, a deletion, and the final state after an event storm that turned the
+ * watch into a poll; they stop when asked and when their window goes.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
@@ -22,9 +22,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
-import { JsonFile } from '../../main/json-file.ts'
 import { FileOps } from '../../main/workspace/fs.ts'
-import { grantsCodec, Workspaces } from '../../main/workspace/grants.ts'
 import { WATCH_DEFAULTS, Watches } from '../../main/workspace/watch.ts'
 import { eventually, scratch } from './fixtures/workspace.ts'
 
@@ -43,14 +41,9 @@ symlinkSync(join(root, 'README.md'), join(root, 'readme-link'))
 symlinkSync(outside, join(root, 'escape'))
 
 const trashed: string[] = []
-const grants = new Workspaces({
-  saved: new JsonFile(join(dir, 'workspace-grants.json'), grantsCodec),
-  projectDirFile: join(dir, 'project-dir.json'),
-  home: dir,
-})
 const files = new FileOps({
-  grants,
   home: dir,
+  dataUrlMaxMb: () => 16,
   // Electron's shell.trashItem stands outside this test; record and move the entry aside.
   trash: async path => {
     trashed.push(path)
@@ -63,22 +56,14 @@ const value = <T>(result: FsResult<T>): T => {
 }
 const kind = <T>(result: FsResult<T>): string => (result.ok ? 'ok' : result.error.kind)
 
-describe('grants', () => {
-  test('nothing is reachable before a grant; a grant persists; the default project folder is one', async () => {
-    expect(kind(await files.list(root))).toBe('outside')
-    expect(await grants.grant(join(root, '..', 'project'))).toBe(root)
-    expect(JSON.parse(readFileSync(join(dir, 'workspace-grants.json'), 'utf8'))).toEqual({ roots: [root] })
-    writeFileSync(join(dir, 'project-dir.json'), JSON.stringify({ dir: outside }))
-    expect(await grants.roots()).toEqual([root, outside])
-    expect(kind(await files.readText(join(outside, 'secret.txt')))).toBe('ok')
-    writeFileSync(join(dir, 'project-dir.json'), '{}')
-    expect(kind(await files.readText(join(outside, 'secret.txt')))).toBe('outside')
-    expect(await grants.covering(join(root, 'src', 'main.py'))).toBe(root)
-    expect(await grants.covering(outside)).toBeNull()
+describe('any folder opens', () => {
+  test('a folder in no project, by `~` and through `..`, with no grant asked', async () => {
+    expect(value(await files.readText('~/outside/secret.txt')).text).toBe('secret')
+    expect(value(await files.list(join(root, '..', 'outside'))).map(e => e.name)).toEqual(['secret.txt'])
   })
 })
 
-describe('file channels inside a grant', () => {
+describe('file channels', () => {
   test('a listing: folders first, symlinks as what they point at, dependency trees hidden', async () => {
     const entries = value(await files.list(root))
     expect(entries.map(e => [e.name, e.kind])).toEqual([
@@ -90,7 +75,10 @@ describe('file channels inside a grant', () => {
     ])
     expect(entries[1]?.path).toBe(join(root, 'src'))
     expect(kind(await files.list(join(root, 'README.md')))).toBe('not-a-directory')
-    expect(kind(await files.list(join(root, 'escape')))).toBe('outside')
+    // A symlink out of the project is followed; the entries are named under the link.
+    expect(value(await files.list(join(root, 'escape')))).toEqual([
+      { name: 'secret.txt', path: join(root, 'escape', 'secret.txt'), kind: 'file' },
+    ])
     expect(kind(await files.list(join(root, 'gone')))).toBe('missing')
   })
 
@@ -105,10 +93,10 @@ describe('file channels inside a grant', () => {
       false,
     ])
     expect(value(await files.readText(join(root, 'blob.bin'))).binary).toBe(true)
-    const readme = value(await files.readDataUrl(join(root, 'README.md'), 'preview'))
+    const readme = value(await files.readDataUrl(join(root, 'README.md')))
     expect(readme).toMatchObject({ name: 'README.md', mime: 'text/markdown', size: 5 })
     expect(readme.dataUrl).toBe(`data:text/markdown;base64,${Buffer.from('# hi\n').toString('base64')}`)
-    expect(kind(await files.readText(join(root, 'escape', 'secret.txt')))).toBe('outside')
+    expect(value(await files.readText(join(root, 'escape', 'secret.txt'))).text).toBe('secret')
     expect(kind(await files.readText(join(root, 'nope.txt')))).toBe('missing')
     expect(kind(await files.readText(join(root, 'src')))).toBe('not-a-file')
   })
@@ -120,20 +108,20 @@ describe('file channels inside a grant', () => {
     expect(readlinkSync(join(root, 'readme-link'))).toBe(join(root, 'README.md'))
     expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('# changed\n')
     expect(kind(await files.writeText(join(root, 'no-folder', 'x.md'), 'x'))).toBe('missing')
-    expect(kind(await files.writeText(join(root, 'escape', 'secret.txt'), 'pwned'))).toBe('outside')
-    expect(readFileSync(join(outside, 'secret.txt'), 'utf8')).toBe('secret')
+    // Through a symlink to a folder, the write lands where the link points.
+    value(await files.writeText(join(root, 'escape', 'note.txt'), 'n'))
+    expect(readFileSync(join(outside, 'note.txt'), 'utf8')).toBe('n')
+    unlinkSync(join(outside, 'note.txt'))
   })
 
   test('rename in place, never over an existing entry; trash the entry itself', async () => {
     expect(value(await files.rename(join(root, 'IDEA.md'), 'PLAN.md'))).toBe(join(root, 'PLAN.md'))
     expect(kind(await files.rename(join(root, 'PLAN.md'), 'README.md'))).toBe('exists')
-    // The symlink pointing out of the grant is in the grant: it can be renamed and trashed itself.
+    // A symlink is renamed and trashed itself, never what it points at.
     expect(value(await files.rename(join(root, 'escape'), 'escape-2'))).toBe(join(root, 'escape-2'))
     expect(value(await files.trash(join(root, 'escape-2')))).toBeNull()
     expect(trashed).toEqual([join(root, 'escape-2')])
     expect(lstatSync(join(outside, 'secret.txt')).isFile()).toBe(true)
-    expect(kind(await files.trash(root))).toBe('outside')
-    expect(kind(await files.rename(root, 'other'))).toBe('outside')
   })
 
   test('the repository root of a path, at or above it', async () => {
@@ -147,7 +135,7 @@ describe('watches', () => {
   const changes: { windowId: number; change: WatchChange }[] = []
   let storms = 0
   const watches = new Watches({
-    grants,
+    home: dir,
     options: {
       ...WATCH_DEFAULTS,
       quietMs: 50,
@@ -192,7 +180,7 @@ describe('watches', () => {
     expect(seen(id).length).toBeLessThan(30)
   })
 
-  test("a window's watches end with it; outside and missing paths are refused", async () => {
+  test("a window's watches end with it; a missing path is refused", async () => {
     const id = value(await watches.start(3, join(root, 'README.md')))
     const size = watches.size
     watches.forgetWindow(3)
@@ -200,7 +188,6 @@ describe('watches', () => {
     writeFileSync(join(root, 'README.md'), 'after\n')
     await Bun.sleep(300)
     expect(seen(id)).toEqual([])
-    expect(kind(await watches.start(1, outside))).toBe('outside')
     expect(kind(await watches.start(1, join(root, 'nothing')))).toBe('missing')
     watches.closeAll()
     expect(watches.size).toBe(0)

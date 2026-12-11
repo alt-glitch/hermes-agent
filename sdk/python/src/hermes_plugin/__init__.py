@@ -9,6 +9,8 @@
   `PluginError`, `ToolError`, `RpcError`, `NoModel`.
 - `hermes_plugin.hooks`: the events a hook can run at, and its answers (`Block`, `Rewrite`).
 - `hermes_plugin.platform`: the chat-platform adapter contract the gateway serves.
+- `hermes_plugin.provider` (1.1): a model provider's own transport and sign-in (`ProviderCall`, `ProviderError`,
+  `Credential`, `SignIn`).
 - `hermes_plugin.testing`: a `Plugin` and calls for a plugin's own tests, without Hermes.
 
 Standard library only. Names load on first use, so importing the package costs nothing.

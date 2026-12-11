@@ -1,0 +1,110 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Pinned":
+  - button "Pinned" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Chat actions: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 3 chats
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "Release checklist"
+    - time
+    - 'button "Chat actions: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Chat actions: Weekend trip ideas"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- separator "Resize panes"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "Restore checkpoint"
+- button "Worked for 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- button "Edit message": Here is the current installer screen.
+- time: 11:39 AM
+- button "Restore checkpoint"
+- button "Open image":
+  - img "/home/user/project/shots/installer.png"
+- button "Download image"
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Talk to Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

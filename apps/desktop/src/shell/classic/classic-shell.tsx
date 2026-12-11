@@ -16,12 +16,22 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
+import { PageHost } from '../../app/pages'
+import { useTabTitle } from '../../sessions/tab-title'
+import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
+import type { ComposerProps } from '../../composer/portal-composer'
+import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
+import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
+import { EffortMenu, ModelMenu, useEffort } from '../../menus/model-menu'
 import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
+import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
+import { BackendMenu } from '../../menus/backend-menu'
+import { Commands, useCommands } from '../../commands/commands'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -40,8 +50,11 @@ const Wing = () => (
 )
 
 const Intro = () => {
-  const [seed] = useState(() => Math.floor(Math.random() * 100000))
-  const body = NEUTRAL_INTROS[seed % Math.max(NEUTRAL_INTROS.length, 1)] ?? ''
+  const { draw } = useServices()
+  const [seed] = useState(() => Math.floor(draw('intro.seed') * 100000))
+  // main adds one per new chat it starts, and the window starts one as it opens: the first line
+  // shown is the seed's next.
+  const body = NEUTRAL_INTROS[(seed + 1) % Math.max(NEUTRAL_INTROS.length, 1)] ?? ''
   return (
     <div className="classic-intro">
       <Wing />
@@ -51,7 +64,7 @@ const Intro = () => {
 }
 
 const Titlebar = () => {
-  const { t } = useServices()
+  const { t, navigate } = useServices()
   return (
     <>
       <button
@@ -62,7 +75,12 @@ const Titlebar = () => {
         <Codicon name="layout-sidebar-left" />
       </button>
       <div className="classic-titlebar-right">
-        <button aria-label={t.t('titlebar.openSettings')} className="classic-titlebar-button" type="button">
+        <button
+          aria-label={t.t('titlebar.openSettings')}
+          className="classic-titlebar-button"
+          onClick={() => navigate({ kind: 'page', page: 'settings', query: {} })}
+          type="button"
+        >
           <Codicon name="settings-gear" />
         </button>
         <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
@@ -90,64 +108,98 @@ const Titlebar = () => {
   )
 }
 
-const Composer = () => {
-  const { t, models, config } = useServices()
+const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
+  const { t, models, draw } = useServices()
+  const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
-  const effort = useStore(config.state, state => {
-    const value = state.value?.values['agent.reasoning_effort']
-    return typeof value === 'string' && value !== '' ? value : 'medium'
-  })
+  const effort = useEffort()
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => box.current?.focus(), [])
+  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
+  useEffect(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) box.current?.focus()
+  }, [])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
-    return pool[Math.floor(Math.random() * pool.length)] ?? ''
+    return pool[Math.floor(draw('composer.placeholder') * pool.length)] ?? ''
   })
   return (
-    <div className="classic-composer">
-      <button aria-label="Add context" className="classic-composer-icon" type="button">
+    <div className="classic-composer" {...dropHandlers(attachments)}>
+      <AttachmentStrip attachments={attachments} />
+      <button
+        aria-label="Add context"
+        className="classic-composer-icon"
+        onClick={() => void attachments.pick()}
+        type="button"
+      >
         <IconPlus aria-hidden size={16} />
       </button>
       <div
         aria-label={t.t('composer.message')}
         aria-placeholder={t.t('composer.message')}
         className="classic-composer-input"
+        data-composer-input
         contentEditable
         data-placeholder={placeholder}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          const element = event.currentTarget
+          const outgoing = (element.innerText ?? '').trim()
+          const files = attachments.list
+          if (outgoing === '' && files.length === 0) return
+          element.textContent = ''
+          attachments.clear()
+          void onSend(outgoing, files).then(sent => {
+            if (!sent && (element.textContent ?? '') === '') element.textContent = outgoing
+            return undefined
+          })
+        }}
         ref={box}
         role="textbox"
         suppressContentEditableWarning
       />
       {current !== null && (
-        <button
-          aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
+        <ModelMenu
           className="classic-composer-pill"
-          type="button"
+          label={`Model · ${providerName(current.provider)}: ${current.model}`}
         >
           <span>{modelParts(current.model).name}</span>
           <IconChevronDown size={12} />
-        </button>
+        </ModelMenu>
       )}
-      <button
-        aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
+      <EffortMenu
         className="classic-composer-pill"
-        type="button"
+        label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
       >
         <span>{effortShort(effort)}</span>
         <IconChevronDown size={12} />
-      </button>
+      </EffortMenu>
       <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
         <IconMicrophone aria-hidden size={14} />
       </button>
-      <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
-        <IconWaveSine size={14} />
-      </button>
+      {busy ? (
+        <button
+          aria-label={t.t('composer.stop')}
+          className="classic-composer-voice"
+          onClick={onStop}
+          type="button"
+        >
+          <Codicon name="debug-stop" />
+        </button>
+      ) : (
+        <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
+          <IconWaveSine size={14} />
+        </button>
+      )}
       <button aria-label={t.t('composer.voiceEngine')} className="classic-composer-icon" type="button">
         <IconChevronDown size={12} />
       </button>
     </div>
   )
 }
+
+const composer: ComposerSlot = props => <Composer {...props} />
 
 const StatusBar = () => {
   const { t, bridge } = useServices()
@@ -156,10 +208,7 @@ const StatusBar = () => {
       <button className="classic-status-item" type="button">
         <IconTerminal2 size={12} />
       </button>
-      <button className="classic-status-item" type="button">
-        <IconWaveSine size={12} />
-        Backend ready
-      </button>
+      <BackendMenu className="classic-status-item" label="Backend ready" />
       <button aria-label={t.t('sidebar.projects.home')} className="classic-status-item" type="button">
         <IconHome aria-hidden size={12} />
         <span aria-hidden>{t.t('sidebar.projects.home')}</span>
@@ -177,19 +226,29 @@ const StatusBar = () => {
   )
 }
 
-export const ClassicShell = () => {
-  const { t, bridge } = useServices()
+export const ClassicShell = () => (
+  <Commands>
+    <ClassicFrame />
+  </Commands>
+)
+
+const ClassicFrame = () => {
+  const { t, bridge, route: location } = useServices()
+  const route = useStore(location)
+  const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
+  const tabTitle = useTabTitle()
+  const draft = useStore(useCommands().draftProfile)
   return (
     <div className="classic-shell" data-shell="classic">
-      <Titlebar />
+      {overlay === null && <Titlebar />}
       <ClassicSidebar />
       <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
       <div className="classic-workspace">
         <div className="classic-tabs">
           <div role="tablist">
-            <div aria-label="New session" aria-selected className="classic-tab" role="tab" tabIndex={0}>
+            <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
               <span aria-hidden className="classic-tab-dot" />
-              <span className="classic-tab-title">New session</span>
+              <span className="classic-tab-title">{tabTitle}</span>
               <button
                 aria-label={t.t('common.close')}
                 className="classic-tab-close"
@@ -204,17 +263,35 @@ export const ClassicShell = () => {
             </button>
           </div>
         </div>
-        <div className="classic-stage">
-          <Intro />
-          <section
-            aria-label={t.t('notifications.native.approvalTitle')}
-            className="classic-approval-region"
-          />
-          <Composer />
-        </div>
+        {route.kind === 'session' ? (
+          <div className="classic-stage classic-stage-chat">
+            <OpenChat composer={composer} key={route.session} route={route} />
+          </div>
+        ) : route.kind === 'page' ? (
+          <div className="classic-stage" />
+        ) : (
+          <div className="classic-stage">
+            <NewChat
+              composer={composer}
+              key={draft ?? ''}
+              profile={draft}
+              landing={
+                <>
+                  <Intro />
+                  <section
+                    aria-label={t.t('notifications.native.approvalTitle')}
+                    className="classic-approval-region"
+                  />
+                </>
+              }
+            />
+          </div>
+        )}
       </div>
       <StatusBar />
       <WindowControls bridge={bridge} t={t} />
+      <SetupLayer />
+      {overlay !== null && <PageHost route={overlay} />}
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
     </div>

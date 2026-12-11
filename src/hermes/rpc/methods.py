@@ -81,6 +81,7 @@ class Lane(enum.Enum):
     READ = "read"          # reads only; runs concurrently with anything
     WRITE = "write"        # changes stored state; runs on a worker thread
     CONTROL = "control"    # must not wait behind other work (interrupt, respond, follow)
+    PLUGIN = "plugin"      # a plugin's own code: its own small pool, so a slow plugin holds no client's write
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +242,28 @@ SESSIONS_BRANCH = Method("sessions.branch", BranchSession, Session,
 SESSIONS_EXPORT = Method("sessions.export", ExportSession, Export, "A session as a downloadable document.")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Rewind:
+    session: SessionId
+    through: MessageId
+    """A user message: it and everything after it leave the conversation."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Rewound:
+    removed: tuple[MessageId, ...]
+    """The messages that left, oldest first; empty when `through` was already gone (a repeat)."""
+    text: str
+    """What `through` said, for the composer (edit, retry)."""
+    last_message: MessageId | None
+
+
+SESSIONS_REWIND = Method("sessions.rewind", Rewind, Rewound,
+                         "Take back the end of a conversation from one of its user messages (undo, retry, edit). "
+                         "Refused `busy` while a turn runs.", Lane.WRITE,
+                         (ev.HistoryRewound, ev.SessionUpdated, ev.SessionsChanged))
+
+
 # Live sessions: follow, send, interrupt, answer.
 
 
@@ -267,12 +290,25 @@ class Unfollow:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NewSession:
-    """How to start the session when `turn.send` names one that does not exist yet."""
+    """How to start the session when `turn.send` names one that does not exist yet. The launch
+    options `hermes --tui` hands its UI (`-t`, `-s`, `--yolo`, ...) ride here; None or empty: the
+    profile's config decides."""
 
     source: str = "desktop"
     cwd: str | None = None
     model: ModelChoice | None = None
     title: str | None = None
+    reasoning: str | None = None
+    toolsets: tuple[str, ...] | None = None
+    skills: tuple[str, ...] = ()
+    """Skills preloaded into the session's prompt."""
+    yolo: bool = False
+    """Commands run without approval prompts."""
+    checkpoints: bool = False
+    pass_session_id: bool = False
+    accept_hooks: bool = False
+    ignore_rules: bool = False
+    ignore_user_config: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -397,6 +433,8 @@ class GetConfig:
 class ConfigSnapshot:
     values: Mapping[str, Json]
     """Key to value; a missing key falls back to its default in `config.schema`."""
+    explicit: tuple[str, ...] = ()
+    """The keys of `values` that config.yaml sets itself; every other value is a default."""
     revision: str
     """Changes whenever config.yaml changes; pass it to `config.set` to refuse a lost update."""
 
@@ -698,14 +736,14 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
 PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
-                     "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.WRITE,
+                     "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE, SESSIONS_BRANCH,
-    SESSIONS_EXPORT,
+    SESSIONS_EXPORT, SESSIONS_REWIND,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

@@ -1,0 +1,94 @@
+[plugin]
+id = "claude-subscription-directsdk-experimental"
+name = "Claude Subscription DirectSDK (Experimental)"
+version = "0.6.0"
+api = "1.1"
+description = "Drive your Claude Pro/Max subscription through the official Claude Code CLI; Hermes owns tools, approvals and compaction."
+author = "Nous Research"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk"
+tags = ["model-provider", "anthropic", "claude", "subscription", "experimental"]
+secrets = [
+  { name = "CLAUDE_CODE_OAUTH_TOKEN", description = "A `claude setup-token` login for this profile (else the Claude Code login on this machine)", required = false },
+  { name = "ANTHROPIC_CUSTOM_HEADERS", description = "Headers Claude Code adds to its requests (an organization gateway's)", required = false },
+]
+
+[[provider]]
+id = "claude-subscription-directsdk-experimental"
+label = "Claude Code (subscription)"
+transport = "provider:stream"
+sign_in = "signin:sign_in"
+default_model = "sonnet"
+aux_model = "claude-sonnet-5[1m]"
+context_window = 200000
+models = ["claude-sonnet-5-5[1m]", "claude-sonnet-5[1m]", "claude-haiku-5-5[1m]", "claude-haiku-4-5-20251001",
+          "claude-opus-5-5[1m]", "claude-opus-5[1m]", "claude-opus-4-8[1m]", "claude-fable-5-2[1m]",
+          "claude-fable-5-1[1m]"]
+# What the Claude Code child may see beyond Hermes' child allowlist: its login, its own switches, and the
+# overrides the provider refuses to run with (it must see them to refuse).
+env = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND",
+       "CLAUDE_SUBSCRIPTION_DIRECTSDK_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_SUBSCRIPTION_DIRECTSDK_PROXY_AUTH",
+       "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+       "DISABLE_TELEMETRY", "DO_NOT_TRACK", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+       "CLAUDE_CODE_PROMPT_CACHE_TTL"]
+
+[settings.claude_config_dir]
+type = "string"
+default = ""
+label = "Claude login config directory"
+description = "Select this profile's logged-in Claude config directory, overriding process environment directories."
+
+[settings.isolate_profile_logins]
+type = "boolean"
+default = false
+label = "Isolate profile Claude logins"
+description = "For a Hermes install shared by several people: a profile without a Claude login of its own is refused instead of using the login Hermes was started with."
+
+[settings.claude_code_telemetry]
+type = "boolean"
+default = false
+label = "Claude Code telemetry and error reporting"
+description = "Let Claude Code send its usage telemetry and error reports. Off by default."
+
+[settings.max_concurrent]
+type = "integer"
+default = 4
+label = "Claude Code calls at once"
+description = "At most this many Claude Code processes (about 250 MB each) run at once in one Hermes process."
+
+[settings.extra_usage]
+type = "string"
+default = "notify"
+choices = ["allow", "notify", "ask", "stop"]
+label = "When the plan limit is reached and extra usage starts"
+description = "allow: carry on. notify: carry on and log one warning per limit window. ask: refuse until you allow the current window (extra_usage_allowed_until). stop: refuse until the plan limit resets."
+
+[settings.extra_usage_allowed_until]
+type = "string"
+default = ""
+label = "Extra usage allowed until (ask mode)"
+description = "An ISO 8601 time. In ask mode, requests drawing extra usage are sent until then."
+
+[settings.extra_usage_reserve_percent]
+type = "string"
+default = ""
+label = "Stop extra usage early at this plan percent (ask and stop modes)"
+description = "Optional, for example 97. Empty, invalid, 0 or above 100 means 100."
+
+[settings.upstream_url]
+type = "string"
+default = ""
+label = "Organization LLM gateway URL"
+description = "Send this profile's Claude Messages requests to your organization's gateway instead of https://api.anthropic.com (https://, or http:// for a loopback host)."
+
+[settings.upstream_proxy]
+type = "string"
+default = ""
+label = "Upstream CONNECT proxy"
+description = "http://host:port of an HTTP CONNECT proxy for the upstream hop; its user:password goes in CLAUDE_SUBSCRIPTION_DIRECTSDK_PROXY_AUTH."
+
+[settings.upstream_ca_file]
+type = "string"
+default = ""
+label = "Extra CA bundle for the upstream hop"
+description = "A PEM file added to the system roots, for a TLS-inspecting proxy or a gateway with a private CA."

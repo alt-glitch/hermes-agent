@@ -8,9 +8,10 @@
  * pet and wake cue have their own modules in `windows/`, which open their windows through `open`.
  */
 
-import { BrowserWindow, nativeTheme, screen } from 'electron'
+import { BrowserWindow, screen } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { bootArgument } from '@hermes/desktop-ipc'
 import type {
   BootFacts,
   Caller,
@@ -20,13 +21,13 @@ import type {
   WindowKind,
   WindowRole,
 } from '@hermes/desktop-ipc'
-import { BOOT_ARG } from '../preload/boot-arg.ts'
 import { BROWSER_SIZE, cascaded, defaultBounds, restoredBounds } from './geometry.ts'
 import type { Bounds, Rect } from './geometry.ts'
 import { errorPageUrl } from './error-page.ts'
 import { push } from './ipc.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
+import type { WindowLook } from './translucency.ts'
 import { shortcutFor } from './shortcuts.ts'
 import { KINDS, windowOptions } from './windows/kinds.ts'
 import { WindowRegistry } from './windows/registry.ts'
@@ -43,6 +44,8 @@ export interface WindowsDeps {
   readonly settings: Settings
   readonly log: Logger
   readonly facts: (role: WindowRole) => BootFacts
+  /** An app window's backing, material and opacity (`translucency.ts`). */
+  readonly look: Pick<WindowLook, 'options' | 'born'>
   /** Decides what closing the main window does: hide it (tray), close it, or quit the app. */
   readonly mainClose: () => 'hide' | 'close' | 'quit'
   readonly requestQuit: () => void
@@ -195,6 +198,14 @@ export class Windows {
     return this.#registry.get(windowId)?.role ?? null
   }
 
+  /** Every live app window (main, session, instance, browser): the ones whose look follows translucency. */
+  appWindows(): BrowserWindow[] {
+    return this.#registry
+      .live()
+      .filter(entry => KINDS[entry.role.kind].surface === 'app')
+      .map(entry => entry.handle)
+  }
+
   ofKind(kind: WindowKind): BrowserWindow[] {
     return this.#registry.ofKind(kind).map(entry => entry.handle)
   }
@@ -259,22 +270,26 @@ export class Windows {
   open(role: WindowRole, bounds: Bounds, onReveal?: (window: BrowserWindow) => void): BrowserWindow {
     const policy = KINDS[role.kind]
     const { platform } = this.#deps
+    const app = policy.surface === 'app'
     const window = new BrowserWindow({
-      ...windowOptions(role.kind, platform, nativeTheme.shouldUseDarkColors),
+      ...windowOptions(role.kind, platform),
+      ...(app ? this.#deps.look.options() : {}),
       ...bounds,
       webPreferences: {
         preload: this.#deps.preload,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        webviewTag: false,
+        // The in-app browser's pages; every attach is checked and hardened in `browser.ts`.
+        webviewTag: app,
         spellcheck: true,
         backgroundThrottling: !policy.background,
         autoplayPolicy: 'no-user-gesture-required',
-        additionalArguments: [`${BOOT_ARG}${encodeURIComponent(JSON.stringify(this.#deps.facts(role)))}`],
+        additionalArguments: [bootArgument(this.#deps.facts(role))],
       },
     })
     const id = window.id
+    if (app) this.#deps.look.born(window)
     this.#registry.add(window, role)
     if (policy.surface === 'overlay') this.#float(window, role.kind)
     this.#wire(window, role)

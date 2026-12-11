@@ -4,8 +4,9 @@
  * and audio can seek (Chromium's `file://` loader ignores `Range`). Only media file types are
  * served, so the scheme cannot read a key or a config file whatever path a page asks for.
  *
- * Media on a remote backend (`hermes-media://remote/...` in the old app) is not served here: it
- * needs the backend's media route, which the rewrite's server does not have yet.
+ * `hermes-media://remote/<encoded path>`: the same file on the machine the backend runs on. For a
+ * local backend that is this disk; for a remote gateway it is `GET <base>/api/files/stream?path=`
+ * with the connection's bearer, the range and cache headers passed through.
  */
 
 import { createReadStream } from 'node:fs'
@@ -39,22 +40,43 @@ const TYPES: Readonly<Record<string, string>> = {
   '.avi': 'video/x-msvideo',
 }
 
+export interface MediaTarget {
+  /** `stream`: this disk; `remote`: the disk of the machine the backend runs on. */
+  readonly where: 'stream' | 'remote'
+  readonly path: string
+}
+
+/** Where the backend's media is read from (`Connections.mediaSource`). */
+export type MediaSource =
+  | { readonly kind: 'local' }
+  | { readonly kind: 'remote'; readonly base: string; readonly token: string }
+
 /** The file a media URL names, or null when it is not one this scheme serves. */
-export function mediaPath(url: string): string | null {
+export function mediaTarget(url: string): MediaTarget | null {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
     return null
   }
-  if (parsed.protocol !== `${MEDIA_SCHEME}:` || parsed.hostname !== 'stream') return null
+  const where = parsed.hostname
+  if (parsed.protocol !== `${MEDIA_SCHEME}:` || (where !== 'stream' && where !== 'remote')) return null
   let path: string
   try {
     path = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''))
   } catch {
     return null
   }
-  return path !== '' && TYPES[extname(path).toLowerCase()] !== undefined ? path : null
+  return path !== '' && TYPES[extname(path).toLowerCase()] !== undefined ? { where, path } : null
+}
+
+const FORWARDED = ['accept', 'if-modified-since', 'if-none-match', 'if-range', 'range'] as const
+
+/** The gateway's media route for `path`, under the base URL's own path. */
+export function remoteMediaUrl(base: string, path: string): string {
+  const url = new URL(`${base.replace(/\/+$/, '')}/api/files/stream`)
+  url.searchParams.set('path', path)
+  return url.href
 }
 
 /** One `bytes=` range within `size`, or null for none, several, or one that does not fit. */
@@ -75,9 +97,40 @@ export function byteRange(header: string | null, size: number): { start: number;
 const body = (path: string, range?: { start: number; end: number }): ReadableStream =>
   Readable.toWeb(createReadStream(path, range)) as ReadableStream
 
-export async function mediaResponse(request: Request): Promise<Response> {
-  const path = mediaPath(request.url)
-  if (path === null) return new Response('not a media file', { status: 404 })
+/** The scheme's handler; `source` says where `remote` URLs read from. */
+export function mediaHandler(
+  source: () => Promise<MediaSource | null>,
+): (request: Request) => Promise<Response> {
+  return async request => {
+    const target = mediaTarget(request.url)
+    if (target === null) return new Response('not a media file', { status: 404 })
+    if (target.where === 'stream') return localResponse(request, target.path)
+    const from = await source()
+    if (from === null) return new Response('media unavailable on this connection', { status: 404 })
+    if (from.kind === 'local') return localResponse(request, target.path)
+    const headers = new Headers({ authorization: `Bearer ${from.token}` })
+    for (const name of FORWARDED) {
+      const value = request.headers.get(name)
+      if (value !== null) headers.set(name, value)
+    }
+    try {
+      const response = await fetch(remoteMediaUrl(from.base, target.path), {
+        method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers,
+        redirect: 'error',
+      })
+      // fetch has already decoded a compressed body: its encoding and length no longer apply.
+      const passed = new Headers(response.headers)
+      if (passed.has('content-encoding'))
+        for (const name of ['content-encoding', 'content-length']) passed.delete(name)
+      return new Response(response.body, { status: response.status, headers: passed })
+    } catch {
+      return new Response('the backend did not answer', { status: 502 })
+    }
+  }
+}
+
+async function localResponse(request: Request, path: string): Promise<Response> {
   let size: number
   try {
     const info = await stat(path)

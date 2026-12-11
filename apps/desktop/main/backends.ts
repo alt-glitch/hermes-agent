@@ -13,24 +13,36 @@ export class Backends {
   readonly primary: ProfileId
   readonly #target: () => Target
   readonly #log: Logger
+  readonly #onExit: (profile: ProfileId) => void
   readonly #onPrimaryStatus: (status: BackendStatus) => void
   readonly #byProfile = new Map<ProfileId, ProfileBackend>()
 
   constructor(
     primary: ProfileId,
-    deps: { readonly target: () => Target; readonly log: Logger },
+    deps: {
+      readonly target: () => Target
+      readonly log: Logger
+      readonly onExit: (profile: ProfileId) => void
+    },
     onPrimaryStatus: (status: BackendStatus) => void,
   ) {
     this.primary = primary
     this.#target = deps.target
     this.#log = deps.log
+    this.#onExit = deps.onExit
     this.#onPrimaryStatus = onPrimaryStatus
+  }
+
+  /** Stops every liveness watch (the app quits). */
+  stop(): void {
+    for (const backend of this.#byProfile.values()) backend.stop()
   }
 
   get(profile: ProfileId): ProfileBackend {
     const target = this.#target()
     let backend = this.#byProfile.get(profile)
     if (backend === undefined || backend.targetKey !== target.key) {
+      backend?.stop()
       const created: ProfileBackend = new ProfileBackend(profile, {
         target,
         log: this.#log,
@@ -38,6 +50,9 @@ export class Backends {
         onStatus: status => {
           if (profile === this.primary && this.#byProfile.get(profile) === created)
             this.#onPrimaryStatus(status)
+        },
+        onExit: exited => {
+          if (this.#byProfile.get(exited) === created) this.#onExit(exited)
         },
       })
       backend = created
@@ -53,7 +68,10 @@ export class Backends {
   retarget(): void {
     const key = this.#target().key
     for (const [profile, backend] of this.#byProfile) {
-      if (backend.targetKey !== key) this.#byProfile.delete(profile)
+      if (backend.targetKey !== key) {
+        backend.stop()
+        this.#byProfile.delete(profile)
+      }
     }
     void this.get(this.primary).retry()
   }

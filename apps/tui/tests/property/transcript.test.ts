@@ -125,6 +125,9 @@ function script(turns: readonly Turn[], chunk: number): Script {
         arguments: event.arguments,
         status: 'running',
         progress: '',
+        preview: null,
+        labels: [],
+        started_at: null,
       })
     if (event.kind === 'tool.finished') {
       const tool = current.tools.get(event.call)
@@ -139,6 +142,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
       role: 'user',
       parts: [{ kind: 'text', text: turn.prompt }],
       created_at: 0,
+      display_kind: null,
     }
     stored.push(user)
     current = { id, request, messages: new Map(), tools: new Map() }
@@ -152,7 +156,17 @@ function script(turns: readonly Turn[], chunk: number): Script {
       // The provider reuses call ids from one reply to the next.
       const calls = r.tools.map((tool, k) => ({ ...tool, call: `call_${k}` as ToolCallId }))
       for (const c of calls)
-        emit({ kind: 'tool.started', turn: id, message, call: c.call, name: c.name, arguments: '{}' })
+        emit({
+          kind: 'tool.started',
+          turn: id,
+          message,
+          call: c.call,
+          name: c.name,
+          arguments: '{}',
+          preview: null,
+          labels: [],
+          started_at: null,
+        })
       const assistant: Message = {
         id: message,
         role: 'assistant',
@@ -162,6 +176,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           ...calls.map(c => ({ kind: 'tool_call' as const, call: c.call, name: c.name, arguments: '{}' })),
         ],
         created_at: 0,
+        display_kind: null,
       }
       stored.push(assistant)
       emit({ kind: 'message.committed', message: assistant, turn: id })
@@ -172,6 +187,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           role: 'tool',
           parts: [{ kind: 'tool_result', call: c.call, name: c.name, content: c.result, is_error: c.error }],
           created_at: 0,
+          display_kind: null,
         }
         stored.push(row)
         emit({ kind: 'tool.finished', call: c.call, is_error: c.error, result })
