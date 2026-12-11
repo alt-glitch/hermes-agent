@@ -38,6 +38,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env_prefix="MATTERMOST", env=("MATTERMOST_TOKEN",), allowlist_silences_pairing=True, tier="medium"),
     PlatformSpec(name="teams", label="Microsoft Teams", factory="hermes.gateway.platforms.teams:create",
                  env_prefix="TEAMS", env=("TEAMS_CLIENT_ID",), extra="teams", tier=""),
+    PlatformSpec(name="webhook", label="Webhook", factory="hermes.gateway.platforms.webhook:create",
+                 env_prefix="WEBHOOK", env=("WEBHOOK_ENABLED",), tier="minimal"),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
