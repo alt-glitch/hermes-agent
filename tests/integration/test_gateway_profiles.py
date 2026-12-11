@@ -199,10 +199,12 @@ def test_a_named_profile_attaches_parks_and_unparks(root) -> None:
     assert parked.stdout == ("Profile 'work' parked; its bots and cron are stopped. Start again with: "
                              "hermes -p work gateway start\n")
     assert _state(path)["served_profiles"] == ["default", "home"]
+    assert _state(path)["cron"] == {"default": "running", "home": "running"}   # work's scheduler left with it
     assert hermes(path, "-p", "work", "gateway", "status").stdout == \
         "Profile 'work': parked (hermes -p work gateway start)\n"
     assert hermes(path, "-p", "work", "gateway", "start").stdout == "Profile 'work' served by the host gateway.\n"
     assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    _until(lambda: _state(path)["cron"] == {"default": "running", "home": "running", "work": "running"})
     chat = Chat(path / "profiles" / "work")
     chat.send("hello", "m9")
     assert chat.answer() in ("from default", "from work", "third")

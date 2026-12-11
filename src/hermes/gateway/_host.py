@@ -389,6 +389,14 @@ class Host:
                 states[platform if name == launch else f"{name}:{platform}"] = state
         return states
 
+    def cron_states(self) -> dict[str, str]:
+        """Each served profile's scheduler: `running`, `stopped`, or `failed: <why>`."""
+        states: dict[str, str] = {}
+        for name in self.served():
+            scheduler = self.scopes[name].running.scheduler
+            states[name] = (f"failed: {scheduler.error}" if scheduler.error else scheduler.state.value)
+        return states
+
     def runtimes(self) -> list[Any]:
         return [scope.running.runtime for scope in self.scopes.values()]
 

@@ -15,11 +15,12 @@ id (`X-GitHub-Delivery`, `svix-id`, `webhook-id`, `X-Request-ID`, else a fresh o
 retry is answered from the ledger, not run again. The run is admitted before the 202 answer.
 `GET /health` answers `{"status": "ok", "platform": "webhook"}`.
 
-Out: the route's `deliver`: `log` writes the answer to the gateway log, `github_comment` posts it with
-`gh pr comment` (`deliver_extra.repo`, `.pr_number`, rendered from the payload). `deliver_only` routes
-post the rendered prompt without a run (200 delivered, 502 refused). Delivery to another chat
-platform, `cron_job` routes, route `skills`/`toolsets`, `coalesce` and `mirror_to_session` need the
-gateway (see the platform's report); such routes are refused or run plainly, and say so in the log.
+Out: the route's `deliver`: `log` writes the answer to the gateway log, `github_comment` posts it
+with `gh pr comment` (`deliver_extra.repo`, `.pr_number`, rendered from the payload). `deliver_only`
+routes post the rendered prompt without a run (200 delivered, 502 refused). `cron_job` routes queue
+a run of that job for the profile's scheduler (202). Delivery to another chat platform, route
+`skills`/`toolsets`, `coalesce` and `mirror_to_session` need the gateway (see the platform's
+report); such routes are refused or run plainly, and say so in the log.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.gateway._http import Request, Response, serve_on
-from hermes.gateway.adapter import Command, Fatal, Listener, Sink
+from hermes.gateway.adapter import Command, Fatal, JobTrigger, Listener, Sink
 from hermes.gateway.platforms.webhook import _sign
 from hermes.gateway.platforms.webhook._payload import Filters, child_env, render, render_extra, run_script
 from hermes.gateway.platforms.webhook._routes import INSECURE, SUBSCRIPTIONS, Route, RouteError, Table, parse
@@ -103,6 +104,7 @@ def _error(message: str, status: int) -> Response:
 
 class WebhookAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
+    jobs: JobTrigger | None = None     # the profile's scheduler, for `cron_job` routes (run 4)
     caps = CAPS
 
     def __init__(self, table: Table, options: Options, filters: Filters, home: Home, env: Mapping[str, str],
@@ -196,9 +198,7 @@ class WebhookAdapter:
         prompt = render(route.prompt, payload, event, route.name)
         target = Destination(route.name, route.deliver, render_extra(route.deliver_extra, payload))
         if route.cron_job:
-            log.error("[webhook] cron-trigger route=%s job=%s: firing cron jobs from webhooks is not available in this "
-                      "gateway yet", route.name, route.cron_job)
-            return _error("cron_job routes are not available yet", 501)
+            return self._fire(route, prompt, event, delivery)
         if route.deliver_only:
             return await self._direct(prompt, target, event, delivery)
         self._unsupported(route)
@@ -213,6 +213,23 @@ class WebhookAdapter:
             log.exception("[webhook] Durable admission failed for %s", delivery)
             return _error("Admission unavailable; retry this delivery", 503)
         return _answer(202, {"status": "accepted", "route": route.name, "event": event, "delivery_id": delivery})
+
+    def _fire(self, route: Route, prompt: str, event: str, delivery: str) -> Response:
+        """`cron_job`: run that existing job now, the rendered prompt as this run's context; the job's
+        own prompt, model and delivery apply. 202 at once; the run is the scheduler's (`main`'s
+        `_handle_cron_trigger`)."""
+        job = str(route.cron_job)
+        if self.jobs is None:
+            log.error("[webhook] cron-trigger route=%s job=%s: no scheduler serves this profile", route.name, job)
+            return _error("cron_job routes need the profile's scheduler", 501)
+        log.info("[webhook] cron-trigger event=%s route=%s job=%s delivery=%s", event, route.name, job, delivery)
+        context = (f"This run was triggered by webhook event '{event}' on route '{route.name}' "
+                   f"(not the schedule).\n\n{prompt}")
+        refused = self.jobs.fire(job, context)
+        if refused is not None:
+            log.warning("[webhook] cron-trigger job=%s route=%s did not complete cleanly: %s", job, route.name, refused)
+        return _answer(202, {"status": "accepted", "route": route.name, "cron_job": job, "event": event,
+                             "delivery_id": delivery})
 
     def _unsupported(self, route: Route) -> None:
         missing = [what for what, used in (("skills", route.skills), ("coalesce", route.coalesce),
@@ -369,4 +386,5 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
                     if k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")}
     adapter = WebhookAdapter(table, options, Filters(home.path), home, env, gh_env)
     adapter.listener = settings.listener
+    adapter.jobs = settings.jobs
     return adapter

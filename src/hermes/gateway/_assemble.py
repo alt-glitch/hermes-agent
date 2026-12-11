@@ -24,7 +24,8 @@ if TYPE_CHECKING:
     from hermes.gateway._api import Api
     from hermes.gateway._media import Heard, Transcriber
     from hermes.gateway._runtime import Platform, Runtime
-    from hermes.gateway.adapter import Adapter, Listener
+    from hermes.gateway.adapter import Adapter, JobTrigger, Listener
+    from hermes.gateway.scheduler import Scheduler
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
 
@@ -34,6 +35,7 @@ log = logging.getLogger("hermes.gateway.run")
 @dataclass(slots=True)
 class Running:
     runtime: Runtime
+    scheduler: Scheduler
     api: Api | None = None
     tasks: list[asyncio.Task[Any]] = field(default_factory=list)
 
@@ -58,10 +60,12 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     these instead of building the configured platforms' (a test's in-process adapters). *listener*:
     where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports)."""
     from hermes.gateway._api import Api, ApiSettings
+    from hermes.gateway.scheduler import Scheduler
 
-    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener)
+    scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
+    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener, scheduler)
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
-    running = Running(runtime, Api(runtime, settings) if settings is not None else None)
+    running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
     if port is not None:
         running.tasks.append(asyncio.create_task(_rpc(runtime, home, port), name="rpc"))
     for name, served in list(runtime.platforms.items()):
@@ -74,9 +78,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
         report(name, "connecting")
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
     running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
-    from hermes.gateway._cron import host as cron_host
-
-    running.tasks.append(asyncio.create_task(cron_host(runtime, environ, tree), name="cron"))
+    running.tasks.append(asyncio.create_task(scheduler.run(runtime), name="cron"))
     return running
 
 
@@ -104,7 +106,7 @@ async def stop(running: Running) -> None:
 
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
                  engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
-                 listener: Listener | None = None) -> Runtime:
+                 listener: Listener | None = None, jobs: JobTrigger | None = None) -> Runtime:
     from hermes.gateway import platforms
     from hermes.gateway._ledger import Ledger
     from hermes.gateway._routing import Router
@@ -131,7 +133,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                                        home_env=spec.home_env, home_default=spec.home_default)
         if configured is None:
             continue
-        configured = dataclasses.replace(configured, listener=listener)
+        configured = dataclasses.replace(configured, listener=listener, jobs=jobs)
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
         if served is not None:
             runtime.platforms[spec.name] = served

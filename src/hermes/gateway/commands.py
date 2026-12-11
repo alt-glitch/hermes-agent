@@ -162,12 +162,26 @@ def status(ctx: Invocation) -> int:
                          "  nohup hermes gateway run > ~/.hermes/logs/gateway.log 2>&1 &  # background\n")
         return 0
     sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n  (Running manually, not as a system service)\n"
-                     + _health(home))
+                     + _cron_line(home) + _health(home))
     if home.profile.is_default:
         host = _fleet.serving(home)
         if host is not None:
             sys.stdout.write(_ingress(home, ctx.environ, list(host.served)))
     return 0
+
+
+def _cron_line(home: Home) -> str:
+    """Whose cron jobs this gateway runs (jobs run only while a gateway serves the profile)."""
+    from hermes.core.fs import read_json
+
+    state = read_json(home.path / "gateway_state.json")
+    cron = state.get("cron") if isinstance(state, dict) else None
+    if not isinstance(cron, dict) or not cron:
+        return ""
+    running = [name for name, what in cron.items() if what == "running"]
+    lines = [f"  Cron jobs: run here for {', '.join(running)}\n"] if running else []
+    lines += [f"  ⚠ Cron for {name}: {what}\n" for name, what in cron.items() if what != "running"]
+    return "".join(lines)
 
 
 _STALE_AFTER = 120  # seconds without a re-stamp before a live-claiming record is old (main's TTL)
