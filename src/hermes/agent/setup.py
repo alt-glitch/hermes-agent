@@ -105,7 +105,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
     else:
-        config = ConfigStore(home.path).load(lookup=environ.get)
+        config = ConfigStore(home.path).load(lookup=environ.get, keep_good=True)
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
     try:

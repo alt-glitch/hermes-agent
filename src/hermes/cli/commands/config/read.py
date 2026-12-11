@@ -117,7 +117,7 @@ class Profile:
 # --- reading --------------------------------------------------------------------------------
 
 
-def load(ctx: Context[object]) -> Profile:
+def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
     home, environ = ctx.home, ctx.environ
     store = ConfigStore(home.path)
     # A profile a plugin runs elsewhere has its home written by that backend: its .env is not read.
@@ -130,7 +130,7 @@ def load(ctx: Context[object]) -> Profile:
     if env_file or managed_env_file:
         notes += _strip_non_ascii_credentials(env)
     sys.stderr.write("".join(notes))
-    user, failed = _user_tree(store)
+    user, failed = _user_tree(store, keep_good=keep_good)
     config = layers.effective(user, lookup=env.get, managed=managed)
     redact = _redact_enabled(env, None if failed or not store.config_path.exists() else config)
     written = {} if failed else user
@@ -176,11 +176,11 @@ def _apply_dotenv(
     return env, notes
 
 
-def _user_tree(store: ConfigStore) -> tuple[dict[str, Any], bool]:
+def _user_tree(store: ConfigStore, *, keep_good: bool) -> tuple[dict[str, Any], bool]:
     """config.yaml's tree; for a file that does not parse, a warning and the newest good backup
     left in `backups/config` (else nothing). True as second item when the file failed."""
     try:
-        return dict(store.user()), False
+        return dict(store.user(keep_good=keep_good)), False
     except Unreadable as error:
         _warn_unreadable(store.config_path, error.error)
     newest = backups.newest(store.config_path, "good")

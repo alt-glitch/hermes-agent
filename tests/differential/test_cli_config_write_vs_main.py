@@ -4,7 +4,8 @@ Each seed builds a home (a config.yaml with comments, sections, lists and dotted
 and a sequence of commands. Both trees run the sequence on their own copy; after every command the
 exit code, stdout, stderr, `.env` and the data config.yaml holds must agree.
 
-Intended differences, kept out of the generated inputs or normalized: a write leaves
+For an older stamped home we also check the one-time upgrade notice and its exact backup.
+Intended differences, kept out of the generated inputs or normalized: a write otherwise leaves
 `_config_version` as it was (`main` stamped the latest without running the steps between); text
 and credential fields store the text typed (`main` read `off`, `null`, `[a, b]` there as YAML);
 config.yaml is compared as data (`main` rewrote the whole file; the kernel splices only what
@@ -24,6 +25,7 @@ from pathlib import Path
 import pytest
 from main_tree import hermes, launcher, requires_main
 
+from hermes.core.config.schema import CONFIG_VERSION
 from hermes.core.config.yaml import YamlError, parse
 
 pytestmark = requires_main
@@ -201,11 +203,21 @@ def differences(seed: int, scratch: Path) -> list[str]:
                 (home / name).write_text(text)
     found = []
     with ThreadPoolExecutor(2) as pool:
-        for argv in argvs:
+        initial = parse(files["config.yaml"]) if files["config.yaml"] else {}
+        stamp = initial.get("_config_version")
+        for index, argv in enumerate(argvs):
             old, new = pool.map(run, ("main", "new"), (homes["main"], homes["new"]), (argv, argv))
             if "Traceback" in old[2]:
                 continue  # main crashed here; the new code answers with a message instead
             old = _keep_stamp(old, new)
+            if index == 0 and stamp is not None and stamp < CONFIG_VERSION:
+                # REASONS.md: a restored older file is upgraded even after the first boot.
+                backup, = homes["new"].glob("config.yaml.bak-*")
+                assert backup.read_bytes() == files["config.yaml"].encode()
+                assert new[4]["_config_version"] == CONFIG_VERSION
+                notice = (f"Upgraded $H/config.yaml from version {stamp} to version {CONFIG_VERSION}; "
+                          f"the previous file is kept as {backup.name}.\n")
+                old = (*old[:2], notice + old[2], *old[3:])
             if old != new:
                 found.append(f"seed {seed} {argv}:\n  main {old}\n  new  {new}")
     return found

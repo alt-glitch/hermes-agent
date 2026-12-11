@@ -123,7 +123,6 @@ def _read_tree(path: Path) -> tuple[bytes, dict[str, Any]]:
         _PARSED[key] = (raw, data)
     return raw, data
 _EFFECTIVE: dict[str, tuple[Any, Config]] = {}
-_KEPT: dict[str, bytes] = {}  # per config path: the content last kept as its good copy
 _CACHE_GUARD = threading.Lock()
 
 
@@ -174,34 +173,25 @@ class ConfigStore:
         except YamlError as error:
             raise Unreadable(self.config_path, error) from error
 
-    def user(self) -> dict[str, Any]:
-        """The file's own tree (``{}`` when missing), parsed once per distinct content. Shared:
-        never mutate it."""
-        return self._user()[1]
+    def user(self, *, keep_good: bool = False) -> dict[str, Any]:
+        """The shared, parsed user tree. Only active settings should update the recovery copy."""
+        return self._user(keep_good=keep_good)[1]
 
-    def _user(self) -> tuple[bytes, dict[str, Any]]:
+    def _user(self, *, keep_good: bool) -> tuple[bytes, dict[str, Any]]:
         try:
             raw, tree = _read_tree(self.config_path)
         except FileNotFoundError:
             return b"", {}
-        if self.config_name == "config.yaml":
-            self._keep_good(raw)
+        if keep_good and self.config_name == "config.yaml":
+            # Keep the bytes we parsed, even if an editor has already replaced the file.
+            backups.keep_copy(self.config_path, "good", raw)
         return raw, tree
 
-    def _keep_good(self, raw: bytes) -> None:
-        """A profile's own file that parsed is kept as its last good copy, once per content."""
-        key = str(self.config_path)
-        with _CACHE_GUARD:
-            if _KEPT.get(key) == raw:
-                return
-            _KEPT[key] = raw
-        backups.keep_copy(self.config_path, "good", raw)
-
     def load(self, *, lookup: layers.Lookup, managed: Mapping[str, Any] | None = None,
-             managed_lookup: layers.Lookup | None = None) -> Config:
+             managed_lookup: layers.Lookup | None = None, keep_good: bool = False) -> Config:
         """The effective config, rebuilt only when the file, the managed tree or a value one
         of their ``${VAR}`` references read has changed."""
-        raw, user = self._user()
+        raw, user = self._user(keep_good=keep_good)
         managed = managed or {}
         signature = (raw, repr(managed), tuple((n, lookup(n)) for n in sorted(set(layers.refs(user)))),
                      tuple((n, (managed_lookup or lookup)(n)) for n in sorted(set(layers.refs(managed)))))

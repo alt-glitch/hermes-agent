@@ -132,6 +132,33 @@ def test_an_update_that_changes_nothing_writes_nothing(tmp_path, data):
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
 
 
+@given(st.dictionaries(st.sampled_from(["model", "agent", "x"]), st.integers(), max_size=3))
+@settings(max_examples=30, deadline=None)
+def test_only_active_settings_keep_the_exact_unexpanded_file(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        path = root / "config.yaml"
+        original = (render(data) if data else "") + 'custom: "${VALUE}"\n'
+        path.write_text(original, encoding="utf-8")
+        store = ConfigStore(root)
+        env = {"VALUE": "expanded"}
+        store.user()
+        assert store.load(lookup=env.get).get("custom") == "expanded"
+        assert list(root.iterdir()) == [path]
+
+        # An active load after a cached inspection still needs its recovery copy.
+        store.load(lookup=env.get, keep_good=True)
+        store.user(keep_good=True)
+        copies = list(root.glob("backups/config/config.yaml.good.*"))
+        assert [p.read_bytes() for p in copies] == [original.encode()]
+
+        path.write_text("model: [unclosed\n", encoding="utf-8")
+        with pytest.raises(Unreadable):
+            store.load(lookup=env.get, keep_good=True)
+        assert list(root.glob("backups/config/config.yaml.good.*")) == copies
+        assert copies[0].read_bytes() == original.encode()
+
+
 SAVES = [
     # (file when A read it, A's edited tree, what B saved since, the file after A's save)
     ({"model": {"default": "a"}, "agent": {"max_turns": 9}}, {"model": {"default": "b"}, "agent": {"max_turns": 9}},

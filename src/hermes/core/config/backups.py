@@ -1,8 +1,8 @@
 """Point-in-time copies of `config.yaml` in `backups/config/`, one naming scheme, a bounded count.
 
 `config.yaml.<reason>.<YYYYmmdd-HHMMSS>` (the names `main` writes and reads). The copy that matters
-most is `good`: the bytes of the last file that parsed. `ConfigStore` keeps one on each new content
-it parses, so a process started after the user broke the YAML runs on their last good settings
+most is `good`: the bytes of the last file that parsed. `ConfigStore` keeps one when the active agent or
+config show/get loads the file, so a process started after the user broke the YAML runs on their last good settings
 (their `approvals.deny` rules included) instead of on the defaults (`main` de2d6a1b93, #31188).
 
 A copy equal to the newest one for its reason is skipped; only the newest `KEEP` per reason stay,
