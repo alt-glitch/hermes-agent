@@ -1,15 +1,15 @@
 """What the model reads back: a job's summary, and the notes a create or update carries (mode
 guidance, a delivery that reaches nobody, a scheduler that is not running)."""
 
-import os
 import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from hermes.core import fs, proc
+from hermes.core import proc
 from hermes.core.home import Home
 from hermes.core.json import JsonMapping
+from hermes.core.liveness import gateway
 from hermes.core.redact import Mode, Redactor, RedactPolicy
 from hermes.cron import jobs as _store
 
@@ -140,23 +140,11 @@ def local_notice(record: JsonMapping, deliver: str | None, environ: Mapping[str,
 
 
 def scheduler_alive(home: Home) -> bool:
-    """A scheduler serves this home: its gateway holds `gateway.lock`, or a ticker wrote a fresh
-    heartbeat (`cron/ticker_heartbeat`: `<epoch> <pid>`) and its writer still runs."""
-    lock = home.path / "gateway.lock"
-    if lock.exists():
-        try:
-            fd = os.open(lock, os.O_RDWR)
-        except PermissionError:
-            return True
-        except OSError:
-            fd = -1
-        if fd >= 0:
-            try:
-                if not fs.try_lock(fd):
-                    return True
-                fs.unlock(fd)
-            finally:
-                os.close(fd)
+    """A scheduler serves this home: its gateway runs (`hermes.core.liveness`: `main`'s or this
+    build's, proven by the lock its process holds), or a ticker wrote a fresh heartbeat
+    (`cron/ticker_heartbeat`: `<epoch> <pid>`) and its writer still runs."""
+    if gateway(home.path) is not None:
+        return True
     try:
         stamp, pid = (home.path / "cron" / "ticker_heartbeat").read_text(encoding="utf-8-sig").split()[:2]
         fresh = time.time() - float(stamp) <= _TICK_SECONDS * 3 + 20

@@ -62,7 +62,7 @@
  "hermes.cron": {
   "background": 3,
   "broad_except": 6,
-  "config_read": 2,
+  "config_read": 0,
   "environ": 0,
   "late_import": 8,
   "module_getattr": 0,
@@ -79,7 +79,7 @@
   "broad_except": 32,
   "config_read": 0,
   "environ": 3,
-  "late_import": 238,
+  "late_import": 233,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 11,
