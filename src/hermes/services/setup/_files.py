@@ -17,6 +17,9 @@ from hermes.core.config.migrations import CONFIG_VERSION
 from hermes.core.config.store import ConfigStore
 
 
+_ENDPOINT_FIELDS = ("api_key", "api", "key_env", "api_key_env")
+
+
 class Files:
     def __init__(self, home: Path) -> None:
         self.home = home
@@ -47,6 +50,7 @@ class Files:
         """`main`'s order: default, provider, base_url, api_mode (dropped when the runtime should
         detect it); a new file is stamped and gets the commented tail."""
         fresh = not self.store.config_path.exists()
+        before = self.model_section()
 
         def change(doc: Any) -> None:
             if not isinstance(doc.get(("model",)), dict):  # a new section is written whole, in block style
@@ -62,8 +66,10 @@ class Files:
                 doc.set(("model", "api_mode"), api_mode)
             else:
                 doc.delete(("model", "api_mode"))
-            for secret in ("api_key", "api_key_env"):
-                doc.delete(("model", secret))
+            for stale in _ENDPOINT_FIELDS:  # the previous route's credential pointers (ROUTE-SWITCH-STALE)
+                doc.delete(("model", stale))
+            if (before.get("provider"), before.get("default")) != (provider, model):
+                doc.delete(("model", "context_length"))  # a pin for the model it was set for
             if "_config_version" not in doc.data:  # main stamps every file it saves
                 doc.set(("_config_version",), CONFIG_VERSION)
 
