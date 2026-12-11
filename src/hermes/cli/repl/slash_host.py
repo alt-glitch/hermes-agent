@@ -50,6 +50,10 @@ class SlashHost:
         for count in range(turns, 0, -1):
             undone = host.session.undo(count)
             if undone is not None:
+                # The reply that anchored the context reading is gone: the meter falls back to the last
+                # request's own prompt count, as main's does.
+                meter = self._repl._meter
+                meter.context, meter.estimated = meter.prompt, False
                 return count, undone[0], undone[1]
         return None
 
