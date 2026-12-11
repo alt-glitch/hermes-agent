@@ -149,6 +149,15 @@ class Mark:
 
 
 @dataclass(frozen=True, slots=True)
+class Revived:
+    """A row whose refusal a refresh just cured: `ok`, no error kept (`main` marks a refreshed row so)."""
+
+    def __call__(self, row: dict[str, Any], now: float) -> bool:
+        row.update(dict.fromkeys(STATUS_FIELDS), last_status=str(RowStatus.OK))
+        return True
+
+
+@dataclass(frozen=True, slots=True)
 class Reset:
     """`hermes auth reset`: clear the row's status; `status_cleared_at` tells `main`'s merge the
     reset is newer than any cooldown it holds."""
@@ -370,6 +379,9 @@ class Pool:
         row = next((r for r in self.rows if r.id == row_id), None)
         same = [r.id for r in self.rows if row and r.secret and r.secret == row.secret and r.id != row_id]
         return self._commit([(i, Mark(failure)) for i in (row_id, *same)]).get(row_id)
+
+    def revive(self, row_id: str) -> PoolRow | None:
+        return self._commit([(row_id, Revived())]).get(row_id)
 
     def reset(self, row_id: str) -> PoolRow | None:
         return self._commit([(row_id, Reset())]).get(row_id)

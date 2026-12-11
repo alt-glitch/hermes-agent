@@ -1,7 +1,9 @@
 # How a provider's error reads, per cause. `hermes.model.errors.classify` checks, in order: a
 # structured code ([codes]), then these rules top to bottom (first phrase found wins; `statuses`
 # limits a rule to those HTTP statuses, a missing status always qualifies), then the status alone.
-# Phrases are lowercase substrings of the provider's message.
+# Phrases are lowercase substrings of the provider's message; `also`, when given, is a second list one
+# of which must be found too. A 404 no rule names stays `unknown` (retried): a wrong path or a proxy's
+# glitch is not a missing model (`main`'s `_status_404`).
 
 [codes]
 context_length_exceeded = "context_overflow"
@@ -78,6 +80,14 @@ reason = "overloaded"
 phrases = ["overloaded", "server_overload", "server overload", "at capacity", "over capacity",
            "upstream model provider is temporarily unavailable"]
 
+# A 402 that names a usage window with its reset is a rate limit, not spent credit (`main`'s `_status_402`).
+[[rule]]
+reason = "rate_limit"
+statuses = [402]
+phrases = ["usage limit", "quota", "limit exceeded", "key limit exceeded"]
+also = ["try again", "retry", "resets at", "reset in", "resets in", "reset after", "available in", "wait",
+        "requests remaining", "periodic", "window", "per minute", "per second"]
+
 [[rule]]
 reason = "billing"
 phrases = ["insufficient credits", "insufficient_quota", "insufficient balance", "credit balance", "credits exhausted",
@@ -140,7 +150,11 @@ reason = "model_not_found"
 statuses = [400, 403, 404, 422]
 phrases = ["is not a valid model", "invalid model", "model not found", "model_not_found", "does not exist",
            "no such model", "unknown model", "unsupported model", "no endpoints found that support tool use",
-           "model is not supported", "model_not_supported", "does not support this model"]
+           "model is not supported", "model_not_supported", "does not support this model", "openrouter catalog",
+           # A route or model the provider retired: dead for every key, so leave it at once (`main`
+           # 48bf3118e9 for "is no longer free"; the deprecation wordings are this build's, REASONS.md).
+           "is no longer free", "has been deprecated", "is deprecated and", "has been retired",
+           "is no longer available", "has been discontinued"]
 
 [[rule]]
 reason = "format_error"
@@ -167,3 +181,28 @@ phrases = ["timed out", "deadline exceeded", "connection refused", "econnrefused
 [[rule]]
 reason = "incomplete_response"
 phrases = ["returned an empty response", "empty response stream", "provider returned an empty response"]
+
+# Whether a refusal says an allowance is spent (a plan window, credits, a quota) rather than a
+# momentary throttle. A spent allowance benches the key for the long bench, a throttle for a short
+# growing one (`main`'s `names_quota_exhaustion`, `credential_pool_errors.bench_kind`); a first 429
+# whose code or words are in `spent_now` leaves the key at once instead of retrying it
+# (`main`'s `usage_allowance_spent`).
+[allowance]
+spent_now = ["usage_limit_reached", "gousagelimit", "usage limit reached", "usage limit has been reached"]
+walls = ["usage_limit_reached", "insufficient credits", "insufficient_quota", "insufficient balance", "credit balance",
+         "credits exhausted", "credits have been exhausted", "requires available credits", "account balance is too low",
+         "no usable credits", "top up your credits", "payment required", "billing hard limit",
+         "exceeded your current quota", "account is deactivated", "plan does not include", "out of extra usage",
+         "out of funds", "run out of funds", "balance_depleted", "insufficient funds", "can only afford",
+         "budget limit exceeded", "model_not_supported_on_free_tier", "not available on the free tier",
+         "isn't available on the free tier", "hard billing limit", "tokens per day", "daily limit", "daily quota",
+         "weekly usage limit", "weekly limit", "reached your session usage limit", "quota exceeded", "quota_exceeded",
+         "upgrade for higher limits", "key limit exceeded", "spending limit", "budget limit", "requires a subscription",
+         "upgrade for access"]
+usage = ["usage limit", "quota", "limit exceeded", "key limit exceeded"]
+throttle = ["rate limit", "rate_limit", "too many requests", "throttled", "requests per minute", "tokens per minute",
+            "requests per day", "try again in", "please retry after", "resource exhausted", "resource_exhausted",
+            "resource-exhausted", "resourceexhausted", "rate increased too quickly", "throttlingexception",
+            "too many concurrent requests", "servicequotaexceededexception", "throttling"]
+overloaded = ["overloaded", "server overload", "server_overload", "upstream model provider is temporarily unavailable",
+              "at capacity", "over capacity"]
