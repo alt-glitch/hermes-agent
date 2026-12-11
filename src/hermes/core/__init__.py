@@ -1,5 +1,5 @@
-"""Layer 0: the parsed types every layer shares. Stdlib only (but `tls`, on truststore); importing a module does no I/O,
-reads no environment and starts no thread.
+"""Layer 0: the parsed types every layer shares. Stdlib only (but `tls`, on truststore, and `config.env`, on
+python-dotenv's parser); importing a module does no I/O, reads no environment and starts no thread.
 
 - `home`: `ProfileId`, `Home`, `ProfileStore`, `resolve()`, `bind()`/`current()`, the one `Binding`
   of scope, home, secrets and terminal policy (`push()`/`pop()`).

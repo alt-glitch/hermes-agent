@@ -28,16 +28,17 @@ A pid is a number the kernel hands out again, so a pid alone never says who hold
 
 import contextlib
 import enum
-import functools
 import os
 import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+
+import psutil
 
 from hermes.core import fs
 from hermes.core.fs import try_lock, unlock
@@ -169,22 +170,28 @@ def pid_namespace() -> str | None:
     return inode if inode.isdigit() else None
 
 
-# --- probes, one per platform ----------------------------------------------------------------
+# --- probes: psutil reads the process table on every platform (as `main`) ------------------------
 
 
 def _probe(pid: int) -> _Probe:
-    return _PROBES.get(sys.platform, _probe_posix)(pid)
+    if sys.platform.startswith("linux"):
+        return _probe_linux(pid)
+    exists, created = _created(pid)
+    return exists, None if created is None else round(created * TICKS_PER_SECOND), None, None
 
 
-def _probe_posix(pid: int) -> _Probe:
-    """kill(2) with signal 0: alive or not, no start time."""
+def _created(pid: int) -> tuple[bool, float | None]:
+    """(exists, creation time in epoch seconds or None). Only "no such process" or a zombie proves
+    absence: access denied is a live process owned by another user or elevated."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False, None, None, None
-    except PermissionError:  # alive, owned by another user
-        pass
-    return True, None, None, None
+        process = psutil.Process(pid)
+        if process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):  # exited, not reaped: dead
+            return False, None
+        return True, process.create_time()
+    except psutil.NoSuchProcess:
+        return False, None
+    except psutil.AccessDenied:
+        return True, None
 
 
 def _probe_linux(pid: int) -> _Probe:
@@ -196,99 +203,26 @@ def _probe_linux(pid: int) -> _Probe:
     pidns = pid_namespace()
     if pidns is None:  # pid numbers of a namespace we cannot name prove nothing, not even absence
         return True, None, boot, None
-    try:
-        with open(f"/proc/{pid}/stat", "rb") as handle:
-            fields = handle.read().rsplit(b")", 1)[1].split()  # after comm, which may hold ") "
-    except OSError:  # gone, hidden by hidepid=, or no /proc: kill(2) still tells gone from alive
-        return _probe_posix(pid)[0], None, boot, pidns
-    if fields[0] in (b"Z", b"X"):  # exited, not reaped: dead
-        return False, None, boot, pidns
-    # Ticks since boot name an instant only together with the boot they count from.
-    start = None if boot is None else int(fields[19]) * TICKS_PER_SECOND // os.sysconf("SC_CLK_TCK")
-    return True, start, boot, pidns
-
-
-def _probe_darwin(pid: int) -> _Probe:
-    """`sysctl(KERN_PROC_PID)`: kinfo_proc.kp_proc starts with p_starttime (a timeval) and holds
-    p_stat at offset 36."""
-    import ctypes
-    import struct
-
-    buffer = ctypes.create_string_buffer(648)  # sizeof(struct kinfo_proc), 64-bit
-    size = ctypes.c_size_t(len(buffer))
-    mib = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
-    if _libc().sysctl(mib, 4, buffer, ctypes.byref(size), None, 0) != 0:
-        return _probe_posix(pid)
-    if size.value == 0 or buffer.raw[36] == 5:  # no such process, or SZOMB
-        return False, None, None, None
-    seconds, micros = struct.unpack_from("=qi", buffer.raw, 0)
-    return True, seconds * TICKS_PER_SECOND + micros // 10_000, None, None
-
-
-_STILL_ACTIVE: Final = 259
-_ERROR_INVALID_PARAMETER: Final = 87  # OpenProcess on a pid nobody holds
-_QUERY_LIMITED: Final = 0x1000
-_TERMINATE: Final = 0x0001
-
-
-def _windows_open(pid: int, access: int) -> tuple[bool, Any]:
-    """(exists, handle or None). Only "no such pid" proves absence: access denied is a live
-    process owned by another user or elevated."""
-    assert sys.platform == "win32"  # the win32 row of _PROBES and send_signal's branch
-    import ctypes
-
-    handle = _kernel32().OpenProcess(access, False, pid)
-    return (True, handle) if handle else (ctypes.get_last_error() != _ERROR_INVALID_PARAMETER, None)
-
-
-def _windows_state(handle: Any) -> tuple[bool, int | None]:
-    """(running, start ticks since the epoch) through an open handle. A process that has exited
-    is not running even while another program keeps its handle open."""
-    import ctypes
-    from ctypes import wintypes
-
-    code = wintypes.DWORD()
-    if _kernel32().GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != _STILL_ACTIVE:
-        return False, None
-    times = [wintypes.FILETIME() for _ in range(4)]
-    if not _kernel32().GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-        return True, None
-    filetime = times[0].dwHighDateTime << 32 | times[0].dwLowDateTime  # 100 ns since 1601
-    return True, (filetime - 116_444_736_000_000_000) // 100_000
-
-
-def _probe_windows(pid: int) -> _Probe:
-    exists, handle = _windows_open(pid, _QUERY_LIMITED)
-    if handle is None:
-        return exists, None, None, None
-    try:
-        return (*_windows_state(handle), None, None)
-    finally:
-        _kernel32().CloseHandle(handle)
+    exists, created = _created(pid)
+    # Ticks since boot name an instant only together with the boot they count from. psutil's creation
+    # time is the boot time plus the kernel's start ticks, so the difference gives those ticks back.
+    start = None if boot is None or created is None else round((created - psutil.boot_time()) * TICKS_PER_SECOND)
+    return exists, start, boot, pidns
 
 
 def _terminate_windows(recorded: ProcessId) -> bool:
-    """TerminateProcess through the handle whose creation time was checked: no reuse window."""
-    exists, handle = _windows_open(recorded.pid, _QUERY_LIMITED | _TERMINATE)
-    if handle is None:
-        if exists:
-            raise PermissionError(f"pid {recorded.pid} cannot be opened for termination")
-        return False
+    """Terminate *recorded* when it is provably that incarnation; psutil refuses a reused pid itself."""
     try:
-        running, start = _windows_state(handle)
-        live = ProcessId(recorded.pid, start) if running else None
+        process = psutil.Process(recorded.pid)
+        live = ProcessId(recorded.pid, round(process.create_time() * TICKS_PER_SECOND))
         if same(recorded, live, ProcessId.current()) is not Verdict.SAME:
             return False
-        return bool(_kernel32().TerminateProcess(handle, 1))  # fails only once it has exited
-    finally:
-        _kernel32().CloseHandle(handle)
-
-
-_PROBES: Final[dict[str, Callable[[int], _Probe]]] = {
-    "linux": _probe_linux,
-    "darwin": _probe_darwin,
-    "win32": _probe_windows,
-}
+        process.terminate()
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied as error:
+        raise PermissionError(f"pid {recorded.pid} cannot be opened for termination") from error
+    return True
 
 
 def _pidfd(pid: int) -> int | None:
@@ -302,37 +236,6 @@ def _pidfd(pid: int) -> int | None:
         raise
     except OSError:  # ENOSYS on an older kernel, EPERM under a seccomp filter
         return None
-
-
-@functools.cache
-def _libc() -> Any:
-    import ctypes
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
-                            ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
-    libc.sysctl.restype = ctypes.c_int
-    return libc
-
-
-@functools.cache
-def _kernel32() -> Any:
-    assert sys.platform == "win32"
-    import ctypes
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
-    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
-    kernel32.GetProcessTimes.restype = wintypes.BOOL
-    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    kernel32.TerminateProcess.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    return kernel32
 
 
 # --- leases ----------------------------------------------------------------------------------
