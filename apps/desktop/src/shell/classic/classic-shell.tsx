@@ -16,6 +16,8 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
+import { PageHost } from '../../app/pages'
+import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
@@ -178,7 +180,9 @@ const StatusBar = () => {
 }
 
 export const ClassicShell = () => {
-  const { t, bridge } = useServices()
+  const { t, bridge, route: location } = useServices()
+  const route = useStore(location)
+  const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   return (
     <div className="classic-shell" data-shell="classic">
       <Titlebar />
@@ -215,6 +219,7 @@ export const ClassicShell = () => {
       </div>
       <StatusBar />
       <WindowControls bridge={bridge} t={t} />
+      {overlay !== null && <PageHost route={overlay} />}
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
     </div>

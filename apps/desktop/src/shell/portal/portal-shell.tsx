@@ -1,5 +1,7 @@
 /** The portal shell: rail, chat list, stage, status bar, window controls. */
 
+import { PageHost } from '../../app/pages'
+import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { ChatsPanel } from './chats-panel'
@@ -10,8 +12,10 @@ import { StatusBar } from './status-bar'
 import './portal-shell.css'
 
 export const PortalShell = () => {
-  const { t, chatsOpen, clock, bridge } = useServices()
+  const { t, chatsOpen, clock, bridge, route: location } = useServices()
   const chatsShown = useStore(chatsOpen)
+  const route = useStore(location)
+  const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   return (
     <div className="portal-shell" data-shell="portal">
       <Rail notifications={0} />
@@ -30,6 +34,7 @@ export const PortalShell = () => {
       </div>
       <WindowControls bridge={bridge} t={t} />
       <StatusBar />
+      {overlay !== null && <PageHost route={overlay} />}
       <section aria-label={t.t('notifications.region')} className="portal-toasts" />
     </div>
   )
