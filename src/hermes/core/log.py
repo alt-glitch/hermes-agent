@@ -30,6 +30,11 @@ from typing import Any, Final
 
 from hermes.core.home import Home, ProfileState, Tomb, bind, bound, has_identity
 
+if sys.platform == "win32":
+    # Windows cannot rename a file another process holds open (WinError 32): every Hermes process appends to
+    # the same logs, so rotation there goes through concurrent-log-handler's cross-process lock, as `main`.
+    from concurrent_log_handler import ConcurrentRotatingFileHandler
+
 FORMAT: Final = "%(asctime)s %(levelname)s%(session_tag)s %(name)s: %(message)s"
 VERBOSE_FORMAT: Final = "%(asctime)s - %(name)s - %(levelname)s%(session_tag)s - %(message)s"
 LOGS_DIR: Final = "logs"
@@ -137,8 +142,8 @@ def log_files(mode: str | None = None, *, level: int = logging.INFO, max_bytes: 
     return files if extra is None else (*files, extra)
 
 
-# Opens one file of one home; the default is `rotating_file`. A caller injects another where
-# stdlib rotation fails (Windows: a rename while another process appends raises WinError 32).
+# Opens one file of one home; the default is `rotating_file` (concurrent-log-handler on Windows, where a rename
+# while another process appends raises WinError 32).
 Opener = Callable[[Path, LogFile], logging.FileHandler]
 
 
@@ -211,7 +216,11 @@ class _Rotating(logging.FileHandler):
 
 
 def rotating_file(path: Path, spec: LogFile, *, mode: int | None = None) -> logging.FileHandler:
-    """The default `Opener`: *path* rotated by size per *spec*; *mode* is set on every file it opens."""
+    """The default `Opener`: *path* rotated by size per *spec*; *mode* is set on every file it opens. On
+    Windows, concurrent-log-handler's rotation (no POSIX modes there)."""
+    if sys.platform == "win32":
+        return ConcurrentRotatingFileHandler(str(path), maxBytes=spec.max_bytes if spec.backups > 0 else 0,
+                                             backupCount=spec.backups, encoding="utf-8")
     return _Rotating(path, spec, mode)
 
 

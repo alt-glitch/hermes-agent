@@ -30,6 +30,8 @@ dependencies = [
   # Process facts on every OS (is a pid alive, when did it start, terminate it): main's pin, its users'
   # platforms included (os.kill(pid, 0) is wrong on Windows).
   "psutil==7.2.2",
+  # Windows log rotation across processes (a rename of a file another process appends to fails there): main's pin.
+  "concurrent-log-handler==0.9.30; sys_platform == 'win32'",
   # .env files are read by python-dotenv's parser, the grammar's owner (main's pin, every install).
   "python-dotenv==1.2.4",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
