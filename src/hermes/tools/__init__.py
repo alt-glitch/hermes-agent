@@ -15,41 +15,78 @@
 - `files/`, `exec/`, `skills/`, `todo/`, `memory/`: the handler families.
 """
 
-from hermes.tools.ask import (
-    Approval,
-    ApprovalReply,
-    Asker,
-    Clarify,
-    ClarifyQuestion,
-    ClarifyReply,
-    Decision,
-    NoReply,
-    Outcome,
-    Question,
-    Reply,
-    Secret,
-    SecretReply,
-)
-from hermes.tools.dispatch import normalize
-from hermes.tools.dispatch import run as run_tool
-from hermes.tools.skills.sync import ensure_bundled as sync_bundled_skills
-from hermes.tools.surface import ToolSurface
-from hermes.tools.surface import build as build_surface
-from hermes.tools.todo.handler import restore_from as restore_todos
-from hermes.tools.types import (
-    ConversationState,
-    Mutation,
-    Mutations,
-    NoProvisioner,
-    Provisioner,
-    ProvisioningUnavailable,
-    Status,
-    SurfaceContext,
-    ToolContext,
-    ToolHooks,
-    ToolOutcome,
-    ToolSpec,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes.tools.ask import (
+        Approval,
+        ApprovalReply,
+        Asker,
+        Clarify,
+        ClarifyQuestion,
+        ClarifyReply,
+        Decision,
+        NoReply,
+        Outcome,
+        Question,
+        Reply,
+        Secret,
+        SecretReply,
+    )
+    from hermes.tools.dispatch import normalize
+    from hermes.tools.dispatch import run as run_tool
+    from hermes.tools.skills.sync import ensure_bundled as sync_bundled_skills
+    from hermes.tools.surface import ToolSurface
+    from hermes.tools.surface import build as build_surface
+    from hermes.tools.todo.handler import restore_from as restore_todos
+    from hermes.tools.types import (
+        ConversationState,
+        Mutation,
+        Mutations,
+        NoProvisioner,
+        Provisioner,
+        ProvisioningUnavailable,
+        Status,
+        SurfaceContext,
+        ToolContext,
+        ToolHooks,
+        ToolOutcome,
+        ToolSpec,
+    )
+
+# Each public name and where it lives. Imported on first use (PEP 562): `import hermes.tools.skills` must not
+# pay for the dispatcher and the model layer behind it (start-up budget, `test_tools_import_cost.py`).
+_ASK = ("Approval", "ApprovalReply", "Asker", "Clarify", "ClarifyQuestion", "ClarifyReply", "Decision", "NoReply",
+        "Outcome", "Question", "Reply", "Secret", "SecretReply")
+_TYPES = ("ConversationState", "Mutation", "Mutations", "NoProvisioner", "Provisioner", "ProvisioningUnavailable",
+          "Status", "SurfaceContext", "ToolContext", "ToolHooks", "ToolOutcome", "ToolSpec")
+_LAZY: dict[str, tuple[str, str]] = {
+    **{name: ("hermes.tools.ask", name) for name in _ASK},
+    **{name: ("hermes.tools.types", name) for name in _TYPES},
+    "normalize": ("hermes.tools.dispatch", "normalize"),
+    "run_tool": ("hermes.tools.dispatch", "run"),
+    "sync_bundled_skills": ("hermes.tools.skills.sync", "ensure_bundled"),
+    "ToolSurface": ("hermes.tools.surface", "ToolSurface"),
+    "build_surface": ("hermes.tools.surface", "build"),
+    "restore_todos": ("hermes.tools.todo.handler", "restore_from"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY.get(name)
+    if target is None:
+        raise AttributeError(f"module 'hermes.tools' has no attribute {name!r}")
+    value = getattr(importlib.import_module(target[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
+
 
 __all__ = [
     "Approval",

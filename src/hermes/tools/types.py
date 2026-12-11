@@ -12,13 +12,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.model import Cancel
-
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.model import Cancel
     from hermes.tools.ask import Asker
     from hermes.tools.mcp import Hub
+
+def _cancel() -> Cancel:
+    # The model layer costs ~80 ms to import; a ToolContext is made long after start-up, the module is read at it.
+    from hermes.model import Cancel
+
+    return Cancel()
+
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -257,7 +263,7 @@ class ToolContext:
     platform: str
     state: ConversationState
     packages: Provisioner = NoProvisioner()
-    cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
+    cancel: Cancel = field(default_factory=_cancel)   # set when the turn is interrupted
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
