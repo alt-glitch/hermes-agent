@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.core.json import JsonObject
+from hermes.core.json import JsonObject, as_int, as_object
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.queries import (
@@ -31,7 +31,15 @@ from hermes.store.queries import (
     Sources,
     Standalone,
 )
-from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.records import (
+    ChatColumns,
+    CompactionGuard,
+    MessageRecord,
+    SessionRecord,
+    StoredSession,
+    UsageAnchor,
+    UsageDelta,
+)
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
 
@@ -168,13 +176,14 @@ class SessionStore:
         def query(conn: sqlite3.Connection) -> StoredSession | None:
             row = conn.execute(
                 "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-                " s.started_at, s.billing_provider"
+                " s.started_at, s.billing_provider, s.model_config"
                 " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
                 " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
             if row is None:
                 return None
-            return StoredSession(session_id, *row[:5], messages=_messages(conn, session_id), started_at=row[5],
-                                 provider=row[6] or None)
+            messages = _messages(conn, session_id)
+            return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
+                                 usage_anchor=_usage_anchor(row[7], messages))
 
         return self.db.read(query)
 
@@ -231,8 +240,36 @@ def _message_record(row: Sequence[Any]) -> MessageRecord:
                          display_kind, _metadata(metadata))
 
 
+def _usage_anchor(raw: str | None, messages: Sequence[MessageRecord]) -> UsageAnchor | None:
+    """Read the original agent/usage_anchor.py format. An edit anywhere in the priced
+    prefix invalidates the count, even if the last priced message survives."""
+    anchor = as_object((_metadata(raw) or {}).get("_usage_anchor"))
+    if not anchor:
+        return None
+    prompt = as_int(anchor.get("prompt_tokens")) or 0
+    count = as_int(anchor.get("base_count")) or 0
+    if prompt <= 0 or not 0 < count <= len(messages):
+        return None
+    last = messages[count - 1]
+    if last.role != anchor.get("base_last_role") or _fingerprint(last) != anchor.get("base_last_fp"):
+        return None
+    prefix = [(row.role, _fingerprint(row)) for row in messages[:count]]
+    if text_hash(json.dumps(prefix, separators=(",", ":"))) != anchor.get("base_prefix_fp"):
+        return None
+    completion = max(0, as_int(anchor.get("completion_tokens")) or 0)
+    answered = count < len(messages) and messages[count].role == "assistant"
+    return UsageAnchor(prompt, completion, count + int(answered))
+
+
+def _fingerprint(row: MessageRecord) -> str:
+    fields = {"role": row.role, "content": row.content, "api_content": row.api_content,
+              "tool_call_id": row.tool_call_id, "tool_calls": row.tool_calls or None}
+    payload = {key: value for key, value in fields.items() if value is not None}
+    return text_hash(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+
+
 def _metadata(raw: str | None) -> JsonObject | None:
-    """A row's `display_metadata` object; anything else (not JSON, not an object) is no metadata."""
+    """A stored JSON object; anything else (not JSON, not an object) is no metadata."""
     try:
         value = json.loads(raw) if raw else None
     except ValueError:

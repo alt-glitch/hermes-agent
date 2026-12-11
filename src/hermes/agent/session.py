@@ -269,8 +269,10 @@ class Session:
             rows = [_open.wire(m) for m in sent]
             typed = [stored_rows.decode(m) if m.role == "user" else None for m in sent]
             transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
+            # A provider count is only valid for the rows actually sent.
+            anchor = stored.usage_anchor if len(sent) == len(stored.messages) else None
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
-                                         rows, [m.token_count for m in stored.messages])
+                                         rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
             session._personality = _overlay(setup, options.child)
             session._compose()

@@ -73,6 +73,15 @@ class UsageDelta:
 
 
 @dataclass(frozen=True, slots=True)
+class UsageAnchor:
+    """Provider usage for a verified prefix of the stored message sequence."""
+
+    prompt: int
+    completion: int
+    rows: int
+
+
+@dataclass(frozen=True, slots=True)
 class StoredSession:
     """A session as stored: what it was opened with, its pinned prompt and tools[], its rows."""
 
@@ -85,6 +94,7 @@ class StoredSession:
     messages: tuple[MessageRecord, ...]
     started_at: float | None = None
     provider: str | None = None        # `sessions.billing_provider`: the provider the conversation ran on
+    usage_anchor: UsageAnchor | None = None
 
 
 @dataclass(frozen=True, slots=True)

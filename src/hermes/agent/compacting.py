@@ -39,7 +39,8 @@ from hermes.model import (
     context_window,
     remember_window,
 )
-from hermes.store import CompactionGuard
+from hermes.store import CompactionGuard, MessageRecord
+from hermes.store.records import UsageAnchor
 from hermes.tools import ToolSurface
 
 if TYPE_CHECKING:
@@ -74,18 +75,22 @@ class Compaction:
 
     @classmethod
     def load(cls, setup: _open.Setup, session_id: SessionId, cwd: Path, started: float, transcript: Transcript,
-             stored: Sequence[Mapping[str, Any]] = (), token_counts: Sequence[int | None] = ()) -> Compaction:
+             stored: Sequence[Mapping[str, Any]], sent: Sequence[MessageRecord],
+             anchor: UsageAnchor | None) -> Compaction:
         """A resumed session picks up its stored guard, and the last reading when the stored rows
         are what the transcript holds."""
         held = setup.store.compaction_guard(session_id)
         guard = Guard(held.cooldown_until, held.cooldown_error, held.ineffective, held.recovery_deadline)
         gauge = Gauge()
-        if list(transcript.messages) == [dict(row) for row in stored]:
-            last = next((i for i in range(len(token_counts) - 1, -1, -1) if token_counts[i]), -1)
-            if last >= 0:
-                gauge.tokens, gauge.rows = int(token_counts[last] or 0), last + 1
-        return cls(setup, session_id, cwd, started, transcript, policy(setup), gauge,
-                   guard)
+        if transcript.messages == tuple(stored):
+            for index in reversed(range(len(sent))):
+                if tokens := sent[index].token_count:
+                    gauge.tokens, gauge.rows = tokens, index + 1
+                    break
+            else:
+                if anchor is not None:
+                    gauge.observe(anchor.prompt, anchor.completion, anchor.rows)
+        return cls(setup, session_id, cwd, started, transcript, policy(setup), gauge, guard)
 
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:
         return TurnCompactor(self, emit, cancel, surface)
