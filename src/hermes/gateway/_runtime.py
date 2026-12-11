@@ -13,14 +13,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway import _texts as texts
 from hermes.gateway._access import Access, Verdict
 from hermes.gateway._burst import Burst, Bursts
-from hermes.gateway._commands import Commands
+from hermes.gateway._commands import Commands, is_command
 from hermes.gateway._display import Display
 from hermes.gateway._egress import Lane
 from hermes.gateway._feed import Feed, Retarget, Say
@@ -129,6 +129,7 @@ class Runtime:
     feeds: dict[str, Feed] = field(default_factory=dict)
     targets: dict[str, ReplyTarget] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)   # request -> the platform message it came from
+    chains: dict[tuple[str, str, str | None], asyncio.Task[None]] = field(default_factory=dict)   # per chat
     pending: dict[str, Pending] = field(default_factory=dict)
     acked: dict[str, float] = field(default_factory=dict)
     order: dict[str, asyncio.Lock] = field(default_factory=dict)
@@ -200,7 +201,10 @@ class Runtime:
     # --- inbound ------------------------------------------------------------------------------
 
     async def receive(self, platform: str, inbound: Inbound) -> None:
-        """The sink every adapter hands its messages to; returns once the message is admitted."""
+        """The sink every adapter hands its messages to. Returns once the message is durably
+        admitted (or dropped), before anything slow (media, speech-to-text, the reply): a platform
+        that redelivers what it does not see acknowledged quickly (Slack: 3 s) sees it at once. The
+        rest runs in the order the chat's messages were admitted (`_later`)."""
         served = self.platforms.get(platform)
         if served is None or served.identity is None:
             return
@@ -208,14 +212,14 @@ class Runtime:
             log.warning("%s: unauthorized message from %s in %s dropped", platform, inbound.sender.id,
                         inbound.chat.chat_id)
             if inbound.chat.is_dm and not inbound.sender.is_bot and inbound.sender.id:
-                await self._stranger(served, inbound)
+                self._later(inbound.chat, self._stranger(served, inbound))
             return
         if not inbound.addressed and not inbound.chat.is_dm:
             return
         reply_to = inbound.message_id if served.settings.reply_to_mode != "off" else None
         target = ReplyTarget(inbound.chat, reply_to)
         text = inbound.text.strip()
-        command = text.startswith(("/", served.adapter.caps.command_prefix))
+        command = is_command(text, served.adapter.caps.command_prefix)
         request = self.ledger.admit(platform, served.identity.id, inbound, target, keep=not command)
         if request is None:
             log.info("%s: message %s in %s was already admitted; dropped", platform, inbound.message_id,
@@ -223,6 +227,35 @@ class Runtime:
             return
         self.targets[request] = target
         self.sources[request] = inbound.message_id
+        self._later(inbound.chat, self._process(served, inbound, target, request, text, command))
+
+    def _later(self, chat: ChatRef, work: Coroutine[Any, Any, None]) -> None:
+        """Run *work* after everything already admitted from *chat*, on the loop."""
+        key = (chat.platform, chat.chat_id, chat.thread_id)
+        previous = self.chains.get(key)
+
+        async def run() -> None:
+            if previous is not None:
+                await asyncio.gather(previous, return_exceptions=True)
+            try:
+                await work
+            except Exception:
+                log.exception("%s: handling a message from %s failed", chat.platform, chat.chat_id)
+
+        task = asyncio.get_running_loop().create_task(run(), name=f"inbound-{chat.platform}")
+        self.chains[key] = task
+        task.add_done_callback(lambda done: self.chains.pop(key, None) if self.chains.get(key) is done else None)
+
+    async def drain(self, timeout: float) -> None:
+        """Let admitted messages finish their handling (a stop); what is left is in the ledger."""
+        pending = list(self.chains.values())
+        if pending:
+            await asyncio.wait(pending, timeout=timeout)
+        for task in pending:
+            task.cancel()
+
+    async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
+                       command: bool) -> None:
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
         pressed = _pressed(text)
         if pressed is not None:
@@ -291,8 +324,12 @@ class Runtime:
             if target is None or platform not in self.platforms:
                 continue
             self.targets[request] = target
+            self.sources[request] = inbound.message_id
+            if session is None:   # admitted, never handled: handle it now (media, bursts and all)
+                await self._process(self.platforms[platform], inbound, target, request, inbound.text.strip(), False)
+                continue
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
-            if session is not None and session != route.session:
+            if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
             await self._send(route, inbound, target, [request], inbound.text, self.settings.busy_mode)
 

@@ -188,7 +188,8 @@ class Profile:
             await asyncio.sleep(0.004)
             runtime = self.running.runtime if self.running else None
             busy = runtime is not None and (
-                not self.adapter.idle or any(not f.queue.empty() for f in runtime.feeds.values()))
+                not self.adapter.idle or bool(runtime.chains)
+                or any(not f.queue.empty() for f in runtime.feeds.values()))
             claims = [] if runtime is None else [runtime.app.services.live.session(key).claim for key in runtime.feeds]
             with self.world.lock:
                 parked = self.world.in_body == len(self.world.waiting) and all(

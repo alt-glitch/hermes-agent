@@ -78,6 +78,7 @@ async def stop(running: Running) -> None:
     """Close the adapters, stop running turns (queued ones stay in the ledger for the next
     process), close the stores."""
     runtime = running.runtime
+    await runtime.drain(5)         # admitted messages finish their handling; the rest stays in the ledger
     await runtime.bursts.close()   # what they held stays in the ledger for the next process
     for served in runtime.platforms.values():
         with contextlib.suppress(Exception):
