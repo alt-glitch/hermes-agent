@@ -15,6 +15,7 @@ from typing import Any
 from hermes_plugin import SessionFacts
 
 from hermes.store import lineage
+from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 
 
 class StoredSessions:
@@ -87,14 +88,18 @@ class StoredSessions:
             return None
 
     def latest(self, sources: Sequence[str] = ()) -> str | None:
-        where, args = "", ()
-        if sources:
-            where = f" AND source IN ({','.join('?' * len(sources))})"
-            args = tuple(sources)
-        rows = self._read(f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY} SELECT id FROM sessions"
-                          f" JOIN lineage_activity ON root = id WHERE 1{where}"
-                          " ORDER BY at DESC, started_at DESC LIMIT 1", args)
-        return self.resolve(rows[0]["id"]) if rows else None
+        """The most recently active conversation of *sources* (every one, hidden and archived too, when none is
+        named), by the session query (`hermes.store.queries`), resolved to its live tip."""
+        if not self.db.is_file():
+            return None
+        q = SessionQuery(filters=(Sources(tuple(sources), exclude=not sources), Hidden(None), Archived(None)),
+                         limit=1)
+        try:
+            with self._conn() as conn:
+                found = select(conn, q).ids
+        except sqlite3.Error:
+            return None
+        return self.resolve(found[0]) if found else None
 
 
 def _json(raw: Any) -> dict[str, Any]:

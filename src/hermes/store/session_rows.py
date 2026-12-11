@@ -18,8 +18,9 @@ from hermes.core.ids import MessageId, SessionId
 from hermes.core.json import as_int, as_object, as_str
 from hermes.core.units import ByteCount, EpochSeconds
 from hermes.store import lineage
-from hermes.store.catalog import CONTENT_JSON_PREFIX, HIDDEN_SOURCES, SessionExists, TitleTaken, decode_content
+from hermes.store.catalog import CONTENT_JSON_PREFIX, SessionExists, TitleTaken, decode_content
 from hermes.store.db import Database
+from hermes.store.queries import Archived, Delegated, Filter, Hidden, Pinned, SessionQuery, Sources, Title, select
 from hermes.store.sessions import RETIRED_PREFIX, clean_title
 
 LIST_PREVIEW: Final = 60
@@ -259,39 +260,25 @@ def read_session(db: Database, session_id: SessionId) -> SessionColumns | None:
 def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
     """One page, freshest conversation first (`main`'s `LAST_ACTIVE` order: a lineage ranks by its freshest
     row), then every pinned row the page missed. Without `include_children`, a conversation is listed once,
-    by its root; hidden and archived rows are left out (a pin is kept even when archived)."""
-    where = ["COALESCE(json_extract(CASE WHEN json_valid(s.model_config) THEN s.model_config END,"
-             " '$._delegate_from'), '') = ''"]
-    params: list[str] = []
-    if not listing.include_children:
-        where.append(lineage.listed_root("s"))
+    by its root; hidden and archived rows are left out (a pin is kept even when archived). The rows are the
+    session query's (`hermes.store.queries.select`); this reads `main`'s columns for them."""
+    filters: list[Filter] = [Delegated(False)]
     if listing.source:
-        where.append("s.source = ?")
-        params.append(listing.source)
-    else:
-        where.append(f"s.source NOT IN ({', '.join('?' * len(HIDDEN_SOURCES))})")
-        params.extend(HIDDEN_SOURCES)
-    if not listing.include_hidden:
-        where.append("s.hidden = 0")
+        filters.append(Sources((listing.source,)))
+    if listing.include_hidden:
+        filters.append(Hidden(None))
     if listing.title:
-        where.append("s.title LIKE ? ESCAPE '\\'")
-        params.append("%" + listing.title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    shared = " AND ".join(where)
-    # Every row ranks by its conversation's activity (the freshest of its members), a child row too.
-    ranked = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
-              " JOIN lineage ON lineage.id = s.id JOIN sessions chain_root ON chain_root.id = lineage.root"
-              " LEFT JOIN lineage_chain_activity ca ON ca.root = lineage.root")
-    order = (f"ORDER BY COALESCE(ca.at, {lineage.freshest("chain_root")}, s.started_at) DESC,"
-             " s.started_at DESC, s.id DESC")
+        filters.append(Title(listing.title))
+    shape = "segments" if listing.include_children else "conversations"
+    page = SessionQuery(filters=tuple(filters), limit=max(listing.limit, 1), offset=listing.offset, rows=shape)
+    pins = replace(page, filters=(*page.filters, Pinned(), Archived(None)), sort="started", limit=2**62, offset=0)
 
     def query(conn: sqlite3.Connection) -> list[SessionColumns]:
-        page = conn.execute(f"{ranked} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
-                            (*params, listing.limit, listing.offset)).fetchall()
-        pins = conn.execute(f"WITH RECURSIVE {lineage.WALK} {_ROW} WHERE {shared} AND s.pinned = 1"
-                            " ORDER BY s.started_at DESC", params).fetchall()
-        rows = [_columns(row) for row in page]
-        seen = {row.id for row in rows}
-        rows += [found for found in map(_columns, pins) if found.id not in seen]
+        ids = list(select(conn, page).ids) if listing.limit > 0 else []
+        ids += [ident for ident in select(conn, pins).ids if ident not in ids]
+        found = {str(row[0]): row for row in conn.execute(
+            f"{_ROW} WHERE s.id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
+        rows = [_columns(found[ident]) for ident in ids if ident in found]
         return [row for row in rows if not listing.title or (row.title or "").strip() == listing.title]
 
     return db.read(query)

@@ -44,12 +44,19 @@ class BadCursor(ValueError):
 # Each carries its `kind` last, so the wire decodes the union by it and a caller still builds one positionally.
 
 
+# A surface's chats are stored as `local` once the gateway owns the row, with the surface in `created_source`.
+SURFACE_GROUPS: Final = {"cli": ("cli",), "tui": ("tui",), "gui": ("desktop", "gui"), "desktop": ("desktop", "gui"),
+                         "acp": ("acp",)}
+
+
 @dataclass(frozen=True, slots=True)
 class Sources:
-    """Only conversations started on these sources (`cli`, `telegram`, ...); with `exclude`, all others."""
+    """Only conversations started on these sources (`cli`, `telegram`, ...); with `exclude`, all others. With
+    `local`, a surface's name also matches the gateway's `local` rows that surface created (`SURFACE_GROUPS`)."""
 
     names: tuple[str, ...]
     exclude: bool = False
+    local: bool = False
     kind: Literal["sources"] = "sources"
 
 
@@ -97,10 +104,50 @@ class HasToolCalls:
 
 @dataclass(frozen=True, slots=True)
 class Archived:
-    """Without this filter only unarchived conversations are listed."""
+    """Without this filter only unarchived conversations are listed; `None` lists both."""
+
+    value: bool | None = True
+    kind: Literal["archived"] = "archived"
+
+
+@dataclass(frozen=True, slots=True)
+class Hidden:
+    """Without this filter hidden rows (a bot's own chat, ...) are left out; `None` lists both."""
+
+    value: bool | None = True
+    kind: Literal["hidden"] = "hidden"
+
+
+@dataclass(frozen=True, slots=True)
+class Title:
+    """The title holds this text (case-insensitively, as `LIKE`)."""
+
+    contains: str
+    kind: Literal["title"] = "title"
+
+
+@dataclass(frozen=True, slots=True)
+class MinMessages:
+    """Some segment of the conversation holds at least this many messages."""
+
+    count: int
+    kind: Literal["min_messages"] = "min_messages"
+
+
+@dataclass(frozen=True, slots=True)
+class Delegated:
+    """Rows a subagent's run created (`_delegate_from` in `model_config`), or (False) every other row."""
 
     value: bool = True
-    kind: Literal["archived"] = "archived"
+    kind: Literal["delegated"] = "delegated"
+
+
+@dataclass(frozen=True, slots=True)
+class Standalone:
+    """Only a conversation of its own: a root with no parent, a /branch fork or a /new (reset) continuation; never
+    a subagent's run or another row hanging below a session (what `hermes sessions list` shows)."""
+
+    kind: Literal["standalone"] = "standalone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +156,8 @@ class Pinned:
     kind: Literal["pinned"] = "pinned"
 
 
-type Filter = Sources | Profile | Model | Provider | Active | Started | HasToolCalls | Archived | Pinned
+type Filter = (Sources | Profile | Model | Provider | Active | Started | HasToolCalls | Archived | Pinned | Hidden
+               | Title | MinMessages | Delegated | Standalone)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -122,6 +170,10 @@ class SessionQuery:
     """Freshest first; newest started first; or best match first (with `text`)."""
     limit: int = 50
     after: Cursor | None = None
+    rows: Literal["conversations", "segments"] = "conversations"
+    """One row per conversation (its root), or one per stored session row, each ranked by its conversation."""
+    offset: int = 0
+    """Rows to skip before the page (for an API that pages by offset; a cursor is cheaper on deep pages)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,11 +229,10 @@ class QueryPage:
 
 
 def _condition(item: Filter) -> tuple[str, list[object]]:
-    """SQL over the root row `r` (and its members through `lineage_walk`) for one filter."""
+    """SQL over the row `r` (and its conversation's members through `lineage_walk`) for one filter."""
     match item:
-        case Sources(names, exclude):
-            marks = ", ".join("?" * len(names)) or "NULL"
-            return f"r.source {'NOT IN' if exclude else 'IN'} ({marks})", list(names)
+        case Sources(names, exclude, local):
+            return _sources(names, exclude=exclude, local=local)
         case Profile(name):
             return "r.profile_name = ?", [name]
         case Model(name):
@@ -195,26 +246,72 @@ def _condition(item: Filter) -> tuple[str, list[object]]:
         case HasToolCalls(value):
             return f"{'' if value else 'NOT '}{_any_member('COALESCE(m.tool_call_count, 0) > 0')}", []
         case Archived(value):
-            return "r.archived = ?", [int(value)]
+            return ("1", []) if value is None else ("r.archived = ?", [int(value)])
+        case Hidden(value):
+            return ("1", []) if value is None else ("r.hidden = ?", [int(value)])
         case Pinned(value):
             return "r.pinned = ?", [int(value)]
+        case Title(contains):
+            escaped = contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            return "r.title LIKE ? ESCAPE '\\'", [f"%{escaped}%"]
+        case MinMessages(count):
+            return _any_member("m.message_count >= ?"), [count, count]
+        case Delegated(value):
+            return f"COALESCE({_marker('r', '_delegate_from')}, '') {'<>' if value else '='} ''", []
+        case Standalone():
+            return _STANDALONE, []
         case _:
             assert_never(item)
 
 
+def _sources(names: tuple[str, ...], *, exclude: bool, local: bool) -> tuple[str, list[object]]:
+    created = sorted({c for name in names for c in SURFACE_GROUPS.get(name, ())}) if local else []
+    if not names:
+        return ("1" if exclude else "0"), []
+    if not created:
+        return f"r.source {'NOT IN' if exclude else 'IN'} ({', '.join('?' * len(names))})", list(names)
+    named = sorted(set(names) | set(created))
+    sql = (f"(r.source IN ({', '.join('?' * len(named))}) OR (r.source = 'local'"
+           f" AND r.created_source IN ({', '.join('?' * len(created))})))")
+    return (f"NOT {sql}" if exclude else sql), [*named, *created]
+
+
+def _marker(alias: str, key: str) -> str:
+    """The fork marker *key* of *alias*'s `model_config` (NULL when absent or the cell is not JSON)."""
+    column = f"{alias}.model_config"
+    return f"json_extract(CASE WHEN json_valid({column}) THEN {column} ELSE '{{}}' END, '$.{key}')"
+
+
+RESET_END_REASONS: Final = ("session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired")
+_RESETS = ", ".join(f"'{reason}'" for reason in RESET_END_REASONS)
+_STANDALONE: Final = (
+    f"(r.parent_session_id IS NULL OR {_marker('r', '_branched_from')} IS NOT NULL"
+    " OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = r.parent_session_id AND p.end_reason = 'branched'"
+    " AND r.started_at >= p.ended_at)"
+    f" OR {_marker('r', '_reset_from')} IS NOT NULL"
+    f" OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = r.parent_session_id AND p.end_reason IN ({_RESETS})"
+    " AND r.session_key IS NOT NULL AND r.session_key != '' AND r.session_key = p.session_key))"
+    f" AND {_marker('r', '_delegate_from')} IS NULL")
+
+
 def _any_member(test: str) -> str:
-    """True when the root row or a later segment of its conversation passes *test* (over alias `m`); the
-    test's parameters are given twice, for the root and for the members."""
+    """True when the row or a later segment of its conversation passes *test* (over alias `m`); the
+    test's parameters are given twice, for the row and for the members."""
     on_root = test.replace("m.", "r.")
     return (f"({on_root} OR EXISTS (SELECT 1 FROM lineage_walk w JOIN sessions m ON m.id = w.id"
             f" WHERE w.root = r.id AND w.id <> r.id AND {test}))")
 
 
-def _where(filters: Sequence[Filter]) -> tuple[str, list[object], str, list[object]]:
-    """(SQL over the root row `r`, its parameters, SQL over the conversation `c`, its parameters)."""
-    clauses = [lineage.listed_root("r"), "r.hidden = 0"]
+def _where(q: SessionQuery) -> tuple[str, list[object], str, list[object]]:
+    """(SQL over the row `r`, its parameters, SQL over the conversation `c`, its parameters). Unless a filter
+    says otherwise: no hidden row, no archived one, and no subagent or tool row (a `Sources` filter that names
+    what to include, or `Sources((), exclude=True)`, "every source", replaces that last default)."""
+    filters = q.filters
+    clauses = [lineage.listed_root("r")] if q.rows == "conversations" else []
     params: list[object] = []
-    if not any(isinstance(item, Sources) and not item.exclude for item in filters):
+    if not any(isinstance(item, Hidden) for item in filters):
+        clauses.append("r.hidden = 0")
+    if not any(isinstance(item, Sources) and (not item.exclude or not item.names) for item in filters):
         clauses.append(f"r.source NOT IN ({', '.join('?' * len(HIDDEN_SOURCES))})")
         params.extend(HIDDEN_SOURCES)
     if not any(isinstance(item, Archived) for item in filters):
@@ -229,7 +326,7 @@ def _where(filters: Sequence[Filter]) -> tuple[str, list[object], str, list[obje
         else:
             clauses.append(sql)
             params.extend(values)
-    return " AND ".join(clauses), params, " AND ".join(late) or "1", late_params
+    return " AND ".join(clauses) or "1", params, " AND ".join(late) or "1", late_params
 
 
 def _hits(table: str, roles: Sequence[str], *, scored: bool) -> str:
@@ -250,8 +347,8 @@ _KEYS: Final = {
 }
 
 
-def _page_sql(q: SessionQuery, table: str | None) -> tuple[str, list[object]]:
-    root_sql, root_params, late_sql, late_params = _where(q.filters)
+def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tuple[str, list[object]]:
+    root_sql, root_params, late_sql, late_params = _where(q)
     first, second = _KEYS["activity" if q.sort == "relevance" and table is None else q.sort]
     head = f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}"
     params: list[object] = []
@@ -260,9 +357,15 @@ def _page_sql(q: SessionQuery, table: str | None) -> tuple[str, list[object]]:
         params += [_match_text(q.text, table), *q.roles]
     # `c` stays a plain CTE: the planner folds it into the outer query, so a matched conversation is looked up by
     # its primary key instead of the whole list being scanned once per match.
-    head += (f", c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}),"
-             f" r.started_at, r.title FROM sessions r LEFT JOIN lineage_chain_activity ca ON ca.root = r.id"
-             f" WHERE {root_sql})")
+    if q.rows == "conversations":
+        head += (f", c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}),"
+                 f" r.started_at, r.title FROM sessions r LEFT JOIN lineage_chain_activity ca ON ca.root = r.id"
+                 f" WHERE {root_sql})")
+    else:  # every row ranks by its conversation's activity (the freshest of its members), a later segment too
+        head += (f", c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('cr')},"
+                 f" r.started_at), r.started_at, r.title FROM sessions r JOIN lineage l ON l.id = r.id"
+                 f" JOIN sessions cr ON cr.id = l.root LEFT JOIN lineage_chain_activity ca ON ca.root = l.root"
+                 f" WHERE {root_sql})")
     params += root_params
     where = [late_sql]
     params += late_params
@@ -274,13 +377,15 @@ def _page_sql(q: SessionQuery, table: str | None) -> tuple[str, list[object]]:
                  " AND r.id NOT IN (SELECT root FROM hits))")
         params.append(_like(q.text))
         source = "cand h JOIN c ON c.id = h.id"
+    if count:
+        return f"{head} SELECT COUNT(*) FROM {source} WHERE {' AND '.join(where)}", params
     if q.after is not None:
         k1, k2, ident = _decode(q.after, q)
         where.append(f"({first}, {second}, c.id) < (?, ?, ?)")
         params += [k1, k2, ident]
     sql = (f"{head} SELECT c.id, {first}, {second}, h.message, h.n FROM {source} WHERE {' AND '.join(where)}"
-           f" ORDER BY 2 DESC, 3 DESC, 1 DESC LIMIT ?")
-    return sql, [*params, q.limit + 1]
+           f" ORDER BY 2 DESC, 3 DESC, 1 DESC LIMIT ? OFFSET ?")
+    return sql, [*params, q.limit + 1, q.offset]
 
 
 def _clean(text: str) -> str:
@@ -325,32 +430,74 @@ def _decode(cursor: Cursor, q: SessionQuery) -> tuple[float, float, str]:
     raise BadCursor(cursor)
 
 
+@dataclass(frozen=True, slots=True)
+class Selection:
+    """Which rows a query selects, in order, before anything is read for them: what a caller with its own row
+    shape (the API's columns, the command line's lines) reads its rows for."""
+
+    ids: tuple[str, ...]
+    next: Cursor | None
+    more: bool
+    """Rows past this page exist (with an offset page there is no cursor; this says whether to ask again)."""
+    used: Literal["words", "substring", "none"]
+
+
 def query(conn: sqlite3.Connection, q: SessionQuery) -> QueryPage:
-    """One page of conversations for *q*. With text, whole words are tried first; when none match and the text
-    has three characters or more, the trigram index finds it as a substring (as `main`'s search does)."""
+    """One page of conversations for *q*, as a list shows them (`select`, then each row read once)."""
     if not 1 <= q.limit <= MAX_LIMIT:
         raise ValueError(f"limit must be 1..{MAX_LIMIT}, got {q.limit}")
     q = replace(q, text=_clean(q.text))
-    text = q.text
+    found, more, table = _select(conn, q)
+    sessions = rows_by_id(conn, [hit.root for hit in found])
+    rows = tuple(ConversationRow(sessions[hit.root], _match(conn, table, q.text, sessions[hit.root].title, hit))
+                 for hit in found)
+    return QueryPage(rows, _next(found, more, q), _used(table))
+
+
+def select(conn: sqlite3.Connection, q: SessionQuery) -> Selection:
+    """The ids of one page for *q*, in order (no limit cap: a caller inside the core may list everything)."""
+    if q.limit < 1:
+        raise ValueError(f"limit must be at least 1, got {q.limit}")
+    q = replace(q, text=_clean(q.text))
+    found, more, table = _select(conn, q)
+    return Selection(tuple(hit.root for hit in found), _next(found, more, q), more, _used(table))
+
+
+def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool, str | None]:
+    """The page's hits, whether more follow, and the index that answered the text. With text, whole words are
+    tried first; when none match and the text has three characters or more, the trigram index finds it as a
+    substring (as `main`'s search does)."""
+    if q.rows == "segments" and q.text:
+        raise ValueError("a text search lists conversations, not segments")
+    if q.offset and q.after is not None:
+        raise ValueError("a page has a cursor or an offset, not both")
     tables: tuple[str | None, ...] = (None,)
-    if text:
-        tables = ("messages_fts", "messages_fts_trigram") if len(text) >= 3 else ("messages_fts",)
+    if q.text:
+        tables = ("messages_fts", "messages_fts_trigram") if len(q.text) >= 3 else ("messages_fts",)
     found: list[_Hit] = []
     table: str | None = None
     for table in tables:
         sql, params = _page_sql(q, table)
-        found = [_hit(row) for row in conn.execute(sql, params)]
+        found = [_hit(tuple(row)) for row in conn.execute(sql, params)]
         if found or q.after is not None:
             break
-    more = len(found) > q.limit
-    found = found[:q.limit]
-    sessions = rows_by_id(conn, [hit.root for hit in found])
-    rows = tuple(ConversationRow(sessions[hit.root], _match(conn, table, text, sessions[hit.root].title, hit))
-                 for hit in found)
-    after = _encode(found[-1].first, found[-1].second, found[-1].root, q) if more else None
-    used: Literal["words", "substring", "none"] = (
-        "none" if table is None else "words" if table == "messages_fts" else "substring")
-    return QueryPage(rows, after, used)
+    return found[:q.limit], len(found) > q.limit, table
+
+
+def count(conn: sqlite3.Connection, q: SessionQuery) -> int:
+    """How many rows *q* selects over every page (no text search: a count of matches is not a list's)."""
+    if q.text:
+        raise ValueError("a count takes filters, not text")
+    sql, params = _page_sql(q, None, count=True)
+    return int(conn.execute(sql, params).fetchone()[0])
+
+
+def _next(found: Sequence[_Hit], more: bool, q: SessionQuery) -> Cursor | None:
+    return _encode(found[-1].first, found[-1].second, found[-1].root, q) if more and not q.offset else None
+
+
+def _used(table: str | None) -> Literal["words", "substring", "none"]:
+    return "none" if table is None else "words" if table == "messages_fts" else "substring"
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,10 +513,16 @@ class _Hit:
 
 def _hit(row: Sequence[object]) -> _Hit:
     match row:
-        case [str(root), int() | float() as first, int() | float() as second, None | int() as message, hits]:
-            return _Hit(root, float(first), float(second), None if message is None else MessageId(message),
+        case [str(root), first, second, None | int() as message, hits]:
+            return _Hit(root, _key(first), _key(second), None if message is None else MessageId(message),
                         hits if isinstance(hits, int) else 0)
     raise ValueError(f"unexpected page row {row!r}")
+
+
+def _key(cell: object) -> float:
+    """A sort key for the cursor. A damaged file can hold text in a time column (`main` keeps such a row and
+    sorts it as SQLite does); the order is SQLite's, the cursor of such a row reads it as 0."""
+    return float(cell) if isinstance(cell, int | float) and not isinstance(cell, bool) else 0.0
 
 
 def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | None, hit: _Hit) -> Match | None:
