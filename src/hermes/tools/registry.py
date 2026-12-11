@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import importlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -195,3 +195,14 @@ def select(ctx: SurfaceContext) -> frozenset[str]:
         if not name.startswith("hermes-"):  # a bundle re-lists core tools it does not own
             tools.difference_update(resolve_toolset(name, ctx.platform))
     return frozenset(tools)
+
+
+def select_plugins(ctx: SurfaceContext, specs: Iterable[ToolSpec]) -> frozenset[str]:
+    """Enabled plugins' tools whose toolset is on. A plugin's toolset is on everywhere unless the user turned
+    it off (`main`'s rule for plugin toolsets); an explicit pick (`-t`, a subagent's list) that does not name
+    it leaves it off (`main`'s #147832). A plugin tool never turns a core toolset on (TS09)."""
+    disabled = set(disabled_toolsets(ctx))
+    picked = None if ctx.enabled_toolsets is None else set(ctx.enabled_toolsets)
+    every = picked is not None and bool(picked & {"all", "*"})
+    return frozenset(spec.name for spec in specs if spec.toolset not in disabled
+                     and (picked is None or every or spec.toolset in picked))

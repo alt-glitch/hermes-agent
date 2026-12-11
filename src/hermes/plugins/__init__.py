@@ -9,21 +9,48 @@ turns what they declare into rows of Hermes' own registries. Plugins are written
 - `_handle`: `PluginHandle`, the `hermes_plugin.Plugin` a plugin's code is handed.
 - `_call`: the one boundary every call into plugin code goes through (deadline, every exception).
 - `_sessions`: read-only session facts for plugins.
+- `_bind_tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
 - `_fetch`, `_catalog`, `_ops`: sources, the catalog, and the install/update/remove/enable/disable
   transactions with `repair`.
 """
 
-from hermes.plugins._call import Failed
-from hermes.plugins._catalog import CatalogEntry
-from hermes.plugins._discover import Origin, has_any
-from hermes.plugins._fetch import FetchError, Source
-from hermes.plugins._host import Entry, Lists, Plugins, State
-from hermes.plugins._load import Phase, Unavailable
-from hermes.plugins._ops import PluginOpError, disable, enable, install, remove, repair, update
-from hermes.plugins._records import CatalogPin, Record
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+# Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
+# the rest of the host (or the SDK).
+_WHERE = {
+    "tool_specs": "_bind_tools", "Failed": "_call", "CatalogEntry": "_catalog", "Origin": "_discover",
+    "has_any": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host", "Lists": "_host",
+    "Plugins": "_host", "State": "_host", "Phase": "_load", "Unavailable": "_load", "PluginOpError": "_ops",
+    "disable": "_ops", "enable": "_ops", "install": "_ops", "remove": "_ops", "repair": "_ops", "update": "_ops",
+    "CatalogPin": "_records", "Record": "_records",
+}
 
 __all__ = [
     "CatalogEntry", "CatalogPin", "Entry", "Failed", "FetchError", "Lists", "Origin", "Phase", "PluginOpError",
     "Plugins", "Record", "Source", "State", "Unavailable", "disable", "enable", "has_any", "install", "remove",
-    "repair", "update",
+    "repair", "tool_specs", "update",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name not in _WHERE:
+        raise AttributeError(f"module 'hermes.plugins' has no attribute {name!r}")
+    value = getattr(importlib.import_module(f"hermes.plugins.{_WHERE[name]}"), name)
+    globals()[name] = value
+    return value
+
+
+if TYPE_CHECKING:
+    from hermes.plugins._bind_tools import tool_specs
+    from hermes.plugins._call import Failed
+    from hermes.plugins._catalog import CatalogEntry
+    from hermes.plugins._discover import Origin, has_any
+    from hermes.plugins._fetch import FetchError, Source
+    from hermes.plugins._host import Entry, Lists, Plugins, State
+    from hermes.plugins._load import Phase, Unavailable
+    from hermes.plugins._ops import PluginOpError, disable, enable, install, remove, repair, update
+    from hermes.plugins._records import CatalogPin, Record

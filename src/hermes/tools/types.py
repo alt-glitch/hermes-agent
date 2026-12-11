@@ -81,6 +81,7 @@ class SurfaceContext:
     disabled_toolsets: tuple[str, ...] = ()
     packages: Provisioner = NoProvisioner()
     assume_available: bool = False     # inspection only: every availability check passes
+    plugin_specs: tuple[ToolSpec, ...] = ()   # enabled plugins' tools (`hermes.plugins`), on unless disabled
 
 
 @dataclass(frozen=True, slots=True)

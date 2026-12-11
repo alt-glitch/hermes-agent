@@ -27,6 +27,7 @@ class Failed:
 
     reason: str
     timed_out: bool = False
+    error: BaseException | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(slots=True)
@@ -65,7 +66,7 @@ def call(fn: Callable[..., Any], *args: Any, deadline: float | None = None, stuc
         except KeyboardInterrupt:
             raise
         except BaseException as error:
-            return Failed(describe(error))
+            return Failed(describe(error), error=error)
     return _with_deadline(fn, args, deadline, stuck, name)
 
 
@@ -89,4 +90,4 @@ def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: floa
             stuck.add(worker)
         return Failed(f"timed out after {time.monotonic() - started:.0f} s", timed_out=True)
     kind, value = box[0]
-    return value if kind == "ok" else Failed(describe(value))
+    return value if kind == "ok" else Failed(describe(value), error=value)

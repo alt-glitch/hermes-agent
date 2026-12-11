@@ -55,7 +55,8 @@ def _staging(root: Path, prefix: str) -> Path:
 
 
 def install(home: Home, source: Source, *, force: bool = False, catalog: CatalogPin | None = None,
-            pinned: bool = False, step: Step = _nothing, expect_id: str = "") -> Installed:
+            pinned: bool = False, step: Step = _nothing, expect_id: str = "",
+            confirm: Callable[[Manifest, Path], bool] | None = None) -> Installed:
     """Fetch *source*, check it is a plugin for this API, and put it in place under its id."""
     from hermes_plugin import API_VERSION, ManifestError, load_manifest
 
@@ -84,6 +85,8 @@ def install(home: Home, source: Source, *, force: bool = False, catalog: Catalog
         if replaced and not force:
             raise PluginOpError(f"{manifest.id} is already installed (use --force to replace it, or "
                                 f"`hermes plugins update {manifest.id}`)")
+        if confirm is not None and not confirm(manifest, tree):
+            raise PluginOpError("Installation cancelled; nothing was changed.")
         record = Record(source.recorded, revision, pinned, source.subdir, catalog)
         step("staged")
         intent = _intent(root, manifest.id)
@@ -161,7 +164,7 @@ def enable(home: Home, plugin_id: str) -> None:
     entry = Plugins.open(home).entry(plugin_id)
     if entry is None:
         raise PluginOpError(f"No plugin named {plugin_id!r}. Run `hermes plugins list` to see installed plugins.")
-    if entry.state not in (State.ENABLED, State.DISABLED) or entry.manifest is None:
+    if entry.state not in (State.ENABLED, State.NOT_ENABLED, State.DISABLED) or entry.manifest is None:
         raise PluginOpError(f"{plugin_id} cannot be enabled ({entry.state}):\n  " + "\n  ".join(entry.problems))
     missing = missing_packages(entry.manifest)
     if missing:

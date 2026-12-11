@@ -31,7 +31,8 @@ if TYPE_CHECKING:
 
 class State(enum.StrEnum):
     ENABLED = "enabled"
-    DISABLED = "not enabled"
+    NOT_ENABLED = "not enabled"
+    DISABLED = "disabled"
     INVALID = "invalid"
     PREVIOUS_API = "previous API"
     NEWER_API = "needs newer Hermes"
@@ -86,7 +87,9 @@ def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
     if not API_VERSION.loads(found.manifest.api):
         return State.NEWER_API, (f"needs plugin API {found.manifest.api}; this Hermes offers {API_VERSION}: "
                                  "update Hermes",)
-    return (State.ENABLED if lists.on(found.id) else State.DISABLED), ()
+    if found.id in lists.disabled:
+        return State.DISABLED, ()
+    return (State.ENABLED if found.id in lists.enabled else State.NOT_ENABLED), ()
 
 
 class Plugins:

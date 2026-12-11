@@ -2,6 +2,7 @@
 surface and the system prompt (`pin`), and the sink that stores each transcript row."""
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -49,6 +50,10 @@ from hermes.tools import (
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
     from hermes.agent.titles import Source
+    from hermes.plugins import Plugins
+    from hermes.tools import ToolSpec
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +67,7 @@ class Setup:
     store: SessionStore
     packages: Provisioner
     options: SessionOptions
+    plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +90,18 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
     route = _route(config, options, environ, AuthStore.at(home.path).read())
-    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options)
+    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options,
+                 _plugins(home, environ, options))
+
+
+def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) -> Plugins | None:
+    """The profile's plugins, read from their manifests (no plugin is imported here). A profile with no
+    plugin folder costs one listdir; `--ignore-user-config` and `--safe-mode` run without plugins."""
+    from hermes.plugins import Plugins, has_any
+
+    if options.ignore_user_config or not has_any(home):
+        return None
+    return Plugins.open(home, environ, cwd=Path.cwd())
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
@@ -146,10 +163,21 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages))
+        packages=setup.packages, plugin_specs=_plugin_specs(setup)))
     if child is None:
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def _plugin_specs(setup: Setup) -> tuple[ToolSpec, ...]:
+    if setup.plugins is None:
+        return ()
+    from hermes.plugins import tool_specs
+
+    specs, clashes = tool_specs(setup.plugins)
+    for clash in clashes:
+        log.warning("%s", clash)
+    return specs
 
 
 def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:

@@ -123,7 +123,9 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     """The surface for a session. *context_length* bounds the catalog listing (5% of the window by
     default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
-    names = registry.select(ctx)
+    plugin = {spec.name: spec for spec in ctx.plugin_specs if spec.name not in table}
+    names = registry.select(ctx) | registry.select_plugins(ctx, plugin.values())
+    table = MappingProxyType({**table, **plugin})
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
     rctx = RenderContext(ctx, frozenset(spec.name for spec in specs))
     rendered = [(spec, d) for spec in specs if (d := _definition(spec, rctx)) is not None]
