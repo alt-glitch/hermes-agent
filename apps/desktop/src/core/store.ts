@@ -47,3 +47,9 @@ export const derive = <S, T>(source: ReadStore<S>, select: (value: S) => T): Rea
   }
   return { get, subscribe: source.subscribe }
 }
+
+/**
+ * The one empty list. A selector must return the same value for the same state, or React
+ * renders forever: `value?.items ?? []` makes a new array each call, `?? NONE` does not.
+ */
+export const NONE: readonly never[] = Object.freeze([])

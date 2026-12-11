@@ -9,6 +9,8 @@ import { useEffect, useReducer } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
+import { NONE } from '../../core/store'
+import { sessionTitle } from '../../sessions/title'
 import type { Resource, ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { Codicon } from '../../ui/icon'
@@ -22,7 +24,7 @@ export const agentName = (profile: string): string =>
   profile === 'default' ? 'Hermes' : profile.charAt(0).toUpperCase() + profile.slice(1)
 
 const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
-  state.value?.sessions ?? []
+  state.value?.sessions ?? NONE
 
 const ChatRow = ({
   session,
@@ -35,7 +37,7 @@ const ChatRow = ({
   readonly now: number
   readonly t: Translator
 }) => {
-  const title = session.title ?? t.t('sidebar.row.untitledPlaceholder')
+  const title = sessionTitle(session)
   return (
     <div className="portal-chat-row">
       <button className="portal-chat-row-main" type="button">
@@ -161,7 +163,7 @@ const usePinned = (profiles: readonly string[]): readonly { session: Session; pr
 export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const services = useServices()
   const { t, backends } = services
-  const profiles = useStore(services.profiles.state, state => state.value?.profiles ?? [])
+  const profiles = useStore(services.profiles.state, state => state.value?.profiles ?? NONE)
   const route = useStore(services.route)
   const machine = t.t(MACHINE)
   const home = backends.home()

@@ -10,6 +10,8 @@ import { useEffect, useReducer } from 'react'
 import { useServices } from '../../app/services'
 import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
+import { NONE } from '../../core/store'
+import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
 import { Codicon } from '../../ui/icon'
@@ -17,7 +19,7 @@ import { rowAge } from '../../ui/time'
 import './sidebar.css'
 
 const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
-  state.value?.sessions ?? []
+  state.value?.sessions ?? NONE
 
 const BUCKET_KEYS = {
   today: 'sidebar.dateDivider.today',
@@ -53,7 +55,7 @@ const SessionRow = ({
   readonly reorder: boolean
 }) => {
   const { t } = useServices()
-  const title = session.title ?? t.t('sidebar.row.untitledPlaceholder')
+  const title = sessionTitle(session)
   return (
     <div className="classic-session-row">
       {reorder && (
@@ -162,7 +164,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
 
 const ProfileRail = () => {
   const { t, profiles, backends } = useServices()
-  const list = useStore(profiles.state, state => state.value?.profiles ?? [])
+  const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const others = list.filter(profile => profile.name !== backends.home())
   return (
     <div aria-label={t.t('profiles.title')} className="classic-profile-rail" role="group">

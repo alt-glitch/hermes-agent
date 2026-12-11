@@ -1,0 +1,328 @@
+/**
+ * The renderer inside the real app: Electron (`apps/desktop/dist/main.js`) loading the built
+ * renderer (`apps/desktop/dist/renderer/index.html`), against the real Hermes backend (the
+ * worktree's `hermes`, `gateway attach --start`) whose model is the scripted fake provider
+ * (`tests/e2e/fake_provider.py`). Needs a display: run under `xvfb-run` (`just desktop
+ * renderer-e2e`), after `just desktop build` and `just desktop renderer`.
+ *
+ * A world is one private Hermes home, one fake provider and the app processes launched on them.
+ * The backend outlives the app by design; `close()` stops it with everything else.
+ */
+
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+import { freePort, until } from '../../../tests/e2e/harness.ts'
+
+export { until }
+
+const DESKTOP = join(import.meta.dir, '..', '..', '..')
+const REPO = join(DESKTOP, '..', '..')
+const ELECTRON = join(DESKTOP, 'node_modules', 'electron', 'dist', 'electron')
+const PYTHON = join(REPO, '.venv', 'bin', 'python')
+const HERMES = join(REPO, '.venv', 'bin', 'hermes')
+export const RENDERER = join(DESKTOP, 'dist', 'renderer', 'index.html')
+const TMP = process.env['DESKTOP_UI_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-ui/e2e'
+
+/** One step of the fake provider's script (see `tests/e2e/fake_provider.py`). */
+export type Step = Readonly<Record<string, unknown>>
+
+export interface Launch {
+  /** UI preferences written before the launch (`ui-preferences.json`), e.g. the shell. */
+  readonly prefs?: Readonly<Record<string, string>>
+  readonly env?: Readonly<Record<string, string>>
+  /** The packaged binary instead of Electron on the tree. */
+  readonly binary?: string
+}
+
+export class World {
+  readonly dir: string
+  readonly home: string
+  readonly userData: string
+  readonly #provider: ChildProcess
+  readonly #apps: ChildProcess[] = []
+  output = ''
+
+  private constructor(dir: string, provider: ChildProcess) {
+    this.dir = dir
+    this.home = join(dir, 'home')
+    this.userData = join(dir, 'user-data')
+    this.#provider = provider
+  }
+
+  /** A fresh home whose model is the fake provider playing `steps`. */
+  static async create(steps: readonly Step[], options: { readonly aux?: string } = {}): Promise<World> {
+    mkdirSync(TMP, { recursive: true })
+    const dir = mkdtempSync(join(TMP, 'w-'))
+    const script = join(dir, 'steps.json')
+    writeFileSync(script, JSON.stringify(steps))
+    const args = [
+      join(REPO, 'tests', 'e2e', 'fake_provider.py'),
+      '--script',
+      script,
+      '--log',
+      join(dir, 'requests.jsonl'),
+    ]
+    if (options.aux !== undefined) args.push('--aux-text', options.aux)
+    const provider = spawn(PYTHON, args, { stdio: ['ignore', 'pipe', 'inherit'] })
+    const line = await new Promise<string>((resolve, reject) => {
+      if (provider.stdout === null) return reject(new Error('no provider stdout'))
+      const lines = createInterface({ input: provider.stdout })
+      lines.once('line', resolve)
+      provider.once('exit', code => reject(new Error(`fake provider exited ${code}`)))
+    })
+    const { port } = JSON.parse(line) as { port: number }
+    const world = new World(dir, provider)
+    mkdirSync(world.home, { recursive: true })
+    writeFileSync(
+      join(world.home, 'config.yaml'),
+      `model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:${port}/v1\n`,
+    )
+    writeFileSync(join(world.home, '.env'), 'OPENAI_API_KEY=sk-fake-key-for-tests\n')
+    return world
+  }
+
+  /** A conversation stored before the app starts: `hermes chat -q` (one provider step each). */
+  seed(prompt: string): void {
+    const result = spawnSync(HERMES, ['chat', '-Q', '-q', prompt], {
+      env: { ...process.env, HERMES_HOME: this.home, TZ: 'UTC' },
+      cwd: this.home,
+      encoding: 'utf8',
+      timeout: 60_000,
+    })
+    if (result.status !== 0) throw new Error(`seed failed: ${result.stderr}`)
+  }
+
+  /** The requests the fake provider received, in order. */
+  requests(): { path: string; body: Record<string, unknown> }[] {
+    const log = join(this.dir, 'requests.jsonl')
+    if (!existsSync(log)) return []
+    return readFileSync(log, 'utf8')
+      .split('\n')
+      .filter(line => line !== '')
+      .map(line => JSON.parse(line) as { path: string; body: Record<string, unknown> })
+  }
+
+  /** Starts the app; resolves with its first window once the renderer has mounted. */
+  async launch(options: Launch = {}): Promise<AppWindow> {
+    if (options.prefs !== undefined) {
+      const doc = { version: 1, generation: 'e2e', revision: 1, values: options.prefs }
+      writeFileSync(join(this.home, 'ui-preferences.json'), JSON.stringify(doc))
+    }
+    const port = await freePort()
+    const url = `file://${RENDERER}`
+    const packaged = options.binary !== undefined
+    const child = spawn(
+      options.binary ?? ELECTRON,
+      packaged ? [`--remote-debugging-port=${port}`] : [DESKTOP],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          HERMES_DESKTOP_USER_DATA_DIR: this.userData,
+          HERMES_HOME: this.home,
+          HERMES_DESKTOP_HERMES: HERMES,
+          HERMES_DESKTOP_SKIP_QUIT_CONFIRM: '1',
+          ...(packaged ? {} : { HERMES_DESKTOP_DEV_SERVER: url, HERMES_DESKTOP_CDP_PORT: String(port) }),
+          TZ: 'UTC',
+          ...options.env,
+        },
+      },
+    )
+    child.stdout?.on('data', chunk => (this.output += String(chunk)))
+    child.stderr?.on('data', chunk => (this.output += String(chunk)))
+    this.#apps.push(child)
+    const startedAt = performance.now()
+    const window = await AppWindow.first(port, packaged ? 'index.html' : url)
+    return Object.assign(window, { startedAt, process: child })
+  }
+
+  /** Quits every app, the backend the first launch started, and the provider. */
+  close(): void {
+    for (const app of this.#apps) if (app.exitCode === null) app.kill('SIGKILL')
+    try {
+      const record = JSON.parse(readFileSync(join(this.home, 'rpc', 'endpoint.json'), 'utf8')) as {
+        process: { pid: number }
+      }
+      process.kill(record.process.pid, 'SIGTERM')
+    } catch {
+      // No backend was started, or it is gone.
+    }
+    this.#provider.kill('SIGTERM')
+  }
+}
+
+/** One DevTools target: calls, and the console lines and uncaught errors it reported. */
+export class Page {
+  readonly url: string
+  readonly logs: string[] = []
+  readonly #socket: WebSocket
+  readonly #pending = new Map<number, (message: Record<string, unknown>) => void>()
+  #next = 1
+
+  private constructor(url: string, socket: WebSocket) {
+    this.url = url
+    this.#socket = socket
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data)) as Record<string, unknown>
+      const id = message['id']
+      if (typeof id === 'number') this.#pending.get(id)?.(message)
+      else this.#record(message)
+    })
+  }
+
+  static async open(webSocketDebuggerUrl: string, url: string): Promise<Page> {
+    const socket = new WebSocket(webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true })
+      socket.addEventListener('error', reject, { once: true })
+    })
+    const page = new Page(url, socket)
+    // Enabling replays what the page logged before we attached.
+    await page.call('Runtime.enable', {})
+    return page
+  }
+
+  #record(message: Record<string, unknown>): void {
+    const params = message['params'] as Record<string, unknown> | undefined
+    if (message['method'] === 'Runtime.consoleAPICalled' && params !== undefined) {
+      const args = (params['args'] as { value?: unknown; description?: string }[]) ?? []
+      this.logs.push(
+        `${String(params['type'])}: ${args.map(a => a.description ?? JSON.stringify(a.value)).join(' ')}`,
+      )
+    } else if (message['method'] === 'Runtime.exceptionThrown' && params !== undefined) {
+      const details = params['exceptionDetails'] as { exception?: { description?: string }; text?: string }
+      this.logs.push(`uncaught: ${details.exception?.description ?? details.text ?? ''}`)
+    }
+  }
+
+  async eval<T = unknown>(expression: string): Promise<T> {
+    const message = await this.call('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    const result = message['result'] as {
+      result?: { value?: unknown }
+      exceptionDetails?: { exception?: { description?: string } }
+    }
+    if (result.exceptionDetails !== undefined) {
+      throw new Error(result.exceptionDetails.exception?.description ?? 'evaluation failed')
+    }
+    return result.result?.value as T
+  }
+
+  async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const id = this.#next++
+    const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
+      this.#pending.set(id, resolve)
+      setTimeout(() => reject(new Error(`no reply to ${method}`)), 15_000).unref()
+    })
+    this.#socket.send(JSON.stringify({ id, method, params }))
+    try {
+      return await reply
+    } finally {
+      this.#pending.delete(id)
+    }
+  }
+
+  close(): void {
+    this.#socket.close()
+  }
+}
+
+/** One window of the app, driven over the DevTools protocol. */
+export class AppWindow {
+  readonly page: Page
+  readonly port: number
+  startedAt = 0
+  process: ChildProcess | null = null
+
+  constructor(page: Page, port: number) {
+    this.page = page
+    this.port = port
+  }
+
+  static async targets(port: number): Promise<{ type: string; url: string; webSocketDebuggerUrl: string }[]> {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+        signal: AbortSignal.timeout(2000),
+      })
+      return (await response.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
+    } catch {
+      return []
+    }
+  }
+
+  static async first(port: number, url: string, ms = 60_000): Promise<AppWindow> {
+    const target = await until(
+      async () => (await AppWindow.targets(port)).find(t => t.type === 'page' && t.url.includes(url)),
+      ms,
+      'the first window',
+    )
+    const page = await Page.open(target.webSocketDebuggerUrl, target.url)
+    return new AppWindow(page, port)
+  }
+
+  eval<T = unknown>(expression: string): Promise<T> {
+    return this.page.eval<T>(expression)
+  }
+
+  /** Waits until `expression` is truthy in the page; resolves with its value. */
+  waitFor<T>(expression: string, what: string, ms = 30_000): Promise<T> {
+    return until(
+      async () => {
+        const value = await this.page.eval<T | null | false>(
+          `(() => { try { return ${expression} } catch { return null } })()`,
+        )
+        return value === false || value === '' ? null : value
+      },
+      ms,
+      what,
+    )
+  }
+
+  /** Visible text of the element `selector` matches, or null. */
+  text(selector: string): Promise<string | null> {
+    return this.eval<string | null>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`)
+  }
+
+  /** Clicks the first element whose accessible name or text is `name` (role optional). */
+  async click(selector: string): Promise<void> {
+    const ok = await this.eval<boolean>(
+      `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true })()`,
+    )
+    if (!ok) throw new Error(`nothing to click at ${selector}`)
+  }
+
+  /** Types `text` into the focused element as keystrokes (DevTools input). */
+  async type(text: string): Promise<void> {
+    await this.page.call('Input.insertText', { text })
+  }
+
+  async press(key: 'Enter' | 'Escape' | 'Tab', modifiers = 0): Promise<void> {
+    const codes = { Enter: 13, Escape: 27, Tab: 9 }
+    const base = { key, code: key, windowsVirtualKeyCode: codes[key], modifiers }
+    await this.page.call('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      ...base,
+      ...(key === 'Enter' ? { text: '\r' } : {}),
+    })
+    if (key === 'Enter') await this.page.call('Input.dispatchKeyEvent', { type: 'char', ...base, text: '\r' })
+    await this.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+  }
+
+  /** A PNG of the window as it is drawn now. */
+  async screenshot(path: string): Promise<void> {
+    const shot = (await this.page.call('Page.captureScreenshot', { format: 'png' })) as {
+      result?: { data?: string }
+    }
+    writeFileSync(path, Buffer.from(shot.result?.data ?? '', 'base64'))
+  }
+
+  close(): void {
+    this.page.close()
+  }
+}
