@@ -43,7 +43,8 @@ export const RowGlyph = ({
   readonly shell: Shell
   readonly className?: string
 }) => {
-  if (glyph.kind === 'codicon') return <Codicon className={cn(className, 'text-[0.875rem]')} name={glyph.name} />
+  if (glyph.kind === 'codicon')
+    return <Codicon className={cn(className, 'text-[0.875rem]')} name={glyph.name} />
   const Drawn = glyph.icon
   return shell === 'classic' || glyph.kept === true ? (
     <Drawn className={className} size={14} stroke={2} />
@@ -138,7 +139,9 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
           <CommandList className="dt-portal-scrollbar max-h-[min(20rem,56vh)]">
             {/* Ranking happens in rank(), so cmdk's own empty state (its filter count) never fires. */}
             {shown.length === 0 && (
-              <div className="py-6 text-center text-sm text-muted-foreground">{t.t('commandCenter.noResults')}</div>
+              <div className="py-6 text-center text-sm text-muted-foreground">
+                {t.t('commandCenter.noResults')}
+              </div>
             )}
             {shown.map(group => (
               <CommandGroup className={HUD_HEADING} heading={group.heading} key={group.id}>

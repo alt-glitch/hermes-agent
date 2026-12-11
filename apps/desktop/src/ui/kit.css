@@ -35,6 +35,40 @@
   display: none;
 }
 
+/* ── Field chrome (control.ts: input, textarea, select trigger) ──────────── */
+
+.desktop-input-chrome {
+  background: color-mix(in srgb, var(--dt-card) var(--dt-input-bg), transparent);
+  border-color: color-mix(in srgb, var(--dt-composer-ring) var(--dt-input-border), transparent);
+  box-shadow: var(--dt-input-inset);
+  transition: border-color 200ms ease-out;
+}
+
+.desktop-input-chrome:hover {
+  border-color: color-mix(in srgb, var(--dt-composer-ring) calc(var(--dt-input-border) * 2), transparent);
+}
+
+/* An open select keeps its trigger looking focused: Radix moves focus into the list. */
+.desktop-input-chrome:focus,
+.desktop-input-chrome:focus-within,
+.desktop-input-chrome[data-state='open'] {
+  border-color: var(--dt-composer-ring);
+  box-shadow: none;
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .desktop-input-chrome:focus-visible,
+  .desktop-input-chrome:has(> input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.desktop-input-chrome[aria-invalid='true'] {
+  border-color: var(--dt-destructive);
+}
+
 /* ── Floating surfaces (portal) ───────────────────────────────────────────── */
 
 :root[data-shell='portal']
@@ -161,13 +195,20 @@
 }
 
 :root[data-shell='portal']
-  :is([data-slot='dropdown-menu-item'], [data-slot='context-menu-item'])[data-variant='destructive'][data-highlighted] {
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='context-menu-item']
+  )[data-variant='destructive'][data-highlighted] {
   background-color: var(--portal-surface-danger-hover);
   color: var(--portal-text-danger);
 }
 
 :root[data-shell='portal']
-  :is([data-slot='dropdown-menu-label'], [data-slot='select-label'], [data-slot='command-group'] [cmdk-group-heading]) {
+  :is(
+    [data-slot='dropdown-menu-label'],
+    [data-slot='select-label'],
+    [data-slot='command-group'] [cmdk-group-heading]
+  ) {
   padding: 0.5rem 0.625rem 0.25rem;
   color: var(--ui-text-tertiary);
   font-size: var(--portal-type-caption-size);
@@ -178,7 +219,11 @@
 }
 
 :root[data-shell='portal']
-  :is([data-slot='dropdown-menu-separator'], [data-slot='select-separator'], [data-slot='command-separator']) {
+  :is(
+    [data-slot='dropdown-menu-separator'],
+    [data-slot='select-separator'],
+    [data-slot='command-separator']
+  ) {
   margin-block: 4px;
   background-color: var(--portal-stroke-hairline);
 }
