@@ -6,8 +6,7 @@ signal: after a reboot or a long run the number may name another process. This b
 start-time half (`/proc/<pid>/stat` field 22) and does not signal a process it cannot verify.
 """
 
-from __future__ import annotations
-
+import contextlib
 import os
 import signal
 import socket
@@ -40,14 +39,40 @@ def start_time(pid: int) -> str | None:
 
 
 def same_process(pid: int, fingerprint: str | None) -> bool | None:
-    """True when `pid` is the process the fingerprint names, False when the pid was reused, None when
-    the fingerprint cannot tell (unverified, or no start time here)."""
+    """True when `pid` is the process the fingerprint names, False when the pid was reused (another start
+    time, or a fingerprint from an earlier boot), None when the fingerprint cannot tell (unverified, or no
+    start time here)."""
     if not fingerprint or fingerprint == UNVERIFIED_WORKER or "|" not in fingerprint:
         return None
     now = start_time(pid)
     if now is None:
         return None
-    return fingerprint.rsplit("|", 1)[1] == now
+    epoch, _, started = fingerprint.rpartition("|")
+    if epoch and epoch != instantiation():
+        return False
+    return started == now
+
+
+def instantiation() -> str:
+    """This machine instantiation (`<boot id>:<pid 1 start>`): changes on every reboot or container
+    recreate, so a fingerprint never outlives one (`main`'s `current_instantiation_epoch`)."""
+    boot = first = ""
+    with contextlib.suppress(OSError):
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    first = start_time(1) or ""
+    return f"{boot}:{first}" if (boot or first) else ""
+
+
+def fingerprint(pid: int) -> str:
+    """`<instantiation>|<start time>` of a live process (`main`'s format), `unverified` when unreadable."""
+    started = start_time(pid)
+    return f"{instantiation()}|{started}" if started is not None else UNVERIFIED_WORKER
+
+
+def running(pid: int, fingerprint: str | None) -> bool:
+    """The worker still runs and is not a reused pid (an unverifiable one counts as running: a claim is
+    never released beside a possibly live worker)."""
+    return alive(pid) and same_process(pid, fingerprint) is not False
 
 
 def host_prefix() -> str:
@@ -96,4 +121,14 @@ def terminate(pid: int | None, lock: str | None, fingerprint: str | None) -> dic
     return report
 
 
-__all__ = ["GRACE", "alive", "host_prefix", "same_process", "start_time", "terminate"]
+__all__ = [
+    "GRACE",
+    "alive",
+    "fingerprint",
+    "host_prefix",
+    "instantiation",
+    "running",
+    "same_process",
+    "start_time",
+    "terminate",
+]

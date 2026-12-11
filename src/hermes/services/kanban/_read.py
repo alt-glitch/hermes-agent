@@ -62,6 +62,9 @@ class Request:
     board: str | None  # `--board`, as typed
     args: Any
     profile: str
+    home: Path  # the profile home (its `config.yaml`, its gateway)
+    environ: Mapping[str, str]
+    root: Path  # the Hermes root (profiles live under it), whatever `HERMES_KANBAN_HOME` says
 
 
 def _open(request: Request) -> tuple[str, Any]:
@@ -188,5 +191,6 @@ def list_boards(request: Request, say: Say) -> int:
     return 0
 
 
-def request_of(home_root: Path, environ: Mapping[str, str], args: Any, profile: str) -> Request:
-    return Request(Boards.at(home_root, environ), getattr(args, "board", None), args, profile)
+def request_of(home_root: Path, environ: Mapping[str, str], args: Any, profile: str, home: Path) -> Request:
+    board = getattr(args, "board", None)
+    return Request(Boards.at(home_root, environ), board, args, profile, home, environ, home_root)

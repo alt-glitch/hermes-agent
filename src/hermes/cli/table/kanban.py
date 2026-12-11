@@ -147,6 +147,7 @@ NODES = (
         A('--step-key', help='Restrict to tasks with this current_step_key', metavar='KEY', dest='current_step_key'),
     )),
     C(('kanban', 'show'),
+      handler='hermes.services.kanban:show_command',
       help='Show a task with comments + events',
       arguments=(
         A('task_id'),
@@ -185,6 +186,7 @@ NODES = (
         A('--reason', help='Human-readable reason (recorded on the reclaimed event)'),
     )),
     C(('kanban', 'diagnostics'),
+      handler='hermes.services.kanban:diagnostics_command',
       aliases=('diag',),
       help='List active diagnostics on the current board',
       arguments=(
@@ -356,6 +358,7 @@ NODES = (
         A('--interval', default=0.5, type=float, help='Poll interval in seconds (default: 0.5)'),
     )),
     C(('kanban', 'stats'),
+      handler='hermes.services.kanban:stats_command',
       help='Per-status + per-assignee counts + oldest-ready age',
       arguments=(
         A('--json', action='store_true'),
@@ -390,6 +393,7 @@ NODES = (
         A('--thread-id'),
     )),
     C(('kanban', 'log'),
+      handler='hermes.services.kanban:log_command',
       help='Print the worker log for a task (from <kanban-root>/kanban/logs/)',
       arguments=(
         A('task_id'),
@@ -411,6 +415,7 @@ NODES = (
         A('--note', help='Optional short note attached to the heartbeat event'),
     )),
     C(('kanban', 'assignees'),
+      handler='hermes.services.kanban:assignees_command',
       help='List known profiles + per-profile task counts (union of ~/.hermes/profiles/ and current assignees on the board)',
       arguments=(
         A('--json', action='store_true'),

@@ -95,6 +95,22 @@ class Boards:
             return Path(pin).expanduser()
         return self.root / "kanban.db" if slug == DEFAULT else self.directory(slug) / "kanban.db"
 
+    def _leaf(self, slug: str, pin: str, default: tuple[str, ...], leaf: str, *, explicit: bool) -> Path:
+        """`main`'s `_board_path`: an env pin (a dispatched worker's) wins unless `--board` was given, the
+        `default` board keeps the legacy `<root>/kanban/<...>`, others `<board dir>/<leaf>`."""
+        pinned = self.environ.get(pin, "").strip() if pin else ""
+        if pinned and not explicit:
+            return Path(pinned).expanduser()
+        return self.root.joinpath("kanban", *default) if slug == DEFAULT else self.directory(slug) / leaf
+
+    def logs(self, slug: str, *, explicit: bool = False) -> Path:
+        """Worker logs: `<id>.log` per task."""
+        return self._leaf(slug, "", ("logs",), "logs", explicit=explicit)
+
+    def workspaces(self, slug: str, *, explicit: bool = False) -> Path:
+        """Scratch workspaces: one directory per task."""
+        return self._leaf(slug, "HERMES_KANBAN_WORKSPACES_ROOT", ("workspaces",), "workspaces", explicit=explicit)
+
     def listed(self, *, include_archived: bool) -> list[Board]:
         """`default` first, then each board directory with a `board.json`, by name case-blind."""
         found, seen = [self.board(DEFAULT)], {DEFAULT}

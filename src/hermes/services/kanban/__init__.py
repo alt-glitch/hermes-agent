@@ -6,6 +6,8 @@
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
+- ``show``: `kanban show` and `kanban diagnostics`; ``diagnostics``: the distress rules both print;
+  ``settings``: the `kanban` section of `config.yaml`, parsed once; ``reads``: `stats`, `assignees`, `log`.
 - ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
 - ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
@@ -37,7 +39,8 @@ class Invocation(Protocol):
 def _request(ctx: Invocation) -> Any:
     from hermes.services.kanban._read import request_of
 
-    return request_of(ctx.home.root, ctx.environ, ctx.args, ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name)
+    profile = ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name
+    return request_of(ctx.home.root, ctx.environ, ctx.args, profile, ctx.home.path)
 
 
 def list_command(ctx: Invocation) -> int:
@@ -109,6 +112,35 @@ def create_command(ctx: Invocation) -> int:
     return create(_request(ctx), ctx.home.path)
 
 
+def _shown(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import show
+
+        return int(getattr(show, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name}`."
+    return command
+
+
+show_command = _shown("show")
+diagnostics_command = _shown("diagnostics")
+
+
+def _read_verb(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import reads
+
+        return int(getattr(reads, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name}`."
+    return command
+
+
+stats_command = _read_verb("stats")
+assignees_command = _read_verb("assignees")
+log_command = _read_verb("log")
 comment_command = _verb("comment")
 assign_command = _verb("assign")
 link_command = _verb("link")
@@ -126,6 +158,7 @@ __all__ = [
     "Invocation",
     "archive_command",
     "assign_command",
+    "assignees_command",
     "block_command",
     "boards_list_command",
     "boards_rename_command",
@@ -135,12 +168,16 @@ __all__ = [
     "comment_command",
     "complete_command",
     "create_command",
+    "diagnostics_command",
     "link_command",
     "list_command",
+    "log_command",
     "point_board_at",
     "reassign_command",
     "reclaim_command",
     "runs_command",
+    "show_command",
+    "stats_command",
     "unblock_command",
     "unlink_command",
 ]
