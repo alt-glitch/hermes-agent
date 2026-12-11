@@ -34,8 +34,8 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._plain import strip_markdown
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
 from hermes.gateway.platforms.bluebubbles._inbound import Gate, parse, translate, wake_words
@@ -67,6 +67,7 @@ _GUIDS = 500
 
 
 class BlueBubblesAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, web: Web, password: str, *, host: str, port: int, path: str, gate: Gate,
@@ -79,7 +80,7 @@ class BlueBubblesAdapter:
         self.private = self.helper = False
         self._guids: OrderedDict[str, str] = OrderedDict()
         self._unread: set[str] = set()
-        self._server: asyncio.Server | None = None
+        self._server: Bound | None = None
         self._sink: Sink | None = None
         self._closed = asyncio.Event()
 
@@ -108,7 +109,7 @@ class BlueBubblesAdapter:
         self.private, self.helper = bool(server.get("private_api")), bool(server.get("helper_connected"))
         log.info("[bluebubbles] connected to %s (private_api=%s, helper=%s)", self.web.base, self.private, self.helper)
         if self._server is None:
-            self._server = await serve(self._handle, self.host, self.port)
+            self._server = await serve_on(self.listener, self._handle, self.host, self.port)
             log.info("[bluebubbles] webhook listening on http://%s:%s%s", self.host, self.port, self.path)
         await self._register()
         return Identity(self.web.base, str(server.get("detected_icloud") or "") or None)
@@ -349,9 +350,11 @@ def create(settings: PlatformSettings, home: Home) -> BlueBubblesAdapter:
     raw = (settings.extra["mention_patterns"] if "mention_patterns" in settings.extra
            else settings.env("BLUEBUBBLES_MENTION_PATTERNS"))
     gate = Gate(require_mention=parse_bool(mention, default=False), patterns=wake_words(raw))
-    return BlueBubblesAdapter(
+    adapter = BlueBubblesAdapter(
         Web(url.rstrip("/"), timeout=30.0), password, host=_setting(settings, "webhook_host",
                                                                      "BLUEBUBBLES_WEBHOOK_HOST", "127.0.0.1"),
         port=port, path=path if path.startswith("/") else f"/{path}", gate=gate,
         read_receipts=parse_bool(settings.extra.get("send_read_receipts", settings.env(
             "BLUEBUBBLES_SEND_READ_RECEIPTS")), default=True))
+    adapter.listener = settings.listener
+    return adapter

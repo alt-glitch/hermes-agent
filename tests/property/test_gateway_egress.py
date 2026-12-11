@@ -23,7 +23,7 @@ from collections import Counter
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway import ChatRef, ChatType, Outbound, Outcome, ReplyTarget, SendResult
+from hermes.gateway import ChatRef, ChatType, Length, Outbound, Outcome, ReplyTarget, SendResult
 from hermes.gateway._egress import POSSIBLE_DUPLICATE, Lane, Reply
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 
@@ -91,3 +91,19 @@ def test_clean_writes_show_exactly_the_final(words, max_len, edit) -> None:
     shown, _reply, ok, wanted = _run(words, max_len, [], 0, edit)
     assert ok
     assert shown == wanted
+
+
+TEXT = st.lists(st.sampled_from(["word ", "漢字", "😀", "\n", "```\ncode\n```\n", "é", "x" * 37]), max_size=200).map("".join)
+
+
+@settings(max_examples=200, deadline=None)
+@given(TEXT, st.sampled_from(list(Length)), st.integers(80, 400))
+@example("漢字" * 300, Length.UTF8, 100)
+def test_every_part_fits_in_the_platforms_own_unit(text: str, length: Length, max_len: int) -> None:
+    """GD-01 per length unit: each cut part, numbered, fits `max_len` counted as the platform counts
+    (characters, UTF-16 units, UTF-8 bytes: Matrix's homeserver caps bytes, `main` adapter.py:293)."""
+    count = {Length.CHARS: len, Length.UTF16: lambda t: len(t.encode("utf-16-le")) // 2,
+             Length.UTF8: lambda t: len(t.encode("utf-8"))}[length]
+    lane = Lane(LoopbackAdapter(max_len=max_len, length=length))
+    for part in lane.cut(text):
+        assert count(part) <= max_len, (length, part)

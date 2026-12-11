@@ -15,8 +15,9 @@
 2. Events: each event below goes through `main`'s own `_on_room_message` (its client replaced by
    fixed room state) and the rewrite's `Reader`. Both must drop the same events, and for each
    admitted one `main`'s `build_session_key` of the `SessionSource` it built must equal the
-   rewrite's `session_key` with the `:`/`%` escapes undone (every Matrix id holds `:`; the rewrite
-   escapes them, GD-03), under both `group_sessions_per_user` values; and the text the model reads,
+   rewrite's `session_key` byte for byte (every Matrix id holds `:`; the gateway keeps `main`'s raw
+   label and tells collisions apart by the stored origin, GD-03), under both `group_sessions_per_user`
+   values; and the text the model reads,
    the chat type, the thread and the replied-to event must match.
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
@@ -296,7 +297,7 @@ def _ours(room: str, extra: dict[str, Any], env: dict[str, str], events: list[di
             threads._ids[inbound.chat.thread_id] = None
         keys = [session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=g), "default")
                 for g in (True, False)]
-        found.append({"keys": [k.replace("%3A", ":").replace("%25", "%") for k in keys], "text": inbound.text,
+        found.append({"keys": list(keys), "text": inbound.text,
                       "type": inbound.chat.chat_type.value, "thread": inbound.chat.thread_id,
                       "reply": inbound.reply_to})
     return found

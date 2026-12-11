@@ -1,6 +1,6 @@
 """GD-04 (a redelivered event maps to the same message id) and GD-03 (ids holding `:` or `%` keep
 conversations apart) over Signal's envelope reading (`platforms/signal/_inbound.translate`) feeding
-the gateway's durable inbound ledger and its session key.
+the gateway's durable inbound ledger and its route store.
 
 signal-cli streams an envelope once, but a stream re-opened after a drop, or a daemon restarted
 before it marked the envelope received, sends it again, and after a gateway restart nothing in memory
@@ -8,7 +8,8 @@ remembers it (`main` kept no Signal message ids at all). Invariants: an envelope
 same process or a fresh one, is admitted once; an edit of a message is admitted as its own event; two
 messages with different timestamps are never one. Group ids are base64 (`/`, `+`, `=`) and phone
 numbers or service ids name people; whatever they hold (here also `:` and `%`), two different groups
-or two different members of one group never share a session key.
+or two different members of one group never resolve to one route (session and label,
+`tests/property/routes_world.py`; broken variant: `_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`).
 
 Broken variant evidence: `_refs/tmp/platforms/broken/signal-GD-04.txt` (the message id taken from the
 local arrival time).
@@ -21,8 +22,9 @@ from typing import Any
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from tests.property.routes_world import assert_told_apart, conversations
 
-from hermes.gateway import KeyPolicy, ReplyTarget, session_key
+from hermes.gateway import KeyPolicy, ReplyTarget
 from hermes.gateway._ledger import Ledger
 from hermes.gateway.platforms.signal._inbound import Memory, Policy, translate
 
@@ -75,15 +77,15 @@ IDS = st.text(st.sampled_from("ab09/+=:%"), min_size=1, max_size=6)
 @given(IDS, IDS, st.sampled_from(["+15550001111", "a:b", "a%3Ab"]), st.sampled_from(["+15550002222", "a%b", "a:b"]),
        st.booleans())
 @example("a:b", "a%3Ab", "+15550001111", "+15550002222", True)
-def test_different_groups_and_members_never_share_a_key(one: str, two: str, alice: str, bob: str,
-                                                         per_user: bool) -> None:
-    keys: dict[str, tuple[str, str]] = {}
-    for group in {one, two}:
-        for person in {alice, bob}:
+def test_different_groups_and_members_never_share_a_route(one: str, two: str, alice: str, bob: str,
+                                                           per_user: bool) -> None:
+    chats, places = [], []
+    for group in sorted({one, two}):
+        for person in sorted({alice, bob}):
             envelope = {"timestamp": 1, "sourceNumber": person,
                         "dataMessage": {"timestamp": 1, "message": "hi", "groupInfo": {"groupId": group}}}
             inbound = translate({"envelope": envelope}, POLICY, Memory())
             assert inbound is not None
-            key = session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=per_user), "default")
-            where = (group, person if per_user else "")
-            assert keys.setdefault(key, where) == where, (key, where, keys[key])
+            chats.append((inbound.chat, inbound.sender))
+            places.append((group, person if per_user else ""))
+    assert_told_apart(places, conversations(chats, KeyPolicy(group_per_user=per_user)))

@@ -19,12 +19,16 @@ from hermes.core.text import utf16_len
 
 
 class ChatType(enum.StrEnum):
-    """The `chat_type` part of a session key and of `sessions.chat_type`, as `main` writes them."""
+    """The `chat_type` part of a session key and of `sessions.chat_type`, as `main` writes them.
+    `room`: a LINE multi-person room (not a group); `webhook`: one delivery of a generic or Graph
+    webhook. Neither is a DM, so both key like groups."""
 
     DM = "dm"
     GROUP = "group"
     CHANNEL = "channel"
     THREAD = "thread"
+    ROOM = "room"
+    WEBHOOK = "webhook"
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,13 +236,21 @@ class SendResult:
 
 
 class Length(enum.StrEnum):
-    """How a platform counts a message's length."""
+    """How a platform counts a message's length. `utf8`: bytes (Matrix: a homeserver caps an event's
+    canonical JSON, so a CJK character costs three)."""
 
     CHARS = "chars"
     UTF16 = "utf16"
+    UTF8 = "utf8"
 
     def measure(self, text: str) -> int:
-        return utf16_len(text) if self is Length.UTF16 else len(text)
+        match self:
+            case Length.UTF16:
+                return utf16_len(text)
+            case Length.UTF8:
+                return len(text.encode("utf-8", "surrogatepass"))
+            case _:
+                return len(text)
 
 
 @dataclass(frozen=True, slots=True)

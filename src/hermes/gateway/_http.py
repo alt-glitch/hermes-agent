@@ -15,7 +15,10 @@ import logging
 import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes.gateway.adapter import Bound, Listener
 
 log = logging.getLogger("hermes.gateway.platforms.api_server")
 
@@ -60,6 +63,13 @@ class Stream:
 
 
 type Handler = Callable[[Request], Awaitable[Response | Stream]]
+
+
+async def serve_on(via: Listener | None, handler: Handler, host: str, port: int) -> Bound:
+    """Serve *handler* where the gateway's `Listener` says (None: on `host:port`)."""
+    if via is not None:
+        return await via.serve(handler, host, port)
+    return await serve(handler, host, port)
 
 
 async def serve(handler: Handler, host: str, port: int) -> asyncio.Server:

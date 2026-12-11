@@ -1,25 +1,26 @@
-"""The session key: the stored string that ties a chat to its conversation.
+"""The identity of a conversation (`Address`) and the label `main` stored it under.
 
-`main` stored these keys in `sessions.session_key` and `gateway_routing`, so they are users' data:
-`session_key` reproduces `main`'s keys byte for byte for every id without `:` or `%`. The layout
-is `agent:<ns>:<platform>:<chat_type>[:<slack team>][:<chat_id>]` followed, in a DM, by
-`[:<participant>][:<thread>]` and elsewhere by `[:<thread>][:<participant>]`.
+A chat (and, where the policy isolates senders, one sender in it) has one conversation per
+profile. Its identity is an `Address`: the parts a conversation is told apart by, as a frozen
+record compared field by field. Its label is the string `main` keyed it by in `gateway_routing`
+and `sessions.session_key`: the raw parts joined with `:`, which `Address.label` reproduces byte
+for byte, so every chat finds the conversation `main` stored for it and a user can go back.
 
-`main` joined raw ids with `:`, so a Matrix room `!a:example.org` produced a key nothing could tell
-apart from other layouts (GD-03). Here a part holding `:` or `%` is percent-escaped, which changes
-only keys `main` could not round-trip anyway. Nothing ever parses a key back: delivery reads the
-route record (`ChatRef`), so the key needs only to be stable and distinct.
-
-One collision the layout cannot avoid without changing every stored key: in a group, a shared
-thread `t` and a per-user session of a sender whose id is `t` both end in `:<chat>:t`. Thread ids
-and user ids come from disjoint ranges on every platform served today (Telegram topics are small
-message ids, users are large ids), so the stored format is kept.
+The layout is `agent:<ns>:<platform>:<chat_type>[:<slack team>][:<chat_id>]` followed, in a DM,
+by `[:<participant>][:<thread>]` and elsewhere by `[:<thread>][:<participant>]`. The join is not
+injective: ids hold `:` (every Matrix id, Signal and SimpleX groups, Teams), a DM keyed by its
+sender reads like a DM keyed by its chat id, a shared thread `t` like a participant `t` (GD-03).
+So a label is never an identity and never parsed back: the route store resolves an address to its
+label by comparing the origin stored under a label with the chat asking, and gives a newcomer whose
+label is taken by another address a suffixed one (`_routing.Router.resolve`).
 """
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from hermes.gateway.types import ChatRef, ChatType, Sender
+from hermes.gateway.types import ChatRef, Sender
 
 # Platforms whose chat ids are unique only within a workspace, so the key carries the workspace.
 # Discord's guild is left out on purpose: `main` never keyed it and its keys must keep matching.
@@ -34,53 +35,85 @@ class KeyPolicy:
     thread_per_user: bool = False
 
 
+POLICIES = tuple(KeyPolicy(g, t) for g in (True, False) for t in (False, True))
+
+
+@dataclass(frozen=True, slots=True)
+class Address:
+    """What tells one conversation of a profile from another: the chat-type slot, the Slack team,
+    the chat, the thread, and the participant when senders are isolated. Two chats are the same
+    conversation exactly when their addresses are equal."""
+
+    platform: str
+    slot: str
+    dm: bool
+    scope: str | None = None
+    chat: str | None = None
+    thread: str | None = None
+    participant: str | None = None
+
+    def parts(self, profile: str) -> list[str]:
+        parts = [namespace(profile), self.platform, self.slot]
+        parts += [p for p in (self.scope, self.chat) if p]
+        user = [self.participant] if self.participant else []
+        threads = [self.thread] if self.thread else []
+        return parts + (user + threads if self.dm else threads + user)
+
+    def label(self, profile: str) -> str:
+        """`main`'s session key for this conversation."""
+        return ":".join(self.parts(profile))
+
+
 def namespace(profile: str) -> str:
     """`agent:main` for the default profile; a profile literally named `main` becomes `main~`
-    (`~` is outside the profile alphabet, so it is nobody else's name)."""
+    (`~` is outside the profile alphabet, so it is nobody else's name; `main` d82f9fa7f7)."""
     if profile in ("", "default"):
         return "agent:main"
     return "agent:main~" if profile == "main" else f"agent:{profile}"
 
 
-def _part(text: str) -> str:
-    if ":" not in text and "%" not in text:
-        return text
-    return text.replace("%", "%25").replace(":", "%3A")
+def _address(platform: str, chat_type: str, chat_id: str, thread_id: str | None, prospective: str | None,
+             scope_id: str | None, shared: bool, participant: str | None, policy: KeyPolicy) -> Address:
+    dm = chat_type == "dm"
+    thread = thread_id or (None if dm else prospective)
+    slot = "thread" if thread and not thread_id else chat_type
+    if dm:
+        isolate = not chat_id
+    else:
+        isolate = policy.group_per_user and not (thread and not policy.thread_per_user) and not shared
+    return Address(platform, slot, dm, scope_id if platform in SCOPED and scope_id else None, chat_id or None,
+                   thread or None, participant if isolate and participant else None)
 
 
-def isolates_sender(chat: ChatRef, policy: KeyPolicy) -> bool:
-    """Whether the sender's id is part of the key: a DM without a chat id falls back to the
-    sender; a group isolates senders unless the chat is shared or (by default) in a thread."""
-    if chat.is_dm:
-        return not chat.chat_id
-    thread = chat.thread_id or chat.prospective_thread_id
-    return policy.group_per_user and not (thread and not policy.thread_per_user) and not chat.shared
+def address(chat: ChatRef, sender: Sender, policy: KeyPolicy) -> Address:
+    return _address(chat.platform, chat.chat_type.value, chat.chat_id, chat.thread_id, chat.prospective_thread_id,
+                    chat.scope_id, chat.shared, sender.id_alt or sender.id, policy)
+
+
+def stored_addresses(origin: Mapping[str, Any]) -> Iterator[Address]:
+    """The addresses a stored origin (`main`'s `SessionSource.to_dict()`, or ours) names under each
+    key policy; nothing when it lacks what an address needs."""
+    platform, chat_type = origin.get("platform"), origin.get("chat_type") or "dm"
+    if not isinstance(platform, str) or not isinstance(chat_type, str):
+        return
+
+    def text(name: str) -> str | None:
+        value = origin.get(name)
+        return None if value is None or value == "" else str(value)
+
+    participant = text("user_id_alt") or text("user_id")
+    for policy in POLICIES:
+        yield _address(platform, chat_type, text("chat_id") or "", text("thread_id"), text("prospective_thread_id"),
+                       text("scope_id") or text("guild_id"), bool(origin.get("shared_session")), participant, policy)
 
 
 def session_key(chat: ChatRef, sender: Sender, policy: KeyPolicy, profile: str) -> str:
-    thread = chat.thread_id or (None if chat.is_dm else chat.prospective_thread_id)
-    slot = ChatType.THREAD.value if thread and not chat.thread_id else chat.chat_type.value
-    isolate = isolates_sender(chat, policy)
-    participant = (sender.id_alt or sender.id) if isolate else None
-    parts = [namespace(profile), chat.platform, slot]
-    if chat.platform in SCOPED and chat.scope_id:
-        parts.append(_part(chat.scope_id))
-    if chat.chat_id:
-        parts.append(_part(chat.chat_id))
-    user = [_part(participant)] if participant else []
-    threads = [_part(thread)] if thread else []
-    parts += user + threads if chat.is_dm else threads + user
-    return ":".join(parts)
+    """The label `main` gives this chat's conversation: where resolution starts. The label a
+    conversation actually has is the route store's answer (`Router.resolve`), which differs only
+    when another conversation holds this one."""
+    return address(chat, sender, policy).label(profile)
 
 
-def single_principal(chat: ChatRef, sender: Sender, policy: KeyPolicy) -> bool:
-    """Whether the session belongs to its sender alone, so per-session security state (an
-    approval bypass) cannot reach anyone else in the chat."""
-    if chat.shared:
-        return False
-    participant = sender.id_alt or sender.id
-    if chat.is_dm:
-        return chat.platform not in {"ntfy", "raft", "a2a"} and bool(chat.chat_id or participant)
-    if not participant:
-        return False
-    return policy.group_per_user and (policy.thread_per_user or not (chat.thread_id or chat.prospective_thread_id))
+def isolates_sender(chat: ChatRef, policy: KeyPolicy) -> bool:
+    """Whether the sender's id is part of the conversation's identity."""
+    return address(chat, Sender("-"), policy).participant is not None

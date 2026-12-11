@@ -6,10 +6,7 @@ its `WebhookRouteProcessor.route_filters_match` (every operator and group) and
 `_WebhookDeliveryIdentity.session_chat_id`, and through the rewrite's `_payload.render`,
 `render_extra`, `Filters.match`, `_sign.valid` and `chat_id`: the outputs must be equal.
 
-Session keys are not compared byte for byte: `main` keyed a delivery as chat type `webhook`
-(`agent:main:webhook:webhook:<chat id>:webhook:<route>`), a type the gateway contract's `ChatType`
-lacks; the rewrite keys it as a group and escapes the `:`s (GD-03). Each delivery is its own
-conversation, never resumed, so no user's history depends on it (reported under "needs from gateway").
+A delivery keys as chat type `webhook`, as on `main` (`agent:main:webhook:webhook:<chat id>:webhook:<route>`).
 
 Skipped unless `HERMES_BASELINE` is set (see `baseline.py`).
 """
