@@ -6,7 +6,6 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
-import { IconCopy, IconGitFork, IconRefresh, IconWaveSine, type Icon } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -24,6 +23,7 @@ import { project, workDuration, type Block, type Item, type PromptBlock, type Re
 import { toolTitle } from './tool-title'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
+import { AgentOrb } from '../ui/agent-orb'
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -193,45 +193,32 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-/** A reply action's glyph: the codicon in the portal shell; main's classic shell draws tabler's, shown to assistive tech as an image. */
-interface ActionIcon {
-  readonly codicon: string
-  readonly classic: Icon
-}
-
-const ICONS = {
-  branch: { codicon: 'git-branch', classic: IconGitFork },
-  copy: { codicon: 'copy', classic: IconCopy },
-  readAloud: { codicon: 'unmute', classic: IconWaveSine },
-  refresh: { codicon: 'refresh', classic: IconRefresh },
-} as const satisfies { readonly [name: string]: ActionIcon }
-
-const Action = ({
-  label,
-  icon,
-  run,
-  disabled,
-}: {
-  readonly label: string
-  readonly icon: ActionIcon
-  readonly run?: () => void
-  readonly disabled?: boolean
-}) => {
-  const { t } = useServices()
-  const Classic = icon.classic
-  return (
-    <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
-      {t.shell === 'classic' ? (
-        <Classic className="response-action-glyph" size={14} />
-      ) : (
-        <Codicon name={icon.codicon} />
-      )}
-    </button>
-  )
-}
+/** One footer button; the classic shell's icons are images to assistive tech, as main's are. */
+const action = (
+  shell: 'portal' | 'classic',
+  label: string,
+  icon: string,
+  run: (() => void) | null,
+  disabled: boolean,
+) => (
+  <button
+    aria-label={label}
+    className="response-action"
+    disabled={disabled}
+    onClick={run ?? undefined}
+    type="button"
+  >
+    {shell === 'classic' ? (
+      <span className={`codicon codicon-${icon}`} role="img" />
+    ) : (
+      <Codicon name={icon} />
+    )}
+  </button>
+)
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t, clock, bridge } = useServices()
+  const { t, clock, bridge, look } = useServices()
+  const shell = useStore(look, current => current.shell)
   const branch = useContext(BranchFrom)
   const rerun = useContext(RerunContext)
   const prompt = block.prompt
@@ -247,26 +234,31 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
-            <Action
-              disabled={live}
-              icon={ICONS.branch}
-              label={t.t('assistant.thread.branchNewChat')}
-              run={() => branch(block.through)}
-            />
-            <Action
-              icon={ICONS.copy}
-              label={t.t('assistant.thread.copy')}
-              run={() => bridge.send('clipboard.writeText', { text: block.copy })}
-            />
-            <Action icon={ICONS.readAloud} label={t.t('assistant.thread.readAloud')} />
-            <Action
-              disabled={live || from === null}
-              icon={ICONS.refresh}
-              label={t.t('assistant.thread.refresh')}
-              run={() => {
+            {action(
+              shell,
+              t.t('assistant.thread.branchNewChat'),
+              'git-branch',
+              () => branch(block.through),
+              live,
+            )}
+            {action(
+              shell,
+              t.t('assistant.thread.copy'),
+              'copy',
+              () => bridge.send('clipboard.writeText', { text: block.copy }),
+              false,
+            )}
+            {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
+            {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
+            {action(
+              shell,
+              t.t('assistant.thread.refresh'),
+              'refresh',
+              () => {
                 if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
-              }}
-            />
+              },
+              live || from === null,
+            )}
           </div>
         </div>
       </div>
@@ -424,7 +416,7 @@ const useTimings = (live: LiveSession, rows: readonly Row[]): Timings => {
 export const AgentChip = ({ name, profile }: { readonly name: string; readonly profile: string }) => (
   <div className="thread-agent">
     <button className="thread-agent-chip" type="button">
-      <span aria-hidden className="thread-agent-avatar" data-agent={profile} />
+      <AgentOrb className="thread-agent-avatar" profile={profile} />
       <span className="thread-agent-name">{name}</span>
     </button>
   </div>

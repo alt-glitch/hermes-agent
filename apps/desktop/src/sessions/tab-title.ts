@@ -13,6 +13,13 @@ export const NEW_SESSION_TITLE = 'New session'
 
 const NO_TRANSCRIPT: ReadStore<Transcript | null> = { get: () => null, subscribe: () => () => undefined }
 
+/** The words typed into the new chat's composer, which main shows on its tab; null when none. */
+export const useNewChatDraft = (): string | null => {
+  const { newChatDraft } = useServices()
+  const words = useStore(newChatDraft).trim()
+  return words === '' ? null : words
+}
+
 /** Its title, else its first prompt, else its list row's name, else the new-chat name. */
 export const useTabTitle = (): string => {
   const { route, sessions, backends, conversations } = useServices()

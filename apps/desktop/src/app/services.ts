@@ -94,6 +94,8 @@ export interface Services extends WindowBasics {
   setLocale(locale: string): Promise<void>
   /** The window's toasts. */
   readonly toasts: Toasts
+  /** What the new-chat composer holds: main names the new chat's tab with it. */
+  readonly newChatDraft: Store<string>
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -227,6 +229,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       await settings.write(scope, 'display.language', locale)
     },
     toasts,
+    newChatDraft: createStore(''),
   }
 }
 
