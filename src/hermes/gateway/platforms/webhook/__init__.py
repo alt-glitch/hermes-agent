@@ -135,6 +135,7 @@ class WebhookAdapter:
             raise OSError(f"[webhook] Could not bind {self.options.host or 'all interfaces'}:{self.options.port}: "
                           f"{error}. Set a different host or port in config.yaml under platforms.webhook.extra.") \
                 from None
+        self.table.reload()   # the routes `hermes webhook subscribe` wrote count from the start, as on `main`
         log.info("[webhook] Listening on %s:%d — routes: %s", self.options.host or "* (all interfaces, IPv4+IPv6)",
                  self.options.port, ", ".join(self.table.names()) or "(none configured)")
         try:

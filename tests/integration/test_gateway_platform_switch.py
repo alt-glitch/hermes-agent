@@ -98,8 +98,12 @@ def test_a_block_without_enabled_and_a_disabled_plugin_start_nothing(tmp_path: P
 
 
 def test_the_same_home_with_enabled_written_and_no_disable_starts_both(tmp_path: Path) -> None:
+    """Control for the test above. The route `hermes webhook subscribe` wrote is announced at start,
+    as `main` announces it (a real home's start line said "(none configured)" for its one route)."""
     home, port = _home(tmp_path, webhook="    enabled: true\n", disabled=False)
+    (home / "webhook_subscriptions.json").write_text(json.dumps({"ci": {"secret": "s3cret-value", "prompt": "x"}}))
     text, platforms, code = _run(home, lambda log: "telegram disconnected" in log and _listening(port))
     assert code == 0
     assert set(platforms) == {"telegram", "webhook"}
     assert "plugins.disabled" not in text
+    assert f":{port} — routes: ci" in text
