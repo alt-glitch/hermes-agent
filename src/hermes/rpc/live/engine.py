@@ -56,6 +56,7 @@ from hermes.agent import (
     UsageReported,
     titles,
 )
+from hermes.core import ids
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
@@ -218,12 +219,10 @@ class AgentEngine:
             return self._session_locked(key, create)
 
     def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
-        from hermes.store.session_rows import is_reserved
-
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, key)):  # a client's empty row
+        if row is None or (row.message_count == 0 and self._reserved(key)):  # a client's empty row
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it
@@ -238,6 +237,16 @@ class AgentEngine:
                                  options=SessionOptions(source=row.source, platform=self._platform(row.source),
                                                         model=row.model, provider=row.provider))
         return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
+
+    def _reserved(self, key: SessionId) -> bool:
+        """A client reserved the row and no turn has stored anything in it yet. Every reservation's id
+        passed `ids.session_id`, so a key it refuses was never reserved."""
+        from hermes.store.session_rows import is_reserved
+
+        try:
+            return is_reserved(self.catalog.db, ids.session_id(key))
+        except ids.InvalidId:
+            return False
 
     def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
