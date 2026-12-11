@@ -171,6 +171,9 @@ STATUS_HOMES: dict[str, tuple[dict[str, str], dict[str, str]]] = {
                                   ".env": "OPENROUTER_API_KEY=sk-or-x\n"}, {}),
     "telegram": ({"config.yaml": CUSTOM, ".env": "TELEGRAM_BOT_TOKEN=123:abc\n"}, {}),
     "telegram-block-no-token": ({"config.yaml": CUSTOM + "telegram:\n  reply_to_mode: all\n"}, {}),
+    # A core platform (webhook) is named by its id, a bundled-plugin one (Telegram) by its label.
+    "webhook-and-telegram": ({"config.yaml": CUSTOM + "platforms:\n  webhook:\n    enabled: true\n",
+                              ".env": "TELEGRAM_BOT_TOKEN=123:abc\n"}, {}),
     "jobs": ({"config.yaml": CUSTOM, "cron/jobs.json": JOBS}, {}),
     "jobs-unreadable": ({"config.yaml": CUSTOM, "cron/jobs.json": "{not json"}, {}),
     "paused": ({"config.yaml": CUSTOM, "ESTOP": '{"reason": "maintenance", "engaged_at": "2026-12-10"}'}, {}),

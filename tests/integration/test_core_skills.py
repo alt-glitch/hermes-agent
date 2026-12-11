@@ -7,10 +7,8 @@ import os
 import shutil
 from pathlib import Path
 
-
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-
 from hermes.tools.knowledge.skills.index import render_index
 from hermes.tools.knowledge.skills.sync import bundled_skills_dir, ensure_bundled
 from hermes.tools.knowledge.skills.tools import skill_view, skills_list

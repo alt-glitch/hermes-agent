@@ -21,6 +21,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.matrix import MatrixAdapter
 from hermes.gateway.platforms.matrix.api import Api
 from hermes.gateway.platforms.matrix.inbound import Reader
@@ -51,7 +52,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[MatrixAdapter]:
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Limited)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     api = Api(f"http://127.0.0.1:{httpd.server_address[1]}")
-    api.auth("syt_x")
+    api.auth(Secret("syt_x"))
     reader = Reader(Options(), Rooms(), Threads(tmp_path_factory.mktemp("m") / "matrix_threads.json"), me="@h:l")
     yield MatrixAdapter(Options(), api, reader, store=tmp_path_factory.mktemp("store"), invites=lambda user: False)
     httpd.shutdown()

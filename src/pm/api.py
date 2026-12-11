@@ -6,15 +6,15 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from pm.errors import InstallError
+from pm.artifacts.packages import get
+from pm.disk.receipt import Receipt
 from pm.environments.generation import Family
 from pm.environments.install import Session, Tool, selected_tools, tool_env_of
-from pm.layout import Layout
-from pm.artifacts.packages import get
 from pm.environments.project import Project
-from pm.disk.receipt import Receipt
 from pm.environments.state import normalize
 from pm.environments.venv import site_packages
+from pm.errors import InstallError
+from pm.layout import Layout
 
 
 def find_tool(layout: Layout, name: str) -> Tool | None:

@@ -6,7 +6,8 @@ from typing import Any
 
 from hermes.cron import jobs as _store
 from hermes.cron.schedule import to_stored
-from hermes.cron.tool import arguments, scan, schedule as _schedule
+from hermes.cron.tool import arguments, scan
+from hermes.cron.tool import schedule as _schedule
 from hermes.cron.tool.context import Call, align_skills, guard_terminal
 
 Updates = dict[str, Any]

@@ -99,8 +99,8 @@ class Turn:
 
 class Api:
     def __init__(self, runtime: Runtime, settings: ApiSettings) -> None:
-        from hermes.gateway.api.runs import Runs
         from hermes.gateway.api import Sessions
+        from hermes.gateway.api.runs import Runs
 
         self.runtime = runtime
         self.settings = settings
@@ -465,7 +465,7 @@ def _usage(usage: Any) -> dict[str, int]:
     return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
 
 
-def _content(value: Any) -> str:
+def _content(value: object) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, list):
@@ -473,7 +473,7 @@ def _content(value: Any) -> str:
     return ""
 
 
-def _input_text(value: Any) -> str:
+def _input_text(value: object) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, list):

@@ -21,11 +21,12 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.discord import DiscordAdapter
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
+from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.platforms.discord.policy import Policy
 from hermes.gateway.platforms.discord.rest import Rest
-from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.types import Identity, Inbound
 
 BOT = {"id": "900", "username": "hermes", "bot": True}
@@ -39,9 +40,9 @@ AUTHORS = st.sampled_from([{"id": "111", "username": "alice"}, {"id": "222", "us
 
 
 def _adapter(home: Path, policy: Policy, *, joined: bool, opened: str | None) -> DiscordAdapter:
-    rest = Rest("token", "http://127.0.0.1:9")
+    rest = Rest(Secret("token"), "http://127.0.0.1:9")
     threads = Joined(home / f"threads-{joined}.json")
-    adapter = DiscordAdapter(rest, Socket("token", 0), Chats(rest), threads, policy)
+    adapter = DiscordAdapter(rest, Socket(Secret("token"), 0), Chats(rest), threads, policy)
     adapter.me = Identity("900", "hermes")
     adapter.chats.learn("GUILD_CREATE", GUILD)
     adapter.chats.channels["610"] = Channel("610", 1)   # a DM, as a `GET /channels/610` would say

@@ -15,10 +15,10 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc.transport.codec import Json
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, ModelChoice, ModelEntry, Profile, ProviderEntry, SecretEntry
 
 if TYPE_CHECKING:

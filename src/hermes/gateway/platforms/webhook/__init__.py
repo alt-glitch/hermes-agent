@@ -37,11 +37,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, JobTrigger, Listener, Sink
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.webhook import signatures
 from hermes.gateway.platforms.webhook.payload import Filters, child_env, render, render_extra, run_script
-from hermes.gateway.platforms.webhook.routes import INSECURE, SUBSCRIPTIONS, Route, RouteError, Table, parse
+from hermes.gateway.platforms.webhook.routes import SUBSCRIPTIONS, Route, RouteError, Table, parse, usable
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -51,9 +52,11 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -134,6 +137,7 @@ class WebhookAdapter:
             raise OSError(f"[webhook] Could not bind {self.options.host or 'all interfaces'}:{self.options.port}: "
                           f"{error}. Set a different host or port in config.yaml under platforms.webhook.extra.") \
                 from None
+        self.table.reload()   # the routes `hermes webhook subscribe` wrote count from the start, as on `main`
         log.info("[webhook] Listening on %s:%d — routes: %s", self.options.host or "* (all interfaces, IPv4+IPv6)",
                  self.options.port, ", ".join(self.table.names()) or "(none configured)")
         try:
@@ -154,7 +158,7 @@ class WebhookAdapter:
             return _error(f"Route disabled: {name}", 403)
         if len(request.body) > self.options.max_body:
             return _error("Payload too large", 413)
-        if route.secret != INSECURE and not signatures.valid(request.headers, request.body, route.secret, route.signature,
+        if not route.unsigned and not signatures.valid(request.headers, request.body, route.secret.reveal(), route.signature,
                                                         name, self._warned):
             log.warning("[webhook] Invalid signature for route %s", name)
             return _error(f"Unknown route: {name}", 404)
@@ -204,8 +208,9 @@ class WebhookAdapter:
         chat = chat_id(None, route.name, delivery)
         self._remember(chat, target)
         log.info("[webhook] POST event=%s route=%s prompt_len=%d delivery=%s", event, route.name, len(prompt), delivery)
-        inbound = Inbound(chat=ChatRef("webhook", chat, ChatType.WEBHOOK, name=f"webhook/{route.name}"),
-                          sender=Sender(f"webhook:{route.name}", route.name), message_id=delivery, text=prompt, at=0.0)
+        inbound = Inbound(chat=ChatRef("webhook", ids.chat_id(chat), ChatType.WEBHOOK, name=f"webhook/{route.name}"),
+                          sender=Sender(ids.user_id(f"webhook:{route.name}"), route.name),
+                          message_id=ids.platform_message_id(delivery), text=prompt, at=0.0)
         try:
             await sink(inbound)
         except Exception:
@@ -314,16 +319,16 @@ class WebhookAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("webhooks have no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("webhook deliveries cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -363,7 +368,8 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
     if parse_bool(settings.env("WEBHOOK_ENABLED"), default=True) is False and not extra:
         raise Fatal("WEBHOOK_ENABLED is off")
     host = str(extra.get("host") or "")
-    secret = settings.env("WEBHOOK_SECRET") or extra.get("secret", "")
+    block_secret = extra.get("secret")
+    secret = settings.secret("WEBHOOK_SECRET") or (Secret(block_secret) if usable(block_secret) else None)
     options = Options(host=host, port=parse_int(settings.env("WEBHOOK_PORT") or extra.get("port"), 8644, lo=0,
                                                  hi=65535),
                       rate_limit=parse_int(extra.get("rate_limit"), 30, lo=1),

@@ -32,6 +32,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
 from hermes.gateway.types import (
@@ -43,10 +44,12 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Wait,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -70,7 +73,7 @@ def render(text: str) -> str:
     return _IMAGE_LINK.sub(r"\2", text)
 
 
-def _ids(value: Any) -> frozenset[str]:
+def _ids(value: object) -> frozenset[str]:
     items = value if isinstance(value, list | tuple) else str(value or "").split(",")
     return frozenset(str(item).strip() for item in items if str(item).strip())
 
@@ -78,13 +81,13 @@ def _ids(value: Any) -> frozenset[str]:
 class MattermostAdapter:
     caps = CAPS
 
-    def __init__(self, base: str, token: str, *, proxy: str | None, settings: PlatformSettings) -> None:
+    def __init__(self, base: str, token: Secret, *, proxy: str | None, settings: PlatformSettings) -> None:
         self.base = base.rstrip("/")
         self.socket_url = str(settings.extra.get("websocket_url")
                               or re.sub(r"^http", "ws", self.base) + "/api/v4/websocket")
         self.token = token
         self.proxy = proxy
-        self.web = Web(f"{self.base}/api/v4", headers={"Authorization": f"Bearer {token}"}, proxy=proxy)
+        self.web = Web(f"{self.base}/api/v4", headers={"Authorization": f"Bearer {token.reveal()}"}, proxy=proxy)
 
         def setting(key: str, name: str) -> Any:   # the variable wins over the block, as in `main`
             value = settings.env(name)
@@ -127,7 +130,7 @@ class MattermostAdapter:
             raise
         try:
             await self._ws.send(json.dumps({"seq": 1, "action": "authentication_challenge",
-                                            "data": {"token": self.token}}))
+                                            "data": {"token": self.token.reveal()}}))
             async for raw in self._ws:
                 try:
                     event = json.loads(raw)
@@ -165,10 +168,12 @@ class MattermostAdapter:
             text = text.lstrip()
         sender = str(post.get("user_id") or "")
         return Inbound(
-            chat=ChatRef("mattermost", channel, _CHAT_TYPES.get(kind, ChatType.CHANNEL),
-                         thread_id=str(thread) if thread else None, name=data.get("channel_display_name") or None),
-            sender=Sender(sender or None, str(data.get("sender_name") or "").lstrip("@") or sender),
-            message_id=str(post["id"]), text=text, at=float(post.get("create_at") or 0) / 1000,
+            chat=ChatRef("mattermost", ids.chat_id(channel), _CHAT_TYPES.get(kind, ChatType.CHANNEL),
+                         thread_id=ids.thread_id(str(thread)) if thread else None,
+                         name=data.get("channel_display_name") or None),
+            sender=Sender(ids.user_id(sender) if sender else None,
+                          str(data.get("sender_name") or "").lstrip("@") or sender),
+            message_id=ids.platform_message_id(str(post["id"])), text=text, at=float(post.get("create_at") or 0) / 1000,
             media=await self._media(post))
 
     def _gate(self, channel: str, text: str) -> str | None:
@@ -254,20 +259,20 @@ class MattermostAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Mattermost shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         answer = await write(self.web.request("PUT", f"/posts/{message_id}/patch", json_body={
             "message": render(out.text), "props": {"disable_mentions": True}}))
         result = _result(answer)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         with contextlib.suppress(NotSent, Lost):
             await self.web.request("POST", f"/users/{self.me.id}/typing", json_body={"channel_id": chat.chat_id})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -308,7 +313,7 @@ def _refused(reply: Reply) -> SendResult:
 
 
 def create(settings: PlatformSettings, home: Home) -> MattermostAdapter:
-    token = settings.token or settings.env("MATTERMOST_TOKEN")
+    token = settings.token or settings.secret("MATTERMOST_TOKEN")
     base = str(settings.extra.get("url") or settings.env("MATTERMOST_URL") or "").strip()
     if not token:
         raise Fatal("Mattermost needs MATTERMOST_TOKEN")

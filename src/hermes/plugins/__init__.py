@@ -75,14 +75,14 @@ def __getattr__(name: str) -> Any:
 if TYPE_CHECKING:
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
-    from hermes.plugins.runtime.call import Failed
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
-    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins.installation.fetch import FetchError, Source
-    from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
-    from hermes.plugins.runtime.load import Phase, Unavailable
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
     from hermes.plugins.installation.records import CatalogPin, Record
+    from hermes.plugins.runtime.call import Failed
+    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
+    from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
+    from hermes.plugins.runtime.load import Phase, Unavailable
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["commands", "providers", "signin"]

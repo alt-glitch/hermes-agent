@@ -18,7 +18,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import methods as m
-from hermes.rpc.acp import questions, prompts, sessions as _session
+from hermes.rpc.acp import prompts, questions
+from hermes.rpc.acp import sessions as _session
 from hermes.rpc.acp.jsonrpc import Peer, RpcError
 from hermes.rpc.acp.turn import Turn
 from hermes.rpc.server import Call, Connection, Fail

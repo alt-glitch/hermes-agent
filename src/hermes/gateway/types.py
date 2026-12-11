@@ -1,8 +1,12 @@
 """The values that cross the adapter boundary, parsed once and frozen.
 
 They are the public platform contract, defined in the plugin SDK (`hermes_plugin.platform`) so Hermes' own
-adapters and plugin adapters exchange the same values; this module is their name inside the gateway.
+adapters and plugin adapters exchange the same values; this module is their name inside the gateway. The
+platform's ids are branded (`ChatId`, `ThreadId`, `UserId`, `PlatformMessageId`, from `hermes_plugin.ids`):
+an adapter makes each once from its payload with `ids.chat_id(raw)`, `ids.thread_id(raw)`, ...
 """
+from hermes_plugin import ids
+from hermes_plugin.ids import ChatId, InvalidPlatformId, PlatformMessageId, ThreadId, UserId
 from hermes_plugin.platform import (
     AdapterCaps,
     Button,
@@ -28,19 +32,25 @@ __all__ = [
     "AdapterCaps",
     "Button",
     "Buttons",
+    "ChatId",
     "ChatRef",
     "ChatType",
     "Identity",
     "Inbound",
+    "InvalidPlatformId",
     "Length",
     "MediaKind",
     "MediaRef",
     "OutFile",
     "Outbound",
     "Outcome",
+    "PlatformMessageId",
     "ReplyTarget",
     "SendResult",
     "Sender",
     "Settle",
+    "ThreadId",
+    "UserId",
     "Wait",
+    "ids",
 ]

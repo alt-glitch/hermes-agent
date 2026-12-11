@@ -146,7 +146,10 @@ def last_user(body: dict[str, Any]) -> str:
 
 
 def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
-    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}])
+    # queued without an ack: "again" may land while the first turn is still storing its answer (a loaded
+    # machine), which is not what this test is about
+    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}],
+                        "display:\n  busy_input_mode: queue\n  busy_ack_enabled: false\n")
     first = chat.send("hi")
     reply = chat.until(lambda f: f["op"] == "send")
     assert reply["text"] == "hello from the model" and reply["reply_to"] == first
@@ -412,3 +415,22 @@ def test_what_the_background_review_saved_is_said_in_the_chat_after_the_answer(g
     said = chat.said()
     assert said.index("Noted.") < said.index(review["text"]) and review.get("reply_to") is None
     assert "Likes green tea." in (tmp_path / "home" / "memories" / "USER.md").read_text()
+
+
+def test_a_non_admin_runs_only_the_commands_the_platform_allows(gateway) -> None:
+    """`main`'s slash gating (`allow_admin_from`, `user_allowed_commands` in the platform's block):
+    a non-admin is refused other commands in `main`'s words, keeps `/status` (listed) and plain chat;
+    an admin runs everything (`tests/differential/test_gateway_slash_access_vs_main.py` holds the rule)."""
+    chat, log = gateway([{"text": "plain chat still works"}],
+                        "  allow_admin_from: [boss]\n  user_allowed_commands: [status]\n")
+    chat.send("/busy")
+    refused = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("⛔"))
+    assert refused["text"] == "⛔ /busy is admin-only here. You can run: /status. Use /whoami for the full list."
+    chat.send("/status")
+    chat.until(lambda f: f["op"] == "send" and "Session" in f["text"] and not f["text"].startswith("⛔"))
+    chat.send("/busy", user="boss")
+    chat.until(lambda f: f["op"] == "send" and "busy" in f["text"].lower() and not f["text"].startswith("⛔"))
+    chat.send("hello")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "plain chat still works")
+    assert sum(f["text"].startswith("⛔") for f in chat.frames if f["op"] == "send") == 1
+    assert len(model_calls(log)) == 1

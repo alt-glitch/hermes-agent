@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.cli.repl.display.view import View
+from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:
@@ -118,8 +118,9 @@ class Conversation:
         key = "cli.resume.counts_one" if users == 1 else "cli.resume.counts_other"
         counts = self.strings(key, count=users, total=len(rows))
         label = self.strings("cli.resume.resumed_session")
-        plain = f"{label} {self.session.id} {counts}"
-        return Styled(plain, self.view.resumed_line(label, self.session.id, "", counts))
+        title = self.view.session_title(self.home, self.session.id, fresh=True) or ""
+        plain = f"{label} {self.session.id}" + (f' "{title}"' if title else "") + f" {counts}"
+        return Styled(plain, self.view.resumed_line(label, self.session.id, title, counts))
 
 
 def _config(home: Home, environ: Mapping[str, str], launch: Launch) -> Mapping[str, Any]:

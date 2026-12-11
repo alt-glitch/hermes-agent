@@ -16,10 +16,10 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from pm import Target
-from pm.layout import PACKAGE_DIR
 from pm.artifacts.lockfile import Lock, LockError
 from pm.artifacts.packages import PACKAGES, Unpack, lookup
 from pm.disk.store import unpackable
+from pm.layout import PACKAGE_DIR
 
 LOCK = Lock.load(PACKAGE_DIR / "lock.json")
 _OS_TOKENS = {"win32": ("win", "windows", "msvc"), "linux": ("linux", "android", "musl", "gnu"),

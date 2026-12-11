@@ -8,6 +8,7 @@
 - ``store``: ``ConfigStore`` (one profile's files: locked read-modify-write, secret routing) and
   ``Config``, the effective snapshot.
 - ``migrations``: the ``_config_version`` ladder that upgrades an older file.
+- ``upgrade``: that ladder applied on disk (``due``, ``upgrade``): copies first, effects, one write.
 """
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "section",
     "store",
     "table",
+    "upgrade",
     "views",
     "yaml",
 ]

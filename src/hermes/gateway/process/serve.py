@@ -33,6 +33,7 @@ from hermes.core.proc import Lease, ProcessId, acquire
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway.process.supervisor import PlatformState
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -161,7 +162,7 @@ def identity(home: Home) -> dict[str, Any]:
             "hermes_home": str(home.path), "pidns": me.pidns}
 
 
-def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None,
+def write_state(home: Home, state: str, platforms: Mapping[str, PlatformState], *, exit_reason: str | None = None,
                 restart: bool = False, active: int = 0, served: list[str] | None = None,
                 parked: Mapping[str, str] | None = None, reason: str | None = None,
                 cron: Mapping[str, str] | None = None) -> None:
@@ -172,7 +173,8 @@ def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_re
     now = datetime.datetime.now(datetime.UTC).isoformat()
     write_json(home.path / "gateway_state.json", identity(home) | {
         "gateway_state": state, "exit_reason": exit_reason, "restart_requested": restart, "active_agents": active,
-        "platforms": {name: {"state": status, "updated_at": now} for name, status in platforms.items()},
+        "platforms": {name: {"state": entry.state.value, "error_message": entry.why, "updated_at": now}
+                      for name, entry in platforms.items()},
         "updated_at": now, "multiplex_standalone_reason": reason, "parked_profiles": dict(parked or {}),
         "served_profiles": list(served or []), "cron": dict(cron or {}),
     })
@@ -247,9 +249,10 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         if listener is not None:
             listener.close()
         await host.notify_stopping(restart=process.code == EXIT_RESTART, homes=process.requester is None)
+        down = {name: entry for name, entry in host.platform_states().items() if entry.down}
         await host.stop()
         log.info("Gateway stopped")
-        _final_state(process)
+        _final_state(process, down)
 
 
 async def _listen(host: Any) -> asyncio.Server | None:
@@ -270,23 +273,24 @@ async def _listen(host: Any) -> asyncio.Server | None:
     return server
 
 
-def _final_state(process: Process) -> None:
+def _final_state(process: Process, down: Mapping[str, PlatformState]) -> None:
     """What the state file says after the stop. An unasked-for SIGTERM leaves `running`, as `main`
     does, so a container's boot script starts the gateway again; a restart leaves its marker for
-    the next process's "restarted" notice."""
+    the next process's "restarted" notice. The platforms that stayed down stay listed with why, so
+    `hermes gateway status` still says so afterwards (`main` keeps its platform entries)."""
     home = process.home
     if process.code == EXIT_RESTART:
         marker: dict[str, Any] = {"requested_at": time.time(), "via_service": True, "detached": False}
         if process.requester is not None:
             marker["requester"] = process.requester
         write_json(home.path / ".restart_pending.json", marker)
-        write_state(home, "stopped", {}, exit_reason="Gateway restart requested", restart=True)
+        write_state(home, "stopped", down, exit_reason="Gateway restart requested", restart=True)
     elif process.code == EXIT_FAILED and process.reason == "signal":
         log.info("Gateway stopped by an unexpected signal — persisting gateway_state=running so container_boot "
                  "auto-starts on the next boot")
-        write_state(home, "running", {})
+        write_state(home, "running", down)
     else:
-        write_state(home, "stopped", {})
+        write_state(home, "stopped", down)
 
 
 def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:
@@ -341,7 +345,8 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
 
 def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     """The whole process: claim, serve, exit code."""
-    from hermes.gateway.process import fleet, host as _host
+    from hermes.gateway.process import fleet
+    from hermes.gateway.process import host as _host
 
     own = profile_environ(home, environ)
     tree, _user = load_config(home, own, quiet=True)

@@ -24,12 +24,21 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from hermes.gateway.inbound import media
 from hermes.gateway import texts as texts
-from hermes.gateway.delivery.writes import Lane, Reply
-from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
-from hermes.gateway.types import Button, Buttons, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.delivery.progress import Lines, parse_arguments
+from hermes.gateway.delivery.writes import Lane, Reply
+from hermes.gateway.inbound import media
+from hermes.gateway.types import (
+    Button,
+    Buttons,
+    MediaKind,
+    Outbound,
+    Outcome,
+    OutFile,
+    PlatformMessageId,
+    ReplyTarget,
+)
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -80,7 +89,7 @@ class Served:
     progress_due: bool = False
     progress_at: float = 0.0
     reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
-    source: str | None = None                     # the platform message the turn answers
+    source: PlatformMessageId | None = None       # the platform message the turn answers
 
 
 def text_of(message: Message) -> str:
@@ -102,12 +111,29 @@ class Feed:
         self.reacting: asyncio.Task[None] | None = None
         self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
+        self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
+        self.handled = 0
+        self._stepped = asyncio.Event()
+        self.after: tuple[Feed, int] | None = None   # the chat's earlier conversation, and how far it must get first
 
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
     def push(self, item: ev.Event | Say | Retarget) -> None:
+        self.pushed += 1
         self.queue.put_nowait(item)
+
+    def follow(self, earlier: Feed) -> None:
+        """Write nothing before *earlier* (the chat's conversation before a `/new`) has handled all it
+        holds now: its answer still on the wire is shown before this conversation's first, so a reply
+        never overtakes one that was ready before it (`Lane.turn` orders only replies already asking)."""
+        if earlier is not self and earlier.handled < earlier.pushed:
+            self.after = (earlier, earlier.pushed)
+
+    async def _through(self, count: int) -> None:
+        while self.handled < count and self.task is not None and not self.task.done():
+            stepped = self._stepped
+            await stepped.wait()
 
     async def _run(self) -> None:
         while True:
@@ -118,12 +144,19 @@ class Feed:
             except TimeoutError:
                 await self._flush_due()
                 continue
+            if self.after is not None:
+                earlier, count = self.after
+                await earlier._through(count)
+                self.after = None
             try:
                 await self._handle(item)
             except Exception:
                 log.exception("session %s: delivering %s failed", self.session, type(item).__name__)
             if isinstance(item, Say) and item.done is not None and not item.done.done():
                 item.done.set_result(None)
+            self.handled += 1
+            self._stepped.set()
+            self._stepped = asyncio.Event()
 
     async def _handle(self, item: ev.Event | Say | Retarget) -> None:
         if isinstance(item, Retarget):

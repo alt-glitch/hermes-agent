@@ -12,10 +12,11 @@ from collections.abc import Callable
 from typing import Any
 
 from hermes.core.redact import REDACT_WALK_DEPTH_MARKER, REDACT_WALK_MAX_DEPTH, Mode
-from hermes.tools.browser import settings as _settings, session
+from hermes.tools.browser import session
+from hermes.tools.browser import settings as _settings
 from hermes.tools.browser.cdp import CdpError, call_once, redact_cdp_url
-from hermes.tools.browser.urls import Gate, literal_targets_metadata, url_literals
 from hermes.tools.browser.handlers.exec import redactor
+from hermes.tools.browser.urls import Gate, literal_targets_metadata, url_literals
 from hermes.tools.net import UrlPolicy, WebsitePolicy
 from hermes.tools.registry.types import ToolContext
 

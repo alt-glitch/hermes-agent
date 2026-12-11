@@ -19,8 +19,8 @@ from hermes.cli.repl.display.skins import Skin, load
 
 if TYPE_CHECKING:
     from hermes.cli.repl.conversation import Conversation
-    from hermes.cli.repl.host import Disposition, Stats
     from hermes.cli.repl.display.toolrows import Row
+    from hermes.cli.repl.host import Disposition, Stats
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
     from hermes.core.ids import SessionId

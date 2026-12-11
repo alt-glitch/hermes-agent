@@ -10,9 +10,9 @@ import re
 from typing import Any
 
 from hermes.agent import Kind, Notice, render
-from hermes.agent.turn import STEER_LEAD
 from hermes.agent.compaction.policy import texts
 from hermes.agent.prompt.texts import NOTICE_NOTE
+from hermes.agent.turn import STEER_LEAD
 
 _STEER = re.compile(
     r"\[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "

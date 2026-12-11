@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from hermes.tools.registry.dispatch import tool_error
-from hermes.tools.knowledge.session_search.state_db import Hit, Meta, Reader, Row, Stored
 from hermes.tools.knowledge.session_search.shaping import Shaper, is_compaction, text_of
+from hermes.tools.knowledge.session_search.state_db import Hit, Meta, Reader, Row, Stored
+from hermes.tools.registry.dispatch import tool_error
 
 HIDDEN_SOURCES = ("kanban", "subagent", "tool")   # integrations and delegate runs are not the user's history
 # /new, resets and idle/daily expiry end a session without carrying its transcript forward.

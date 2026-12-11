@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, PlatformMessageId, Sender, ids
 
 _KINDS = {"personal": ChatType.DM, "groupChat": ChatType.GROUP, "channel": ChatType.CHANNEL}
 _AT = re.compile(r"<at>[^<]*</at>\s*")
@@ -37,19 +37,19 @@ class Reading:
     """Whether an activity id is one the bot sent (a reply to it is addressed)."""
 
 
-def _dict(value: Any) -> Mapping[str, Any]:
+def _dict(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
 def bot_ids(activity: Mapping[str, Any], app_id: str) -> set[str]:
-    ids = {i for i in (app_id, _dict(activity.get("recipient")).get("id")) if isinstance(i, str) and i}
-    return ids | {f"28:{i}" for i in tuple(ids) if not i.startswith("28:")}
+    bots = {i for i in (app_id, _dict(activity.get("recipient")).get("id")) if isinstance(i, str) and i}
+    return bots | {f"28:{i}" for i in tuple(bots) if not i.startswith("28:")}
 
 
 def chat_of(activity: Mapping[str, Any], tenant: str | None = None) -> ChatRef:
     conversation = _dict(activity.get("conversation"))
     kind = _KINDS.get(str(conversation.get("conversationType") or ""), ChatType.DM)
-    return ChatRef("teams", str(conversation.get("id") or ""), kind,
+    return ChatRef("teams", ids.chat_id(str(conversation.get("id") or "")), kind,
                    scope_id=str(conversation.get("tenantId") or tenant or "") or None,
                    name=str(conversation.get("name") or "") or None)
 
@@ -57,14 +57,14 @@ def chat_of(activity: Mapping[str, Any], tenant: str | None = None) -> ChatRef:
 def sender_of(activity: Mapping[str, Any]) -> Sender:
     account = _dict(activity.get("from"))
     user = account.get("aadObjectId") or account.get("id") or ""
-    return Sender(str(user) or None, str(account.get("name") or "") or None)
+    return Sender(ids.user_id(str(user)) if str(user) else None, str(account.get("name") or "") or None)
 
 
-def _mentions_bot(activity: Mapping[str, Any], ids: set[str], text: str) -> bool:
+def _mentions_bot(activity: Mapping[str, Any], bots: set[str], text: str) -> bool:
     mentions = [e for e in activity.get("entities") or () if isinstance(e, Mapping) and e.get("type") == "mention"]
     if not mentions:
         return "<at>" in text
-    return any(str(_dict(e.get("mentioned")).get("id") or "") in ids for e in mentions)
+    return any(str(_dict(e.get("mentioned")).get("id") or "") in bots for e in mentions)
 
 
 def _at(activity: Mapping[str, Any]) -> float:
@@ -77,32 +77,34 @@ def _at(activity: Mapping[str, Any]) -> float:
     return time.time()
 
 
-def message_id(activity: Mapping[str, Any]) -> str:
+def message_id(activity: Mapping[str, Any]) -> PlatformMessageId:
     """The activity's id; one without (Teams always sends one) gets an id from what it says, so a
     redelivery is still recognised and two such messages are not taken for one."""
     given = activity.get("id")
     if isinstance(given, str | int) and str(given):
-        return str(given)
+        return ids.platform_message_id(str(given))
     said = [_dict(activity.get("from")).get("id"), activity.get("timestamp"), activity.get("text"),
             activity.get("attachments")]
-    return "h:" + hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode()).hexdigest()[:24]
+    return ids.platform_message_id("h:" + hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode())
+                                   .hexdigest()[:24])
 
 
 def message(activity: Mapping[str, Any], reading: Reading, tenant: str | None = None) -> Inbound | None:
     """The `message` activity as an inbound, or None when `main` dropped it."""
     if activity.get("type") != "message":
         return None
-    ids = bot_ids(activity, reading.app_id)
-    if str(_dict(activity.get("from")).get("id") or "") in ids:
+    bots = bot_ids(activity, reading.app_id)
+    if str(_dict(activity.get("from")).get("id") or "") in bots:
         return None
     chat = chat_of(activity, tenant)
     if not chat.chat_id:
         return None
     raw = str(activity.get("text") or "")
-    reply_to = str(activity.get("replyToId") or "") or None
+    answered = str(activity.get("replyToId") or "")
+    reply_to = ids.platform_message_id(answered) if answered else None
     addressed = True
     if reading.require_mention and _dict(activity.get("conversation")).get("conversationType") != "personal":
-        addressed = _mentions_bot(activity, ids, raw) or (reply_to is not None and reading.ours(reply_to))
+        addressed = _mentions_bot(activity, bots, raw) or (reply_to is not None and reading.ours(reply_to))
         if not addressed and chat.is_dm:
             return None   # no conversation type: keyed as a DM, gated as a group, as `main` did
     text = _AT.sub("", raw).strip() if "<at>" in raw else raw
@@ -123,7 +125,9 @@ def press(activity: Mapping[str, Any], reading: Reading, tenant: str | None = No
     if str(_dict(activity.get("from")).get("id") or "") in bot_ids(activity, reading.app_id):
         return None
     inbound = Inbound(chat=chat, sender=sender_of(activity), message_id=message_id(activity), text=value,
-                      at=_at(activity), reply_to=str(activity.get("replyToId") or "") or None)
+                      at=_at(activity),
+                      reply_to=ids.platform_message_id(answered) if (answered := str(activity.get("replyToId") or ""))
+                      else None)
     return inbound, str(data.get("hermes_label") or "")
 
 

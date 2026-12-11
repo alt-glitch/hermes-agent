@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.exec.code import runner
 from hermes.tools.exec import spawn
+from hermes.tools.exec.code import runner
 
 _STDERR_CAP = 10_000
 _RAW_CAP = 5_000_000

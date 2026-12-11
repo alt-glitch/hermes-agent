@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import read_json, write_json
-from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.discord.rest import Rest
-from hermes.gateway.types import ChatRef, ChatType
+from hermes.gateway.platforms.http_client import Lost, NotSent
+from hermes.gateway.types import ChatId, ChatRef, ChatType, ids
 
 log = logging.getLogger("hermes.gateway.platforms.discord")
 
@@ -31,11 +31,11 @@ _JOINED_MAX = 500
 
 @dataclass(frozen=True, slots=True)
 class Channel:
-    id: str
+    id: ChatId
     type: int
     name: str | None = None
     guild_id: str | None = None
-    parent_id: str | None = None
+    parent_id: ChatId | None = None
     topic: str | None = None
 
     @property
@@ -54,8 +54,8 @@ class Channel:
     def of(cls, data: dict[str, Any], guild_id: str | None = None) -> Channel:
         guild = data.get("guild_id") or guild_id
         parent = data.get("parent_id")
-        return cls(id=str(data["id"]), type=int(data.get("type") or 0), name=data.get("name") or None,
-                   guild_id=str(guild) if guild else None, parent_id=str(parent) if parent else None,
+        return cls(id=ids.chat_id(str(data["id"])), type=int(data.get("type") or 0), name=data.get("name") or None,
+                   guild_id=str(guild) if guild else None, parent_id=ids.chat_id(str(parent)) if parent else None,
                    topic=data.get("topic") or None)
 
 
@@ -88,7 +88,8 @@ class Chats:
         if known is not None:
             return known
         data = await self._get(f"/channels/{channel_id}")
-        found = Channel.of(data, guild_id) if data else Channel(channel_id, 0 if guild_id else DM, guild_id=guild_id)
+        found = Channel.of(data, guild_id) if data else Channel(ids.chat_id(channel_id), 0 if guild_id else DM,
+                                                                       guild_id=guild_id)
         if data:
             self.channels[channel_id] = found
         return found
@@ -121,7 +122,7 @@ class Chats:
         parent = await self.channel(channel.parent_id, channel.guild_id) if channel.parent_id else None
         return self.thread(channel.id, channel.name or channel.id, parent, guild)
 
-    def thread(self, thread_id: str, name: str, parent: Channel | None, guild: str | None) -> ChatRef:
+    def thread(self, thread: ChatId, name: str, parent: Channel | None, guild: str | None) -> ChatRef:
         """A thread's chat: its id is both chat and thread; a forum post inherits the forum's topic."""
         guild_id = parent.guild_id if parent else None
         if parent is not None and parent.name and guild:
@@ -131,12 +132,12 @@ class Chats:
         else:
             label = name
         topic = parent.topic if parent is not None and parent.forum else None
-        return ChatRef("discord", thread_id, ChatType.THREAD, thread_id=thread_id, scope_id=guild_id, name=label,
-                       topic=topic, parent_id=parent.id if parent is not None else None)
+        return ChatRef("discord", thread, ChatType.THREAD, thread_id=ids.thread_id(thread), scope_id=guild_id,
+                       name=label, topic=topic, parent_id=parent.id if parent is not None else None)
 
     def keys(self, channel: Channel) -> frozenset[str]:
         """What the channel lists may name it by: id, name, `#name`, and its parent's."""
-        keys = {channel.id}
+        keys: set[str] = {channel.id}
         if channel.name:
             keys |= {channel.name, f"#{channel.name}"}
         if channel.parent_id:

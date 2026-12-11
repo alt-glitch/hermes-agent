@@ -18,8 +18,17 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, RuleBasedStateMachine, invariant, rule
 
-from hermes.core.home import (Home, ProfileExists, ProfileId, ProfileMissing, ProfileRetired, ProfileState,
-                              ProfileStore, make_dir, refuses_mkdir)
+from hermes.core.home import (
+    Home,
+    ProfileExists,
+    ProfileId,
+    ProfileMissing,
+    ProfileRetired,
+    ProfileState,
+    ProfileStore,
+    make_dir,
+    refuses_mkdir,
+)
 
 NAMES = ["a", "b", "c"]
 names = st.sampled_from(NAMES)
