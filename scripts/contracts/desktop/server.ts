@@ -14,11 +14,16 @@ import type { Frame, MainBackend } from './main/backend'
 
 interface SocketData {
   id: number
+  /** The scenario page that dialed (`judge_page` in the socket URL; `first` without one). */
+  page: string
 }
 
 export interface JudgeServer {
   origin: string
-  /** Send frames to the gateway socket that last spoke for `session` (or the first open one). */
+  /**
+   * Send frames to the gateway socket that last spoke for `session` in each page (or the first open
+   * socket when none did), as main's gateway sends a session's events to every window following it.
+   */
   push(frames: Frame[], session: null | string): void
   /** Number of gateway sockets currently open. */
   openSockets(): number
@@ -36,7 +41,13 @@ export function startServer(options: {
 }): JudgeServer {
   const { backend, dist } = options
   const sockets = new Map<number, ServerWebSocket<SocketData>>()
-  const sessionSockets = new Map<string, number>()
+  /** Per stored session, per page: the socket that last spoke for it. */
+  const sessionSockets = new Map<string, Map<string, number>>()
+  const follow = (session: string, socket: SocketData) => {
+    const pages = sessionSockets.get(session) ?? new Map<string, number>()
+    pages.set(socket.page, socket.id)
+    sessionSockets.set(session, pages)
+  }
   const rpcLog: string[] = []
   let nextSocket = 1
   let inFlight = 0
@@ -63,7 +74,9 @@ export function startServer(options: {
       if (backend && url.pathname === '/api/ws') {
         // The bridge hands out a plain (non-`native_dial`) URL, so the renderer offers no subprotocol
         // and negotiates the legacy session wire (README: "Wire").
-        const upgraded = srv.upgrade(request, { data: { id: nextSocket++ } })
+        const upgraded = srv.upgrade(request, {
+          data: { id: nextSocket++, page: url.searchParams.get('judge_page') ?? 'first' }
+        })
 
         return upgraded ? undefined : new Response('Upgrade failed', { status: 400 })
       }
@@ -121,13 +134,13 @@ export function startServer(options: {
         const session = typeof params.session_id === 'string' ? params.session_id : null
 
         if (session) {
-          sessionSockets.set(backend.storedSessionId(session), ws.data.id)
+          follow(backend.storedSessionId(session), ws.data)
         }
 
         const created = (answer.result as { stored_session_id?: string } | undefined)?.stored_session_id
 
         if (created) {
-          sessionSockets.set(created, ws.data.id)
+          follow(created, ws.data)
         }
 
         if (frame.id !== undefined) {
@@ -142,11 +155,15 @@ export function startServer(options: {
     openSockets: () => sockets.size,
     origin: `http://127.0.0.1:${server.port}`,
     push(frames, session) {
-      const target =
-        (session ? sockets.get(sessionSockets.get(session) ?? -1) : undefined) ?? [...sockets.values()][0]
+      const following = session
+        ? [...(sessionSockets.get(session)?.values() ?? [])].flatMap(id => sockets.get(id) ?? [])
+        : []
+      const targets = following.length ? following : [...sockets.values()].slice(0, 1)
 
-      for (const frame of frames) {
-        target?.send(JSON.stringify(frame))
+      for (const target of targets) {
+        for (const frame of frames) {
+          target.send(JSON.stringify(frame))
+        }
       }
     },
     rpcLog,

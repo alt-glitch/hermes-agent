@@ -181,12 +181,14 @@ function entryFor(scenario: Scenario, capture: Capture, noise: null | string): C
     locale: scenario.settings.locale,
     noisy: noise !== null,
     ...(noise ? { noise } : {}),
+    ...(capture.pageName ? { page: capture.pageName } : {}),
     route: capture.route,
     scenario: scenario.name,
     shell: scenario.settings.shell,
     theme: scenario.settings.theme,
-    viewport: VIEWPORT,
-    window: scenario.settings.window ?? 'main'
+    ...(capture.transparent ? { transparent: true } : {}),
+    viewport: { deviceScaleFactor: VIEWPORT.deviceScaleFactor, height: capture.viewport.height, width: capture.viewport.width },
+    window: capture.window
   }
 }
 

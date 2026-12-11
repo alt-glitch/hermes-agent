@@ -7,6 +7,12 @@
 //
 // Answers come from `cfg`, built from the scenario by ./wire.ts. REST goes to the judge server's
 // `/__judge/api` endpoint, which answers from the same scenario.
+//
+// Between pages (README: "Several windows") the bridge plays main's Electron process: what main's
+// preload sends to `ipcMain` for another window goes out through the runner's `__judgeRelay`
+// binding to every other page, and arrives in each page's `__judgeDeliver`, which keeps only what
+// main's process forwards to that window kind (main.ts `hermes:quick-entry:*`). A window request
+// (`openSessionWindow`, `hud.open`) goes to the runner, which opens the page when a step asks.
 
 export interface BridgeConfig {
   /** Origin of the judge server (static files, REST, gateway socket). */
@@ -23,6 +29,8 @@ export interface BridgeConfig {
   files: Record<string, string>
   /** Recent chats main's process relays to the Quick Entry window (newest first). */
   recentSessions: { id: string; title: string }[]
+  /** Which page of the scenario this is (`first`, or the name an `open` step gave it). */
+  page: string
 }
 
 export function installFakeBridge(cfg: BridgeConfig): void {
@@ -57,6 +65,57 @@ export function installFakeBridge(cfg: BridgeConfig): void {
   const unsubscribe = () => noop
   const resolved = <T>(value: T) => () => Promise.resolve(value)
   const wsBase = cfg.origin.replace(/^http/, 'ws')
+  // A page after the first tags its gateway socket, so a push reaches each page following a session.
+  const pageQuery = cfg.page === 'first' ? '' : `&judge_page=${encodeURIComponent(cfg.page)}`
+
+  // ---- the fake Electron process between windows
+  const kind = new URLSearchParams(window.location.search).get('win') ?? 'main'
+  /** Hand a message to the other pages; resolves with how many pages heard it. */
+  const relay = (channel: string, payload: unknown): Promise<number> => {
+    const door = w.__judgeRelay as ((channel: string, payload: unknown) => Promise<number>) | undefined
+
+    return door ? door(channel, payload).then(heard => heard ?? 0, () => 0) : Promise.resolve(0)
+  }
+  const listeners = new Map<string, Set<(payload: unknown) => void>>()
+  const listen =
+    <T>(channel: string) =>
+    (callback: (payload: T) => void) => {
+      const set = listeners.get(channel) ?? new Set()
+      set.add(callback as (payload: unknown) => void)
+      listeners.set(channel, set)
+
+      return () => set.delete(callback as (payload: unknown) => void)
+    }
+  const emit = (channel: string, payload: unknown) => {
+    for (const callback of [...(listeners.get(channel) ?? [])]) {
+      callback(payload)
+    }
+  }
+  // Main's process forwards each message to one window kind (main.ts: the primary window takes
+  // Quick Entry submits; the Quick Entry window takes acknowledgements and state pushes).
+  const RECEIVER: Record<string, string> = {
+    'quickEntry.ack': 'quick',
+    'quickEntry.state': 'quick',
+    'quickEntry.submit': 'main'
+  }
+  const pendingSubmits = new Map<string, (result: unknown) => void>()
+  let submits = 0
+  w.__judgeDeliver = (channel: string, payload: unknown) => {
+    if (RECEIVER[channel] !== kind) {
+      return
+    }
+
+    if (channel === 'quickEntry.ack') {
+      const { correlationId, result } = payload as { correlationId: string; result: unknown }
+      const resolve = pendingSubmits.get(correlationId)
+      pendingSubmits.delete(correlationId)
+      resolve?.(result)
+
+      return
+    }
+
+    emit(channel, payload)
+  }
   const connection = (profile?: null | string) => ({
     baseUrl: cfg.origin,
     connectionId: 'local',
@@ -68,7 +127,7 @@ export function installFakeBridge(cfg: BridgeConfig): void {
     profile: profile || cfg.profile,
     source: 'local',
     token: 'judge-token',
-    wsUrl: `${wsBase}/api/ws?token=judge-token`
+    wsUrl: `${wsBase}/api/ws?token=judge-token${pageQuery}`
   })
 
   const api = async (request: { path: string; method?: string; body?: unknown; profile?: null | string }) => {
@@ -151,7 +210,11 @@ export function installFakeBridge(cfg: BridgeConfig): void {
       onCursor: unsubscribe,
       onGameOverlay: unsubscribe,
       onGoto: unsubscribe,
-      open: resolved({ ok: true }),
+      open: (request?: { sessionId?: null | string }) => {
+        void relay('window.open', { path: request?.sessionId ? `/${encodeURIComponent(request.sessionId)}` : '/', window: 'hud' })
+
+        return Promise.resolve({ ok: true })
+      },
       resetLayout: resolved({ ok: true }),
       setBounds: noop,
       setFrost: resolved({ ok: true }),
@@ -160,7 +223,7 @@ export function installFakeBridge(cfg: BridgeConfig): void {
     },
     // Quick Entry: main's process replays its cached connection state to a quick window at once.
     quickEntry: {
-      ackSubmit: noop,
+      ackSubmit: (correlationId: string, result: unknown) => void relay('quickEntry.ack', { correlationId, result }),
       dismiss: noop,
       getSettings: resolved({ enabled: true, error: null, registered: true, shortcut: 'CommandOrControl+Shift+Space' }),
       onLateResult: unsubscribe,
@@ -168,13 +231,29 @@ export function installFakeBridge(cfg: BridgeConfig): void {
       onState: (callback: (state: { connected: boolean; sessions: { id: string; title: string }[] }) => void) => {
         callback({ connected: true, sessions: cfg.recentSessions })
 
-        return noop
+        return listen<{ connected: boolean; sessions: { id: string; title: string }[] }>('quickEntry.state')(callback)
       },
-      onSubmit: unsubscribe,
-      pushState: noop,
+      onSubmit: listen('quickEntry.submit'),
+      pushState: (state: unknown) => void relay('quickEntry.state', state),
       setSettings: (patch: { enabled?: boolean; shortcut?: string }) =>
         Promise.resolve({ enabled: patch.enabled ?? true, error: null, registered: true, shortcut: patch.shortcut ?? 'CommandOrControl+Shift+Space' }),
-      submit: resolved({ ok: true })
+      // main.ts `hermes:quick-entry:submit`: to the primary window by correlation id, answered by its
+      // `ackSubmit`. Alone (no primary page open) it answers as before: accepted.
+      submit: (payload: { target?: string; text?: string } | string) => {
+        const text = typeof payload === 'string' ? payload.trim() : (payload?.text ?? '').trim()
+        const target = typeof payload === 'object' && payload?.target ? payload.target : 'current'
+        const correlationId = `judge-qe-${(submits += 1)}`
+
+        return new Promise(resolve => {
+          pendingSubmits.set(correlationId, resolve)
+          void relay('quickEntry.submit', { correlationId, target, text }).then(heard => {
+            if (!heard) {
+              pendingSubmits.delete(correlationId)
+              resolve({ ok: true })
+            }
+          })
+        })
+      }
     },
     // The wake-word indicator window exists only while it shows: it opens capturing.
     wakeIndicator: {
@@ -213,7 +292,12 @@ export function installFakeBridge(cfg: BridgeConfig): void {
     onFoundInPage: unsubscribe,
     onPreviewFileChanged: unsubscribe,
     openExternal: resolved(undefined),
-    openSessionWindow: resolved({ ok: false, error: 'judge' }),
+    // main.ts `spawnSecondaryWindow` (buildSessionWindowUrl): `?win=secondary#/<session id>`.
+    openSessionWindow: (sessionId: string) => {
+      void relay('window.open', { path: `/${encodeURIComponent(sessionId)}`, window: 'secondary' })
+
+      return Promise.resolve({ ok: true })
+    },
     openWindow: resolved({ ok: false, error: 'judge' }),
     probeConnectionConfig: resolved({ ok: false }),
     profile: {

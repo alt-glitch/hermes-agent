@@ -11,7 +11,7 @@
 
 import type { BrowserContext, Page } from 'playwright-core'
 
-import type { TargetSession } from '../runner'
+import type { PageTag, TargetSession } from '../runner'
 import type { Push, Scenario, Settings } from '../scenario'
 import { startServer } from '../server'
 
@@ -32,10 +32,14 @@ export async function newTarget(dist: string, scenario: Scenario): Promise<Targe
     close: async () => server.stop(),
     inFlight: () => server.inFlight(),
     origin: server.origin,
-    async prepare(_context: BrowserContext, page: Page) {
-      await page.addInitScript(installJudgeGlobal, { scenario, settings: scenario.settings })
+    async prepare(_context: BrowserContext, page: Page, settings: Settings, _tag: PageTag) {
+      await page.addInitScript(installJudgeGlobal, { scenario, settings })
     },
-    async push(page: Page, push: Push) {
+    // Each page runs its own fake backend from the same seed, so every open page hears the push, as
+    // every window following a session hears main's gateway. The current page must take it.
+    async push(pages: Page[], push: Push) {
+      const [page, ...others] = pages
+
       const deadline = Date.now() + PUSH_READY_TIMEOUT_MS
 
       while (!(await page.evaluate(() => typeof (window as unknown as JudgeGlobal).__HERMES_JUDGE__?.push === 'function'))) {
@@ -47,6 +51,10 @@ export async function newTarget(dist: string, scenario: Scenario): Promise<Targe
       }
 
       await page.evaluate(event => (window as unknown as JudgeGlobal).__HERMES_JUDGE__!.push!(event), push)
+
+      for (const other of others) {
+        await other.evaluate(event => (window as unknown as JudgeGlobal).__HERMES_JUDGE__?.push?.(event), push)
+      }
     },
     url(route: string, settings: Settings) {
       const query = settings.window && settings.window !== 'main' ? `?win=${settings.window}` : ''

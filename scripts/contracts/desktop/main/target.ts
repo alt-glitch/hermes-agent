@@ -2,7 +2,7 @@
 
 import type { BrowserContext, Page } from 'playwright-core'
 
-import type { TargetSession } from '../runner'
+import type { PageTag, TargetSession } from '../runner'
 import type { Push, Scenario, Settings } from '../scenario'
 import { startServer } from '../server'
 import { type Backdrop, MainBackend } from './backend'
@@ -48,7 +48,7 @@ export async function mainTarget(dist: string, scenario: Scenario): Promise<Main
     close: async () => server.stop(),
     inFlight: () => server.inFlight(),
     origin: server.origin,
-    async prepare(_context: BrowserContext, page: Page) {
+    async prepare(_context: BrowserContext, page: Page, _settings: Settings, tag: PageTag) {
       await page.exposeBinding('__judgeBridgeLog', (_source, kind: string, path: string) => {
         const key = `${kind} ${path}`
         bridgeLog.set(key, (bridgeLog.get(key) ?? 0) + 1)
@@ -63,11 +63,12 @@ export async function mainTarget(dist: string, scenario: Scenario): Promise<Main
           .map(session => ({ id: session.id, title: session.title })),
         localStorage: {},
         origin: server.origin,
+        page: tag,
         profile: scenario.seed.profiles[0]?.name ?? 'default',
         version: '0.0.0-judge'
       })
     },
-    async push(_page: Page, push: Push) {
+    async push(_pages: Page[], push: Push) {
       const frames = backend.framesFor(push)
       const session = 'session' in push && push.session ? push.session : backend.currentStoredSession()
       server.push(frames, session)
