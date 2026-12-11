@@ -86,6 +86,11 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
                           "deliver": "bot-chat", "name": "Scripted"}),
     ("c-pinned-no-model", {"action": "create", "schedule": "every 1h", "prompt": "Pinned", "pinned": True}),
     ("c-repeat-word", {"action": "create", "schedule": "every 1h", "prompt": "Twice", "repeat": "once"}),
+    # The schedule forms the tool's description quotes, and the delivery words a job is created with.
+    ("c-daily-9am", {"action": "create", "schedule": "every day at 9am", "prompt": "Morning", "deliver": "origin"}),
+    ("c-weekdays-9am", {"action": "create", "schedule": "weekdays at 9am", "prompt": "Standup", "deliver": "telegram"}),
+    ("c-every-hour", {"action": "create", "schedule": "every hour", "prompt": "Tick"}),
+    ("c-iso-quoted", {"action": "create", "schedule": "2026-06-01T09:00:00", "prompt": "Launch"}),
     ("r-no-schedule", {"action": "create", "prompt": "x"}),
     ("r-noagent-no-script", {"action": "create", "schedule": "1h", "no_agent": True}),
     ("r-no-prompt", {"action": "create", "schedule": "1h"}),
