@@ -26,6 +26,7 @@ def _loaded_after(statement: str) -> set[str]:
     "import hermes.tools",
     "import hermes.tools.knowledge.skills",
     "import hermes.tools.toolsets",
+    "import hermes.tools.mcp.config",
     "import hermes.tools.registry.types",
     "from hermes.tools import ToolContext, Approval",
 ])
@@ -40,7 +41,8 @@ SDK = ("mcp", "anyio", "httpx2", "pydantic", "starlette")
 @pytest.mark.parametrize("statement", [
     "import hermes.tools.mcp",
     "import hermes.tools.mcp.hub",
-    "from hermes.tools.mcp import Hub, shared, screen",
+    "from hermes.tools.mcp import screen",
+    "from hermes.tools.mcp.hub import Hub, shared",
     "import hermes.tools.mcp.commands, hermes.tools.mcp.manage",
 ])
 def test_the_mcp_package_loads_the_sdk_only_to_connect(statement: str) -> None:
@@ -56,3 +58,13 @@ def test_every_root_name_still_resolves() -> None:
 
     for name in tools.__all__:
         assert getattr(tools, name) is not None, name
+
+
+@pytest.mark.parametrize("statement", ["import hermes.tools.mcp", "import hermes.tools.mcp.config",
+                                       "from hermes.tools.mcp import screen"])
+def test_reading_mcp_config_loads_no_client(statement: str) -> None:
+    """A surface build reads `mcp_servers` (toolset selection) for every profile; that must not load the
+    hub, the calls behind it, or the picture code they use."""
+    loaded = _loaded_after(statement)
+    client = ("hermes.tools.mcp.hub", "hermes.tools.mcp.calls", "hermes.tools.mcp.client", "hermes.tools.media")
+    assert not {m for m in loaded for h in client if m == h or m.startswith(h + ".")}, statement

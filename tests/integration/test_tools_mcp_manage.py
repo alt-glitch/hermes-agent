@@ -25,9 +25,10 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.mcp import Hub, commands
+from hermes.tools.mcp import commands
 from hermes.tools.mcp.client.signin import authorize
 from hermes.tools.mcp.client.tokens import Tokens
+from hermes.tools.mcp.hub import Hub
 from hermes.tools.questions.types import Approval, ApprovalReply, Question, Reply, Secret, SecretReply
 from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import ToolSurface, build
