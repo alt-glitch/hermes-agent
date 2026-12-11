@@ -179,6 +179,9 @@
   padding-left: 12px;
   font-size: 14.3px;
   line-height: 21.45px;
+  /* The reply's Markdown sizes itself from these (conversation/markdown.tsx). */
+  --conversation-text-font-size: 14.3px;
+  --dt-line-height: 21.45px;
 }
 
 :root[data-shell='classic'] .hud > .thread .response-text p {
@@ -188,6 +191,8 @@
 .hud > .thread .response-text {
   font-size: 14px;
   line-height: 22.4px;
+  --conversation-text-font-size: 14px;
+  --dt-line-height: 22.4px;
 }
 
 /* The bar. */
