@@ -5,6 +5,7 @@
 
 import { darwinFeed, feedChannelOf, linuxFeed, windowsFeed } from '../packaging/feed.ts'
 import type { Identity } from './identity.ts'
+import { textOf } from './json-file.ts'
 
 export type UpdatePlan =
   | { readonly kind: 'feed'; readonly url: string; readonly channel: string }
@@ -42,7 +43,7 @@ export function updatePlan(facts: PlanFacts): UpdatePlan {
   if (mechanism !== 'electron-updater' && mechanism !== 'app-installer') {
     return {
       kind: 'none',
-      reason: `This build does not say how it updates (${String(mechanism ?? 'no stamp')}).`,
+      reason: `This build does not say how it updates (${textOf(mechanism) || 'no stamp'}).`,
     }
   }
   if (identity.feedBase === null || identity.channel === null)

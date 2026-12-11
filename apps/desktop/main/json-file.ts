@@ -23,6 +23,10 @@ export interface Codec<T> {
   readonly encode: (value: T) => Raw
 }
 
+/** A JSON scalar as text (`5432` is `'5432'`); anything else, an object or a list, is `''`. */
+export const textOf = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+
 /** The JSON file at `path` read by `schema`, or null when it is missing, unreadable or refused. */
 export function readJson<T>(path: string, schema: s.Schema<T>): T | null {
   let text: string

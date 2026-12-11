@@ -153,6 +153,32 @@ export const union = <const T extends readonly unknown[]>(
   },
 })
 
+/**
+ * Variants told apart by one literal field `key` (`type`, `kind`): the variant is picked by that
+ * field, so a hot path (every message a process sends) parses one object, never every option.
+ */
+export const tagged = <const T extends readonly unknown[]>(
+  key: string,
+  ...options: { readonly [K in keyof T]: Schema<T[K]> }
+): Schema<T[number]> => {
+  const byTag = new Map<unknown, Schema<T[number]>>()
+  for (const option of options) {
+    const tag = option.node.type === 'object' ? option.node.fields[key] : undefined
+    if (tag?.type !== 'literal') throw new Error(`every variant needs a literal ${key}`)
+    for (const value of tag.values) byTag.set(value, option)
+  }
+  return {
+    node: { type: 'union', options: options.map(option => option.node) },
+    parse: (input, path = '') => {
+      if (!isRecord(input)) return fail(path, `expected an object, got ${describe(input)}`)
+      const option = byTag.get(input[key])
+      return option === undefined
+        ? fail(path ? `${path}.${key}` : key, 'names no variant')
+        : option.parse(input, path)
+    },
+  }
+}
+
 export const optional = <T>(inner: Schema<T>): Optional<T> => ({ ...inner, optional: true })
 
 /** The inner value, or `null`. */

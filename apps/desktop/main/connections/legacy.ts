@@ -29,6 +29,7 @@ import {
   parseSsh,
   uniqueLabel,
 } from './registry.ts'
+import { textOf } from '../json-file.ts'
 
 /** Opens a keychain-sealed secret; '' when it cannot. */
 export type Decrypt = (secret: Doc) => string
@@ -199,7 +200,7 @@ export function readLegacyTokens(userData: string, decrypt: Decrypt): LegacyToke
   const sealed: Record<string, Doc> = {}
   for (const [url, envelope] of Object.entries(doc)) {
     if (!isObject(envelope)) continue
-    const text = envelope['encoding'] === 'plain' ? String(envelope['value'] ?? '') : decrypt(envelope)
+    const text = envelope['encoding'] === 'plain' ? textOf(envelope['value']) : decrypt(envelope)
     const set = parseTokenSet(safeJson(text))
     if (set === null) sealed[url] = envelope
     else sets[url] = set

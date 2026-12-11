@@ -11,6 +11,7 @@
 
 import type { Doc } from '../shared-file.ts'
 import { isObject } from '../shared-file.ts'
+import { textOf } from '../json-file.ts'
 
 export type ConnectionId = string & { readonly __brand: 'ConnectionId' }
 /** A guard that checks: any non-empty string can name a connection (the Python writer's ids included). */
@@ -172,7 +173,7 @@ export function parseSsh(raw: Doc): SshTarget | null {
     }
   }
   if (host === '') return null
-  const explicitPort = String(raw['port'] ?? '').trim()
+  const explicitPort = textOf(raw['port']).trim()
   if (/^\d+$/.test(explicitPort)) port = Number(explicitPort)
   const profile = str(raw['remoteProfile'])
   return {

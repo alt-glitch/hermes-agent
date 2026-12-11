@@ -25,6 +25,7 @@ import { parseTokenSet } from './legacy.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { normalizeUrl } from './registry.ts'
 import { errorMessage } from '../errors.ts'
+import { textOf } from '../json-file.ts'
 
 /** Whose sign-in: a saved connection (bound to its URL), or a URL alone. */
 export interface TokenKey {
@@ -94,7 +95,7 @@ function locate(
   const url = urlKey(key.url)
   if (url === null) return null
   const bound = key.id === null ? undefined : doc.tokens[key.id]
-  if (key.id !== null && bound !== undefined && urlKey(String(bound['baseUrl'] ?? '')) === url)
+  if (key.id !== null && bound !== undefined && urlKey(textOf(bound['baseUrl'])) === url)
     return { where: 'tokens', name: key.id, raw: bound }
   const loose = doc.unbound[url] ?? doc.unbound[key.url]
   if (loose !== undefined)

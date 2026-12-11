@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
 import type { Logger } from './log.ts'
-import { readJson } from './json-file.ts'
+import { readJson, textOf } from './json-file.ts'
 
 const RECORD = 'update-handoff.json'
 /** A hand-off with no receipt after this long never ran (it could not start): forget it. */
@@ -49,7 +49,7 @@ export function handoffOutcome(home: string, since: number): HandoffOutcome | nu
     const receipt = readJson(join(folder, name), s.jsonObject)
     if (receipt === null) continue
     const { argv, outcome, steps } = receipt
-    const started = Date.parse(String(receipt['started_at'] ?? ''))
+    const started = Date.parse(textOf(receipt['started_at']))
     const handoff = Array.isArray(argv) && argv.includes('--desktop-handoff')
     if (!handoff || !Number.isFinite(started) || started < since - SLACK_S * 1000) continue
     if (outcome === 'running') return null
@@ -64,7 +64,7 @@ export function handoffOutcome(home: string, since: number): HandoffOutcome | nu
         ? null
         : typeof detail === 'string' && detail !== ''
           ? detail
-          : `hermes update exited with ${String(receipt['exit_code'] ?? 'an error')}`,
+          : `hermes update exited with ${textOf(receipt['exit_code']) || 'an error'}`,
     }
   }
   return null
