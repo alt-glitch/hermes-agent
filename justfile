@@ -19,6 +19,7 @@ check: typecheck lint fmt-check
 
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
+    {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
     {{ bin }}/tsrs -p apps/tui/tsconfig.json
 
 lint:

@@ -1,0 +1,147 @@
+{
+  "name": "routes-portal",
+  "description": "Every route in APP_ROUTES, portal shell, nothing open.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route, no chat open."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings"
+    },
+    {
+      "do": "capture",
+      "name": "settings",
+      "description": "Settings home."
+    },
+    {
+      "do": "navigate",
+      "path": "/command-center"
+    },
+    {
+      "do": "capture",
+      "name": "command-center",
+      "description": "Command center."
+    },
+    {
+      "do": "navigate",
+      "path": "/session-import"
+    },
+    {
+      "do": "capture",
+      "name": "session-import",
+      "description": "Import sessions from another tool."
+    },
+    {
+      "do": "navigate",
+      "path": "/connections"
+    },
+    {
+      "do": "capture",
+      "name": "connections",
+      "description": "Connections."
+    },
+    {
+      "do": "navigate",
+      "path": "/capabilities"
+    },
+    {
+      "do": "capture",
+      "name": "capabilities",
+      "description": "Capabilities: skills, tools, MCP, plugins."
+    },
+    {
+      "do": "navigate",
+      "path": "/messaging"
+    },
+    {
+      "do": "capture",
+      "name": "messaging",
+      "description": "Messaging platforms."
+    },
+    {
+      "do": "navigate",
+      "path": "/webhooks"
+    },
+    {
+      "do": "capture",
+      "name": "webhooks",
+      "description": "Webhooks."
+    },
+    {
+      "do": "navigate",
+      "path": "/artifacts"
+    },
+    {
+      "do": "capture",
+      "name": "artifacts",
+      "description": "Artifacts (classic) / Library (portal)."
+    },
+    {
+      "do": "navigate",
+      "path": "/cron"
+    },
+    {
+      "do": "capture",
+      "name": "cron",
+      "description": "Cron (classic) / Routines (portal)."
+    },
+    {
+      "do": "navigate",
+      "path": "/inbox"
+    },
+    {
+      "do": "capture",
+      "name": "inbox",
+      "description": "Inbox."
+    },
+    {
+      "do": "navigate",
+      "path": "/profiles"
+    },
+    {
+      "do": "capture",
+      "name": "profiles",
+      "description": "Profiles."
+    },
+    {
+      "do": "navigate",
+      "path": "/agents"
+    },
+    {
+      "do": "capture",
+      "name": "agents",
+      "description": "Agents."
+    },
+    {
+      "do": "navigate",
+      "path": "/starmap"
+    },
+    {
+      "do": "capture",
+      "name": "starmap",
+      "description": "Starmap."
+    },
+    {
+      "do": "navigate",
+      "path": "/design-system"
+    },
+    {
+      "do": "capture",
+      "name": "design-system",
+      "description": "Design system reference page."
+    }
+  ]
+}

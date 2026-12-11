@@ -1,0 +1,110 @@
+- navigation "Hermes Desktop":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "بحث"
+  - button "المحادثات" [expanded]
+  - button "الوكلاء"
+  - button "الاتصالات"
+  - button "Hermes Market"
+  - button "المكتبة"
+  - button "المهام الروتينية"
+  - button "صندوق الوارد"
+  - button "الإشعارات"
+  - button "الإعدادات"
+  - separator "Resize or collapse sidebar"
+- text: المحادثات
+- button "تصفية"
+- button "البحث في المحادثات"
+- button "محادثة جديدة"
+- 'combobox "محادثة جديدة مع: Hermes · جهاز Hermes"'
+- region "المثبتة":
+  - button "المثبتة" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "إجراءات المحادثة: Fix the flaky upload test"'
+  - status
+- region "الوكلاء":
+  - text: الوكلاء
+  - button "محادثة مجموعة جديدة"
+  - group "جهاز Hermes":
+    - button "طي وكلاء جهاز Hermes" [expanded]: جهاز Hermes
+    - 'button "تفاصيل الجهاز وإجراءاته: جهاز Hermes"'
+    - text: متصل
+    - 'button "وكيل جديد: جهاز Hermes"'
+    - button "طي وكلاء جهاز Hermes" [expanded]
+  - group "Hermes · جهاز Hermes":
+    - button "Hermes": Hermes 3 محادثات
+    - 'button "إجراءات الوكيل: Hermes · جهاز Hermes"'
+    - 'button "محادثة جديدة مع هذا الوكيل: Hermes"'
+    - 'button "طي: Hermes" [expanded]'
+    - button "Release checklist"
+    - time
+    - 'button "إجراءات المحادثة: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "إجراءات المحادثة: Weekend trip ideas"'
+    - status
+  - group "Research · جهاز Hermes":
+    - button "Research": Research لا توجد محادثات بعد
+    - 'button "إجراءات الوكيل: Research · جهاز Hermes"'
+    - 'button "محادثة جديدة مع هذا الوكيل: Research"'
+- separator "تغيير حجم الأجزاء"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "إغلاق"
+- button "إخفاء المحادثات" [expanded]
+- button "إظهار الشريط الأيمن"
+- button "العرض"
+- button "Hermes"
+- button "تحرير الرسالة": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "استعادة النقطة"
+- button "عمل لمدة 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "تفريع إلى محادثة جديدة"
+- button "نسخ"
+- button "قراءة بصوت عال"
+- button "تحديث"
+- button "تحرير الرسالة": Here is the current installer screen.
+- time: 11:39 AM
+- button "استعادة النقطة"
+- button "فتح الصورة":
+  - img "/home/user/project/shots/installer.png"
+- button "تنزيل الصورة"
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "تفريع إلى محادثة جديدة"
+- button "نسخ"
+- button "قراءة بصوت عال"
+- button "تحديث"
+- region "الموافقة مطلوبة"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "إضافة ملفات أو روابط"
+- textbox "راسل Hermes"
+- 'button "Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "الجهد: Med"': Med
+- button "إملاء"
+- button "خيارات الصوت"
+- button "تحدث مع Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "طي شريط الحالة" [expanded]
+- region "الإشعارات"

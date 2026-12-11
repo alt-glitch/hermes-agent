@@ -12,6 +12,10 @@ if TYPE_CHECKING:
 
 
 def main(ctx: Context) -> int:
+    from hermes.cli.commands import tui
+
+    if tui.wanted(ctx):
+        return tui.main(ctx)
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Mode, parse
 

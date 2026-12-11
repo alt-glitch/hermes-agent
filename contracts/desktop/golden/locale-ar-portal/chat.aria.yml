@@ -1,0 +1,81 @@
+- navigation "Hermes Desktop":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "بحث"
+  - button "المحادثات" [expanded]
+  - button "الوكلاء"
+  - button "الاتصالات"
+  - button "Hermes Market"
+  - button "المكتبة"
+  - button "المهام الروتينية"
+  - button "صندوق الوارد"
+  - button "الإشعارات"
+  - button "الإعدادات"
+  - separator "Resize or collapse sidebar"
+- text: المحادثات
+- button "تصفية"
+- button "البحث في المحادثات"
+- button "محادثة جديدة"
+- 'combobox "محادثة جديدة مع: Hermes · جهاز Hermes"'
+- region "المثبتة":
+  - button "المثبتة" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "إجراءات المحادثة: Fix the flaky upload test"'
+  - status
+- region "الوكلاء":
+  - text: الوكلاء
+  - button "محادثة مجموعة جديدة"
+  - group "جهاز Hermes":
+    - button "طي وكلاء جهاز Hermes" [expanded]: جهاز Hermes
+    - 'button "تفاصيل الجهاز وإجراءاته: جهاز Hermes"'
+    - text: متصل
+    - 'button "وكيل جديد: جهاز Hermes"'
+    - button "طي وكلاء جهاز Hermes" [expanded]
+  - group "Hermes · جهاز Hermes":
+    - button "Hermes": Hermes 3 محادثات
+    - 'button "إجراءات الوكيل: Hermes · جهاز Hermes"'
+    - 'button "محادثة جديدة مع هذا الوكيل: Hermes"'
+    - 'button "طي: Hermes" [expanded]'
+    - button "محادثة بلا عنوان"
+    - button "Release checklist"
+    - time
+    - 'button "إجراءات المحادثة: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "إجراءات المحادثة: Weekend trip ideas"'
+    - status
+  - group "Research · جهاز Hermes":
+    - button "Research": Research لا توجد محادثات بعد
+    - 'button "إجراءات الوكيل: Research · جهاز Hermes"'
+    - 'button "محادثة جديدة مع هذا الوكيل: Research"'
+- separator "تغيير حجم الأجزاء"
+- tablist:
+  - tab "New session" [selected]:
+    - text: محادثة بلا عنوان
+    - button "إغلاق"
+- button "إخفاء المحادثات" [expanded]
+- button "إظهار الشريط الأيمن"
+- button "العرض"
+- region "الموافقة مطلوبة"
+- button "إضافة ملفات أو روابط"
+- textbox "راسل Hermes"
+- 'button "Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "الجهد: Med"': Med
+- button "إملاء"
+- button "خيارات الصوت"
+- button "تحدث مع Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "الرئيسية"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "طي شريط الحالة" [expanded]
+- region "الإشعارات"

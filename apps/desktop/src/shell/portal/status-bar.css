@@ -1,0 +1,19 @@
+.portal-status-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 12px;
+  font-family: var(--portal-font-mono);
+  font-size: 12px;
+}
+
+.portal-status-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fff;
+}

@@ -1,0 +1,81 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Rechercher"
+  - button "Discussions" [expanded]
+  - button "Agents"
+  - button "Connexions"
+  - button "Hermes Market"
+  - button "Bibliothèque"
+  - button "Routines"
+  - button "Boîte de réception"
+  - button "Notifications"
+  - button "Paramètres"
+  - separator "Resize or collapse sidebar"
+- text: Discussions
+- button "Filtres"
+- button "Rechercher des discussions"
+- button "Nouvelle discussion"
+- 'combobox "Nouvelle discussion avec: Hermes · Machine Hermes"'
+- region "Épinglées":
+  - button "Épinglées" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Actions de discussion: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "Nouvelle discussion de groupe"
+  - group "Machine Hermes":
+    - button "Réduire les agents de Machine Hermes" [expanded]: Machine Hermes
+    - 'button "Détails et actions de l’appareil : Machine Hermes"'
+    - text: Connecté
+    - 'button "Nouvel agent: Machine Hermes"'
+    - button "Réduire les agents de Machine Hermes" [expanded]
+  - group "Hermes · Machine Hermes":
+    - button "Hermes": Hermes 3 discussions
+    - 'button "Actions de l’agent: Hermes · Machine Hermes"'
+    - 'button "Nouvelle discussion avec cet agent: Hermes"'
+    - 'button "Réduire: Hermes" [expanded]'
+    - button "Discussion sans titre"
+    - button "Release checklist"
+    - time
+    - 'button "Actions de discussion: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Actions de discussion: Weekend trip ideas"'
+    - status
+  - group "Research · Machine Hermes":
+    - button "Research": Research Aucune discussion
+    - 'button "Actions de l’agent: Research · Machine Hermes"'
+    - 'button "Nouvelle discussion avec cet agent: Research"'
+- separator "Redimensionner les panneaux"
+- tablist:
+  - tab "New session" [selected]:
+    - text: Discussion sans titre
+    - button "Fermer"
+- button "Masquer les discussions" [expanded]
+- button "Afficher la barre latérale droite"
+- button "Affichage"
+- region "Approbation requise"
+- button "Ajouter des fichiers ou liens"
+- textbox "Message à Hermes"
+- 'button "Modèle · Anthropic Account : claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dicter"
+- button "Options vocales"
+- button "Parler à Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Espace de travail":
+  - button "Accueil"
+- button "Approbations":
+  - button "Intelligent"
+- status
+- button "v0.0.0-judge"
+- button "Réduire la barre d’état" [expanded]
+- region "Notifications"

@@ -9,8 +9,12 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hermes.cli.repl.markdown import width as cells
+
+if TYPE_CHECKING:
+    from hermes.cli.repl.skins import Skin
 
 Fragments = list[tuple[str, str]]
 Strings = Callable[..., str]
@@ -40,6 +44,7 @@ class Snapshot:
     title: str = ""
     activity: str = ""                 # what the spinner says
     classic: bool = False
+    prompting: bool = False            # a question or confirmation owns the composer: no key hints
 
 
 def compact_duration(seconds: float) -> str:
@@ -151,6 +156,8 @@ def segments(snap: Snapshot, t: Strings) -> list[Fragments]:
 
 
 def _hints(snap: Snapshot, t: Strings) -> list[tuple[str, str]]:
+    if snap.prompting:
+        return []
     if snap.busy:
         enter = snap.busy_mode if snap.busy_mode in ("steer", "queue") else "interrupt"
         pairs = [("enter", t(f"cli.modern.hint_{enter}"))]
@@ -279,3 +286,19 @@ def placeholder(busy: bool, mode: str, example: str, t: Strings, classic: bool) 
     if busy:
         return t("cli.tui.placeholder_busy") if classic else t(f"cli.modern.placeholder_busy_{mode}")
     return example
+
+
+def prompt_styles(skin: Skin) -> dict[str, str]:
+    """The prompt_toolkit classes the panels use, from the skin's colors as `main` maps them."""
+    title, text = skin.color("banner_title", "#FFD700"), skin.color("banner_text", "#FFF8DC")
+    dim, rule = skin.color("banner_dim", "#555555"), skin.color("input_rule", "#CD7F32")
+    warn, error = skin.color("ui_warn", "#FF8C00"), skin.color("ui_error", "#FF6B6B")
+    return {
+        "hint": f"{dim} italic", "placeholder": f"{dim} italic", "prompt-working": f"{dim} italic",
+        "clarify-border": rule, "clarify-title": f"{title} bold", "clarify-question": f"{text} bold",
+        "clarify-choice": dim, "clarify-selected": f"{title} bold", "clarify-active-other": f"{title} italic",
+        "clarify-answer": "#98FB98", "clarify-countdown": rule,
+        "sudo-prompt": f"{error} bold", "sudo-border": rule, "sudo-title": f"{error} bold", "sudo-text": text,
+        "approval-border": rule, "approval-title": f"{warn} bold", "approval-desc": f"{text} bold",
+        "approval-cmd": f"{dim} italic", "approval-choice": dim, "approval-selected": f"{title} bold",
+    }

@@ -1,0 +1,93 @@
+- button "サイドバーを非表示"
+- button "設定を開く"
+- button "Layout editor"
+- button "HUD mode"
+- button "サイドバーの向きを切り替え"
+- button "右サイドバーを表示"
+- tablist:
+  - tab "セッション" [selected]
+  - tab "ボット"
+- button "最小化"
+- list:
+  - listitem:
+    - button "新しいセッション Ctrl N"
+  - listitem:
+    - button "スキルとツール"
+  - listitem:
+    - button "メッセージング"
+  - listitem:
+    - button "受信トレイ"
+  - listitem:
+    - button "アーティファクト"
+  - listitem:
+    - button "スケジュール済みジョブ"
+- img
+- textbox "セッションを検索":
+  - /placeholder: セッションを検索…
+- button "ピン留め" [expanded]
+- button "Fix the flaky upload test"
+- time: 6日
+- button "セッションアクション"
+- button "セッション" [expanded]
+- button "新しいセッション"
+- button "フィルター"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20分
+- button "セッションアクション"
+- button "Hide 今週 sessions" [expanded]: 今週
+- button "新しいセッション"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1日
+- button "セッションアクション"
+- status
+- group "プロファイル":
+  - button "すべてのプロファイルを表示" [pressed]
+  - button "Research": R
+  - status
+  - button "新しいプロファイル"
+  - button "プロファイルをインポート…"
+  - button "プロファイルを管理…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "閉じる"
+  - button "新しいセッションタブ"
+- img "Hermes Agent"
+- paragraph: 質問するか、エラーを貼るか、リポジトリを指定してください。コードを読み、ツールを使い、完成を手伝います。
+- region "承認が必要"
+- button "Add context"
+- textbox "メッセージ": Ask anything
+- 'button "モデル · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "努力度: Med"':
+  - text: Med
+  - img
+- button "音声口述"
+- button "音声会話を開始":
+  - img
+- button "Voice chat engine":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "バックエンド 準備完了":
+    - img
+    - text: バックエンド 準備完了
+  - button "ホーム"
+  - button "スマート":
+    - img
+    - text: スマート
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "通知"
+- region "通知"

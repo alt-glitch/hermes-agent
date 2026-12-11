@@ -1,0 +1,56 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Models
+  - heading "Models" [level=1]
+  - text: The model new chats start with, backup models if it fails, and how hard it thinks. Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - heading "Main model" [level=3]
+  - paragraph: Applies to new chats. Use the model picker in the composer to hot-swap the active chat.
+  - text: Provider
+  - combobox "Provider": Anthropic
+  - text: Model
+  - combobox "Model": claude-sonnet-5
+  - button "Apply"
+  - heading "Fallback models" [level=3]
+  - text: None
+  - paragraph: Backup provider and model pairs tried in order if the main model fails or hits a rate limit.
+  - text: No fallback models — the main model is used unless it fails.
+  - button "Add fallback"
+  - heading "Defaults" [level=3]
+  - text: Reasoning How hard the main model thinks before responding.
+  - combobox "Reasoning": Medium
+  - text: Main model context window (override) Overrides the detected context window of the MAIN chat model only (tokens). Leave at 0 to use the selected model's detected value. Does not affect auxiliary/MoA models.
+  - spinbutton "Not set"
+  - heading "More model settings" [level=3]
+  - paragraph: Specialized models for background tasks, delegation, and synthesis.
+  - button "Auxiliary models Vision, compression, web extraction, and background tasks Auto"
+  - button "Subagents Model, provider, and routing rules for delegated subagents Inherits main"
+  - button "Mixture of Agents Combine multiple reference models and an aggregator preset default"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

@@ -1,0 +1,31 @@
+- navigation "Hermes Desktop"
+- status
+- dialog "لوحة الأوامر":
+  - heading "لوحة الأوامر" [level=2]
+  - button "رجوع / الإعدادات"
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "الإعدادات":
+      - option "النماذج" [selected]
+      - option "المحادثة"
+      - option "المظهر"
+      - option "مساحة العمل"
+      - option "الأمان"
+      - option "Browser"
+      - option "الذاكرة والسياق"
+      - option "الصوت"
+      - option "متقدم"
+      - option "الحساب والخطة"
+      - option "الحسابات"
+      - option "مفاتيح API"
+      - option "الأجهزة"
+      - option "الأدوات"
+      - option "الإعدادات"
+      - option "مخصص"
+      - option "المحادثات والسجل"
+      - option "الاستخدام"
+      - option "النظام"
+      - option "الإضافات"
+      - option "حول والتحديثات"
+      - option "Back up this agent"
+      - option "Transfer to Hermes Cloud"

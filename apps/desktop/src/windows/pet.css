@@ -1,0 +1,6 @@
+html:has(.pet-window),
+html:has(.pet-window) body,
+html:has(.pet-window) #root {
+  background: transparent;
+  overflow: hidden;
+}

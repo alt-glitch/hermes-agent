@@ -1,0 +1,22 @@
+{
+  "name": "window-browser-classic",
+  "description": "The popped-out in-app Browser window. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "browser"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "browser",
+      "description": "The popped-out in-app Browser window."
+    }
+  ]
+}

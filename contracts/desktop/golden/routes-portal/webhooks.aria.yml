@@ -1,0 +1,36 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- banner:
+  - heading "Webhooks" [level=1]
+  - text: Subscription changes hot-reload once the receiver is running. Disabled subscriptions reject incoming events.
+- alert:
+  - text: Webhook receiver disabled
+  - paragraph: Webhooks work independently of chat channels. Enable them here to accept incoming HTTP events; chat channels are only needed when a subscription delivers to Telegram, Discord, Slack, or another channel.
+  - button "Enable webhooks"
+- text: No webhook subscriptions yet.
+- button "New subscription" [disabled]
+- button "Close"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

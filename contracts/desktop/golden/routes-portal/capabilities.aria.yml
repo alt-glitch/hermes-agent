@@ -1,0 +1,80 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- heading "Hermes Market" [level=1]
+- text: "Everything Hermes can use: what exists, what’s allowed, and what’s signed in. To turn something on or off for one agent, open"
+- link "Agent settings":
+  - /url: "#/settings?agentProfile=default&panel=capabilities&tab=plugins&connection=local"
+- text: .
+- combobox "Configuring:": Hermes (default)
+- tablist "Hermes Market":
+  - tab "Plugins, 0" [selected]: Plugins
+  - tab "Skills, 0": Skills
+- button "Install from Git"
+- button "Plugin options"
+- textbox "Search plugins"
+- button "All" [pressed]
+- button "Installed 5"
+- button "Filters"
+- button "Sort by"
+- text: 5 results
+- alert:
+  - text: Could not load the catalog
+  - button "Close"
+  - text: Failed to fetch
+  - button "Try again"
+- heading "Discover Plugins" [level=2]
+- article:
+  - button "disk-cleanup": Disk Cleanup
+  - text: Auto-track and clean up ephemeral files (test scripts, temp outputs, cron logs) created during Hermes sessions. Runs via plugin hooks — no agent action required. Bundled v2.0.0 Off
+  - switch "disk-cleanup"
+- heading "Official Plugins" [level=2]
+- paragraph: Built and maintained by Nous Research.
+- article:
+  - text: "On"
+  - switch "Agents" [checked]
+  - button "Agents"
+  - text: Bot Mode — a one-chat-per-agent roster with avatars, routines, group chats, and bot-to-bot messaging. Ships with the app; disable here if unwanted. Bundled
+- article:
+  - text: "Off"
+  - switch "Kanban"
+  - button "Kanban"
+  - text: Multi-agent task board — board page, sidebar entry, and a live in-flight count in the status bar. Bundled
+- article:
+  - text: "Off"
+  - switch "Radio"
+  - button "Radio"
+  - text: Free live radio with pinned stations, search, and an audio-reactive waveform. Bundled
+- article:
+  - text: "Off"
+  - switch "security-guidance"
+  - button "security-guidance": Security Guidance
+  - text: Append security warnings to file-write tool results when the new content contains known-dangerous patterns (pickle.load, yaml.load, eval(, os.system, dangerouslySetInnerHTML, verify=False, ECB, XXE, GitHub Actions injection, ...). 25 regex/substring rules forked from Anthropic's claude-plugins-official under Apache-2.0. Non-blocking — the file is written and the warning rides back to the model in the next turn so it can self-correct. Bundled v0.1.0
+- heading "Developer Mode" [level=2]
+- heading "Build for Hermes" [level=3]
+- paragraph: Built a tool, connector, plugin, or Mod? Want to but don’t know how?
+- button "Submit Mod"
+- button "Developer Docs"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

@@ -1,4 +1,5 @@
-"""`hermes profile list`, differential: generated homes through the original code and through new code.
+"""`hermes profile list` and bare `hermes profile`, differential: generated homes through the original
+code and through new code.
 
 Each seed builds one home (assorted `model` shapes, display names, distributions, alias wrappers,
 shells, tombstones, sticky profile, `-p`, HERMES_HOME at a profile, shared bot tokens, run-elsewhere
@@ -98,6 +99,8 @@ def build(rng: random.Random, case: Path) -> tuple[dict[str, str], list[str], li
         argv = ["-p", live[-1], *argv]
     if mode == "env-profile":
         env["HERMES_HOME"] = str(root / "profiles" / live[0])
+    if rng.random() < 0.4:
+        argv = argv[:-1]  # bare `hermes profile`: the active profile's summary, read the same way
     return env, argv, ["default", *live]
 
 

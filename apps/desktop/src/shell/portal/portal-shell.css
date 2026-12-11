@@ -1,0 +1,27 @@
+.portal-shell {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  grid-template-rows: 1fr 40px;
+  height: 100%;
+}
+
+.portal-frame {
+  display: flex;
+  min-width: 0;
+  margin: 6px 6px 0 0;
+  border-radius: 12px;
+  background: var(--portal-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  overflow: hidden;
+}
+
+.portal-pane-resize {
+  width: 1px;
+  background: var(--portal-line);
+}
+
+.portal-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 48px;
+}

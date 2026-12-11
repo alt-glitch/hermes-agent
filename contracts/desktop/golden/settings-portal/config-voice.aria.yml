@@ -1,0 +1,51 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Voice
+  - heading "Voice" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Voice":
+    - tab "Voice conversation" [selected]
+    - tab "Speech to text"
+    - tab "Text to speech"
+  - text: Read replies aloud in this app Speak each finished reply in Desktop. Same switch as the composer button; it applies to every open window, and turning it off stops a reply mid-sentence. "Read Responses Aloud" below is for messaging and the CLI.
+  - switch "Read replies aloud in this app"
+  - text: "Voice recording shortcut Set the voice recording shortcut in Settings → Keyboard Shortcuts (\"Start / stop voice conversation\"). The voice.record_key config value only applies to the CLI and TUI. Voice Chat Mode chained: speech-to-text → Hermes → text-to-speech with the providers below. gpt-live: one full-duplex OpenAI voice model (gpt-live-1) listens and talks, and hands every real request to Hermes — any model you have selected answers with the full toolset. Needs an OpenAI API key; the voice layer bills $0.05 per minute."
+  - combobox: Chained
+  - text: GPT-Live Voice Voice for GPT-Live mode. Custom voice IDs are accepted.
+  - combobox "Not set": marin
+  - button "Show options"
+  - text: GPT-Live Persona Extra sentences for the live voice persona (tone, pace, language). Hermes keeps its own system prompt.
+  - textbox "Not set"
+  - text: Max Recording Length
+  - spinbutton "Not set": "120"
+  - text: Client Direct
+  - switch "Client Direct" [checked]
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

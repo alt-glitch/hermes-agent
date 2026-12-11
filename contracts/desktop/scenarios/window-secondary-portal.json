@@ -1,0 +1,22 @@
+{
+  "name": "window-secondary-portal",
+  "description": "A chat popped out into its own window. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "window": "secondary"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "secondary",
+      "description": "A chat popped out into its own window."
+    }
+  ]
+}

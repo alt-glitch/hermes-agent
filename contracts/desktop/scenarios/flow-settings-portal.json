@@ -1,0 +1,50 @@
+{
+  "name": "flow-settings-portal",
+  "description": "Change a setting, see it saved across a reload, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:chat"
+    },
+    {
+      "do": "capture",
+      "name": "before",
+      "description": "Chat settings with Reasoning Blocks on."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "switch",
+        "name": "Reasoning Blocks"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "toggled",
+      "description": "Reasoning Blocks switched off."
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "capture",
+      "name": "after-reload",
+      "description": "After a reload the switch is still off (saved to the backend config)."
+    },
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "session",
+      "description": "A chat with reasoning after the change."
+    }
+  ]
+}

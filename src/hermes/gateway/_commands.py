@@ -5,9 +5,10 @@
 default on; skipped while a turn runs; buttons where the platform has them), `/queue`, `/steer`,
 `/approve` and `/deny` (a pending exec approval, else a pending confirmation), `/busy`, `/sethome`,
 `/status`, `/restart`. Button presses arrive as the button's data: `sc:<choice>:<id>` answers a
-confirmation, `ea:<choice>:<id>` an exec approval. Every other command belongs to the shared slash
-registry (plans/cli.md, D12): until the gateway can reach it, mid-turn it is refused as `main`
-refuses a command whose busy policy is `reject`, and idle it is unknown.
+confirmation, `ea:<choice>:<id>` an exec approval. A typed name is read through the shared slash
+registry (`hermes.slash`: aliases, `_` for `-`, retired names); every command the gateway does not
+answer itself runs there (`_slash`), except mid-turn when its busy policy is `reject`, which `main`
+refuses; a name the registry does not know is unknown.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.gateway import _texts as texts
 from hermes.gateway.types import Button, Inbound, ReplyTarget
 from hermes.rpc.types import SessionId
+from hermes.slash import Busy
 
 if TYPE_CHECKING:
     from hermes.gateway._routing import Route
@@ -65,6 +67,8 @@ class Commands:
         prefix = served.adapter.caps.command_prefix
         name, _, rest = text[len(prefix):].partition(" ") if text.startswith(prefix) else text[1:].partition(" ")
         name, rest = name.split("@", 1)[0].lower().replace("_", "-"), rest.strip()
+        command = _registry().resolve(name)
+        typed, name = name, command.name if command is not None else name
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
         running = rt.app.services.live.running(SessionId(route.session)) is not None
         session = route.session
@@ -78,11 +82,11 @@ class Commands:
             case "stop":
                 stopped = await asyncio.to_thread(rt.app.services.live.interrupt, SessionId(session), None)
                 await rt.say(session, target, texts.STOPPED if stopped else texts.NO_ACTIVE)
-            case "new" | "reset":
-                await self._new(served, inbound, target, route, name, rest, running=running)
-            case "queue" | "q":
+            case "new":
+                await self._new(served, inbound, target, route, typed, rest, running=running)
+            case "queue":
                 await self._queue(served, inbound, target, route, request, rest, running=running)
-            case "steer" | "s":
+            case "steer":
                 await self._steer(served, inbound, target, route, request, rest, running=running)
             case "approve" | "deny":
                 word = "approve" if name == "approve" else "deny"
@@ -93,17 +97,25 @@ class Commands:
                                  texts.NO_PENDING_DENY)
             case "busy":
                 await rt.say(session, target, self._busy(rest))
-            case "sethome" | "set-home":
-                await rt.say(session, target, texts.SLASH_REJECTED.format(command=name) if running else
+            case "sethome":
+                await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed) if running else
                              await asyncio.to_thread(self._sethome, served, inbound))
             case "status":
                 await rt.say(session, target, await asyncio.to_thread(self._status, route, running))
             case "restart":
                 await rt.say(session, target, texts.RESTARTING)
                 rt.request_restart(inbound.chat)
+            case _ if command is None and _registry().replacement(typed) is None:
+                await rt.say(session, target, texts.UNKNOWN_COMMAND.format(command=typed))
+            case _ if running and command is not None and command.busy is Busy.REJECT:
+                await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed))
             case _:
-                await rt.say(session, target, (texts.SLASH_REJECTED if running else texts.UNKNOWN_COMMAND)
-                             .format(command=name))
+                from hermes.gateway import _slash
+
+                answer = await asyncio.to_thread(_slash.run, rt, inbound.chat.platform, session,
+                                                 f"/{typed} {rest}".rstrip(), running=running)
+                if answer:
+                    await rt.say(session, target, answer)
 
     # --- /new and its confirmation -------------------------------------------------------------
 
@@ -227,6 +239,12 @@ class Commands:
         if connected:
             lines.append("**Connected Platforms:** " + ", ".join(connected))
         return "\n".join(lines)
+
+
+def _registry() -> Any:
+    from hermes.slash import registry
+
+    return registry()
 
 
 def _confirm_on(tree: Any) -> bool:

@@ -1,0 +1,22 @@
+{
+  "name": "window-quick-portal",
+  "description": "Quick Entry mini composer. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "window": "quick"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "quick",
+      "description": "Quick Entry mini composer."
+    }
+  ]
+}

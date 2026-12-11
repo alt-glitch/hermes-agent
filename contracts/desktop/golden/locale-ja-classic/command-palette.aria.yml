@@ -1,0 +1,73 @@
+- status
+- group "プロファイル":
+  - status
+- dialog "コマンドパレット":
+  - heading "コマンドパレット" [level=2]
+  - button "戻る / 設定":
+    - img
+    - text: 戻る / 設定
+  - img
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "設定":
+      - option "モデル" [selected]:
+        - img
+        - text: モデル
+      - option "チャット":
+        - img
+        - text: チャット
+      - option "外観":
+        - img
+        - text: 外観
+      - option "ワークスペース":
+        - img
+        - text: ワークスペース
+      - option "安全性":
+        - img
+        - text: 安全性
+      - option "Browser":
+        - img
+        - text: Browser
+      - option "メモリとコンテキスト":
+        - img
+        - text: メモリとコンテキスト
+      - option "音声":
+        - img
+        - text: 音声
+      - option "詳細":
+        - img
+        - text: 詳細
+      - option "請求":
+        - img
+        - text: 請求
+      - option "アカウント":
+        - img
+        - text: アカウント
+      - option "API キー":
+        - img
+        - text: API キー
+      - option "ゲートウェイ":
+        - img
+        - text: ゲートウェイ
+      - option "ツール":
+        - img
+        - text: ツール
+      - option "設定":
+        - img
+        - text: 設定
+      - option "カスタム":
+        - img
+        - text: カスタム
+      - option "アーカイブ済みチャット":
+        - img
+        - text: アーカイブ済みチャット
+      - option "プラグイン"
+      - option "情報":
+        - img
+        - text: 情報
+      - option "Back up this agent":
+        - img
+        - text: Back up this agent
+      - option "Transfer to Hermes Cloud":
+        - img
+        - text: Transfer to Hermes Cloud

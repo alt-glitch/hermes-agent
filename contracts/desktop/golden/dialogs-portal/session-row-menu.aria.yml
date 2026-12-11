@@ -1,0 +1,25 @@
+- navigation "Hermes"
+- region "Pinned":
+  - status
+- region "Agents":
+  - group "Hermes machine": Connected
+  - group "Hermes · Hermes machine":
+    - status
+- status
+- status
+- 'menu "Chat actions: Release checklist"':
+  - menuitem "Open in new tab"
+  - menuitem "New window"
+  - separator
+  - menuitem "Rename…"
+  - menuitem "Pin"
+  - menuitem "Mark as unread"
+  - menuitem "Appearance"
+  - menuitem "Copy ID"
+  - separator
+  - menuitem "Branch"
+  - menuitem "Export"
+  - menuitem "Move to project"
+  - separator
+  - menuitem "Archive"
+  - menuitem "Delete"

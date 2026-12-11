@@ -1,0 +1,61 @@
+.portal-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--portal-stage-bg);
+}
+
+.portal-stage-bar {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--portal-line);
+}
+
+.portal-tabs {
+  flex: 1;
+  display: flex;
+}
+
+.portal-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: #e6e6e6;
+  font-weight: 500;
+  min-width: 176px;
+}
+
+.portal-tab-close {
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+
+.portal-stage-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.portal-titlebar-button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.portal-stage-body {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 0 46px;
+}
+
+.portal-approval-region {
+  position: absolute;
+}
