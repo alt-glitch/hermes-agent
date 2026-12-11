@@ -25,6 +25,8 @@ def test_the_script_counts_what_it_says(tmp_path: Path) -> None:
     sample = tmp_path / "sample.py"
     sample.write_text(
         "from typing import Any, Mapping, NewType, cast\n"
+        "from hermes.core.ids import SessionId\n"
+        "s = SessionId('x')\n"
         "from dataclasses import dataclass\n"
         "Id = NewType('Id', str)\n"
         "def f(session_id: str, cwd: str, timeout: float, max_bytes: int, x: Any) -> dict[str, Any]:\n"
@@ -45,4 +47,4 @@ def test_the_script_counts_what_it_says(tmp_path: Path) -> None:
                          text=True, check=True)
     counts = json.loads(out.stdout)
     assert counts == {"newtype": 1, "bare_id": 1, "bare_path": 1, "bare_time": 1, "bare_size": 1, "any": 3,
-                      "any_map": 2, "cast": 1, "ignore": 1, "optional_bag": 1}
+                      "any_map": 2, "cast": 1, "ignore": 1, "optional_bag": 1, "brand_call": 1}

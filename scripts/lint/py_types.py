@@ -9,7 +9,7 @@ baseline that can only shrink.
 
 What is counted (by reading the syntax tree, so strings and comments never count):
 
-- `any`: every use of the name `Any` (annotations, aliases, `cast(Any, ...)`).
+- `any`: every use of the name `Any` (annotations, aliases, `cast(Any, ...)`; the `Any` inside each `any_map` too).
 - `any_map`: `dict[str, Any]`, `Mapping[str, Any]`, `MutableMapping[str, Any]` (and `Dict`): a bag of keys
   read by name past the boundary that should have parsed it.
 - `cast`: calls to `cast(...)`: the checker is told, not shown.
@@ -19,6 +19,8 @@ What is counted (by reading the syntax tree, so strings and comments never count
 - `bare_time`: parameters annotated `int`/`float` whose name says time (`*_at`, `timeout`, `*_ms`, `seconds`).
 - `bare_size`: parameters annotated `int` whose name says size (`*_bytes`, `*_size`, `max_chars`).
 - `optional_bag`: dataclasses with three or more `X | None` fields: usually variants that want a tagged union.
+- `brand_call`: a kernel brand called directly (`SessionId(x)`, `Seconds(x)`, `HomePath(p)`) outside `hermes.core`
+  and `hermes.store`: the way around the validating function (`ids.session_id(x)`, `units.seconds(x)`).
 - `newtype`: uses of `NewType` (reported, not ratcheted: more is better).
 
 The baseline (`scripts/lint/py_types_baseline.json`) is per package and per count. `--check` (run by
@@ -41,7 +43,8 @@ REPO = Path(__file__).resolve().parents[2]
 BASELINE = REPO / "scripts" / "lint" / "py_types_baseline.json"
 ROOTS = (REPO / "src", REPO / "sdk" / "python" / "src")
 
-RATCHETED = ("any", "any_map", "cast", "ignore", "bare_id", "bare_path", "bare_time", "bare_size", "optional_bag")
+RATCHETED = ("any", "any_map", "cast", "ignore", "bare_id", "bare_path", "bare_time", "bare_size", "optional_bag",
+             "brand_call")
 REPORTED = (*RATCHETED, "newtype")
 
 _ID = re.compile(r"(^|_)(id|ids|uid|key_id)$")
@@ -49,6 +52,10 @@ _PATH = re.compile(r"(^|_)(path|cwd|dir|directory|file|filename|home|root)$")
 _TIME = re.compile(r"(^|_)(at|time|timestamp|timeout|deadline|delay|interval|seconds|secs|ms|ttl|age|epoch)$")
 _SIZE = re.compile(r"(^|_)(bytes|size|max_chars|max_bytes|kb|mb)$")
 _MAPS = frozenset({"dict", "Dict", "Mapping", "MutableMapping"})
+# The kernel's brands (hermes.core.ids, units, layout): made by their checking functions only.
+BRANDS = frozenset({"SessionId", "MessageId", "MessageUid", "TurnId", "ToolCallId", "ProviderId", "ModelId", "JobId",
+                    "TaskId", "Seconds", "Millis", "EpochSeconds", "EpochMillis", "ByteCount", "HomePath"})
+TRUSTED = frozenset({"hermes.core", "hermes.store"})
 
 
 def package_of(path: Path) -> str:
@@ -110,8 +117,9 @@ def _is_dataclass(node: ast.ClassDef) -> bool:
 
 
 class _Counter(ast.NodeVisitor):
-    def __init__(self) -> None:
+    def __init__(self, trusted: bool = False) -> None:
         self.counts: Counter[str] = Counter()
+        self.trusted = trusted
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         return  # importing `Any` is not a use
@@ -135,8 +143,11 @@ class _Counter(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        if _name(node.func) == "cast":
+        name = _name(node.func)
+        if name == "cast":
             self.counts["cast"] += 1
+        elif name in BRANDS and not self.trusted:
+            self.counts["brand_call"] += 1
         self.generic_visit(node)
 
     def _arguments(self, args: ast.arguments) -> None:
@@ -179,9 +190,14 @@ def _ignores(source: str) -> int:
     return found
 
 
-def count_file(path: Path) -> tuple[Counter[str], int]:
+def count_file(path: Path, *, trusted: bool | None = None) -> tuple[Counter[str], int]:
     source = path.read_text(encoding="utf-8")
-    visitor = _Counter()
+    if trusted is None:
+        try:
+            trusted = package_of(path) in TRUSTED
+        except ValueError:
+            trusted = False
+    visitor = _Counter(trusted)
     visitor.visit(ast.parse(source, filename=str(path)))
     visitor.counts["ignore"] += _ignores(source)
     return visitor.counts, source.count("\n")
@@ -246,7 +262,8 @@ def ratchet(per_package: dict[str, Counter[str]]) -> dict[str, dict[str, int]]:
     lowered: dict[str, dict[str, int]] = {}
     for package, counts in sorted(per_package.items()):
         old = baseline.get(package)
-        lowered[package] = {k: counts[k] if old is None else min(old.get(k, 0), counts[k]) for k in RATCHETED}
+        # A package or a count that is new to the baseline starts from today's value.
+        lowered[package] = {k: counts[k] if old is None or k not in old else min(old[k], counts[k]) for k in RATCHETED}
     return lowered
 
 
