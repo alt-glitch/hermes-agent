@@ -13,8 +13,6 @@ After a quit it prints how to resume the session. The frontend writes the sessio
 ``session_file``, because the pane's own record (``panes.py``) is removed on a quit.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import json

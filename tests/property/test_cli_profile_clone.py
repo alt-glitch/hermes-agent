@@ -12,8 +12,6 @@ the `@example` clones a world-readable `.env` that way. A linked `.env` must be 
 chmod-ed through the link (the sentinel would turn owner-only).
 """
 
-from __future__ import annotations
-
 import contextlib
 import io
 import os

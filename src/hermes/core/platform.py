@@ -21,8 +21,6 @@ The lookup rule is the same on every OS, at every call site and on every Python 
 - The answer is absolute, so a spawn of it never searches again.
 """
 
-from __future__ import annotations
-
 import functools
 import ntpath
 import os

@@ -12,7 +12,6 @@ Broken variants shown failing (evidence `_refs/tmp/notices/broken/nt*.txt`): a n
 escapes the exact lowercase opening tag fails NT2 on `</hermes-notice>` and `<HERMES-NOTICE`; a
 `Notice` that keeps its body as given fails NT1/NT2 (a body closes the envelope early).
 """
-from __future__ import annotations
 
 import re
 import unicodedata

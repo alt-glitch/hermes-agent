@@ -17,7 +17,6 @@ OUT_DIR; HERMES_HOME is a scratch directory.
 
 Labels: `p01`, `head`. Default: all.
 """
-from __future__ import annotations
 
 import json
 import os

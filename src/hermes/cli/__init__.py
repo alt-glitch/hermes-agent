@@ -12,3 +12,20 @@
 - `install`: the install stamp `--version` reads.
 - `commands/`: the handlers.
 """
+
+__all__ = [
+    "argv",
+    "commands",
+    "completion",
+    "container",
+    "context",
+    "entry",
+    "install",
+    "parser",
+    "repl",
+    "slash",
+    "spec",
+    "stdio",
+    "table",
+    "types",
+]

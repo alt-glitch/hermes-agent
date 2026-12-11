@@ -8,7 +8,6 @@ Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-12): `main`'s
 `parse_retry_after_seconds("inf")` and `("1e400")` return `inf`, and `(10**400)` raises
 `OverflowError`; the `@example`s are those inputs.
 """
-from __future__ import annotations
 
 import math
 

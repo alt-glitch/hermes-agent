@@ -7,10 +7,8 @@ the plugin is imported the first time a request goes to one of its providers.
 
 The transport runs on a worker thread and the turn waits on its chunks: the user's interrupt and the read
 timeout apply even to plugin code that never returns, and an abandoned worker is counted against the
-plugin's stuck budget (`_call.MAX_STUCK`), as for every other plugin call.
+plugin's stuck budget (`runtime.call.MAX_STUCK`), as for every other plugin call.
 """
-
-from __future__ import annotations
 
 import queue
 import threading
@@ -19,15 +17,15 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
-from hermes.model._catalog import WIRES
-from hermes.plugins._call import describe
+from hermes.model.provider_table import WIRES
+from hermes.plugins.runtime.call import describe
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
     from hermes_plugin.provider import Credential, ProviderCall
 
     from hermes.model import Cancel, Catalog, ChatRequest, Route
-    from hermes.plugins._host import Plugins
+    from hermes.plugins.runtime.host import Plugins
 
 # A transport provider has no HTTP endpoint; its route carries a host under the reserved `.invalid` top-level
 # domain (RFC 2606), so no HTTP client can ever reach anything with it.
@@ -74,7 +72,7 @@ class PluginTransport:
         self.plugins, self.plugin_id, self.declared = plugins, plugin_id, declared
 
     def __call__(self, route: Route, request: ChatRequest, cancel: Cancel, /) -> Iterable[Mapping[str, Any]]:
-        from hermes.plugins._load import Unavailable
+        from hermes.plugins.runtime.load import Unavailable
 
         assert self.declared.transport is not None
         activation = self.plugins.activation(self.plugin_id)
@@ -186,7 +184,7 @@ def _pump(fn: Any, call: ProviderCall, cancel: Cancel, timeout: float, stuck: An
           ) -> Iterator[Mapping[str, Any]]:
     """The transport's chunks, produced on a worker thread; raises `Cancelled`, or `ModelError` for a raise,
     a non-dict chunk, or *timeout* seconds without one."""
-    from hermes.plugins._call import MAX_STUCK
+    from hermes.plugins.runtime.call import MAX_STUCK
 
     if stuck.count() >= MAX_STUCK:
         raise _error(Reason.plugin_unavailable,

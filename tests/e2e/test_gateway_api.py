@@ -5,7 +5,6 @@
 session continuity by `X-Hermes-Session-Id` (the model sees the stored history), `Idempotency-Key`
 replay and conflict, Responses plain, streamed, stored, deleted, and the concurrency cap.
 """
-from __future__ import annotations
 
 import hashlib
 import http.client

@@ -4,7 +4,6 @@
 Each setting `terminal.<key>` has an environment twin `TERMINAL_<KEY>` (`backend` <-> `TERMINAL_ENV`).
 A key written in config.yaml beats the variable, which beats the default. Reading a policy is pure:
 no subprocess, no import of a backend module or a third-party SDK."""
-from __future__ import annotations
 
 import json
 import os

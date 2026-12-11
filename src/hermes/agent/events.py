@@ -10,7 +10,6 @@ backoff, `UsageReported` after each model call, `RowStored` as each row is commi
 exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` events. A sink
 ignores kinds it does not know: kinds are added, never changed.
 """
-from __future__ import annotations
 
 import enum
 from collections.abc import Callable, Mapping

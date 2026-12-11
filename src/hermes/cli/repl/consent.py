@@ -12,8 +12,6 @@ question leaves it unanswered (asked again next time); on that second asking it 
 This build collects and sends no metrics: recording the user's answer is the whole feature here.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import sys

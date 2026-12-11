@@ -1,8 +1,6 @@
 """`kanban.move` (the RPC's drag of a card) on a real board file: the manual matrix decides what may be
 asked, the verb behind the target keeps its own gates, and every refusal is typed."""
 
-from __future__ import annotations
-
 import time
 from pathlib import Path
 

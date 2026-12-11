@@ -12,8 +12,6 @@ The report names files by home and profile and prints a hash of the key structur
 value types, never values), so two runs can be compared without anything private leaving the host.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

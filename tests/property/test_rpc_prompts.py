@@ -11,7 +11,6 @@ Baseline counterexample (desktop-tui-state.md T12): a replayed older request ove
 one in a slot keyed by session; here cards are keyed by prompt id and a closed id never reopens
 (`@example`: two answers to one question, the second refused).
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -23,8 +22,8 @@ from typing import Any
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.rpc._live import Ended, Host, Job, Live
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.sessions import Ended, Host, Job, Live
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import (
     ApprovalAnswer,

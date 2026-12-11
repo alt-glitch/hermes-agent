@@ -4,7 +4,6 @@
 then 256K. No network: a live probe of an endpoint's catalog (`context_probe`) runs after the first
 reply, and what it learned comes back in through `cache`.
 """
-from __future__ import annotations
 
 import functools
 import re

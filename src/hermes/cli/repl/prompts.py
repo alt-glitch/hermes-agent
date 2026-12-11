@@ -8,8 +8,6 @@ as `QuestionOpened` events and leave as `QuestionClosed`; the user's keys answer
 Call everything from the surface's thread.
 """
 
-from __future__ import annotations
-
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -19,7 +17,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
     from hermes.cli.repl.modals import Finished, Modals
-    from hermes.cli.repl.skins import Skin
+    from hermes.cli.repl.display.skins import Skin
     from hermes.core.i18n import Strings
     from hermes.slash import Confirm
 

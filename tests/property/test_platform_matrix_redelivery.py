@@ -14,7 +14,6 @@ first to ask keeps `main`'s raw label. Broken variant (origin check skipped):
 `_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`. Baseline counterexample (`bugclasses/gateway-delivery.md`
 GD-03): `main`'s `agent:main:matrix:group:!abc:example.org:@u:example.org` decodes to chat `!abc`.
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -25,9 +24,9 @@ from hypothesis import strategies as st
 from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.matrix._inbound import VOICE_KEY, Reader
-from hermes.gateway.platforms.matrix._options import Options
-from hermes.gateway.platforms.matrix._rooms import Rooms, Threads
+from hermes.gateway.platforms.matrix.inbound import VOICE_KEY, Reader
+from hermes.gateway.platforms.matrix.options import Options
+from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
 
 ME = "@hermes:local"
 DM, ROOM = "!dm:local", "!team:local"

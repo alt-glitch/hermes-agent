@@ -8,8 +8,6 @@ kept in `<plugin data folder>/tokens.json` is moved into the store the first tim
 read-refresh-write holds `tokens.lock` (a file lock, so two Hermes processes of one profile refresh once).
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import json

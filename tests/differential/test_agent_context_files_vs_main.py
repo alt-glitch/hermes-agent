@@ -7,7 +7,6 @@ Trees are generated (seeded, so a failure reproduces): which of `.hermes.md`, `H
 over the size cap (with headings, so truncation keeps an outline), carrying an injection phrase, or
 with YAML frontmatter. One batch per run, so `main` starts once.
 """
-from __future__ import annotations
 
 import json
 import os

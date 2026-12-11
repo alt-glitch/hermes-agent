@@ -4,8 +4,6 @@ blocks, update channel records, a stored sign-in, and a `model.provider` this bu
 Synthetic homes with invented values; the doctor runs as a process and leaves the home and the
 user's directory exactly as they were."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

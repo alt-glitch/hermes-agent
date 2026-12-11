@@ -11,7 +11,6 @@ The scheduler, `hermes cron` and hand edits share the file, so:
 
 The cron package (scheduler: tick, run, deliver) can take this module as its job store.
 """
-from __future__ import annotations
 
 import json
 import os

@@ -10,7 +10,6 @@ A delivery keys as chat type `webhook`, as on `main` (`agent:main:webhook:webhoo
 
 Skipped unless `HERMES_BASELINE` is set (see `baseline.py`).
 """
-from __future__ import annotations
 
 import base64
 import hashlib
@@ -24,8 +23,8 @@ from typing import Any
 
 from baseline import requires_baseline, run_baseline
 
-from hermes.gateway.platforms.webhook import _sign, chat_id
-from hermes.gateway.platforms.webhook._payload import Filters, render, render_extra
+from hermes.gateway.platforms.webhook import signatures, chat_id
+from hermes.gateway.platforms.webhook.payload import Filters, render, render_extra
 
 _CODE = r"""
 import json, sys, types
@@ -127,7 +126,7 @@ def test_templates_filters_signatures_and_chat_ids_match_main() -> None:
     accepted = 0
     for case, expected in zip(sign_cases, want["sign"], strict=True):
         headers = {k.lower(): v for k, v in case["headers"].items()}
-        got = _sign.valid(headers, case["body"].encode(), case["secret"], case["pin"], "r", set())
+        got = signatures.valid(headers, case["body"].encode(), case["secret"], case["pin"], "r", set())
         assert got == expected, case
         accepted += got
     assert accepted > 50

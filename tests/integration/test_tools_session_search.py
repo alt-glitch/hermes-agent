@@ -1,6 +1,5 @@
 """session_search over real `state.db` files: the five shapes, profiles, read-only access, and a
 store whose word index is gone."""
-from __future__ import annotations
 
 import hashlib
 import json
@@ -13,8 +12,8 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.store import open_state
-from hermes.tools.sessions.search import session_search
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.session_search.search import session_search
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 T0 = 1780000000.0
 SECRET = "ghp_" + "Zq7xK2mP9vR4tL8wN3jH6yB1cF5dG0sA1234"

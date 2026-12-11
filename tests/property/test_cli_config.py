@@ -10,8 +10,6 @@ SECRET-DISPLAY: with redaction on, `config get` of a secret-named key, or of any
 it, never prints the secret unmasked unless `--raw` is given.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import io

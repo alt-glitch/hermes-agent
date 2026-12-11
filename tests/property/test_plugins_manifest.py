@@ -9,14 +9,13 @@ Invariants:
   stops at the first problem, or ignores unknown keys, makes authors fix one typo per run and lets a
   misspelt key silently do nothing.
 """
-from __future__ import annotations
 
 import json
 import string
 from typing import Any
 
 from hermes_plugin import ApiVersion, ManifestError, Ref, parse_manifest
-from hermes_plugin._manifest import parse_mapping
+from hermes_plugin._internal.manifest import parse_mapping
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 

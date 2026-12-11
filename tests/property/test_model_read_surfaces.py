@@ -12,8 +12,6 @@ and the failure it records is a write the test sees.
   After it, reads are byte-identical: ``status`` and a second ``auth list`` change nothing.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import json

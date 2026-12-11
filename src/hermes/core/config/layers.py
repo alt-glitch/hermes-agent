@@ -5,8 +5,6 @@ Every function here is pure: the caller passes the user's tree, the managed tree
 environment lookup, so a profile's config never reads another profile's environment.
 """
 
-from __future__ import annotations
-
 import logging
 import re
 from collections.abc import Callable, Iterator, Mapping

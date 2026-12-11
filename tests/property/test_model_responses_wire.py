@@ -12,7 +12,6 @@ AC15: a call must run only with the arguments the model finished. The same event
 deltas split at arbitrary points, folds to the same `AssistantTurn`; a call cut by the output limit
 is reported in `truncated`, never returned with other arguments.
 """
-from __future__ import annotations
 
 import json
 from typing import Any

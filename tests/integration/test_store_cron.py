@@ -8,7 +8,6 @@
 - `cron/deliveries.db`: a send is taken once, a dead taker's send is fenced `unknown` and never
   retried, settled payloads are dropped and the oldest past 1000 leave a tombstone.
 """
-from __future__ import annotations
 
 import sqlite3
 from pathlib import Path

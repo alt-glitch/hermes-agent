@@ -9,7 +9,6 @@ contact, `#<groupId>` for a group), never a contact that happens to share a grou
 The translation (`translate`) is driven directly with generated items: a pure function of the item and
 the policy is what makes a restart agree with the process before it.
 """
-from __future__ import annotations
 
 from typing import Any
 

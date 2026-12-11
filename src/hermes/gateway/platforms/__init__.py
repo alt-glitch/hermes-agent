@@ -83,3 +83,31 @@ SPECS: tuple[PlatformSpec, ...] = (
 BY_NAME = {spec.name: spec for spec in SPECS}
 
 __all__ = ["BY_NAME", "SPECS"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "a2a",
+    "bluebubbles",
+    "buzz",
+    "discord",
+    "email",
+    "google_chat",
+    "irc",
+    "line",
+    "loopback",
+    "matrix",
+    "mattermost",
+    "msgraph_webhook",
+    "ntfy",
+    "photon",
+    "raft",
+    "signal",
+    "simplex",
+    "slack",
+    "sms",
+    "teams",
+    "telegram",
+    "webhook",
+    "whatsapp",
+    "whatsapp_cloud",
+]

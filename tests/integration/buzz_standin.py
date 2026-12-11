@@ -13,7 +13,6 @@ answers the commands `main`'s adapter used with the JSON shapes it parsed: `user
 `--reply-to`, `--mention`, `--file`; publishes the event), `messages edit`, `messages delete`,
 `reactions add`, `media get -o`. Every call is logged to `<dir>/calls.jsonl`.
 """
-from __future__ import annotations
 
 import hashlib
 import json
@@ -125,7 +124,7 @@ class Relay:
                     self.conns.remove(conn)
 
     def _check(self, answer: dict[str, Any], challenge: str) -> tuple[bool, str]:
-        from hermes.gateway.platforms.buzz._nostr import verify
+        from hermes.gateway.platforms.buzz.nostr import verify
 
         tags = answer.get("tags") or []
         body = json.dumps([0, answer.get("pubkey"), answer.get("created_at"), answer.get("kind"), tags, ""],

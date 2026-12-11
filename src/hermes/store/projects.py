@@ -6,7 +6,6 @@ Writes take values already parsed by the caller (`ProjectId`, `ProjectSlug`, `Fo
 transaction, and a project's primary folder is kept in both places `main` keeps it
 (`projects.primary_path` and `project_folders.is_primary`) by every write that moves it.
 """
-from __future__ import annotations
 
 import os
 import secrets

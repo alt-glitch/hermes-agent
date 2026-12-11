@@ -6,7 +6,6 @@ variation selectors, private-use and unassigned code points) or that move text o
 spells each of those out, so the copy a person approves shows what the shell will read. Clean
 text comes back unchanged. The command that runs and the keys saved for it never see this copy.
 """
-from __future__ import annotations
 
 import itertools
 import re

@@ -1,15 +1,14 @@
 """local: bash on this host, each command a child in its own session (see `_spawn`)."""
-from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import _spawn
-from hermes.tools.exec.backends._base import Capabilities
+from hermes.tools.exec import spawn
+from hermes.tools.exec.backends.contract import Capabilities
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=False, host_files=True, pty=True, stdin=True)
@@ -18,7 +17,7 @@ CAPS = Capabilities(isolated=False, host_files=True, pty=True, stdin=True)
 class LocalJob:
     interval = 0.25
 
-    def __init__(self, child: _spawn.Child) -> None:
+    def __init__(self, child: spawn.Child) -> None:
         self._child = child
         self.pid: int | None = child.id.pid
         self.stdin: str | None = "pty" if child.pty else None
@@ -27,7 +26,7 @@ class LocalJob:
         return self._child.fd
 
     def read(self) -> bytes | None:
-        return _spawn.read_some(self._child.fd)
+        return spawn.read_some(self._child.fd)
 
     def poll(self) -> int | None:
         return self._child.poll()
@@ -56,8 +55,8 @@ class Local:
         self._bash, self._env, self.scratch, self.home = bash, dict(env), scratch, home
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
-        return _spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=self._env,
+            stdin: bytes | None = None) -> spawn.Finished:
+        return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=self._env,
                           timeout=timeout, stop=stop, stdin=stdin)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:
@@ -65,8 +64,8 @@ class Local:
         if pty:
             env.setdefault("GIT_PAGER", "cat")
             env.setdefault("PAGER", "cat")
-        return LocalJob(_spawn.spawn([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=env,
-                                     stdin=_spawn.Stdin.PTY if pty else _spawn.Stdin.NULL))
+        return LocalJob(spawn.spawn([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=env,
+                                     stdin=spawn.Stdin.PTY if pty else spawn.Stdin.NULL))
 
     def close(self) -> None:
         pass

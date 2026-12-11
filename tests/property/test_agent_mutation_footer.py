@@ -3,7 +3,6 @@
 behind the tools' back (a terminal command): a file whose newest edit failed, untouched on disk since,
 is named once in the footer; a file whose newest edit landed, or that changed on disk after its
 first failure since the last landed edit, is not; the header counts the entries."""
-from __future__ import annotations
 
 import json
 import re
@@ -12,7 +11,7 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.agent._mutations import MutationLedger
+from hermes.agent.mutation_check import MutationLedger
 from hermes.tools import Status
 
 FILES = ("a.txt", "b.txt", "sub/c.txt")
