@@ -14,8 +14,6 @@ SIGKILL) at a generated count of filesystem-mutating calls. After every step:
   selected or referenced, and no scratch.
 """
 
-from __future__ import annotations
-
 import hashlib
 import io
 import json
@@ -35,11 +33,11 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from pm import Target
-from pm._collect import collect
-from pm._fs import tree_digest, write_json
-from pm._generation import Family
-from pm._install import Session
-from pm._layout import Layout
+from pm.disk.collect import collect
+from pm.disk.fs import tree_digest, write_json
+from pm.environments.generation import Family
+from pm.environments.install import Session
+from pm.layout import Layout
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
 TOOLS = {"ripgrep": "rg", "just": "just", "gh": "bin/gh"}
@@ -117,7 +115,7 @@ BOOT = """
 import sys, time
 sys.path.insert(0, {src!r})
 from pathlib import Path
-from pm._generation import Family
+from pm.environments.generation import Family
 found = Family(Path(sys.argv[1])).boot()
 print(found[0].id if found else "", flush=True)
 time.sleep(600)

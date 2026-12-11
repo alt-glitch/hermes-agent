@@ -4,8 +4,6 @@ This is the one parse of the files for setup; flows read the fields, never the r
 cannot be read raises `hermes.core.config.store.Unreadable` here, before any question is asked.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 

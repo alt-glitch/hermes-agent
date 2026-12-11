@@ -1,13 +1,13 @@
-"""The user message a finished background unit re-enters the conversation as (`main`'s frame), and
-the `unknown` result recorded for a unit whose owner died."""
-from __future__ import annotations
+"""The notice a finished background unit re-enters the conversation as (`main`'s frame inside the
+`delegation-complete` envelope), and the `unknown` result recorded for a unit whose owner died."""
 
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
+from hermes.agent.notices import Kind, Notice, notice_ref
 from hermes.store.delegations import Running
 
 _DONE = ("completed", "success")
@@ -28,10 +28,10 @@ def _age(seconds: float) -> str:
     return f"{h}h{m}m" if m else f"{h}h"
 
 
-def _preamble(event: Mapping[str, Any], delegation_id: str, n_unit: int, completed_at: float) -> list[str]:
+def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: float) -> list[str]:
     group = event.get("group")
     unit = f"group '{group}' ({n_unit} subagent(s))" if group is not None else f"{n_unit} subagent(s)"
-    lines = [text("frame", "batch_title").format(id=delegation_id), text("frame", "batch_intro").format(unit=unit), ""]
+    lines = [text("frame", "batch_intro").format(unit=unit), ""]
     dispatched = event.get("dispatched_at")
     if isinstance(dispatched, int | float):
         stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(dispatched))
@@ -44,17 +44,19 @@ def _preamble(event: Mapping[str, Any], delegation_id: str, n_unit: int, complet
     return lines
 
 
-def render(delegation_id: str, event: Mapping[str, Any], completed_at: float) -> str:
+def notice(delegation_id: str, event: Mapping[str, Any], completed_at: float) -> Notice:
+    ref = notice_ref(delegation_id)
     results = [r for r in event.get("results") or () if isinstance(r, dict)]
     goals = [str(g) for g in event.get("goals") or ()]
     n = len(goals) or len(results)
-    lines = _preamble(event, delegation_id, len(results) or len(goals), event.get("completed_at") or completed_at)
+    lines = _preamble(event, len(results) or len(goals), event.get("completed_at") or completed_at)
     lines += _recovery(event)
     if event.get("error") and not results:
-        return "\n".join([*lines, text("frame", "error_head"), text("frame", "error").format(error=event["error"])])
+        lines += [text("frame", "error_head"), text("frame", "error").format(error=event["error"])]
+        return Notice(Kind.DELEGATION, "\n".join(lines), ref=ref)
     for entry in sorted(results, key=lambda r: r.get("task_index", 0)):
         lines += ["", *_task(entry, goals, n)]
-    return "\n".join(lines)
+    return Notice(Kind.DELEGATION, "\n".join(lines), ref=ref)
 
 
 def _task(entry: Mapping[str, Any], goals: list[str], n: int) -> list[str]:

@@ -3,8 +3,6 @@ SQLite boards on `main`'s schema (created by the store, rows written with SQL as
 The same commands on copies of real homes are judged against `main` by `_refs/tmp/services/homes/judge_kanban.sh`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sqlite3

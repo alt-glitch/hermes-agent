@@ -1,18 +1,18 @@
 """Dangerous-command detection: which shell commands are refused outright or need consent.
 
-- `_lex`: bash command lines to simple commands (words quote-removed, `$'..'` decoded,
+- `lexer`: bash command lines to simple commands (words quote-removed, `$'..'` decoded,
   brace-expanded, heredocs, substitutions), in one linear pass.
-- `_words`: ANSI-C `$'..'` decoding and brace expansion.
-- `_launch`: the launcher table (`sudo`, `timeout`, `env -S`, `xargs` ...) and carrier payloads.
-- `_view`: every program a command line runs, launchers peeled and carried code re-read.
-- `_paths`: the path classes rules ask about (system roots, credentials, Hermes stores).
-- `_match`: shared matchers over tokens, streams and programs.
-- `_floor`: the hardline rules; `_text`, `_windows`, `_tools`, `_ops`, `_exec`: the prompt rules.
-- `_table`: the rule rows in `main`'s order, keyed by `main`'s pattern descriptions.
-- `_scan`: `scan`, `commands`, `sudo_reads_stdin`, `canonical_key`; `aliases.json`: legacy allowlist spellings.
+- `expansion`: ANSI-C `$'..'` decoding and brace expansion.
+- `rules.launch`: the launcher table (`sudo`, `timeout`, `env -S`, `xargs` ...) and carrier payloads.
+- `view`: every program a command line runs, launchers peeled and carried code re-read.
+- `paths`: the path classes rules ask about (system roots, credentials, Hermes stores).
+- `matchers`: shared matchers over tokens, streams and programs.
+- `rules.floor`: the hardline rules; `rules.words`, `rules.windows`, `rules.programs`, `rules.hermes_ops`, `rules.exec`: the prompt rules.
+- `table`: the rule rows in `main`'s order, keyed by `main`'s pattern descriptions.
+- `scanner`: `scan`, `commands`, `sudo_reads_stdin`, `canonical_key`; `aliases.json`: legacy allowlist spellings.
 """
 
-from hermes.tools.approval.detect._scan import (
+from hermes.tools.approval.detect.scanner import (
     Context,
     Finding,
     Scan,

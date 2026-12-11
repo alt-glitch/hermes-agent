@@ -23,7 +23,6 @@ back, then (transient outages only) waits out the recovery cycles.
 The active route is one frozen `Route` replaced whole on every rotation, refresh and switch
 (AC12): no request can carry one route's key to another route's endpoint.
 """
-from __future__ import annotations
 
 import dataclasses
 import math
@@ -31,12 +30,13 @@ import random
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 from hermes.model import client, wire
-from hermes.model._catalog import Catalog
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
+    SPECS,
     AuthStore,
     Binding,
     Credential,
@@ -50,9 +50,11 @@ from hermes.model.credentials import (
     RowStatus,
     Strategy,
     refresh,
+    seed,
     urllib_post,
 )
-from hermes.model.errors import Classified, ModelError, Reason
+from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
+from hermes.model.provider_table import Catalog
 from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
 
@@ -72,7 +74,7 @@ CYCLE_RETRY_AFTER_CAP = 120.0    # ... within a recovery cycle
 CYCLE_BASE, CYCLE_CAP = 15.0, 60.0
 PROBE_WINDOW = 60.0              # one non-streamed probe per minute after a 5xx kills a stream
 CHAIN_EXHAUSTED_COOLDOWN = 5.0
-LIVE_WAIT_CAP = 60.0
+LIVE_WAIT_CAP = 60.0             # a reset further out than this is not waited for on a key with idle siblings
 STREAM_RETRIES = 2               # `HERMES_STREAM_RETRIES`: reopenings of a broken stream per attempt
 STREAM_RETRY_BASE, STREAM_RETRY_CAP = 1.0, 4.0
 MID_CALL_MARK = "\n\n⚠ Connection dropped mid tool-call; reconnecting…\n\n"
@@ -530,21 +532,33 @@ class Caller:
 
     def _pool(self) -> tuple[Pool, PoolRow] | None:
         """The pool of the route's provider and the row the last request carried, when the route is
-        still the provider's own (a fallback's error never benches the primary's keys)."""
+        still the provider's own (a fallback's error never benches the primary's keys). The pool is
+        loaded as `main` loads it before a turn: each source (environment keys, the provider's own
+        login) has its row, so a bench lands on the row the next conversation reads."""
         route, credential = self.route, self.route.credential
-        if self.store is None or credential is None or credential.kind is CredentialKind.OAUTH \
-                or route.provider in ("", "custom") or route.provider != credential.provider:
+        if self.store is None or credential is None or route.provider in ("", "custom") \
+                or route.provider != credential.provider:
             return None
         pool = self._pools.get(route.provider)
         if pool is None:
+            self._load(route.provider)
             pool = Pool(self.store, route.provider, self.environ, binding=Binding.of(route.quirks, self.environ),
                         strategy=Strategy.from_config(self.config, route.provider), clock=self.wall)
-            pool.seed(route.quirks.keys, route.endpoint.url)
             self._pools[route.provider] = pool
         pool.reload()
+        spec = SPECS.get(route.provider)
+        source = spec.mirror if credential.kind is CredentialKind.OAUTH and spec is not None else credential.source
         row = next((r for r in pool.rows if (credential.row_id and r.id == credential.row_id)
-                    or (not credential.row_id and r.source == credential.source)), None)
+                    or (not credential.row_id and r.source == source)), None)
         return (pool, row) if row is not None else None
+
+    def _load(self, provider: str) -> None:
+        """Bring the provider's rows in line with their sources (`main`'s `load_pool`): a new source
+        gets its row, a login signed out loses its mirror row."""
+        assert self.store is not None
+        account = self.environ.get("HOME")
+        seed.load(self.store, provider, seed.Sources(
+            self.environ, self.config, self.store.path.parent, Path(account) if account else None), now=self.wall())
 
     def _rotate(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> bool:
         reason = found.reason
@@ -555,22 +569,43 @@ class Caller:
         if held is None:
             return False
         pool, row = held
-        if reason is R.rate_limit and row.status is not RowStatus.EXHAUSTED and not attempt.retried_429:
+        if reason is R.rate_limit and row.status is not RowStatus.EXHAUSTED and not attempt.retried_429 \
+                and not self._leave_at_once(found, pool, row):
             attempt.retried_429 = True
             return False
-        if reason in AUTH_REASONS and row.is_oauth and self._refresh(attempt, found, row):
-            notify(Refreshed(self.route.provider, found.status))
-            return True
-        reset_at = self.wall() + found.retry_after if found.retry_after else None
-        pool.mark(row.id, Failure(found.status or (402 if reason is R.billing else 429), "", found.message,
-                                  reason.value, reset_at))
+        if reason in AUTH_REASONS and row.is_oauth:
+            if self._refresh(attempt, found, row):
+                pool.revive(row.id)
+                notify(Refreshed(self.route.provider, found.status))
+                return True
+            spec = SPECS.get(row.provider)
+            if spec is not None and row.source == spec.mirror:
+                # The login itself was refused for good: its mirror row goes with it, as `main`'s next
+                # load drops it, rather than staying behind benched.
+                self._load(row.provider)
+                pool.reload()
+                return False
+        text = f"{found.code} {found.message}"
+        pool.mark(row.id, Failure(found.status or (402 if reason is R.billing else 429), found.code, found.message,
+                                  reason.value, found.resets_at, quota=spends_allowance(text)))
         following = pool.select(self.route.endpoint)
-        if following is None:
+        if following is None or following.id == row.id:
             attempt.retried_429 = True
             return False
         self._use(following)
         notify(Rotated(self.route.provider, following.label, reason))
         return True
+
+    def _leave_at_once(self, found: Classified, pool: Pool, row: PoolRow) -> bool:
+        """A first 429 that is not worth one more try on the same key (`main`'s `first_429_rotates`):
+        the allowance is spent, or the provider's reset is further out than a live wait while another
+        key sits idle. A sole key keeps its one retry."""
+        if spends_allowance(f"{found.code} {found.message}", strict=True):
+            return True
+        if found.resets_at is None or found.resets_at - self.wall() <= LIVE_WAIT_CAP:
+            return False
+        return any(r.id != row.id and r.secret != row.secret and r.status not in (RowStatus.EXHAUSTED, RowStatus.DEAD)
+                   for r in pool.rows if r.secret)
 
     def _use(self, row: PoolRow) -> None:
         old = self.route.credential
@@ -589,7 +624,8 @@ class Caller:
             return False
         attempt.refreshed.add(ref)
         try:
-            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.value)
+            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.reveal(),
+                              reason="credential_pool_refresh_failure")
         except RefreshError:
             return False
         assert credential is not None

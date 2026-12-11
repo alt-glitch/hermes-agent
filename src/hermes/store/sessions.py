@@ -5,7 +5,6 @@ any reader of it expects (schema text, version row, provenance and "already done
 rows carry what listing and resuming need. Triggers in the schema fill the derived
 columns (message uids, display order, full-text index); lineage is computed (`lineage`).
 """
-from __future__ import annotations
 
 import datetime
 import hashlib
@@ -19,10 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store import lineage
-from hermes.store._state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store._state_upgrade import plan as upgrade_plan
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import plan as upgrade_plan
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -33,7 +32,7 @@ FTS_STORAGE_VERSION = 3
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
-    brought up to date first (`_state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
     path = home_path / "state.db"
     return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
                          backup_dir=home_path / "backups" / "state")
@@ -293,6 +292,13 @@ _SUMMARY_END = "--- END OF CONTEXT SUMMARY — respond to the message below, not
 _MERGED_DELIMITER = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
 _PRIOR_HEADER = "[PRIOR CONTEXT — for reference only; not a new message]"
 SKILL_SCAFFOLDS = ("[IMPORTANT: The user has invoked the ", '[IMPORTANT: The "')
+# Hermes' notices (`hermes.agent.notices`, one layer up; `tests/integration/test_agent_notices.py`
+# holds these to its renderer): no notice is the user's typing, except the user's own text that a
+# compaction carrier keeps after its envelope, or inside it after the prior-context line.
+NOTICE_OPEN, NOTICE_CLOSE = "<hermes-notice ", "</hermes-notice>"
+COMPACTION_OPEN = '<hermes-notice kind="compaction" '
+MERGED_PRIOR = "Prior context — for reference only; not a new message:"
+MERGED_END = "End of prior context — the compaction summary follows."
 
 
 class Unsupported(Exception):
@@ -551,6 +557,8 @@ def preview(conn: sqlite3.Connection, session_id: str) -> str:
 def _typed_text(content: str) -> str | None:
     """What the user typed in one stored user row, or None for a row that only carries a compaction
     summary. A carrier keeps the user's text after the summary (or before it, when merged)."""
+    if content.lstrip(_WS).startswith(NOTICE_OPEN):
+        return _kept_by_notice(content)
     if content.lstrip(_WS).startswith(_SUMMARY_PREFIXES):
         _, found, after = content.partition(_SUMMARY_END)
         return after if found and after.strip(_WS) else None
@@ -563,6 +571,16 @@ def _typed_text(content: str) -> str | None:
     if content[:40].lower().startswith(tuple(p.lower() for p in SKILL_SCAFFOLDS)):
         raise Unsupported("previews of /skill invocations")
     return content.replace("\n", " ").replace("\r", " ").lstrip(_WS)[:_PREVIEW_HEAD]
+
+
+def _kept_by_notice(content: str) -> str | None:
+    if not content.lstrip(_WS).startswith(COMPACTION_OPEN):
+        return None
+    if MERGED_PRIOR in content and MERGED_END in content:
+        prior = content.split(MERGED_END, 1)[0].split(MERGED_PRIOR, 1)[1].strip(_WS)
+        return prior or None
+    after = content.rpartition(NOTICE_CLOSE)[2]
+    return after if after.strip(_WS) else None
 
 
 def _shape(raw: str) -> str:

@@ -160,3 +160,19 @@ def __getattr__(name: str) -> object:
     value = getattr(importlib.import_module(module), name)
     globals()[name] = value
     return value
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "keychain",
+    "lending",
+    "login",
+    "oauth",
+    "pool",
+    "providers",
+    "query",
+    "seed",
+    "signin",
+    "singletons",
+    "specs",
+    "store",
+]

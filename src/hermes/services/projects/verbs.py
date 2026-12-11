@@ -3,8 +3,6 @@ stdout, refusals as `project: <message>` on stderr; exit 1 for a project or fold
 input refused.
 """
 
-from __future__ import annotations
-
 import sys
 from collections.abc import Callable
 from typing import assert_never

@@ -2,7 +2,6 @@
 each handler, run against an in-process desktop app that keeps real state (a terminal buffer, preview
 tabs, a page's elements, a theme, a reaction store, projects), sends the request `main` sends, answers
 with the app's reply, and refuses bad arguments and a missing desktop in `main`'s words."""
-from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
@@ -14,11 +13,12 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools import desktop, registry, sanitize
-from hermes.tools.browser import _state
+from hermes.tools import desktop, registry
+from hermes.tools.browser import session
+from hermes.tools.registry import strict_schema
+from hermes.tools.registry.surface import _definition
+from hermes.tools.registry.types import ConversationState, Ref, SurfaceContext, ToolContext, resolve_ref
 from hermes.tools.specs import RenderContext
-from hermes.tools.surface import _definition
-from hermes.tools.types import ConversationState, Ref, SurfaceContext, ToolContext, resolve_ref
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "contracts/fixtures/prompt_surface/reachable/desktop.claude.json"
@@ -167,10 +167,10 @@ def test_schemas_equal_main_desktop_snapshot(tmp_path: Path) -> None:
     for name in sorted(set(NAMES) & set(fixture)):
         served = _definition(table[name], rctx)
         assert json.dumps(served) == json.dumps(fixture[name]), name
-        assert served is not None and sanitize.tool(served) == served, name  # strict sanitizing keeps the bytes
+        assert served is not None and strict_schema.tool(served) == served, name  # strict sanitizing keeps the bytes
     assert set(NAMES) - set(fixture) == {"setup_beat"}
     beat = _definition(table["setup_beat"], rctx)
-    assert beat is not None and sanitize.tool(beat) == beat
+    assert beat is not None and strict_schema.tool(beat) == beat
     assert {s.toolset for s in table.values() if s.name in NAMES} == {"desktop_ui", "project", "catalog", "onboarding"}
 
 
@@ -269,7 +269,7 @@ def test_preview_open_read_drive_annotate_close(work: Path) -> None:
 def test_preview_output_masks_filled_vault_secrets(work: Path) -> None:
     app = App(tabs=["https://bank.example"], page_text="Signed in with hunter2-secret")
     ctx = _ctx(work, app)
-    _state.of(ctx.state).secrets.add("hunter2-secret")
+    session.of(ctx.state).secrets.add("hunter2-secret")
     read = _call("desktop_preview", ctx, action="read")
     acted = _call("drive_preview", ctx, action="elements")
     assert read["text"] == acted["elements"][0]["label"] == "Signed in with «redacted-vault-secret»"

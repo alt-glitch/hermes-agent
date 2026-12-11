@@ -9,12 +9,11 @@ write. Any number of claimers (two hosts, a sweep after a restart) race on that 
 exactly one wins, so a completion is never delivered twice and never lost: until it is claimed it
 stays pending and the next claim finds it.
 """
-from __future__ import annotations
 
 import json
 import sqlite3
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -140,6 +139,46 @@ class DelegationLedger:
             return Completion(delegation_id, origin, json.loads(result or "{}"), completed or now)
 
         return self.db.write(change)
+
+    def offer(self, origin_session: str) -> list[Completion]:
+        """Completed results not yet delivered, oldest first, with their results; claims nothing."""
+        def query(conn: sqlite3.Connection) -> list[Completion]:
+            return [Completion(i, origin, json.loads(result or "{}"), completed or 0.0)
+                    for i, origin, result, completed in conn.execute(
+                        "SELECT delegation_id, origin_session, result_json, completed_at FROM async_delegations"
+                        " WHERE origin_session = ? AND state <> 'running' AND delivery_state = 'pending'"
+                        " ORDER BY completed_at, delegation_id", (origin_session,))]
+        return self.db.read(query)
+
+    def hold(self, delegation_id: str, claim: str, *, stale: Callable[[str], bool]) -> bool:
+        """Take the right to deliver one pending result (`main`'s `delivery_claim`): free, or held by
+        a claimant *stale* says is gone. The holder stores the result's row, then `settle`s."""
+        now = time.time()
+
+        def change(conn: sqlite3.Connection) -> bool:
+            row = conn.execute("SELECT delivery_claim FROM async_delegations WHERE delegation_id = ? AND state <>"
+                               " 'running' AND delivery_state = 'pending'", (delegation_id,)).fetchone()
+            if row is None or (row[0] is not None and row[0] != claim and not stale(row[0])):
+                return False
+            return conn.execute(
+                "UPDATE async_delegations SET delivery_claim = ?, delivery_claimed_at = ?, updated_at = ?,"
+                " delivery_attempts = delivery_attempts + 1 WHERE delegation_id = ? AND delivery_state = 'pending'"
+                " AND delivery_claim IS ?", (claim, now, now, delegation_id, row[0])).rowcount == 1
+        return self.db.write(change)
+
+    def settle(self, delegation_id: str) -> bool:
+        """The held result's row is stored: delivered, for good."""
+        now = time.time()
+        return self.db.write(lambda conn: conn.execute(
+            "UPDATE async_delegations SET delivery_state = 'delivered', delivered_at = ?, updated_at = ?,"
+            " delivery_claim = NULL WHERE delegation_id = ? AND delivery_state = 'pending'",
+            (now, now, delegation_id)).rowcount == 1)
+
+    def release(self, delegation_id: str, claim: str) -> None:
+        """Nothing was stored: the result is pending again for the next claimant."""
+        self.db.write(lambda conn: conn.execute(
+            "UPDATE async_delegations SET delivery_claim = NULL, delivery_claimed_at = NULL WHERE delegation_id = ?"
+            " AND delivery_state = 'pending' AND delivery_claim = ?", (delegation_id, claim)))
 
     def claim_all(self, origin_session: str) -> list[Completion]:
         return [c for i in self.pending(origin_session) if (c := self.claim(i)) is not None]

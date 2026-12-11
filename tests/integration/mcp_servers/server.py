@@ -12,7 +12,6 @@ Behaviour is chosen by `--mode` (comma-separated):
 - `sample`: tool `summarize` asks the client's model through `sampling/createMessage`.
 - `count=FILE`: append one line per `tools/call` to FILE (to count executions).
 """
-from __future__ import annotations
 
 import argparse
 import base64

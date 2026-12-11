@@ -1,7 +1,6 @@
 """The model layer's data. A `Route` says where and how to call; a wire module turns a `ChatRequest`
 into an `HttpRequest` and a stream into one `AssistantTurn`.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -10,11 +9,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
 
 if TYPE_CHECKING:
-    from hermes.model._catalog import Provider
-    from hermes.model._reasoning import Reasoning
     from hermes.model.credentials import Credential
+    from hermes.model.provider_table import Provider
+    from hermes.model.reasoning import Reasoning
 
 
 class ApiMode(enum.StrEnum):
@@ -30,19 +30,6 @@ class Purpose(enum.StrEnum):
 
     MAIN = "main"
     AUXILIARY = "auxiliary"
-
-
-@dataclass(frozen=True, slots=True)
-class Secret:
-    """A credential value that never prints."""
-
-    value: str = field(repr=False)
-
-    def __repr__(self) -> str:
-        return "Secret(***)" if self.value else "Secret()"
-
-    def __bool__(self) -> bool:
-        return bool(self.value)
 
 
 @dataclass(frozen=True, slots=True)

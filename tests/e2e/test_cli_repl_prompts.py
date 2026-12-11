@@ -4,7 +4,6 @@ the keys, the answer sent back to the model), the same question stopped by Ctrl+
 the chat takes the next message), and a destructive command's confirmation (`/new`)."""
 
 # ruff: noqa: RUF001 -- the screens hold the prompt glyph and the row cursor (U+276F)
-from __future__ import annotations
 
 import json
 import os

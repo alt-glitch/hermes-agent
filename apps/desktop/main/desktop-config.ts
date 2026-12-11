@@ -15,6 +15,8 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 
 export interface DesktopConfig {
   readonly electronFlags: readonly string[]
@@ -39,10 +41,7 @@ export const NO_CONFIG: DesktopConfig = {
   ignored: [],
 }
 
-const record = (value: unknown): Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
+const record = (value: unknown): JsonRecord => (s.isRecord(value) ? value : {})
 
 const WORDS: Readonly<Record<string, boolean>> = {
   true: true,
@@ -94,8 +93,8 @@ export function desktopConfigOf(document: unknown): DesktopConfig {
       pick('desktop.electron_flags', desktop['electron_flags'], value =>
         typeof value === 'string'
           ? value.split(/\s+/).filter(Boolean)
-          : Array.isArray(value) && value.every(item => typeof item === 'string')
-            ? (value as string[]).map(item => item.trim()).filter(Boolean)
+          : Array.isArray(value) && value.every((item): item is string => typeof item === 'string')
+            ? value.map(item => item.trim()).filter(Boolean)
             : null,
       ) ?? [],
     rendererMaxOldSpaceMb: pick(

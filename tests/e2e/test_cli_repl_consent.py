@@ -2,8 +2,6 @@
 a profile that never answered, the answer recorded in config.yaml as main records it, Escape left
 unanswered (asked again), an answered profile never asked, an old unseen "No thanks" asked once more."""
 
-from __future__ import annotations
-
 import os
 import sys
 from pathlib import Path

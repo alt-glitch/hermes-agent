@@ -20,7 +20,6 @@ For every file, against `main`'s newest code on a copy of the same file:
 Needs `HERMES_MAIN` (the checkout the fixtures are built from and `main`'s interpreter beside it).
 `HERMES_STATE_FIXTURES` names an already built fixture directory to skip the build.
 """
-from __future__ import annotations
 
 import contextlib
 import json
@@ -37,7 +36,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main, venv
 
-from hermes.store import SchemaMismatch, _state_upgrade, open_state
+from hermes.store import SchemaMismatch, open_state, state_upgrade
 from hermes.store.migrate import Plan, Step, upgrade
 
 pytestmark = requires_main
@@ -240,7 +239,7 @@ def test_an_upgrade_cut_anywhere_converges(label: str, fixtures: Path, tmp_path:
             home = tmp_path / f"cut{after}{within}"
             shutil.copytree(fixtures / label, home)
             with pytest.raises(Stop) if after < steps else _nothing():
-                upgrade(home / "state.db", cut(_state_upgrade.plan(home / "state.db"), after, within),
+                upgrade(home / "state.db", cut(state_upgrade.plan(home / "state.db"), after, within),
                         backup_dir=None)
             open_state(home).close()
             assert_rows_equal(reference / "state.db", home / "state.db")

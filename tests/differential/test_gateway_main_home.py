@@ -22,7 +22,6 @@ writes schema v35 and `Database.open` refuses anything but v36. The router reads
 `gateway_routing` and `sessions.ended_at`, the same in both; the boot test opens the store the real
 way and so judges the upgrade itself.
 """
-from __future__ import annotations
 
 import asyncio
 import json
@@ -143,8 +142,8 @@ class Adapters:
     def __init__(self, home: Path) -> None:
         from hermes.core.home import Home
         from hermes.gateway import platforms
-        from hermes.gateway._serve import load_config, profile_environ
         from hermes.gateway.config import GatewaySettings, platform_settings
+        from hermes.gateway.process.serve import load_config, profile_environ
 
         self.home = Home.at(home)
         self.environ = profile_environ(self.home, {})
@@ -177,8 +176,8 @@ class Adapters:
         self._matrix_ready = True
 
     def slack_reader(self) -> Any:
-        from hermes.gateway.platforms.slack._api import Api
-        from hermes.gateway.platforms.slack._inbound import Reader, Workspace
+        from hermes.gateway.platforms.slack.api import Api
+        from hermes.gateway.platforms.slack.inbound import Reader, Workspace
 
         if self._slack is None:
             adapter = self.adapters["slack"]
@@ -195,7 +194,7 @@ class Adapters:
             adapter.me = dict(TELEGRAM_BOT)
             return asyncio.run(adapter._inbound(event))
         if platform == "signal":
-            from hermes.gateway.platforms.signal._inbound import translate
+            from hermes.gateway.platforms.signal.inbound import translate
 
             return translate({"envelope": event, "account": adapter.policy.account}, adapter.policy, adapter.memory)
         if platform == "simplex":
@@ -214,7 +213,7 @@ class Adapters:
                                         "is_bot": True}]}
             return asyncio.run(self.slack_reader().message(event, body))
         if platform == "teams":
-            from hermes.gateway.platforms.teams._inbound import message
+            from hermes.gateway.platforms.teams.inbound import message
 
             return message(event, adapter.reading, adapter.tenant)
         raise AssertionError(platform)
@@ -287,7 +286,7 @@ def profile_of(tree: Mapping[str, Any], platform: str, chat_id: str) -> str:
 
 
 def router(world: World, adapters: Adapters, route_db: Path, scope: str, profile: str) -> Any:
-    from hermes.gateway._routing import Router
+    from hermes.gateway.inbound.routing import Router
     from hermes.gateway.keys import KeyPolicy
     from hermes.store.routes import Routes
 
@@ -372,7 +371,7 @@ def _newcomers(adapters: Adapters) -> list[tuple[str, Any]]:
 
 
 def test_a_newcomer_with_a_stored_chats_key_gets_its_own_conversation(world: World) -> None:
-    from hermes.gateway._routing import Route
+    from hermes.gateway.inbound.routing import Route
     from hermes.gateway.keys import session_key
 
     before = routing(world.home)

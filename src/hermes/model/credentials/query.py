@@ -8,7 +8,6 @@ its provider's endpoint, the override in the provider's `base_url_env`, or a hos
 Nothing here refreshes: an OAuth credential whose token is due says so (`refresh_due`), and the
 caller runs `oauth.refresh` and asks again (READ-SURFACE-DIVERGENCE: a read never writes).
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -17,10 +16,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Catalog, Provider, catalog
 from hermes.model.credentials.oauth import GrantRef, GrantState, Places, read_file, read_grant, site_of, specs
 from hermes.model.credentials.pool import Binding, env_names, hydrate, usable
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow
+from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.types import Secret
 
 
@@ -61,7 +60,7 @@ def _file_secret(snapshot: AuthSnapshot, row: PoolRow, places: Places | None) ->
     spec = specs().get(row.provider)
     places = _lender_places(snapshot, row.provider, row.id, places)
     site = site_of(spec, row.raw, GrantRef(row.provider, row.id)) if spec and places and not row.secret else None
-    data = (site.load(places) if site.load else read_file(site.locate(places))) if site and places else None
+    data = (site.other.load(places) if site.other else read_file(site.locate(places))) if site and places else None
     return row.with_secret(site.read(data)[0]) if site and data is not None else row
 
 

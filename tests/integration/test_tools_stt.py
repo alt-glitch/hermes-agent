@@ -1,7 +1,6 @@
 """transcribe() against recording HTTP stand-ins and real child processes: each provider's multipart
 request, provider selection (explicit and autodetect order), the command providers, the container retry,
 and the refusals with `main`'s wording."""
-from __future__ import annotations
 
 import json
 import os

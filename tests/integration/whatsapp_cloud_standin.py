@@ -7,7 +7,6 @@ Graph (`graph_base_url` points here), in the shapes Meta documents and `main`'s 
 upload -> `{"id"}`), `GET /<ver>/<media id>` (`{"url", "mime_type"}`) and that URL (the bytes, bearer required).
 Meta's side: `deliver(payload)` POSTs a webhook signed with the app secret, as Meta does.
 """
-from __future__ import annotations
 
 import hashlib
 import hmac

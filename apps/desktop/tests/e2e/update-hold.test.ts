@@ -9,7 +9,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { creationTime } from '../../main/update-hold.ts'
+import { creationTime } from '../../main/updates/hold.ts'
 import { App, Driver, stopStandins, until } from './harness.ts'
 
 const cleanups: (() => Promise<void> | void)[] = []

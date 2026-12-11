@@ -1,6 +1,5 @@
 """The page a browser sign-in lands on, byte for byte against `main`'s renderer
 (`hermes_cli/oauth_callback_page.py`), and the headers it is sent with, through the real loopback."""
-from __future__ import annotations
 
 import importlib.util
 import threading
@@ -9,7 +8,7 @@ import urllib.request
 import pytest
 from main_tree import CHECKOUT, requires_main
 
-from hermes.model.credentials.login._flow import Loopback, callback_page
+from hermes.model.credentials.login.flow import Loopback, callback_page
 
 
 def _main_page():

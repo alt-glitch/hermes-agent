@@ -6,8 +6,6 @@ rewrite through this worktree's `hermes`. Both run in a network namespace with o
 menus come from the static catalogs.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

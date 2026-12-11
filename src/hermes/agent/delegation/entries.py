@@ -2,7 +2,6 @@
 child's turn ended, in `main`'s key order (optional keys only when they apply), and the summary
 budget that keeps a batch of summaries from flooding the parent's window.
 """
-from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
@@ -12,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.events import EndReason, TurnResult
 from hermes.core.redact import Mode, Redactor
 

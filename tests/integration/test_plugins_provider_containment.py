@@ -6,7 +6,6 @@ through `hermes.model.complete` exactly as a turn sends it. Every way a transpor
 request with a classified `ModelError` (or `Cancelled`), promptly; a manifest that does not parse offers none of
 its providers; and afterwards a well-behaved provider and another plugin's tool still answer.
 """
-from __future__ import annotations
 
 import threading
 import time

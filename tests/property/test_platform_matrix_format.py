@@ -15,7 +15,6 @@ the 45,000-byte content budget, so does the whole content (the HTML is dropped f
 the conversion makes is closed (raw HTML the model wrote is passed through the allowlist as it
 was written, as `main` did).
 """
-from __future__ import annotations
 
 import html
 import re
@@ -24,7 +23,7 @@ from html.parser import HTMLParser
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.matrix._html import CONTENT_BUDGET, content, size
+from hermes.gateway.platforms.matrix.message_html import CONTENT_BUDGET, content, size
 
 TOKENS = ["word", " ", "\n", "\n\n", "**", "*", "_", "__", "`", "```", "```py\n", "\n```\n", "~~~", "> ", "# ", "- ",
           "1. ", "    ", "|", "| a | b |\n|---|---|\n", "[a](http://b)", "<b>", "</b>", "<script>", "&amp;", "&",

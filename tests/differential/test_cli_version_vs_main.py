@@ -12,8 +12,6 @@ proxy), so a status that needs GitHub is unknown on both sides. Skipped when the
 is absent.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil
@@ -26,9 +24,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from main_tree import CHECKOUT, requires_main, venv
 
 from hermes.cli.install import install_id
-from main_tree import CHECKOUT, requires_main, venv
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = CHECKOUT

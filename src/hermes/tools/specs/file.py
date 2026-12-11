@@ -1,12 +1,11 @@
 """read_file, write_file, patch, search_files. They share the terminal's availability: the file tools
 run through the same backend."""
-from __future__ import annotations
 
 from typing import Any
 
 from hermes.core import platform
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, family_schemas, fragments
-from hermes.tools.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.file"
 _AVAILABLE = "hermes.tools.specs.terminal:terminal_available"

@@ -1,6 +1,5 @@
 """A report the run meant to deliver is never suppressed; an intended silence is never delivered (CRON-11).
 Where a job's result goes follows `main`'s resolution order (local, origin, platform:chat, platform, all)."""
-from __future__ import annotations
 
 from hypothesis import example, given
 from hypothesis import strategies as st

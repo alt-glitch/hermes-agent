@@ -18,7 +18,6 @@ Broken variant (the origin check skipped, `_routing._same` always true) fails (1
 `main`'s `build_session_key` is checked against `main` itself in
 `tests/differential/test_gateway_keys_vs_main.py`.
 """
-from __future__ import annotations
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st

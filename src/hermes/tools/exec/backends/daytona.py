@@ -1,17 +1,16 @@
 """daytona: a Daytona sandbox named `hermes-<task>` through the SDK (the `daytona` extra). A
 persistent sandbox is stopped on close and started again by name next time; otherwise deleted."""
-from __future__ import annotations
 
 import math
 import shlex
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -26,12 +25,12 @@ class Daytona:
         self._sandbox, self._persistent, self.home = sandbox, persistent, home
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         if stdin is not None:
             raise BackendError(f"the {self.name} backend takes no standard input")
 
         def call() -> tuple[bytes, int]:
-            done = self._sandbox.process.exec("bash -c " + shlex.quote(_shell.merged(script, timeout)),
+            done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.merged(script, timeout)),
                                               timeout=int(timeout) + 10)
             return str(done.result or "").encode(), int(done.exit_code)
         return blocking(call, timeout + 15, stop)

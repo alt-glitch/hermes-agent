@@ -8,8 +8,6 @@ those writes all finish, config.yaml holds every one of them and `memory.provide
 (`ConfigStore.update`'s file lock) is the same across threads and processes.
 """
 
-from __future__ import annotations
-
 import tempfile
 import threading
 from pathlib import Path

@@ -1,0 +1,370 @@
+"""One session's events, in order, turned into what its chat sees.
+
+The rpc registry emits each session's events in seq order (`hermes.rpc.host.Observer`); the
+observer hands them to the session's `Feed` on the gateway's loop, and the feed is the only writer
+for the turns it serves. Everything a chat sees about a session goes through it in one order:
+turn output, acks, command replies. That order is what fences a stopped turn
+(`formal/gateway_session`, design rule 2): `/stop` interrupts the turn (the registry emits
+`turn.stopping` before it returns) and then queues its reply; the feed drops every later event of
+the stopped turn and finishes any write already in flight before it reaches the reply, so nothing
+the stopped turn produced lands after "Stopped" (GD-09).
+
+A turn is served when its request came from a chat (`Ledger.target`); turns sent from the desktop
+or the terminal produce no chat output. Each assistant message is one `Reply`, shown when it is
+committed (and, with streaming on, previewed while it streams); the typing indicator runs while a
+served turn runs, unless the platform's `typing_indicator` is off.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from hermes.gateway import texts as texts
+from hermes.gateway.config import Streaming
+from hermes.gateway.delivery.progress import Lines, parse_arguments
+from hermes.gateway.delivery.writes import Lane, Reply
+from hermes.gateway.inbound import media
+from hermes.gateway.types import Button, Buttons, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.rpc import events as ev
+from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
+
+if TYPE_CHECKING:
+    from hermes.gateway.process.runtime import Runtime
+
+log = logging.getLogger("hermes.gateway.feed")
+
+PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`main`'s flood budget)
+
+
+@dataclass(frozen=True, slots=True)
+class Say:
+    """A message from the gateway itself (an ack, a command's reply) in the session's order."""
+
+    target: ReplyTarget
+    text: str
+    done: asyncio.Future[None] | None = None
+    buttons: Buttons = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Retarget:
+    """The running turn took a later message into itself (redirect): its writes answer that one."""
+
+    turn: str
+    target: ReplyTarget
+
+
+@dataclass(slots=True)
+class Served:
+    """One served turn."""
+
+    turn: str
+    target: ReplyTarget
+    lane: Lane
+    typing: asyncio.Task[None] | None = None
+    replies: dict[str, Reply] = field(default_factory=dict)
+    buffers: dict[str, str] = field(default_factory=dict)
+    flushed_at: float = 0.0
+    shown: bool = False
+    drafting: bool | None = None    # None: not tried yet; False: the chat shows no drafts, edit instead
+    progress: Lines | None = None
+    bubble: Reply | None = None     # the one progress message (grouping `accumulate`)
+    progress_due: bool = False
+    progress_at: float = 0.0
+    reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
+    source: str | None = None                     # the platform message the turn answers
+
+
+def text_of(message: Message) -> str:
+    return "".join(part.text for part in message.parts if isinstance(part, TextPart))
+
+
+class Feed:
+    def __init__(self, runtime: Runtime, session: str, streaming: Streaming) -> None:
+        self.runtime = runtime
+        self.session = session
+        self.streaming = streaming
+        self.queue: asyncio.Queue[ev.Event | Say | Retarget] = asyncio.Queue()
+        self.turns: dict[str, Served] = {}
+        self.messages: dict[str, str] = {}      # message id -> turn id
+        self.fenced: set[str] = set()
+        self.prompts: dict[str, tuple[Prompt, ReplyTarget]] = {}
+        self.listeners: list[Callable[[ev.Event], None]] = []
+        self.task: asyncio.Task[None] | None = None
+        self.reacting: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
+
+    def push(self, item: ev.Event | Say | Retarget) -> None:
+        self.queue.put_nowait(item)
+
+    async def _run(self) -> None:
+        while True:
+            timeout = self._next_flush()
+            try:
+                item = await asyncio.wait_for(self.queue.get(), timeout) if timeout is not None else \
+                    await self.queue.get()
+            except TimeoutError:
+                await self._flush_due()
+                continue
+            try:
+                await self._handle(item)
+            except Exception:
+                log.exception("session %s: delivering %s failed", self.session, type(item).__name__)
+            if isinstance(item, Say) and item.done is not None and not item.done.done():
+                item.done.set_result(None)
+
+    async def _handle(self, item: ev.Event | Say | Retarget) -> None:
+        if isinstance(item, Retarget):
+            served = self.turns.get(item.turn)
+            if served is not None:
+                served.target = item.target
+            return
+        if not isinstance(item, Say):
+            for listener in list(self.listeners):
+                listener(item)
+        match item:
+            case Say(target, text, _done, buttons):
+                lane = self.runtime.lane(target.chat.platform)
+                if lane is not None:
+                    await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
+            case ev.TurnStarted(turn=turn, request=request):
+                self._turn_started(turn, request)
+            case ev.MessageStarted(turn=turn, message=message):
+                if turn in self.turns:
+                    self.messages[message] = turn
+            case ev.TextDelta(message=message, offset=offset, text=text):
+                served = self._served_by_message(message)
+                if served is not None and self.streaming.enabled:
+                    current = served.buffers.get(message, "")
+                    served.buffers[message] = current[:offset] + text
+            case ev.ToolStarted(turn=turn, name=name, arguments=arguments):
+                await self._tool(turn, name, arguments)
+            case ev.MessageCommitted(message=message, turn=turn):
+                await self._committed(message, turn)
+            case ev.PromptOpened(prompt=prompt):
+                await self._prompt(prompt)
+            case ev.PromptClosed(prompt=prompt):
+                self.prompts.pop(prompt, None)
+            case ev.TurnStopping(turn=turn):
+                self._fence(turn)
+            case ev.TurnFinished(turn=turn, outcome=outcome, error=error):
+                await self._finished(turn, outcome, error)
+            case _:
+                pass
+
+    def _turn_started(self, turn: str, request: str) -> None:
+        self.runtime.turn_started(self.session, request)
+        if turn in self.fenced:   # stopped before it began (an interrupt can beat `turn.started`)
+            return
+        target = self.runtime.target_of(request)
+        lane = self.runtime.lane(target.chat.platform) if target is not None else None
+        if target is None or lane is None:
+            return
+        served = Served(turn=turn, target=target, lane=lane)
+        self.turns[turn] = served
+        if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
+            served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
+        reactions, source = self.runtime.reactions(target.chat.platform), self.runtime.source_of(request)
+        if reactions is not None and source:
+            served.reacted, served.source = reactions, source
+            if reactions[0]:
+                self._react(served, reactions[0])
+
+    def _served_by_message(self, message: str) -> Served | None:
+        turn = self.messages.get(message)
+        return self.turns.get(turn) if turn is not None else None
+
+    async def _tool(self, turn: str, name: str, arguments: str) -> None:
+        """A progress line for the call, where the platform shows them (`display.tool_progress`)."""
+        served = self.turns.get(turn)
+        if served is None:
+            return
+        display = self.runtime.display(served.target.chat.platform)
+        if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
+            return
+        if display.tool_progress == "log":
+            log.info("tool %s %s", name, arguments[:200])
+            return
+        lines = served.progress = served.progress or Lines(display.tool_progress, display.preview_length)
+        if not lines.add(name, parse_arguments(arguments)):
+            return
+        if display.grouping == "separate":
+            await Reply(served.lane, served.target, key=f"tool:{time.monotonic_ns()}", silent=True).show(
+                lines.lines[-1], final=True)
+            return
+        served.progress_due = True
+        if time.monotonic() - served.progress_at >= PROGRESS_EVERY:
+            await self._show_progress(served)
+
+    async def _show_progress(self, served: Served) -> None:
+        if served.progress is None or not served.progress_due:
+            return
+        served.progress_due, served.progress_at = False, time.monotonic()
+        if served.bubble is None:
+            served.bubble = Reply(served.lane, ReplyTarget(served.target.chat), key=f"progress:{served.turn}",
+                                  silent=True)
+        await served.bubble.show(served.progress.text(), final=True)
+
+    async def _committed(self, message: Message, turn: str | None) -> None:
+        if message.role != "assistant" or turn is None or turn not in self.turns:
+            return
+        served = self.turns[turn]
+        text = text_of(message).strip()
+        served.buffers.pop(message.id, None)
+        has_calls = any(part.kind == "tool_call" for part in message.parts)
+        if not text or (has_calls and not self.runtime.display(served.target.chat.platform).interim):
+            return
+        await self._show_progress(served)   # the lines so far stay above what the model says next
+        files, text = media.directives(text, home=self.runtime.home.path)
+        caps = served.lane.caps
+        if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
+            path = await asyncio.to_thread(media.long_reply, self.runtime.home.path, text)
+            files.insert(0, media.Directive(path, MediaKind.DOCUMENT))
+            text = ""
+            served.shown = True
+        if text:
+            reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
+            if await reply.show(text, final=True):
+                served.shown = True
+            elif reply.failed:
+                await self._say(served, texts.DELIVERY_FAILED)
+        for directive in files:
+            caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
+            if await self._send_file(served, directive, caption):
+                served.shown = True
+
+    async def _send_file(self, served: Served, directive: media.Directive, caption: str | None) -> bool:
+        """One file as the platform sends that kind (a document where it has no such kind)."""
+        caps = served.lane.caps
+        kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
+        if kind not in caps.files:
+            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
+            return False
+        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
+        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        if result.outcome is not Outcome.OK:
+            log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
+            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
+            return False
+        return True
+
+    async def _prompt(self, prompt: Prompt) -> None:
+        served = self.turns.get(prompt.turn)
+        if served is None or prompt.turn in self.fenced:
+            return
+        self.prompts[prompt.id] = (prompt, served.target)
+        match prompt:
+            case ApprovalPrompt() if served.lane.caps.buttons:
+                labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
+                row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
+                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title),
+                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
+            case ApprovalPrompt():
+                await self._say(served, texts.approval_card(prompt.detail, prompt.title))
+            case ClarifyPrompt():
+                for question in prompt.questions:
+                    await self._say(served, texts.clarify_card(question.question, question.choices))
+            case SecretPrompt():
+                await self._say(served, texts.SECRET_UNAVAILABLE)
+
+    def _react(self, served: Served, emoji: str | None) -> None:
+        """Set (None: clear) the bot's reaction on the message the turn answers; never waited for,
+        never in the way of the reply (`main`'s processing hooks swallowed failures too)."""
+        if served.source is None:
+            return
+
+        async def react(chat=served.target.chat, message=served.source) -> None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(served.lane.adapter.react(chat, message, emoji), 10)
+
+        task = asyncio.get_running_loop().create_task(react())
+        self.reacting = task if self.reacting is None or self.reacting.done() else self._chain(self.reacting, task)
+
+    @staticmethod
+    def _chain(first: asyncio.Task[None], second: asyncio.Task[None]) -> asyncio.Task[None]:
+        async def both() -> None:
+            await asyncio.gather(first, second, return_exceptions=True)
+        return asyncio.get_running_loop().create_task(both())
+
+    def _fence(self, turn: str) -> None:
+        self.fenced.add(turn)
+        served = self.turns.pop(turn, None)
+        if served is not None and served.typing is not None:
+            served.typing.cancel()
+        if served is not None and served.reacted is not None:
+            self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
+
+    async def _finished(self, turn: str, outcome: str, error: str | None) -> None:
+        served = self.turns.pop(turn, None)
+        self.messages = {m: t for m, t in self.messages.items() if t != turn}
+        if served is None:
+            self.fenced.discard(turn)
+            return
+        if served.typing is not None:
+            served.typing.cancel()
+        await self._show_progress(served)
+        if outcome == "answered" and served.bubble is not None and \
+                self.runtime.display(served.target.chat.platform).cleanup_progress:
+            await served.bubble.retract()
+        if outcome == "failed":
+            await self._say(served, texts.turn_failed(error))
+        elif outcome == "answered" and not served.shown:
+            await self._say(served, texts.EMPTY_REPLY)
+        if served.reacted is not None:
+            done = {"answered": served.reacted[1], "failed": served.reacted[2]}.get(outcome)
+            self._react(served, done)
+
+    async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
+        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
+                                                                                                        final=True)
+
+    def _next_flush(self) -> float | None:
+        dues = [s.progress_at + PROGRESS_EVERY for s in self.turns.values() if s.progress_due]
+        if self.streaming.enabled:
+            dues += [s.flushed_at + self.streaming.edit_interval for s in self.turns.values() if s.buffers]
+        return max(0.0, min(dues) - time.monotonic()) if dues else None
+
+    async def _flush_due(self) -> None:
+        now = time.monotonic()
+        for served in list(self.turns.values()):
+            if served.progress_due and now - served.progress_at >= PROGRESS_EVERY:
+                await self._show_progress(served)
+        if not self.streaming.enabled:
+            return
+        for served in list(self.turns.values()):
+            if not served.buffers or now - served.flushed_at < self.streaming.edit_interval:
+                continue
+            served.flushed_at = now
+            for message, text in list(served.buffers.items()):
+                if len(text.strip()) < self.streaming.buffer_threshold and message not in served.replies:
+                    continue
+                if await self._draft(served, message, text):
+                    continue
+                reply = served.replies.setdefault(message, Reply(served.lane, served.target, key=message))
+                await reply.show(text + self.streaming.cursor, final=False)
+
+    async def _draft(self, served: Served, message: str, text: str) -> bool:
+        """Preview as a draft where the platform and chat show one (Telegram DMs); the committed
+        message is then sent once, fresh."""
+        caps = served.lane.caps
+        if served.drafting is False or not caps.drafts or self.streaming.transport == "edit":
+            return False
+        fit = served.lane.cut(text, indicators=False)[-1]
+        result = await served.lane.write(lambda: served.lane.adapter.draft(served.target, message, fit),
+                                         served.target.chat, patient=False)
+        if served.drafting is None:   # the first frame decides; a later refused frame is only skipped
+            served.drafting = result.outcome is Outcome.OK
+        return served.drafting
+
+    async def _typing(self, lane: Lane, target: ReplyTarget) -> None:
+        every = max(1.0, lane.caps.typing_every)
+        while True:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(lane.adapter.typing(target.chat), timeout=max(0.25, min(1.5, every - 0.25)))
+            await asyncio.sleep(every)

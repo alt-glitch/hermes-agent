@@ -3,7 +3,6 @@
 `session/update` notifications of a prompt (their kinds, ids and order, all before the prompt's
 reply), the stop reason, a cancel, the transcript replayed by `session/load` in a new process,
 `session/list`, `session/fork`, and the errors it gets for what it may not do."""
-from __future__ import annotations
 
 import importlib.util
 import json

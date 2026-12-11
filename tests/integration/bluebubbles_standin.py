@@ -4,7 +4,6 @@ on), `webhook` (list, register, delete), `chat/query`, `message/text`, `chat/new
 `message/attachment` (multipart), `attachment/<guid>/download`, `chat/<guid>/typing|read`.
 `deliver` posts an event to the webhook URL the adapter registered, as the server does.
 """
-from __future__ import annotations
 
 import itertools
 import json

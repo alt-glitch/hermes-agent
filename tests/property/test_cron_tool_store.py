@@ -1,7 +1,6 @@
 """The jobs file the tool shares with the scheduler, `hermes cron` and hand edits: one malformed
 record never hides or blocks the others (CRON-4), and a write keeps every entry and key it did
 not change, and refuses a file it cannot read instead of saving over it (TS04)."""
-from __future__ import annotations
 
 import json
 import tempfile
@@ -14,7 +13,7 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 HEALTHY = {"id": "healthy00001", "name": "Healthy", "prompt": "Report", "skills": [], "skill": None,
            "schedule": {"kind": "interval", "minutes": 60, "display": "every 60m"}, "schedule_display": "every 60m",

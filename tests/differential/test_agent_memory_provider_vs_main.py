@@ -6,7 +6,6 @@ plugin in `main` (`$HERMES_HOME/plugins/testmem/`, `memory.provider: testmem`, `
 Compared: every request (the prompt with the provider's block, tools[] with its tool, the recall fenced
 onto the user's message), the printed reply, and the hooks the provider heard with their arguments.
 """
-from __future__ import annotations
 
 import contextlib
 import io
@@ -17,6 +16,7 @@ from typing import Any
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import SessionOptions
@@ -168,7 +168,7 @@ def test_a_memory_provider_changes_the_requests_as_in_main(tmp_path: Path, case:
     their_out, theirs, their_hooks = converse("main", tmp_path, case)
     our_out, ours, our_hooks = converse("ours", tmp_path, case)
     assert our_out == their_out
-    assert [b["messages"][1:] for b in ours] == [b["messages"][1:] for b in theirs]
+    assert [b["messages"][1:] for b in ours] == as_intended([b["messages"][1:] for b in theirs])
     assert [b.get("tools") for b in ours] == [b.get("tools") for b in theirs]
     assert [_block_neighbourhood(b["messages"][0]["content"]) for b in ours] == \
         [_block_neighbourhood(b["messages"][0]["content"]) for b in theirs]

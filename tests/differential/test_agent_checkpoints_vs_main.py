@@ -14,7 +14,6 @@ working directory. Compared:
   left on disk;
 - a project holding a nested git repository: the reason's note and the refused restore's message.
 """
-from __future__ import annotations
 
 import json
 import os

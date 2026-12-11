@@ -6,7 +6,6 @@ unattended) when its directory is observably gone: the parent is there, is the d
 project lived in (same device and inode as recorded), and holds something else or is a mount
 point. A missing directory alone may be an unplugged drive or a share behind a VPN.
 """
-from __future__ import annotations
 
 import contextlib
 import logging
@@ -17,7 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.checkpoints._git import (
+from hermes.agent.checkpoints.retention import Pruner
+from hermes.agent.checkpoints.shadow_git import (
     INDEXES,
     LEGACY_PREFIX,
     PROJECTS,
@@ -27,7 +27,6 @@ from hermes.agent.checkpoints._git import (
     dir_size,
     ref_name,
 )
-from hermes.agent.checkpoints._prune import Pruner
 from hermes.agent.checkpoints.store import CheckpointError, CheckpointStore
 
 if TYPE_CHECKING:

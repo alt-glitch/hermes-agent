@@ -10,7 +10,6 @@ a bridge not yet connected to WhatsApp is waited out and the message still arriv
 that dies is started again; an unpaired account, or one that needs a passkey, keeps WhatsApp down
 and says why; pictures reach the model and files go out natively.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

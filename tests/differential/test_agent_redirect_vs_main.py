@@ -11,7 +11,6 @@ Cases (the provider streams slowly so the redirect lands mid-request; times have
 - `twice`: two redirects cut the same request: one correction, the second joined to the first.
 - `after-tools`: the redirect cuts the request that follows a tool round.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -23,6 +22,7 @@ from typing import Any
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
@@ -100,4 +100,4 @@ def test_redirect_sends_what_main_sends(tmp_path: Path, case: str) -> None:
     theirs, their_answers = converse("main", tmp_path, case)
     ours, our_answers = converse("ours", tmp_path, case)
     assert our_answers == their_answers
-    assert ours == theirs
+    assert ours == as_intended(theirs)

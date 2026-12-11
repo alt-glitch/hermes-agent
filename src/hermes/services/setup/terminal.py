@@ -6,8 +6,6 @@ Ctrl+C there cancel, Left goes back where the step allows it. Text is a line pro
 runs the model layer's sign-in on this console.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import sys
@@ -15,9 +13,9 @@ from collections.abc import Callable
 from typing import assert_never
 
 from hermes.core.secret import Secret
-from hermes.services.setup._menu import BACK, Nav
-from hermes.services.setup._menu import Choice as Menu
 from hermes.services.setup.flow import Wizard
+from hermes.services.setup.menu import BACK, Nav
+from hermes.services.setup.menu import Choice as Menu
 from hermes.services.setup.steps import (
     Ack,
     Answer,

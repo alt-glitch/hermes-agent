@@ -4,7 +4,6 @@ model (the prompt text, the image part's data URL, the model name, the temperatu
 result. The transport differs on purpose: `main`'s auxiliary client sends one non-streaming request,
 this build's model layer streams, so `stream` and the stream options are not compared.
 """
-from __future__ import annotations
 
 import base64
 import io
@@ -19,8 +18,8 @@ from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.types import ConversationState, ToolContext
-from hermes.tools.vision import vision_analyze
+from hermes.tools.media.vision import vision_analyze
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

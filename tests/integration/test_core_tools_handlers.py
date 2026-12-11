@@ -5,8 +5,6 @@ Real files in a temp work dir, real `rg` and `bash` subprocesses, a real `ToolCo
 `contracts/turns/` are the oracle: the old code's tool results with the work dir spelled `$WORK`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -17,13 +15,12 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.files.patch import patch
 from hermes.tools.files.read import read_file
 from hermes.tools.files.search import search_files
 from hermes.tools.files.write import write_file
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _REPO = Path(__file__).resolve().parents[2]
 _HANDLERS = {"read_file": read_file, "write_file": write_file, "patch": patch, "search_files": search_files,

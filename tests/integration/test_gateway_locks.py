@@ -7,13 +7,12 @@ so two bots on one server, or every WhatsApp profile, shared one lock.
 
 `_supervise.supervise` with real kernel leases and loopback adapters standing in for the bots.
 """
-from __future__ import annotations
 
 import asyncio
 from pathlib import Path
 
-from hermes.gateway._supervise import supervise
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.supervisor import supervise
 
 
 async def _sink(_inbound: object) -> None:

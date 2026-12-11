@@ -16,8 +16,6 @@ A route is (provider, base URL, wire, model id, credential by name). The report 
 each case; stdout prints counts and every distinct mismatch, named by field and shape, never by value.
 """
 
-from __future__ import annotations
-
 import argparse
 import collections
 import concurrent.futures
@@ -37,7 +35,7 @@ BUILT_IN = frozenset(
     __import__("tomllib")
     .loads((HERE.parents[1] / "src/hermes/model/providers.toml").read_text(encoding="utf-8"))
     .keys()
-) | {"copilot", "custom", "openrouter"}
+) | {"custom", "openrouter"}
 
 
 @dataclass(frozen=True)
@@ -189,9 +187,16 @@ def compare(main: dict, mine: dict) -> list[str]:
             return [f"plugin provider {main.get('provider')} (plugins lead)"]
         return [f"refusal: main={main.get('error') or 'route'} rewrite={mine.get('error') or 'route'}"]
     found = []
-    for key in ("provider", "base_url", "api_mode", "model"):
+    # A provider that is code (`main`'s `auth_type: external_process`, a plugin transport row here) has no
+    # endpoint and no HTTP key: `main` fills the route with `process://<id>` and a placeholder key, this build
+    # with a `.plugin.invalid` URL and none; the transport gets its pool row itself. Compared: provider, wire, model.
+    process = str(main.get("base_url") or "").startswith("process://") and str(mine.get("base_url") or "").endswith(
+        ".plugin.invalid")
+    for key in ("provider", "api_mode", "model") if process else ("provider", "base_url", "api_mode", "model"):
         if (main.get(key) or "") != (mine.get(key) or ""):
             found.append(key)
+    if process:
+        return found
     a, b = same_token(main.get("credential")), same_token(mine.get("credential"))
     if a != b and not (a & b):
         found.append("credential")
@@ -231,7 +236,7 @@ def what_ifs(folder: Path) -> list[tuple[str, str]]:
 
     try:
         document = yaml.safe_load((folder / "config.yaml").read_text(encoding="utf-8")) or {}
-    except OSError, yaml.YAMLError:
+    except (OSError, yaml.YAMLError):
         return []
     found = []
     entries = [(k, v) for k, v in (document.get("providers") or {}).items() if isinstance(v, dict)]
