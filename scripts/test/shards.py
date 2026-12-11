@@ -38,7 +38,7 @@ def main() -> int:
             continue
         log = (args.homes / f"shard-{index}.log").open("w")
         env_home = args.homes / f"home-{index}"
-        command = ["env", f"BENCH_HOME={env_home}", args.wrapper, str(ROOT / ".venv/bin/python"), "-m", "pytest", "-q",
+        command = ["env", f"BENCH_HOME={env_home}", args.wrapper, str(ROOT / ".venv/bin/python"), "-m", "pytest",
                    "-p", "no:randomly", *[str(f.relative_to(ROOT)) for f in shard]]
         running.append((index, log, subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)))
     totals: dict[str, int] = {}
