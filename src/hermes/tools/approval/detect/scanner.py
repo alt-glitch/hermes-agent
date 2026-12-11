@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 
-from hermes.tools.approval.detect.rules import exec as exe
-from hermes.tools.approval.detect.rules import floor as floor
-from hermes.tools.approval.detect.rules.launch import env_split
 from hermes.tools.approval.detect.lexer import Limits
 from hermes.tools.approval.detect.matchers import Hit, operands
 from hermes.tools.approval.detect.patterns import lazy
+from hermes.tools.approval.detect.rules import exec as exe
+from hermes.tools.approval.detect.rules import floor as floor
+from hermes.tools.approval.detect.rules.launch import env_split
 from hermes.tools.approval.detect.table import DANGEROUS, HARDLINE, Row
 from hermes.tools.approval.detect.view import Exec, View, build
 

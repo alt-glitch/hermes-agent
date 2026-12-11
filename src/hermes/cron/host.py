@@ -66,11 +66,12 @@ class Work:
             result = turns.Result(False, "", f"{type(error).__name__}: {error}")
         turns.write_document(self.home.path / "cron" / "output" / job.id, turns.document(job, message, result, now),
                            now, job, self.config.output_retention)
-        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text)
+        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, execution.id,
+                       result.session)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
-        result = turns.Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error)
-        got = turns.deliver(job, result, self.courier, self.config.wrap_response)
+        result = turns.Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.session)
+        got = turns.deliver(job, result, self.courier, self.config.wrap_response, outcome.execution)
         return got.outcome, got.errors
 
 

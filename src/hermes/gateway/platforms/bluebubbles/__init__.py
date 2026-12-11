@@ -33,11 +33,12 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
-from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.plain_text import strip_markdown
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -45,6 +46,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -69,7 +71,7 @@ class BlueBubblesAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
-    def __init__(self, web: Web, password: str, *, host: str, port: int, path: str, gate: Gate,
+    def __init__(self, web: Web, password: Secret, *, host: str, port: int, path: str, gate: Gate,
                  read_receipts: bool) -> None:
         self.web = web
         self.password = password
@@ -84,7 +86,7 @@ class BlueBubblesAdapter:
         self._closed = asyncio.Event()
 
     def _url(self, path: str) -> str:
-        return f"{path}{'&' if '?' in path else '?'}password={urllib.parse.quote(self.password, safe='')}"
+        return f"{path}{'&' if '?' in path else '?'}password={urllib.parse.quote(self.password.reveal(), safe='')}"
 
     async def _api(self, method: str, path: str, **kwargs: Any) -> Reply:
         return await self.web.request(method, self._url(path), **kwargs)
@@ -116,7 +118,7 @@ class BlueBubblesAdapter:
     @property
     def webhook(self) -> str:
         host = "localhost" if self.host in _LOCAL else self.host
-        return f"http://{host}:{self.port}{self.path}?password={urllib.parse.quote(self.password, safe='')}"
+        return f"http://{host}:{self.port}{self.path}?password={urllib.parse.quote(self.password.reveal(), safe='')}"
 
     async def _registered(self) -> list[dict[str, Any]]:
         with contextlib.suppress(NotSent, Lost):
@@ -172,7 +174,7 @@ class BlueBubblesAdapter:
             return Response(405)
         token = (request.query.get("password") or request.query.get("guid") or request.headers.get("x-password")
                  or request.headers.get("x-guid") or request.headers.get("x-bluebubbles-guid") or "")
-        if not self.password or not hmac.compare_digest(token.encode(), self.password.encode()):
+        if not self.password or not hmac.compare_digest(token.encode(), self.password.reveal().encode()):
             return Response.json(401, {"error": "unauthorized"})
         if len(request.body) > MAX_BODY:
             return Response(413)
@@ -281,13 +283,13 @@ class BlueBubblesAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("iMessage shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("BlueBubbles messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def resolve(self, out: Outbound) -> SendResult:
@@ -335,8 +337,8 @@ def create(settings: PlatformSettings, home: Home) -> BlueBubblesAdapter:
     url = _setting(settings, "server_url", "BLUEBUBBLES_SERVER_URL")
     if url and not re.match(r"^https?://", url, re.IGNORECASE):
         url = f"http://{url}"
-    password = settings.env("BLUEBUBBLES_PASSWORD") or str(settings.extra.get("password") or "")
-    if not url or not password.strip():
+    password = settings.secret("BLUEBUBBLES_PASSWORD", "password")
+    if not url or not password:
         raise Fatal("[bluebubbles] BLUEBUBBLES_SERVER_URL and BLUEBUBBLES_PASSWORD are required")
     try:
         port = int(_setting(settings, "webhook_port", "BLUEBUBBLES_WEBHOOK_PORT", "8645"), 10)

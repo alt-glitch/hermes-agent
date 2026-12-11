@@ -19,8 +19,8 @@ from main_tree import launcher, requires_main
 from tests.integration.standin_http import Reply, StandIn
 
 from hermes.tools.browser import cloud
-from hermes.tools.browser.vault import store
 from hermes.tools.browser.settings import Cloud
+from hermes.tools.browser.vault import store
 from hermes.tools.net import Http
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]

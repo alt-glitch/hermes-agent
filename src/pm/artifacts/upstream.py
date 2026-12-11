@@ -17,15 +17,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from pm.artifacts.download import get_json, hash_url, open_url
-from pm.errors import InstallError
-from pm.environments.install import Session
-from pm.layout import Layout
 from pm.artifacts.lockfile import ANY, Artifact, Lock, LockError, Pin, save_pins
 from pm.artifacts.packages import PACKAGES, Role, Source, get, lookup
-from pm.disk.receipt import Receipt
 from pm.artifacts.target import ALL_TARGETS, Target
-from pm.environments.venv import child_env
 from pm.artifacts.version import Version
+from pm.disk.receipt import Receipt
+from pm.environments.install import Session
+from pm.environments.venv import child_env
+from pm.errors import InstallError
+from pm.layout import Layout
 
 RELEASE_AGE_DAYS: Final = 3.0
 _TERMUX_INDEX: Final = "https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-aarch64/Packages"

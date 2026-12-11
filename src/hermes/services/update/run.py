@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
-from hermes.services.update.target import Relation, SourceError, Target, resolve
 from hermes.services.update.checkout import Outcome, Say, Tree, restart_gateway
+from hermes.services.update.target import Relation, SourceError, Target, resolve
 
 EXIT_HELD = 2  # main's code for "another update holds this install" (the desktop matches it)
 _RECEIPTS_KEPT = 20

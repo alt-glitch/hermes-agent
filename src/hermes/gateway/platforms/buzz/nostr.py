@@ -176,7 +176,7 @@ def verify(message: bytes, pubkey_hex: str, signature: bytes) -> bool:
     return point is not None and point[1] % 2 == 0 and point[0] == r
 
 
-def auth_tag(raw: Any) -> list[str]:
+def auth_tag(raw: object) -> list[str]:
     """A NIP-OA owner-attestation tag (JSON text or list) checked to be `["auth", a, b, c]`."""
     if isinstance(raw, str):
         try:

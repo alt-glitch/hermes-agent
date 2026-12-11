@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from hermes.tools.specs import FAMILIES, family_schemas
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import FAMILIES, family_schemas
 
 # Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".

@@ -22,8 +22,8 @@ os.environ["HOME"] = str(home_root / "_userhome")  # wrapper scripts and ~ looku
 Path(os.environ["HOME"]).mkdir(exist_ok=True)
 
 import hermes_scope  # noqa: E402
-from hermes_constants import named_profile_is_live, profile_tombstone_path  # noqa: E402
 from hermes_cli import profiles, profiles_initialization  # noqa: E402
+from hermes_constants import named_profile_is_live, profile_tombstone_path  # noqa: E402
 
 step_no = 0
 

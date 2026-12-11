@@ -23,10 +23,10 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
-from hermes.tools.registry import tool_search, strict_schema
 from hermes.tools import registry
-from hermes.tools.specs import RenderContext
+from hermes.tools.registry import strict_schema, tool_search
 from hermes.tools.registry.types import SurfaceContext, ToolSpec, resolve_ref
+from hermes.tools.specs import RenderContext
 
 logger = logging.getLogger(__name__)
 

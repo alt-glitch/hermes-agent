@@ -12,11 +12,11 @@ from typing import Any
 
 from hermes.core.clock import host_zone
 from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileState
-from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.knowledge.session_search import discovery
-from hermes.tools.knowledge.session_search.state_db import Reader, Sort, Unavailable
 from hermes.tools.knowledge.session_search.recall import Recall, clamp, time_bound
 from hermes.tools.knowledge.session_search.shaping import Shaper
+from hermes.tools.knowledge.session_search.state_db import Reader, Sort, Unavailable
+from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
 _UNAVAILABLE = ("Hermes can't open its session history right now: the session database could not be opened. "

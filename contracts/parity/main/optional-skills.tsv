@@ -1,0 +1,142 @@
+surface	id	label	where
+optional-skills	autonomous-ai-agents/agent-merge-conflict-arbiter	"""Neutral arbiter for merge conflicts between two agents."""	optional-skills/autonomous-ai-agents/agent-merge-conflict-arbiter/SKILL.md
+optional-skills	autonomous-ai-agents/antigravity-cli	"""Operate the Antigravity CLI (agy): plugins, auth, sandbox."""	optional-skills/autonomous-ai-agents/antigravity-cli/SKILL.md
+optional-skills	autonomous-ai-agents/blackbox	Delegate coding tasks to the Blackbox AI multi-model CLI.	optional-skills/autonomous-ai-agents/blackbox/SKILL.md
+optional-skills	autonomous-ai-agents/dynamic-workflow	Plan-in-code fan-outs, adversarial verification, waves.	optional-skills/autonomous-ai-agents/dynamic-workflow/SKILL.md
+optional-skills	autonomous-ai-agents/grok	"""Delegate coding to xAI Grok Build CLI (features, PRs)."""	optional-skills/autonomous-ai-agents/grok/SKILL.md
+optional-skills	autonomous-ai-agents/opencode	"""Delegate coding to OpenCode CLI (features, PR review)."""	optional-skills/autonomous-ai-agents/opencode/SKILL.md
+optional-skills	autonomous-ai-agents/openhands	Delegate coding to OpenHands CLI (model-agnostic, LiteLLM).	optional-skills/autonomous-ai-agents/openhands/SKILL.md
+optional-skills	blockchain/evm	"""Read-only EVM client: wallets, tokens, gas across 8 chains."""	optional-skills/blockchain/evm/SKILL.md
+optional-skills	blockchain/hyperliquid	Hyperliquid market data, account history, trade review.	optional-skills/blockchain/hyperliquid/SKILL.md
+optional-skills	blockchain/solana	Query Solana wallets, tokens, txs, and NFTs in USD.	optional-skills/blockchain/solana/SKILL.md
+optional-skills	communication/one-three-one-rule	"""1-3-1 decision briefs: problem, three options, one pick."""	optional-skills/communication/one-three-one-rule/SKILL.md
+optional-skills	creative/ai-presenter-video	"""Make a verified AI presenter video from script + image."""	optional-skills/creative/ai-presenter-video/SKILL.md
+optional-skills	creative/anatomy	Explain an idea as an interactive isometric machine figure.	optional-skills/creative/anatomy/SKILL.md
+optional-skills	creative/archify	Validated interactive HTML diagrams, upstream-maintained.	optional-skills/creative/archify/SKILL.md
+optional-skills	creative/ascii-art	"""ASCII art: pyfiglet, cowsay, boxes, image-to-ascii."""	optional-skills/creative/ascii-art/SKILL.md
+optional-skills	creative/auteur	Design and build cinematic, award-level web pages.	optional-skills/creative/auteur/SKILL.md
+optional-skills	creative/baoyu-article-illustrator	"""Article illustrations: type × style × palette consistency."""	optional-skills/creative/baoyu-article-illustrator/SKILL.md
+optional-skills	creative/baoyu-comic	"""Knowledge comics (知识漫画): educational, biography, tutorial."""	optional-skills/creative/baoyu-comic/SKILL.md
+optional-skills	creative/brag	Project launch video via Hyperframes, upstream-maintained.	optional-skills/creative/brag/SKILL.md
+optional-skills	creative/brag-slim	Launch video from a project or URL, upstream-maintained.	optional-skills/creative/brag-slim/SKILL.md
+optional-skills	creative/comfyui	Generate images, video, and audio via diffusion workflows.	optional-skills/creative/comfyui/SKILL.md
+optional-skills	creative/concept-diagrams	Generate flat, minimal educational SVG visuals as HTML.	optional-skills/creative/concept-diagrams/SKILL.md
+optional-skills	creative/creative-ideation	"""Generate ideas via named methods from creative practice."""	optional-skills/creative/creative-ideation/SKILL.md
+optional-skills	creative/design-md	Author/validate/export Google's DESIGN.md token spec files.	optional-skills/creative/design-md/SKILL.md
+optional-skills	creative/draw-your-font	"""Turn a handwriting photo into an installable TTF font."""	optional-skills/creative/draw-your-font/SKILL.md
+optional-skills	creative/dream-loop	"""Build stunning 3D scenes via a concept-art fidelity loop."""	optional-skills/creative/dream-loop/SKILL.md
+optional-skills	creative/excalidraw	"""Hand-drawn Excalidraw JSON diagrams (arch, flow, seq)."""	optional-skills/creative/excalidraw/SKILL.md
+optional-skills	creative/heartmula	"""HeartMuLa: Suno-like song generation from lyrics + tags."""	optional-skills/creative/heartmula/SKILL.md
+optional-skills	creative/hyperframes	Render MP4/WebM videos from HTML compositions.	optional-skills/creative/hyperframes/SKILL.md
+optional-skills	creative/impeccable	Frontend design guidance, upstream-maintained (impeccable).	optional-skills/creative/impeccable/SKILL.md
+optional-skills	creative/ip-as-logo	"""Design minimal cute IP mascot marks readable at 32px."""	optional-skills/creative/ip-as-logo/SKILL.md
+optional-skills	creative/kanban-video-orchestrator	Plan and run multi-agent video production pipelines.	optional-skills/creative/kanban-video-orchestrator/SKILL.md
+optional-skills	creative/meme-generation	Create meme PNGs from templates with Pillow text overlay.	optional-skills/creative/meme-generation/SKILL.md
+optional-skills	creative/mono-color	"""Generate one- or two-ink editorial print poster images."""	optional-skills/creative/mono-color/SKILL.md
+optional-skills	creative/pixel-art	"""Pixel art w/ era palettes (NES, Game Boy, PICO-8)."""	optional-skills/creative/pixel-art/SKILL.md
+optional-skills	creative/pretext	Build creative browser demos with DOM-free text layout.	optional-skills/creative/pretext/SKILL.md
+optional-skills	creative/simple-english	"""Rewrite text to ASD-STE100 Simplified Technical English."""	optional-skills/creative/simple-english/SKILL.md
+optional-skills	creative/sketch	"""Throwaway HTML mockups: 2-3 design variants to compare."""	optional-skills/creative/sketch/SKILL.md
+optional-skills	creative/social-media-content-calendar	"""Plan multi-platform social campaigns: briefs to posting."""	optional-skills/creative/social-media-content-calendar/SKILL.md
+optional-skills	creative/system-atlas	"""Build explorable isometric architecture atlases as HTML."""	optional-skills/creative/system-atlas/SKILL.md
+optional-skills	creative/tldraw-offline	Drive and script tldraw offline canvases with an agent.	optional-skills/creative/tldraw-offline/SKILL.md
+optional-skills	creative/unreal-mcp	Automate Unreal Engine editor scenes, actors, and renders.	optional-skills/creative/unreal-mcp/SKILL.md
+optional-skills	data-science/jupyter-notebook	"""Iterative Python via live Jupyter kernel (hamelnb)."""	optional-skills/data-science/jupyter-notebook/SKILL.md
+optional-skills	devops/actual-setup	Set up Actual Computer (actual.inc) inference in Hermes.	optional-skills/devops/actual-setup/SKILL.md
+optional-skills	devops/docker-management	Manage Docker containers, images, volumes, and Compose.	optional-skills/devops/docker-management/SKILL.md
+optional-skills	devops/hermes-s6-container-supervision	Modify or debug s6 services in the Hermes Docker image.	optional-skills/devops/hermes-s6-container-supervision/SKILL.md
+optional-skills	devops/inference-sh-cli	Run 150+ AI apps (image, video, LLM) via inference.sh CLI.	optional-skills/devops/inference-sh-cli/SKILL.md
+optional-skills	devops/pinggy-tunnel	Zero-install localhost tunnels over SSH via Pinggy.	optional-skills/devops/pinggy-tunnel/SKILL.md
+optional-skills	devops/setup-wizard-generator	"""Generate a bash wizard guiding a human through manual setup."""	optional-skills/devops/setup-wizard-generator/SKILL.md
+optional-skills	devops/watchers	Poll RSS, JSON APIs, and GitHub with watermark dedup.	optional-skills/devops/watchers/SKILL.md
+optional-skills	dogfood/adversarial-ux-test	Roleplay a hostile user to find and triage UX pain points.	optional-skills/dogfood/adversarial-ux-test/SKILL.md
+optional-skills	email/agentmail	Use when an agent needs AgentMail CLI email inboxes.	optional-skills/email/agentmail/SKILL.md
+optional-skills	finance/3-statement-model	Build integrated IS/BS/CF financial workbooks in Excel.	optional-skills/finance/3-statement-model/SKILL.md
+optional-skills	finance/comps-analysis	Build comparable-company valuation workbooks in Excel.	optional-skills/finance/comps-analysis/SKILL.md
+optional-skills	finance/dcf-model	Build discounted cash flow valuation workbooks in Excel.	optional-skills/finance/dcf-model/SKILL.md
+optional-skills	finance/excel-author	Build auditable financial workbooks headless via openpyxl.	optional-skills/finance/excel-author/SKILL.md
+optional-skills	finance/lbo-model	Build leveraged buyout workbooks with IRR/MOIC in Excel.	optional-skills/finance/lbo-model/SKILL.md
+optional-skills	finance/merger-model	Build M&A accretion/dilution workbooks in Excel.	optional-skills/finance/merger-model/SKILL.md
+optional-skills	finance/polymarket	"""Query Polymarket: markets, prices, orderbooks, history."""	optional-skills/finance/polymarket/SKILL.md
+optional-skills	finance/pptx-author	Build PowerPoint decks headless with python-pptx.	optional-skills/finance/pptx-author/SKILL.md
+optional-skills	finance/stocks	Stock quotes, history, search, compare, crypto via Yahoo.	optional-skills/finance/stocks/SKILL.md
+optional-skills	gaming/minecraft-modpack-server	"""Host modded Minecraft servers (CurseForge, Modrinth)."""	optional-skills/gaming/minecraft-modpack-server/SKILL.md
+optional-skills	gaming/pokemon-player	"""Play Pokemon via headless emulator + RAM reads."""	optional-skills/gaming/pokemon-player/SKILL.md
+optional-skills	health/fitness-nutrition	"""Workout planning, macros, and body metrics via wger/USDA."""	optional-skills/health/fitness-nutrition/SKILL.md
+optional-skills	health/neuroskill-bci	"""Use live BCI cognitive and mood state from NeuroSkill."""	optional-skills/health/neuroskill-bci/SKILL.md
+optional-skills	mcp/fastmcp	Build, test, and deploy Python MCP servers.	optional-skills/mcp/fastmcp/SKILL.md
+optional-skills	mcp/mcp-oauth-remote-gateway	Manual OAuth for remote MCP servers on headless gateways.	optional-skills/mcp/mcp-oauth-remote-gateway/SKILL.md
+optional-skills	mcp/mcporter	List, auth, and call MCP servers/tools from the terminal.	optional-skills/mcp/mcporter/SKILL.md
+optional-skills	media/gif-search	"""Search/download GIFs from Tenor via curl + jq."""	optional-skills/media/gif-search/SKILL.md
+optional-skills	media/songsee	"""Audio spectrograms/features (mel, chroma, MFCC) via CLI."""	optional-skills/media/songsee/SKILL.md
+optional-skills	mlops/accelerate	Run PyTorch training across GPUs with minimal changes.	optional-skills/mlops/accelerate/SKILL.md
+optional-skills	mlops/chroma	Embedding database for RAG and semantic search.	optional-skills/mlops/chroma/SKILL.md
+optional-skills	mlops/evaluation/evaluating-llms-harness	"""lm-eval-harness: benchmark LLMs (MMLU, GSM8K, etc.)."""	optional-skills/mlops/evaluation/evaluating-llms-harness/SKILL.md
+optional-skills	mlops/faiss	Fast vector similarity search at billion scale.	optional-skills/mlops/faiss/SKILL.md
+optional-skills	mlops/flash-attention	Speed up long-sequence transformer training and inference.	optional-skills/mlops/flash-attention/SKILL.md
+optional-skills	mlops/inference/llama-cpp	llama.cpp local GGUF inference + HF Hub model discovery.	optional-skills/mlops/inference/llama-cpp/SKILL.md
+optional-skills	mlops/inference/serving-llms-vllm	"""vLLM: high-throughput LLM serving, OpenAI API, quantization."""	optional-skills/mlops/inference/serving-llms-vllm/SKILL.md
+optional-skills	mlops/lambda-labs	On-demand GPU cloud instances for ML training.	optional-skills/mlops/lambda-labs/SKILL.md
+optional-skills	mlops/modal	Serverless GPU cloud for ML jobs and model APIs.	optional-skills/mlops/modal/SKILL.md
+optional-skills	mlops/models/segment-anything-model	"""SAM: zero-shot image segmentation via points, boxes, masks."""	optional-skills/mlops/models/segment-anything-model/SKILL.md
+optional-skills	mlops/nemo-curator	"""Curate LLM training data: dedupe, filter, PII redaction."""	optional-skills/mlops/nemo-curator/SKILL.md
+optional-skills	mlops/obliteratus	"""OBLITERATUS: abliterate LLM refusals (diff-in-means)."""	optional-skills/mlops/obliteratus/SKILL.md
+optional-skills	mlops/peft	Fine-tune large LLMs with LoRA on limited GPU memory.	optional-skills/mlops/peft/SKILL.md
+optional-skills	mlops/pytorch-fsdp	Fully sharded data-parallel training for large models.	optional-skills/mlops/pytorch-fsdp/SKILL.md
+optional-skills	mlops/pytorch-lightning	Clean training loops with built-in distributed support.	optional-skills/mlops/pytorch-lightning/SKILL.md
+optional-skills	mlops/research/dspy	"""DSPy: declarative LM programs, auto-optimize prompts, RAG."""	optional-skills/mlops/research/dspy/SKILL.md
+optional-skills	mlops/saelens	Train sparse autoencoders to interpret model features.	optional-skills/mlops/saelens/SKILL.md
+optional-skills	mlops/simpo	Reference-free preference alignment, simpler than DPO.	optional-skills/mlops/simpo/SKILL.md
+optional-skills	mlops/slime	RL post-training for LLMs with Megatron and SGLang.	optional-skills/mlops/slime/SKILL.md
+optional-skills	mlops/tensorrt-llm	High-throughput LLM inference on NVIDIA GPUs.	optional-skills/mlops/tensorrt-llm/SKILL.md
+optional-skills	mlops/torchtitan	Pretrain LLMs at scale with PyTorch 4D parallelism.	optional-skills/mlops/torchtitan/SKILL.md
+optional-skills	mlops/training/axolotl	"""Axolotl: YAML LLM fine-tuning (LoRA, DPO, GRPO)."""	optional-skills/mlops/training/axolotl/SKILL.md
+optional-skills	mlops/training/unsloth	"""Unsloth: 2-5x faster LoRA/QLoRA fine-tuning, less VRAM."""	optional-skills/mlops/training/unsloth/SKILL.md
+optional-skills	payments/stripe-link-cli	Agent payments via Stripe Link — cards, SPT, approvals.	optional-skills/payments/stripe-link-cli/SKILL.md
+optional-skills	payments/stripe-projects	Provision SaaS services + sync creds via Stripe Projects.	optional-skills/payments/stripe-projects/SKILL.md
+optional-skills	productivity/box	Box manages cloud files, sharing, search, and metadata.	optional-skills/productivity/box/SKILL.md
+optional-skills	productivity/canvas	Fetch Canvas LMS courses and assignments via API token.	optional-skills/productivity/canvas/SKILL.md
+optional-skills	productivity/decision-questionnaire	"""Turn an unanswerable decision into a questionnaire doc."""	optional-skills/productivity/decision-questionnaire/SKILL.md
+optional-skills	productivity/here-now	Publish sites to {slug}.here.now and store files in Drives.	optional-skills/productivity/here-now/SKILL.md
+optional-skills	productivity/live-dashboard	"""Build self-updating dashboards from live sources."""	optional-skills/productivity/live-dashboard/SKILL.md
+optional-skills	productivity/memento-flashcards	"""Spaced-repetition flashcards: create, review, quiz, export."""	optional-skills/productivity/memento-flashcards/SKILL.md
+optional-skills	productivity/property-listings	Present property and rental listings as desktop cards.	optional-skills/productivity/property-listings/SKILL.md
+optional-skills	productivity/shop	"""Shop catalog search, checkout, order tracking, returns."""	optional-skills/productivity/shop/SKILL.md
+optional-skills	productivity/siyuan	Query and edit a SiYuan knowledge base via its API.	optional-skills/productivity/siyuan/SKILL.md
+optional-skills	productivity/telephony	Provision Twilio numbers, SMS/MMS, and AI outbound calls.	optional-skills/productivity/telephony/SKILL.md
+optional-skills	research/bioinformatics	Gateway to 400+ genomics and computational biology skills.	optional-skills/research/bioinformatics/SKILL.md
+optional-skills	research/blogwatcher	"""Monitor blogs and RSS/Atom feeds via blogwatcher-cli tool."""	optional-skills/research/blogwatcher/SKILL.md
+optional-skills	research/darwinian-evolver	Evolve prompts/regex/SQL/code with Imbue's evolution loop.	optional-skills/research/darwinian-evolver/SKILL.md
+optional-skills	research/domain-intel	Passive recon of subdomains, SSL certs, WHOIS, and DNS.	optional-skills/research/domain-intel/SKILL.md
+optional-skills	research/drug-discovery	"""Drug discovery: ChEMBL search, drug-likeness, interactions."""	optional-skills/research/drug-discovery/SKILL.md
+optional-skills	research/gitnexus-explorer	Serve an interactive codebase knowledge graph web UI.	optional-skills/research/gitnexus-explorer/SKILL.md
+optional-skills	research/llm-wiki	"""Karpathy's LLM Wiki: build/query interlinked markdown KB."""	optional-skills/research/llm-wiki/SKILL.md
+optional-skills	research/osint-investigation	Follow the money via public records and sanctions data.	optional-skills/research/osint-investigation/SKILL.md
+optional-skills	research/parallel-cli	Agent-native web search, deep research, and enrichment.	optional-skills/research/parallel-cli/SKILL.md
+optional-skills	research/qmd	Hybrid local search over notes, docs, and transcripts.	optional-skills/research/qmd/SKILL.md
+optional-skills	research/research-paper-writing	"""Write ML papers for NeurIPS/ICML/ICLR: design→submit."""	optional-skills/research/research-paper-writing/SKILL.md
+optional-skills	research/rss-feeds	"""Read RSS, Atom, JSON feeds; discover feeds behind a page."""	optional-skills/research/rss-feeds/SKILL.md
+optional-skills	research/scrapling	Scrape sites with stealth browsing and Cloudflare bypass.	optional-skills/research/scrapling/SKILL.md
+optional-skills	security/1password	Set up op CLI, sign in, and read or inject secrets.	optional-skills/security/1password/SKILL.md
+optional-skills	security/godmode	"""Jailbreak LLMs: Parseltongue, GODMODE, ULTRAPLINIAN."""	optional-skills/security/godmode/SKILL.md
+optional-skills	security/oss-forensics	"""GitHub supply-chain forensics: recovery, IOCs, reporting."""	optional-skills/security/oss-forensics/SKILL.md
+optional-skills	security/sherlock	Find accounts for a username across 400+ platforms.	optional-skills/security/sherlock/SKILL.md
+optional-skills	security/unbroker	Remove your info from data-broker sites, by name or phone.	optional-skills/security/unbroker/SKILL.md
+optional-skills	security/web-pentest	"""Authorized web pentest: recon, proof-based exploits, report."""	optional-skills/security/web-pentest/SKILL.md
+optional-skills	smart-home/openhue	"""Control Philips Hue lights, scenes, rooms via OpenHue CLI."""	optional-skills/smart-home/openhue/SKILL.md
+optional-skills	social-media/reddit-reading	"""Read Reddit: subreddits, search, threads, users. No browser."""	optional-skills/social-media/reddit-reading/SKILL.md
+optional-skills	software-development/ast-grep	"""AST-aware structural code search and rewrite via ast-grep."""	optional-skills/software-development/ast-grep/SKILL.md
+optional-skills	software-development/code-wiki	"""Generate wiki docs + Mermaid diagrams for any codebase."""	optional-skills/software-development/code-wiki/SKILL.md
+optional-skills	software-development/grill-me	"""Adversarial plan interview before implementation."""	optional-skills/software-development/grill-me/SKILL.md
+optional-skills	software-development/hermes-agent-skill-authoring	"""Author in-repo SKILL.md files: frontmatter and structure."""	optional-skills/software-development/hermes-agent-skill-authoring/SKILL.md
+optional-skills	software-development/inspecting-hermes-desktop-dom	"""Read the live Hermes desktop DOM/CSS over CDP."""	optional-skills/software-development/inspecting-hermes-desktop-dom/SKILL.md
+optional-skills	software-development/node-inspect-debugger	"""Debug Node.js via --inspect + Chrome DevTools Protocol CLI."""	optional-skills/software-development/node-inspect-debugger/SKILL.md
+optional-skills	software-development/pr-lens	"""Draw code changes as animated architecture/data-flow SVGs."""	optional-skills/software-development/pr-lens/SKILL.md
+optional-skills	software-development/python-debugpy	"""Debug Python: pdb REPL + debugpy remote (DAP)."""	optional-skills/software-development/python-debugpy/SKILL.md
+optional-skills	software-development/rest-graphql-debug	"""Debug REST/GraphQL APIs: status codes, auth, schemas, repro."""	optional-skills/software-development/rest-graphql-debug/SKILL.md
+optional-skills	software-development/subagent-driven-development	"""Execute plans via delegate_task subagents (2-stage review)."""	optional-skills/software-development/subagent-driven-development/SKILL.md
+optional-skills	web-development/cloudflare-temporary-deploy	Deploy a Worker live, no account, via wrangler --temporary.	optional-skills/web-development/cloudflare-temporary-deploy/SKILL.md
+optional-skills	web-development/har-derived-api-client	Record a site's XHR into a HAR, derive an HTTP client.	optional-skills/web-development/har-derived-api-client/SKILL.md
+optional-skills	web-development/page-agent	Embed an in-page natural-language GUI copilot in web apps.	optional-skills/web-development/page-agent/SKILL.md
+optional-skills	web-development/publish-site	Versioned site deploys to GitHub/Cloudflare/Netlify Pages.	optional-skills/web-development/publish-site/SKILL.md
+optional-skills	web-development/scrollcraft	"""Premium scroll-driven landing pages; scroll = timeline."""	optional-skills/web-development/scrollcraft/SKILL.md

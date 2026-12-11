@@ -34,6 +34,7 @@ from hermes.core.config import layers, schema
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.config import ConfigGet
 
 _API_KEYS = (
     ("OPENROUTER_API_KEY", "OpenRouter"),
@@ -432,8 +433,8 @@ _GET_USAGE = (
 )
 
 
-def get(ctx: Context) -> int:
-    key = getattr(ctx.args, "key", None)
+def get(ctx: Context[ConfigGet]) -> int:
+    key = ctx.args.key
     p = load(ctx)  # its warnings come before the usage text
     if not key:
         sys.stdout.write(_GET_USAGE)
@@ -442,13 +443,13 @@ def get(ctx: Context) -> int:
     if value is MISSING:
         sys.stderr.write(f"Config key not set: {key}\n")
         return 1
-    if not getattr(ctx.args, "raw", False) and p.redact:
+    if not ctx.args.raw and p.redact:
         text = maskable(value)
         if text:
             value = mask_secret(text) if is_secret_key(key) and not PLACEHOLDER.match(text) else value
         else:
             value = redact_value(value, secret=is_secret_key(key))
-    sys.stdout.write(format_value(value, as_json=bool(getattr(ctx.args, "json", False))) + "\n")
+    sys.stdout.write(format_value(value, as_json=ctx.args.json) + "\n")
     sys.stdout.flush()
     if split_key(key)[0] in roots():
         known, suggestion = validate(key)

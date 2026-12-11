@@ -6,9 +6,9 @@ from dataclasses import dataclass, field, replace
 from itertools import islice, zip_longest
 from typing import Any
 
-from hermes.tools.knowledge.session_search.state_db import Hit, Scope, Sort
 from hermes.tools.knowledge.session_search.query import parse
 from hermes.tools.knowledge.session_search.recall import HIDDEN_SOURCES, RESUME_HINT, Recall, entry, fail, started
+from hermes.tools.knowledge.session_search.state_db import Hit, Scope, Sort
 
 _DEMOTED_SOURCES = ("cron",)   # scheduled runs repeat vocabulary; under bare BM25 they bury the user's sessions
 _SCAN = 300                    # rows read before the per-lineage dedup, well above the sessions returned

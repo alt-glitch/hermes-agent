@@ -18,8 +18,9 @@ from typing import Any
 from hermes.cron import jobs as _store
 from hermes.cron.jobs import AmbiguousReference, StoreError
 from hermes.cron.schedule import kind, to_stored
-from hermes.cron.tool import arguments, executions, scan, schedule as _schedule, summary
+from hermes.cron.tool import arguments, executions, scan, summary
 from hermes.cron.tool import changes as _update_mod
+from hermes.cron.tool import schedule as _schedule
 from hermes.cron.tool.context import Call
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext

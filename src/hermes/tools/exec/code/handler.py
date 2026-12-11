@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.exec.code import calls as _calls, kernel as _kernel, output, remote
+from hermes.tools.exec.code import calls as _calls
+from hermes.tools.exec.code import kernel as _kernel
+from hermes.tools.exec.code import output, remote
 from hermes.tools.registry.types import ToolContext
 
 _KERNEL, _CLOSER = "code.kernel", "code.closer"

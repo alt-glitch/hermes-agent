@@ -16,9 +16,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 from hermes.tools.mcp import commands
 from hermes.tools.mcp.screening import problems
+from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 
 if TYPE_CHECKING:
     from hermes.tools.mcp.hub import Hub

@@ -1,0 +1,13 @@
+surface	id	label	where
+acp	authenticate	request	acp_adapter/gateway_server.py:151
+acp	initialize	request	acp_adapter/gateway_server.py:140
+acp	session/cancel	notification	acp_adapter/gateway_server.py:448
+acp	session/fork	request	acp_adapter/gateway_server.py:459
+acp	session/list	request	acp_adapter/gateway_server.py:644
+acp	session/load	request	acp_adapter/gateway_server.py:416
+acp	session/new	request	acp_adapter/gateway_server.py:271
+acp	session/prompt	request	acp_adapter/gateway_server.py:655
+acp	session/resume	request	acp_adapter/gateway_server.py:419
+acp	session/set_config_option	request: The pickers ``config_options`` advertises: the edit mode is the modes select's owner setting,	acp_adapter/gateway_server.py:581
+acp	session/set_mode	request: Main's Default / Accept Edits / Don't Ask: the session's edit approval policy on the owner.	acp_adapter/gateway_server.py:572
+acp	session/set_model	request	acp_adapter/gateway_server.py:480

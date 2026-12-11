@@ -23,8 +23,10 @@ def run(conversation: Conversation, launch: Launch) -> int:
         view.write(view.query_line(launch.query or ""))
     if conversation.missing is not None:
         return _missing(conversation, quiet)
+    from hermes.cli.gateway_demand import ensure_behind
     from hermes.cli.repl.launch import new_session_id
 
+    ensure_behind(conversation.home, conversation.environ)   # main's `chat -q` ensures its gateway first
     host = Host(conversation.open(new_session_id()))
     if conversation.resumed and (line := conversation.resumed_line()):
         if quiet:
@@ -37,6 +39,7 @@ def run(conversation: Conversation, launch: Launch) -> int:
     except KeyboardInterrupt:
         host.interrupt()
         result = _drain(host, conversation, quiet)
+    host.session.end("cli_close")
     host.session.close()
     if quiet:
         if result.reason is EndReason.ANSWER and result.text:

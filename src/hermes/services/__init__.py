@@ -12,9 +12,11 @@ exports nothing, so importing one service never imports another.
 - ``memory``: ``hermes memory`` (built-in memory switches and files, the external provider's name).
 - ``estop``: ``hermes pause`` and ``hermes resume`` (the reader is ``hermes.core.estop``).
 - ``webhooks``: the gateway's dynamic webhook routes (``hermes webhook subscribe``, ``remove``, ``test``).
+- ``insights``: ``hermes insights`` and ``/insights`` (usage over the stored history).
+- ``config_upgrade``: a profile's older ``config.yaml`` brought to this build's version on start.
 """
 
 __all__: list[str] = []
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["backup", "estop", "kanban", "projects", "setup", "update"]
+__all__ += ["backup", "config_upgrade", "estop", "insights", "kanban", "memory", "projects", "setup", "update", "webhooks"]

@@ -19,8 +19,8 @@ HEAD = 8192  # characters: a wrapper names its profile near the top, and ~/.loca
 
 
 def profiles(r: Report, f: Facts) -> None:
-    from hermes.cli.commands.profile import names as names
     from hermes.cli.commands.profile import _gateways, _yaml
+    from hermes.cli.commands.profile import names as names
 
     store = f.home.store
     try:

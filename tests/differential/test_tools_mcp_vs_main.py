@@ -20,8 +20,8 @@ from main_tree import launcher, requires_main, venv
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.registry import dispatch
 from hermes.tools.mcp import Hub
+from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import build
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 

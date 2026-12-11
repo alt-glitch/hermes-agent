@@ -11,8 +11,8 @@ capped by the caller's limits.
 import re
 from dataclasses import dataclass, field
 
-from hermes.tools.approval.detect.patterns import lazy
 from hermes.tools.approval.detect.expansion import CLOSE, COMMA, OPEN, ansi_c, expand_braces
+from hermes.tools.approval.detect.patterns import lazy
 
 _BLANK = " \t\f\v"
 _STOP = " \t\r\f\v\n;&|()<>"
