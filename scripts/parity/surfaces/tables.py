@@ -5,7 +5,8 @@
   (`hermes.cli.slash.HANDLERS`), the gateway's (the shared table plus the commands `gateway/_commands.py`
   matches itself), the desktop's (the shared table, through `rpc`).
 - `tools`: tool names; the label carries the toolset and the schema's hash on each side.
-- `toolsets`: toolset names (`toolsets.TOOLSETS`; the rewrite's `toolsets/table.json`).
+- `toolsets`: toolset names (`toolsets.TOOLSETS`; the rewrite's `toolsets/table.json`); proven by the
+  per-toolset membership comparison in `tests/differential/test_tools_toolsets_vs_main.py`.
 - `providers`: provider ids, the rewrite's canonical ids and every alias `hermes.core.endpoint` accepts.
 - `signin`: `<provider>:<auth>` for each provider not signed in by a plain key, plus the sign-in flows that
   have no auth type of their own (`flow:*`, from the files that implement them on each side).
@@ -199,6 +200,13 @@ def tool_proofs(repo: Path, rows: list[Row]) -> Proofs:
 
 
 _WIRE_TEST = "tests/integration/test_model_wire_snapshot.py"
+_TOOLSETS_TEST = "tests/differential/test_tools_toolsets_vs_main.py"
+
+
+def toolset_proofs(repo: Path, rows: list[Row]) -> Proofs:
+    """A toolset is compared with `main`'s `resolve_toolset` (the tools it grants, includes followed), one
+    parametrization per toolset of the shipped table."""
+    return Proofs({row.id: (f"{_TOOLSETS_TEST}::test_toolset_grants_main_s_tools[{row.id}]",) for row in rows})
 
 
 def provider_proofs(repo: Path, rows: list[Row]) -> Proofs:
@@ -248,7 +256,7 @@ def owner_slash(row: Row) -> str:
 SURFACES = (
     Surface("slash", "cli", _main("slash"), rewrite_slash, slash_proofs, owner_slash),
     Surface("tools", "tools", _main("tools"), rewrite_tools, tool_proofs),
-    Surface("toolsets", "tools", _main("toolsets"), rewrite_toolsets),
+    Surface("toolsets", "tools", _main("toolsets"), rewrite_toolsets, toolset_proofs),
     Surface("providers", "model", _main("providers"), rewrite_providers, provider_proofs),
     Surface("signin", "model", main_signin, rewrite_signin),
     Surface("config", "core", _main("config"), rewrite_config),

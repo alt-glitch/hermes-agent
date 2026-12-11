@@ -21,6 +21,8 @@ from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import ServerConfig
 
 if TYPE_CHECKING:
+    import httpx2
+
     from hermes.tools.mcp.client.session import Live
     from hermes.tools.mcp.client.signin import Started
 
@@ -79,7 +81,7 @@ class Plan:
     cwd: str = "/"
     stderr_log: Path | None = None
     sse: bool = False                          # the legacy HTTP+SSE pair instead of Streamable HTTP
-    auth: Tokens | Any = None                # the token files (a hub: refresh only), or an httpx2 `Auth`
+    auth: Tokens | httpx2.Auth | None = None  # the token files (a hub: refresh only), or an httpx2 `Auth`
     elicit: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
     sample: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
     changed: Callable[[], None] = lambda: None                                 # tools/list_changed

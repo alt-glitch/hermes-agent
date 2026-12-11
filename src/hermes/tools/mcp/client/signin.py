@@ -14,7 +14,7 @@ from mcp.shared.auth import AuthorizationCodeResult
 
 from hermes.tools.mcp.client import session
 from hermes.tools.mcp.client.attempt import Plan
-from hermes.tools.mcp.client.oauth import provider
+from hermes.tools.mcp.client.oauth import Provider, provider
 from hermes.tools.mcp.client.runtime import Runtime
 from hermes.tools.mcp.client.tokens import SignInNeeded, Tokens
 from hermes.tools.mcp.config import ServerConfig, Transport
@@ -63,7 +63,7 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
         link.append(authorization_url)
         linked.set()
 
-    async def code_back() -> Any:
+    async def code_back() -> AuthorizationCodeResult:
         if not await anyio.to_thread.run_sync(arrived.wait, wait, abandon_on_cancel=True) or "code" not in got:
             raise SignInNeeded(got.get("error_description") or got.get("error") or "the sign-in was not completed")
         return AuthorizationCodeResult(code=got["code"], state=got.get("state"), iss=got.get("iss"))
@@ -80,8 +80,8 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     return Started(link[0], done, error)
 
 
-def _sign_in(tokens: Tokens, auth: Any, done: threading.Event, error: list[str], wait: float, httpd: Any,
-             linked: threading.Event) -> None:
+def _sign_in(tokens: Tokens, auth: Provider, done: threading.Event, error: list[str], wait: float,
+             httpd: ThreadingHTTPServer, linked: threading.Event) -> None:
     """Connect once with the interactive provider: the server's 401 starts the SDK's flow; the session is
     closed as soon as it is live (the hub connects on its own afterwards)."""
     runtime = Runtime(f"mcp-oauth-{tokens.server}")

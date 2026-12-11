@@ -34,6 +34,7 @@ from hermes.tools.mcp.client.attempt import (
 from hermes.tools.mcp.client.environment import stdio_env
 from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
 from hermes.tools.mcp.client.runtime import Runtime
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 
@@ -71,7 +72,7 @@ class Hooks:
     sample: Callable[[Connection, Mapping[str, Any]], Mapping[str, Any]] = _refused
     changed: Callable[[Connection], None] = lambda _c: None        # the tool list changed
     connected: Callable[[Connection], None] = lambda _c: None      # a session went live
-    auth: Callable[[ServerConfig], Any] = lambda _s: None             # the OAuth provider of an attempt
+    auth: Callable[[ServerConfig], Tokens | None] = lambda _s: None   # the token files of an attempt
 
 
 class Connection:
