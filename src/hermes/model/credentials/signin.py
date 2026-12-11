@@ -436,15 +436,23 @@ def _offer_shared(ctx: Context, shared: Mapping[str, object], timeout: Seconds) 
 
 
 def _save_nous(ctx: Context, state: Mapping[str, object], verb: str) -> SignedIn:
+    done = store_nous(ctx.store, ctx.sources, state, ctx.console.now(), label=ctx.options.label.strip())
+    ctx.console.say(f'{verb} nous OAuth {"device-code " if verb == "Saved" else ""}credentials: "{done.label}"')
+    return done
+
+
+def store_nous(store: AuthStore, sources: Sources, state: Mapping[str, object], now: EpochSeconds, *,
+               label: str = "") -> SignedIn:
+    """A Nous login saved as `main` saves one (`persist_nous_credentials`): the provider's login made active, the
+    shared copy other profiles import, and its pool row (`device_code`)."""
     from hermes.model.credentials.login import nous
 
-    label = ctx.options.label.strip()
     saved = {**state, **({"label": label} if label else {})}
-    set_login(ctx.store, "nous", saved)
-    nous.write_shared(saved, ctx.places, ctx.console.now())
-    row = next((r for r in load(ctx.store, "nous", ctx.sources) if r.source == "device_code"), None)
+    set_login(store, "nous", saved)
+    home = sources.home or store.path.parent
+    nous.write_shared(saved, Places(home, sources.user_home or home, dict(sources.environ)), now)
+    row = next((r for r in load(store, "nous", sources) if r.source == "device_code"), None)
     shown = str(row.raw.get("label")) if row else label_from_token(str(state.get("access_token") or ""), "nous-oauth-1")
-    ctx.console.say(f'{verb} nous OAuth {"device-code " if verb == "Saved" else ""}credentials: "{shown}"')
     return SignedIn("nous", shown, row.id if row else None, "device_code")
 
 
@@ -753,4 +761,5 @@ __all__ = [
     "providers",
     "set_login",
     "sign_in",
+    "store_nous",
 ]

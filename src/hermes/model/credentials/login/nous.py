@@ -558,8 +558,9 @@ def shared_shape(state: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def write_shared(state: Mapping[str, Any], places: Places, now: EpochSeconds) -> None:
-    """Best effort, as in `main`: the profile's own store stays the source of truth."""
-    if not (state.get("access_token") and state.get("refresh_token")):
+    """Best effort, as in `main`: the profile's own store stays the source of truth. Nothing is shared without
+    refresh material: an account's pair, or a free tier's `anon_` credential (its whole identity)."""
+    if not (state.get("access_token") and state.get("refresh_token")) and not state.get("anon_token"):
         return
     document = {"_schema": 1, **shared_shape(state), "updated_at": iso(now)}
     try:
