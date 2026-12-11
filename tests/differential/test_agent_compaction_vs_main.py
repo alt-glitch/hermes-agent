@@ -11,8 +11,9 @@ that belong to the prompt-surface slice, not to compaction. For the same reason 
 provider counts that prefix as a fixed number of tokens on both sides.
 
 Cases: the first compaction (10 turns, during turn 8), a second one that updates the first summary
-(15 turns, during turn 14), and a summarizer that replies empty (abort, a 30 s cooldown that holds
-compaction through the next turn).
+(15 turns, during turn 14), a summarizer that replies empty (abort, a 30 s cooldown that holds
+compaction through the next turn), and the provider refusing turn 5's last call as over its window
+(the compaction that answers it, then the same call again).
 """
 from __future__ import annotations
 
@@ -40,7 +41,13 @@ PREFIX_TOKENS = 10_635
 WORDS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"]
 
 
-def converse(side: str, root: Path, turns: int, summary: str) -> list[dict]:
+# The provider refusing a request as over its window: the compaction that answers it, then the same
+# request again (the ladder's COMPRESS step, the agent's).
+OVERFLOW = {"status": 400, "error": "This model's maximum context length is 64000 tokens. However, your messages "
+                                    "resulted in 70000 tokens."}
+
+
+def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int = 0) -> list[dict]:
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
@@ -50,6 +57,7 @@ def converse(side: str, root: Path, turns: int, summary: str) -> list[dict]:
                                         + "\n")
     steps = [step for i in range(1, turns + 1) for step in (
         {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{i}.txt"}}]},
+        *([OVERFLOW] if i == overflow_at else []),
         {"text": f"Turn {i}: the file f{i}.txt holds 140 lines of NATO words."})]
     server = fake_provider.serve(steps, log, summary, measured=True, prefix_tokens=PREFIX_TOKENS)
     try:
@@ -115,14 +123,16 @@ def comparable(bodies: list[dict]) -> list[dict]:
     return [{**b, "tools": None, "messages": b["messages"][1:]} if b.get("tools") else b for b in bodies]
 
 
-@pytest.mark.parametrize(("turns", "summary", "summarizer_calls"), [
-    pytest.param(10, SUMMARY, 1, id="first-compaction"),
-    pytest.param(15, SUMMARY, 2, id="second-compaction"),
-    pytest.param(9, "", 1, id="empty-summary"),
+@pytest.mark.parametrize(("turns", "summary", "summarizer_calls", "overflow_at"), [
+    pytest.param(10, SUMMARY, 1, 0, id="first-compaction"),
+    pytest.param(15, SUMMARY, 2, 0, id="second-compaction"),
+    pytest.param(9, "", 1, 0, id="empty-summary"),
+    pytest.param(6, SUMMARY, 1, 5, id="overflow"),
 ])
-def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: str, summarizer_calls: int) -> None:
-    theirs = comparable(converse("main", tmp_path, turns, summary))
-    ours = comparable(converse("ours", tmp_path, turns, summary))
+def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: str, summarizer_calls: int,
+                                         overflow_at: int) -> None:
+    theirs = comparable(converse("main", tmp_path, turns, summary, overflow_at))
+    ours = comparable(converse("ours", tmp_path, turns, summary, overflow_at))
     assert sum(1 for b in theirs if "tools" not in b) == summarizer_calls
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):

@@ -22,10 +22,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _open
+from hermes.agent import _compacting, _open
 from hermes.agent._compacting import Compaction
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
-from hermes.agent.compaction import CompactionPolicy
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
@@ -81,6 +80,9 @@ class SessionOptions:
     child: ChildSpec | None = None     # this conversation is a delegated child
 
 
+_DEFAULTS = SessionOptions()
+
+
 class Session:
     """Use `Session.open` or `Session.resume`; close it (or use it as a context manager)."""
 
@@ -114,7 +116,7 @@ class Session:
             self._delegations.recover()
 
     @classmethod
-    def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
+    def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
              packages: Provisioner | None = None, session_id: str | None = None, ask: Ask | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
         answers for optional packages (None: none is installed or installable). *session_id* lets
@@ -133,7 +135,7 @@ class Session:
             model_config=options.child.model_config if options.child else {},
             parent_session_id=options.child.parent_id if options.child else None)
         transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config))
+        compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
         session.transcript.overlay = _overlay(setup, options.child)
@@ -142,7 +144,7 @@ class Session:
 
     @classmethod
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
-               options: SessionOptions = SessionOptions(), packages: Provisioner | None = None,
+               options: SessionOptions = _DEFAULTS, packages: Provisioner | None = None,
                ask: Ask | None = None) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone)."""

@@ -221,22 +221,40 @@ def limits(config: Config, options: SessionOptions) -> Limits:
 
 
 def wire(message: MessageRecord) -> dict[str, Any]:
-    row: dict[str, Any] = {"role": message.role, "content": message.content}
+    """A stored row as the model was sent it: `api_content` where the row shows other text, and a
+    reply's reasoning as it came (each wire decides what of it goes back)."""
+    content = message.api_content if message.api_content is not None else message.content
+    row: dict[str, Any] = {"role": message.role, "content": content}
     if message.tool_calls:
         row["tool_calls"] = list(message.tool_calls)
     if message.tool_call_id is not None:
         row["tool_call_id"] = message.tool_call_id
+    if message.role == "assistant":
+        if message.reasoning:
+            row["reasoning"] = message.reasoning
+        if message.reasoning_content is not None:
+            row["reasoning_content"] = message.reasoning_content
+        if message.reasoning_details:
+            row["reasoning_details"] = [dict(detail) for detail in message.reasoning_details]
     return row
 
 
 def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool = False) -> MessageRecord:
+    """The stored form of a transcript row: what a client shows in `content`, what the model is sent
+    in `api_content` when that differs (`RowMeta.shown`)."""
     usage = meta.usage if meta else None
+    shown = meta.shown if meta else None
+    details = row.get("reasoning_details")
     return MessageRecord(
-        role=row["role"], content=row.get("content"), timestamp=time.time(),
+        role=row["role"], content=shown if shown is not None else row.get("content"), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
-        reasoning=meta.reasoning if meta else None, uid=meta.uid if meta else None,
-        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary)
+        reasoning=(meta.reasoning if meta else None) or row.get("reasoning"), uid=meta.uid if meta else None,
+        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary,
+        reasoning_content=row.get("reasoning_content"),
+        reasoning_details=tuple(d for d in details if isinstance(d, Mapping)) if isinstance(details, list) else (),
+        api_content=row.get("content") if shown is not None else None,
+        display_kind=meta.display_kind if meta else None)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:

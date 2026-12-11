@@ -38,6 +38,10 @@ class MessageRecord:
     uid: str | None = None             # stable message id; the store mints one when None
     token_count: int | None = None     # on a reply: the prompt + completion tokens of the call that made it
     summary: bool = False              # the row carries a compaction summary (`_compressed_summary`)
+    reasoning_content: str | None = None
+    reasoning_details: tuple[Mapping[str, Any], ...] = ()   # opaque reasoning the provider wants back
+    api_content: str | None = None     # what the model is sent when it differs from `content` (shown)
+    display_kind: str | None = None    # `failed_turn`, `hidden`, `steer`, ...: how a client shows the row
 
 
 @dataclass(frozen=True, slots=True)

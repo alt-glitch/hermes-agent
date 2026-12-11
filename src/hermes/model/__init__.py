@@ -38,7 +38,7 @@ from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
 from hermes.model.context_probe import cached_windows, probe_context
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
-from hermes.model.errors import Action, Classified, ModelError, Reason, classify
+from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
 from hermes.model.inventory import CredentialState, Inventory, ProviderView, inventory, models, turn_request
 from hermes.model.metadata import context_window
@@ -74,6 +74,7 @@ from hermes.model.wire import Repaired, build_request, repair
 from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
+    "CALLER_STEPS",
     "Action",
     "ApiMode",
     "AssistantTurn",

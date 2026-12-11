@@ -198,9 +198,9 @@ def _request(turn: Turn, state: _State) -> Outcome:
     try:
         reply = turn.call(request)
     except ModelError as error:
-        # The model layer has waited, refreshed, rotated and fallen back; COMPRESS and ABORT are ours.
+        # The model layer has taken its steps of the ladder; the first of ours decides.
         classified = error.classified
-        if classified.action is Action.COMPRESS and turn.compactor is not None \
+        if agent_step(classified.ladder) is Action.COMPRESS and turn.compactor is not None \
                 and (surface := turn.compactor.overflow()) is not None:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
@@ -216,6 +216,15 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.compactor.observe(reply.usage, len(turn.transcript.messages))
         turn.emit(UsageReported(reply.usage))
     return outcome
+
+
+# The steps of an error's recovery ladder this loop owns; `hermes.model.CALLER_STEPS` are the model
+# layer's. A ladder that names none of ours ends in ABORT once the model layer gives up.
+AGENT_STEPS = frozenset({Action.COMPRESS, Action.ABORT})
+
+
+def agent_step(ladder: tuple[Action, ...]) -> Action:
+    return next((step for step in ladder if step in AGENT_STEPS), Action.ABORT)
 
 
 def _acted(turn: Turn, state: _State) -> bool:

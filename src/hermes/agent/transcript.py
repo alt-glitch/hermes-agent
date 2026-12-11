@@ -58,6 +58,8 @@ class RowMeta:
     usage: Usage | None = None
     uid: str | None = None             # `messages.message_uid`; the sink mints one when None
     reasoning: str | None = None       # the reply's reasoning text, stored for display (never resent)
+    shown: str | None = None           # what a client shows when it differs from what the model is sent
+    display_kind: str | None = None    # `messages.display_kind` (`failed_turn`, `hidden`, ...)
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -78,6 +80,10 @@ def _canonical_calls(row: Mapping[str, Any]) -> Mapping[str, Any]:
             call = {**call, "function": {**function, "arguments": canonical}}
         sent.append(call)
     return {**row, "tool_calls": sent}
+
+
+# A reply's reasoning as the provider gave it; kept with the row so each wire can send back its part.
+_REASONING = ("reasoning", "reasoning_content", "reasoning_details")
 
 
 class Transcript:
@@ -132,6 +138,7 @@ class Transcript:
                                str((c.get("function") or {}).get("arguments") or ""))
                       for c in row.get("tool_calls") or () if isinstance(c, Mapping))
         message: dict[str, Any] = {"role": "assistant", "content": row.get("content") or ""}
+        message.update({key: row[key] for key in _REASONING if row.get(key)})
         if calls:
             message["tool_calls"] = [dict(c) for c in row["tool_calls"] if isinstance(c, Mapping)]
             self._round = _Round(calls)

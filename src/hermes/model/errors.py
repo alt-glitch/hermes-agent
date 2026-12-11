@@ -86,6 +86,8 @@ REASON_LADDERS: Mapping[Reason, tuple[Action, ...]] = MappingProxyType({
                     _ELSEWHERE),
     **dict.fromkeys((R.data_policy_denied, R.reasoning_configuration), (A.ABORT,)),
 })
+# The steps `recovery.Caller` takes; every other step of a ladder is the caller's caller's (the agent).
+CALLER_STEPS = frozenset({A.RETRY, A.REFRESH, A.ROTATE, A.REPAIR, A.FALLBACK})
 REASON_ACTIONS: Mapping[Reason, Action] = MappingProxyType(
     {reason: ladder[0] for reason, ladder in REASON_LADDERS.items()})
 

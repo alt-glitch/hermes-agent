@@ -42,10 +42,11 @@ class CompactionPolicy:
     input_window: int                  # the window minus the output reservation
 
     @classmethod
-    def from_config(cls, config: Config) -> CompactionPolicy:
+    def from_config(cls, config: Config, window: int | None = None) -> CompactionPolicy:
+        """*window*: the route's own (`hermes.model.context_window`); `model.context_length` wins."""
         section = config.get("compression") or {}
         section = section if isinstance(section, dict) else {}
-        window = parse_int(config.get("model.context_length"), 0, lo=1) or FALLBACK_CONTEXT_LENGTH
+        window = parse_int(config.get("model.context_length"), 0, lo=1) or window or FALLBACK_CONTEXT_LENGTH
         reserve = parse_int(config.get("agent.max_tokens"), 0, lo=0)
         effective = window - reserve if window - reserve > 0 else window
         ratio = parse_float(section.get("threshold"), 0.5, lo=0.01, hi=1.0)

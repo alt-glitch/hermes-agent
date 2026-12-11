@@ -35,13 +35,32 @@ from hermes.agent.events import (
     EventSink,
 )
 from hermes.agent.transcript import RowMeta, Transcript
-from hermes.model import Cancel, ChatRequest, Finish, ModelError, Reason, ToolCall, Usage, complete
+from hermes.model import (
+    Cancel,
+    ChatRequest,
+    Finish,
+    ModelError,
+    Reason,
+    ToolCall,
+    Usage,
+    cached_windows,
+    complete,
+    context_window,
+)
 from hermes.store import CompactionGuard
 from hermes.tools import ToolSurface
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
 _MIN_MESSAGES = 4                      # `/compress` below this has nothing to summarize
+
+
+def policy(setup: _open.Setup) -> CompactionPolicy:
+    """`compression.*` over the route's window: configured, an endpoint's stated one, else the tables."""
+    route = setup.route
+    window = context_window(route.model, route.provider, base_url=route.endpoint.url,
+                            cache=cached_windows(setup.home.path))
+    return CompactionPolicy.from_config(setup.config, window)
 
 
 @dataclass(slots=True)
@@ -69,7 +88,7 @@ class Compaction:
             last = next((i for i in range(len(token_counts) - 1, -1, -1) if token_counts[i]), -1)
             if last >= 0:
                 gauge.tokens, gauge.rows = int(token_counts[last] or 0), last + 1
-        return cls(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config), gauge,
+        return cls(setup, session_id, cwd, started, transcript, policy(setup), gauge,
                    guard)
 
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:

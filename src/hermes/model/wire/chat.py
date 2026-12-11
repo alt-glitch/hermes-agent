@@ -460,6 +460,7 @@ class _Call:
     arguments: list[str] = field(default_factory=list)
 
 
+_MERGED_DETAILS = {"reasoning.text": "text", "reasoning.summary": "summary"}
 _FINISH = {"stop": Finish.STOP, "tool_calls": Finish.TOOL_CALLS, "function_call": Finish.TOOL_CALLS,
            "length": Finish.LENGTH, "content_filter": Finish.CONTENT_FILTER}
 
@@ -471,6 +472,7 @@ class Accumulator:
     calls: dict[int, _Call] = field(default_factory=dict)
     finish: str | None = None
     usage: Usage | None = None
+    details: list[dict[str, Any]] = field(default_factory=list)   # `reasoning_details`, replayed as they came
 
     def feed(self, chunk: Mapping[str, Any]) -> list[Delta]:
         """Fold one chunk in; returns the text and reasoning it carried, for a live display."""
@@ -485,11 +487,30 @@ class Accumulator:
             if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
                 self.reasoning.append(reasoning)
                 deltas.append(ReasoningDelta(reasoning))
+            for detail in delta.get(RD) or ():
+                self._feed_detail(detail)
             for part in delta.get("tool_calls") or ():
                 self._feed_call(part)
             if choice.get("finish_reason"):
                 self.finish = choice["finish_reason"]
         return deltas
+
+    def _feed_detail(self, detail: object) -> None:
+        """A streamed `reasoning_details` entry: consecutive fragments of one text or summary block
+        are one entry (later fragments fill in the signature and id the first lacked); opaque
+        entries stay apart. Hundreds of one-word entries are refused when replayed."""
+        if not isinstance(detail, Mapping):
+            return
+        kind = detail.get("type")
+        key = _MERGED_DETAILS.get(kind) if isinstance(kind, str) else None
+        last = self.details[-1] if self.details else None
+        if last is not None and key and last.get("type") == kind and isinstance(detail.get(key), str):
+            last[key] = (last.get(key) or "") + detail[key]
+            for name in ("signature", "id", "format", "index"):
+                if last.get(name) in (None, "") and detail.get(name) not in (None, ""):
+                    last[name] = detail[name]
+            return
+        self.details.append(dict(detail))
 
     def _feed_call(self, part: Mapping[str, Any]) -> None:
         call = self.calls.setdefault(int(part.get("index", len(self.calls))), _Call())
@@ -514,7 +535,8 @@ class Accumulator:
             # The provider's text is kept (requests send the canonical form); no text at all is `{}`.
             complete.append(ToolCall(call.id, call.name, text if text.strip() else canonical or text))
         return AssistantTurn(text="".join(self.text), tool_calls=tuple(complete), finish=finish, usage=self.usage,
-                             reasoning="".join(self.reasoning) or None, truncated=tuple(truncated))
+                             reasoning="".join(self.reasoning) or None, truncated=tuple(truncated),
+                             reasoning_details=tuple(self.details))
 
 
 def _usage(raw: Mapping[str, Any]) -> Usage:
