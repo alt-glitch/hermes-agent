@@ -4,6 +4,7 @@
 - `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`, `CompactionGuard`).
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
 - `session_dump`: whole sessions as stored (backups) and `SessionMatch`, the bulk verbs' selection.
+- `peek`: read-only looks at `state.db` that never fail (plugin code's `Plugin.sessions`).
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
 - `queries`: `SessionQuery` and `query`, the one listing and search of conversations every surface asks.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
@@ -40,6 +41,7 @@ __all__ += [
     "kanban_writes",
     "lineage",
     "migrate",
+    "peek",
     "projects",
     "queries",
     "records",
