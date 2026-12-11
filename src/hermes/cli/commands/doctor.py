@@ -1,7 +1,12 @@
-"""`hermes doctor`: `--ack ID` records that the user has read a security advisory.
+"""`hermes doctor`: the diagnostic run, and `--ack ID` (records that the user has read a security
+advisory).
 
-The diagnostic run itself checks every domain (packages, credentials, the gateway, tool backends,
-the endpoint a turn would call); it waits for the packages that own those facts.
+The run reads every domain main's doctor reads (the install, config.yaml and `.env`, the credential
+a turn finds, the home's directories, the tools, the network) and prints main's sections in main's
+order and words. It never writes: no file, no directory, no lock (READ-SURFACE-DIVERGENCE; main
+seeds a fresh home just by running). Every section is computed before the first line prints, so a
+form this build cannot answer yet raises `NotBuilt` with nothing on stdout; only the network probes
+run while printing, under main's status line. `--fix` and `--live` are not built.
 """
 
 from __future__ import annotations
@@ -24,7 +29,35 @@ RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 def main(ctx: Context) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    raise NotBuilt("hermes doctor")
+    if getattr(ctx.args, "fix", False):
+        raise NotBuilt("hermes doctor --fix")
+    if getattr(ctx.args, "live", False):
+        raise NotBuilt("hermes doctor --live")
+    return run(ctx)
+
+
+def run(ctx: Context) -> int:
+    from hermes.cli.commands import _doctor_config, _doctor_home, _doctor_host, _doctor_net, _doctor_tools
+    from hermes.cli.commands._doctor_facts import gather
+    from hermes.cli.commands._doctor_report import Painter, Report, render
+
+    facts = gather(ctx)
+    for module in (_doctor_host, _doctor_config, _doctor_home, _doctor_net, _doctor_tools):
+        module.refuse_unbuilt(facts)
+    report = Report()
+    for check in (
+        _doctor_host.security_advisories, _doctor_config.mcp_security, _doctor_host.python_environment,
+        _doctor_host.certificates, _doctor_host.required_packages, _doctor_config.configuration,
+        _doctor_config.retired_model, _doctor_config.xai_retirement, _doctor_config.session_reset,
+        _doctor_home.auth_providers, _doctor_config.dashboard_sign_in, _doctor_home.directory_structure,
+        _doctor_home.web_surface, _doctor_host.command_installation, _doctor_host.external_tools,
+        _doctor_net.connectivity, _doctor_tools.tool_availability, _doctor_home.skills_hub,
+        _doctor_home.memory_provider, _doctor_home.relay_plugins,
+    ):
+        check(report, facts)
+    environ = ctx.environ
+    return render(report, Painter(environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb"
+                                  and sys.stdout.isatty()))
 
 
 def ack(ctx: Context, advisory: str) -> int:
