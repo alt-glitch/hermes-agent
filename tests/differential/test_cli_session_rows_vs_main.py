@@ -12,6 +12,7 @@ Not covered: rows a gateway, the TUI or the desktop make; `messages` rows (the R
 what the model received); compression continuations.
 """
 
+import hashlib
 import json
 import re
 import shutil
@@ -31,6 +32,7 @@ from test_cli_repl_vs_main import (
     run_plain,
     stop_daemons,
 )
+from tests.differential.intended import translate
 from tests.e2e import fake_provider
 
 EXIT = (("keys", ("ctrl-d",)), ("exit", None))
@@ -66,6 +68,19 @@ OWED = {
     "lineage_activity_at": "the same",
 }
 TIMES = ("started_at", "ended_at", "last_activity_at", "lineage_activity_at")
+# The intended difference (`contracts/intended/REASONS.md`, "a chat at this terminal"): `main` routes a chat
+# at this terminal through its gateway, beside a creation receipt only that gateway writes; this build files
+# it with no route under its surface label, the old local history `main` adopts on its first resume (a
+# routed row without the receipt it refuses: `hermes.agent.oneshot.local_chat`,
+# `test_agent_main_resumes_ours.py`). `main`'s row is compared as this build files it.
+ROUTE = ("chat_id", "chat_type", "origin_json", "session_key")
+
+
+def as_filed_here(row: dict[str, object]) -> dict[str, object]:
+    if not str(row.get("session_key") or "").startswith("agent:main:local:dm:"):
+        return row
+    source = row["created_source"] if row.get("source") == "local" else row.get("source")
+    return {**row, **dict.fromkeys(ROUTE), "source": source}
 
 
 def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
@@ -86,16 +101,25 @@ def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
         server.shutdown()
         server.server_close()
         stop_daemons(run)
-    rows = session_rows(run / "home" / "state.db", run)
+    rows = session_rows(run / "home" / "state.db", run, main=main)
     run.rename(run.with_name("main" if main else "new"))
     return rows
 
 
-def session_rows(db: Path, run: Path) -> list[dict[str, object]]:
+def session_rows(db: Path, run: Path, *, main: bool) -> list[dict[str, object]]:
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         found = [dict(row) for row in conn.execute("SELECT * FROM sessions ORDER BY started_at")]
+        for row in found:
+            # Compare the stored prompt, including its digest, after the documented notice translation.
+            digest = row["system_prompt_hash"]
+            if digest is None:
+                continue
+            prompt, = conn.execute("SELECT prompt FROM system_prompts WHERE hash = ?", (digest,)).fetchone()
+            assert hashlib.sha256(prompt.encode()).hexdigest() == digest
+            if main:
+                row["system_prompt_hash"] = hashlib.sha256(translate(prompt).encode()).hexdigest()
     finally:
         conn.close()
     names: dict[str, str] = {}
@@ -134,7 +158,7 @@ def test_session_rows_match_main(name: str, tmp_path: Path, results: dict[str, t
     theirs, ours = run_case(True, name, root), run_case(False, name, root)
     results[name] = (theirs, ours)
     (root / name / "rows.json").write_text(json.dumps({"main": theirs, "new": ours}, indent=1, default=str))
-    (main_rows, _), (new_rows, _) = split(theirs), split(ours)
+    (main_rows, _), (new_rows, _) = split([as_filed_here(row) for row in theirs]), split(ours)
     assert len(new_rows) == len(main_rows), f"{name}: {len(main_rows)} rows in main, {len(new_rows)} here"
     for n, (a, b) in enumerate(zip(main_rows, new_rows, strict=True), start=1):
         differ = {k: (a.get(k), b.get(k)) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}

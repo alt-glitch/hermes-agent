@@ -23,9 +23,6 @@ class SessionRecord:
     model_config: Mapping[str, Any] = field(default_factory=dict)
     parent_session_id: str | None = None   # the session this one continues (compression)
     chat: ChatColumns | None = None    # the messaging chat a gateway session belongs to
-    # `sessions.source` when the row is filed under another label than the surface that made it
-    # (`main` files a REPL chat as source `local`, created_source `cli`); None: `source` for both.
-    filed_as: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

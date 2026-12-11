@@ -18,9 +18,8 @@ from typing import Any
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
-from hermes.core.ids import SessionId, new_local_session_id
+from hermes.core.ids import new_local_session_id
 from hermes.model import RouteError
-from hermes.store import ChatColumns
 
 # Flags whose feature has no code in this build yet; running without it would quietly do less.
 _NOT_YET = (("skills", "--skills"), ("accept_hooks", "--accept-hooks"))
@@ -32,7 +31,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         sys.stderr.write(f"hermes: {', '.join(missing)} is not supported by this build yet\n")
         return 2
     session_id = new_local_session_id()
-    options = local_chat(replace(options, source="oneshot", oneshot=True), session_id)
+    options = local_chat(replace(options, source="oneshot", oneshot=True))
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
     except RouteError as error:
@@ -60,18 +59,15 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 
 
-def local_chat(options: SessionOptions, session_id: SessionId, *, filed_as: str | None = None) -> SessionOptions:
-    """*options* for a conversation of the local user at this terminal (`hermes`, `chat -q`, `-z`), named
-    and filed as `main` files one: a direct chat whose id is *session_id* (`local-` and 64 hex digits;
-    `main` derives the hex from its gateway's create request, a retry key nothing reads back), owned by
-    `uid:<uid>`. *filed_as* is the `sessions.source` label when it is not the surface (`main` files a
-    REPL chat under `local`, a one-shot under `oneshot`)."""
+def local_chat(options: SessionOptions) -> SessionOptions:
+    """Keep local history under its originating surface and the OS user's identity.
+
+    Only the gateway can issue a local route and its matching policy receipt. A route
+    without that receipt prevents the original app from adopting this history on
+    resume (session_rules/legacy_local.py, validate_legacy_row).
+    """
     user = f"uid:{os.getuid()}" if hasattr(os, "getuid") else None
-    origin = {"platform": "local", "chat_id": session_id, "chat_name": None, "chat_type": "dm", "user_id": user,
-              "user_name": None, "thread_id": None, "chat_topic": None}
-    chat = ChatColumns(session_key=f"agent:main:local:dm:{session_id}", chat_id=session_id, chat_type="dm",
-                       origin=origin)
-    return replace(options, user_id=user, chat=chat, filed_as=filed_as)
+    return replace(options, user_id=user, chat=None)
 
 
 # The `--usage-file` report's counters per side task, as `main` sums them (`_AUX_COUNTERS`).

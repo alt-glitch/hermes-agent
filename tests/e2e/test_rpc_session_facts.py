@@ -99,9 +99,8 @@ def test_first_uses_of_the_agent_stack_at_once_never_deadlock(stdio: Any) -> Non
         assert [("result" in replies[ident]) for ident in idents] == [True] * len(names)
 
 
-def test_a_conversation_from_the_terminal_ui_is_filed_as_mains_local_chat(stdio: Any) -> None:
-    """Bare `hermes` opens the terminal UI, which asks for `source: cli` and mints a `local-` id: the row is
-    `main`'s REPL chat (`plans/cli.md` item 2), not a `tui` row."""
+def test_terminal_history_has_an_owner_and_no_gateway_route(stdio: Any) -> None:
+    """The original gateway can adopt this terminal chat on resume."""
     import os
     import sqlite3
 
@@ -113,9 +112,9 @@ def test_a_conversation_from_the_terminal_ui_is_filed_as_mains_local_chat(stdio:
     peer.call("turn.send", {"session": sid, "request": "r1", "text": "hi", "create": create})
     assert peer.until("turn.finished")["event"]["outcome"] == "answered"
     with sqlite3.connect(home / "state.db") as conn:
-        row = conn.execute("SELECT source, created_source, user_id, session_key, chat_id, chat_type, cwd"
+        row = conn.execute("SELECT source, created_source, user_id, session_key, chat_id, chat_type, origin_json, cwd"
                            " FROM sessions WHERE id = ?", (sid,)).fetchone()
-    assert row == ("local", "cli", f"uid:{os.getuid()}", f"agent:main:local:dm:{sid}", sid, "dm", str(home))
+    assert row == ("cli", "cli", f"uid:{os.getuid()}", None, None, None, None, str(home))
 
 
 def test_a_providers_credential_reaches_the_picker_as_its_state(stdio: Any) -> None:

@@ -102,9 +102,7 @@ class Conversation:
             from hermes.core.ids import session_id as parse_session_id
 
             session_id = parse_session_id(session_id) if session_id else new_session_id()
-            # `main` files a REPL chat under `local` (created by `cli`) and a `chat -q` under `oneshot`.
-            local = local_chat(options, session_id, filed_as="local" if options.source == "cli" else None)
-            local = replace(local, record_cwd=self.record_cwd)
+            local = replace(local_chat(options), record_cwd=self.record_cwd)
             self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=local,
                                         session_id=session_id, ask=ask)
         return self.session

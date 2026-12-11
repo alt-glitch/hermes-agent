@@ -134,7 +134,6 @@ class SessionOptions:
     context: str = ""
     user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
     chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
-    filed_as: str | None = None        # `sessions.source` when it is not `source` (`local_chat`)
     # `sessions.cwd` is stamped with *cwd* (tools run there either way). False: the row has none, as `main`
     # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
     record_cwd: bool = True
@@ -228,8 +227,7 @@ class Session:
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
-            filed_as=options.filed_as)
+            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
         compaction = Compaction(setup, sid, cwd, started, transcript, compacting.policy(setup))
         session = cls(setup, sid, cwd, pinned.surface, transcript, ask, compaction)
