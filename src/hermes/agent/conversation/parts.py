@@ -68,26 +68,62 @@ class PluginContext:
 
 
 class Detail(enum.StrEnum):
+    UNNAMED = ""                       # `main`'s plain `[screenshot]`: no detail asked for
     LOW = "low"
     HIGH = "high"
     AUTO = "auto"
 
 
 @dataclass(frozen=True, slots=True)
-class Image:
-    """A picture sent as a picture. *ref* is where it is (a kept file under the profile, or a URL a
-    child was given; "" for an inline picture); *media_type* was decided from the bytes where it
-    entered (None: a URL the provider fetches); *url* is what a
-    provider is sent (a `data:` URL or the URL itself), None for a picture read back from the store
-    (the replay fetches the kept bytes again). *hinted*: `main` names it in a text line (`[Image
-    attached at: ...]`); *shown_as*: the desktop's `@image:` reference the store keeps instead."""
+class Kept:
+    """Bytes kept under the profile (`native-inputs/<sha256>/<name>`); *media_type* read from them by
+    Pillow where they entered (None: named by a stored row's text, not read yet)."""
 
-    ref: Path | str
+    path: Path
     media_type: str | None
-    url: str | None = None
-    detail: Detail | None = None
-    hinted: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Linked:
+    """A picture by URL, fetched by the provider (a delegated task named it)."""
+
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class Inline:
+    """A `data:` URL a caller handed in whole; `main` names it in no hint line."""
+
+    media_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class Image:
+    """A picture sent as a picture: where it is (*source*), what a provider is sent (*data*: a
+    `data:` URL or the URL itself; None once read back from the store, when the replay reads the
+    kept bytes again), the detail `main` stored with it, and the desktop's `@image:` reference the
+    store keeps instead of a hint line (*shown_as*)."""
+
+    source: Kept | Linked | Inline
+    data: str | None = None
+    detail: Detail = Detail.UNNAMED
     shown_as: str | None = None
+
+    @property
+    def hinted(self) -> bool:
+        """`main` names it in a text line (`[Image attached at: ...]`, `[Image attached: <url>]`)."""
+        return not isinstance(self.source, Inline)
+
+    @property
+    def named(self) -> str:
+        """The path or URL its hint line names ("" for an inline picture)."""
+        match self.source:
+            case Kept(path):
+                return str(path)
+            case Linked(url):
+                return url
+            case Inline():
+                return ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,9 +158,9 @@ class Earlier:
     shown: str
     kind: Kind | None
     by_person: bool
+    unrecalled: str                    # *sent* without any recall fenced onto it (*sent* when none was)
     pieces: tuple[str | Image, ...] = ()
     ref: str | None = None             # what `main`'s form named (a delegation's id)
-    unrecalled: str | None = None      # *sent* without the recall fenced onto it (None: it held none)
 
 
 Part = Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached | Earlier
@@ -183,8 +219,9 @@ class UserMessage:
         for part in self.parts:
             if isinstance(part, Recalled):
                 continue
-            if isinstance(part, Earlier) and part.unrecalled is not None:
-                part = Earlier(part.unrecalled, part.shown, part.kind, part.by_person, part.pieces, part.ref)
+            if isinstance(part, Earlier):
+                part = Earlier(part.unrecalled, part.shown, part.kind, part.by_person, part.unrecalled, part.pieces,
+                               part.ref)
             parts.append(part)
         return UserMessage(tuple(parts))
 

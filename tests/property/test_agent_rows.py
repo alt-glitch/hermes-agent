@@ -14,7 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.agent.conversation import codec, legacy, rows, wire
-from hermes.agent.conversation.parts import Earlier, Image, Recalled, Typed, UserMessage
+from hermes.agent.conversation.parts import Earlier, Image, Kept, Recalled, Typed, UserMessage
 from hermes.agent.notices import POLICY, Kind, Notice, Placement, render
 from hermes.store import MessageRecord
 
@@ -66,7 +66,7 @@ def test_r1_pictures_in_main_s_stored_form(words: str, paths: list[str], detail:
         f"[screenshot{detail}]" for _ in paths)
     message = rows.decode(record(content))
     gives_back(message, content, None)
-    assert [str(i.ref) for i in message.images] == paths
+    assert [i.named for i in message.images] == paths
     assert message.user_typed
 
 
@@ -97,13 +97,13 @@ def test_r3_parts_kept_read_back_and_edits_fall_back(words: str, recall: str | N
 
 def test_r3_parts_of_another_version_are_read_from_text() -> None:
     message = rows.decode(record("hello", None, {codec.KEY: {"v": 99, "parts": [], "digest": ""}}))
-    assert message.parts == (Earlier("hello", "hello", None, True),)
+    assert message.parts == (Earlier("hello", "hello", None, True, "hello"),)
 
 
 def test_r3_a_picture_row_of_this_build_replays_from_its_parts() -> None:
     from pathlib import Path
 
-    message = UserMessage((Typed("look"), Image(Path("/k/a.png"), "image/png", "data:image/png;base64,AA")))
+    message = UserMessage((Typed("look"), Image(Kept(Path("/k/a.png"), "image/png"), "data:image/png;base64,AA")))
     stored = wire.stored(message)
     back = rows.decode(record(stored.content, stored.api_content, codec.encode(message, stored)))
     assert wire.sent(back) == stored.content == "look\n\n[Image attached at: /k/a.png]\n[screenshot]"

@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.store import lineage, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
@@ -218,7 +219,7 @@ def _message_record(row: Sequence[Any]) -> MessageRecord:
                          display_kind, _metadata(metadata))
 
 
-def _metadata(raw: str | None) -> Mapping[str, Any] | None:
+def _metadata(raw: str | None) -> JsonObject | None:
     """A row's `display_metadata` object; anything else (not JSON, not an object) is no metadata."""
     try:
         value = json.loads(raw) if raw else None

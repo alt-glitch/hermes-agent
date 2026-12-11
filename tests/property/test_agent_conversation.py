@@ -21,6 +21,9 @@ from hermes.agent.conversation.parts import (
     Detail,
     Image,
     ImageText,
+    Inline,
+    Kept,
+    Linked,
     Part,
     PluginContext,
     Recalled,
@@ -40,10 +43,10 @@ WORDS = st.one_of(st.text(max_size=40), TAGGY, st.lists(st.one_of(st.text(max_si
                   .map("\n".join))
 KINDS = st.sampled_from(list(Kind))
 NOTICES = st.builds(Notice, KINDS, WORDS, st.one_of(st.none(), st.just(notice_ref("d-1"))))
-IMAGES = st.builds(Image, st.one_of(st.builds(Path, st.sampled_from(["/k/a.png", "/k/b c.jpg"])),
-                                    st.sampled_from(["https://x.test/i.png", ""])),
-                   st.sampled_from(["image/png", "image/jpeg", None]), st.just("data:image/png;base64,AAAA"),
-                   st.one_of(st.none(), st.sampled_from(list(Detail))), st.booleans(),
+SOURCES = st.one_of(st.builds(Kept, st.builds(Path, st.sampled_from(["/k/a.png", "/k/b c.jpg"])),
+                               st.sampled_from(["image/png", "image/jpeg", None])),
+                     st.builds(Linked, st.just("https://x.test/i.png")), st.builds(Inline, st.just("image/png")))
+IMAGES = st.builds(Image, SOURCES, st.just("data:image/png;base64,AAAA"), st.sampled_from(list(Detail)),
                    st.one_of(st.none(), st.just("@image:/k/a.png")))
 PARTS: st.SearchStrategy[Part] = st.one_of(
     st.builds(Typed, WORDS), st.builds(Relayed, WORDS), st.builds(Bare, KINDS, WORDS), NOTICES,
@@ -91,8 +94,8 @@ def test_c3_codec_gives_back_the_parts(message: UserMessage) -> None:
     assert back is not None
     expected = tuple(p for p in message.parts if row.api_content is not None
                      or not isinstance(p, Recalled | PluginContext))
-    assert back.parts == tuple(p if not isinstance(p, Image) else Image(p.ref, p.media_type, None, p.detail, p.hinted,
-                                                                        p.shown_as) for p in expected)
+    assert back.parts == tuple(p if not isinstance(p, Image) else Image(p.source, None, p.detail, p.shown_as)
+                               for p in expected)
     assert codec.decode(kept, row.content + "edited", row.api_content) is None
 
 

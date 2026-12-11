@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.agent.conversation import wire
-from hermes.agent.conversation.parts import Detail, Earlier, Image, UserMessage
+from hermes.agent.conversation.parts import Detail, Earlier, Image, Kept, Linked, UserMessage
 from hermes.agent.notices import POLICY, REF_PATTERN, TAG, Intent, Kind, Notice, Source, Urgency, notice_ref, render
 
 
@@ -128,8 +128,8 @@ def decode(content: str, api_content: str | None = None) -> UserMessage:
     frame = _DELEGATION_FRAME.match(sent.lstrip()) if hit is not None and hit.kind is Kind.DELEGATION else None
     unrecalled = _RECALLED.sub("", _FENCED.sub("", sent)).rstrip()
     return UserMessage((Earlier(sent, content, hit.kind if hit else None, hit is None or hit.kind is Kind.REDIRECT,
-                                pieces(sent), frame["ref"] if frame else None,
-                                unrecalled if unrecalled != sent.rstrip() else None),))
+                                unrecalled if unrecalled != sent.rstrip() else sent, pieces(sent),
+                                frame["ref"] if frame else None),))
 
 
 def pieces(text: str) -> tuple[str | Image, ...]:
@@ -146,8 +146,8 @@ def pieces(text: str) -> tuple[str | Image, ...]:
     for (i, detail), hint in zip(markers, hints, strict=True):
         if i > start:
             out.append("\n".join(lines[start:i]))
-        ref: Path | str = Path(hint["ref"]) if hint["local"] else ""
-        out.append(Image(ref, None, None, Detail(detail) if detail else None))
+        source = Kept(Path(hint["ref"]), None) if hint["local"] else Linked(hint["ref"])
+        out.append(Image(source, None, Detail(detail) if detail else Detail.UNNAMED))
         start = i + 1
     if start < len(lines):
         out.append("\n".join(lines[start:]))

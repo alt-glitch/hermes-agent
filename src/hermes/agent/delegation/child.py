@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.conversation.parts import Image, Typed, UserMessage
+from hermes.agent.conversation.parts import Image, Inline, Kept, Linked, Typed, UserMessage
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import ChildRoute
@@ -131,9 +131,10 @@ def first_message(task: Task, native: bool = False) -> str | UserMessage:
     paths = [s for s in task.images if not s.startswith(_IMAGE_URL)]
     if task.images and native:
         # One text part (the brief, then a hint line per file or URL), then the pictures (`wire.sent`).
-        pictures = [Image(Path(p), *loaded) for p in paths if os.path.isfile(p) and (loaded := load(Path(p)))]
-        pictures += [Image(u, None, u) for u in urls]
-        pictures += [Image("", u.removeprefix("data:").split(";", 1)[0], u, hinted=False) for u in inline]
+        pictures = [Image(Kept(Path(p), loaded[0]), loaded[1]) for p in paths
+                    if os.path.isfile(p) and (loaded := load(Path(p)))]
+        pictures += [Image(Linked(u), u) for u in urls]
+        pictures += [Image(Inline(u.removeprefix("data:").split(";", 1)[0]), u) for u in inline]
         return UserMessage((Typed(framed(task.goal)), *pictures)) if pictures else framed(task.goal)
     goal = task.goal
     hints = [text("images", "path").format(path=p) for p in paths if os.path.isfile(p)]

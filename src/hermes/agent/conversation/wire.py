@@ -14,9 +14,11 @@ from typing import assert_never
 
 from hermes.agent.conversation.parts import (
     Bare,
+    Detail,
     Earlier,
     Image,
     ImageText,
+    Kept,
     Part,
     PluginContext,
     Recalled,
@@ -82,12 +84,12 @@ def _joined(parts: tuple[Part, ...], *, escaped: bool, pictures: bool) -> str:
 
 
 def _hint(image: Image) -> str:
-    return f"[Image attached at: {image.ref}]" if not isinstance(image.ref, str) else f"[Image attached: {image.ref}]"
+    return f"[Image attached at: {image.named}]" if isinstance(image.source, Kept) else f"[Image attached: {image.named}]"
 
 
 def marker(image: Image) -> str:
     """`main`'s stored line for a picture where it stood in the row."""
-    return f"[screenshot detail={image.detail}]" if image.detail is not None else "[screenshot]"
+    return f"[screenshot detail={image.detail}]" if image.detail is not Detail.UNNAMED else "[screenshot]"
 
 
 def _caption(parts: tuple[Part, ...], images: tuple[Image, ...], *, escaped: bool) -> str | None:
@@ -102,7 +104,7 @@ def _caption(parts: tuple[Part, ...], images: tuple[Image, ...], *, escaped: boo
 
 def _picture(image: Image, url: str) -> JsonObject:
     inner: JsonObject = {"url": url}
-    if image.detail is not None:
+    if image.detail is not Detail.UNNAMED:
         inner["detail"] = str(image.detail)
     return {"type": "image_url", "image_url": inner}
 
@@ -115,7 +117,7 @@ def sent(message: UserMessage, fetch: Callable[[Image], str | None] | None = Non
     body = tuple(p for p in message.parts if not isinstance(p, Recalled | PluginContext))
     extra = "\n\n".join(p.text for p in message.parts if isinstance(p, Recalled | PluginContext) and p.text)
     images = message.images
-    if images and all(i.url is None for i in images):     # read back from the store
+    if images and all(i.data is None for i in images):     # read back from the store
         return _replayed(message, images, fetch)
     if not images:
         text = _joined(body, escaped=True, pictures=any(isinstance(p, ImageText) for p in body))
@@ -124,7 +126,7 @@ def sent(message: UserMessage, fetch: Callable[[Image], str | None] | None = Non
     if (caption := _caption(tuple(p for p in body if not isinstance(p, Image)), images, escaped=True)) is not None:
         out.append({"type": "text", "text": caption})
     for image in images:
-        url = image.url if image.url is not None else fetch(image) if fetch is not None else None
+        url = image.data if image.data is not None else fetch(image) if fetch is not None else None
         out.append(_picture(image, url) if url is not None else {"type": "text", "text": marker(image)})
     if extra:
         out.append({"type": "text", "text": extra})
@@ -141,7 +143,7 @@ def _earlier(row: Earlier, fetch: Callable[[Image], str | None] | None) -> str |
     for piece in row.pieces:
         if isinstance(piece, str):
             out.append({"type": "text", "text": piece})
-        elif (url := fetch(piece) if piece.ref else None) is not None:
+        elif (url := fetch(piece) if isinstance(piece.source, Kept) else None) is not None:
             out.append(_picture(piece, url))
             again += 1
         else:
@@ -162,7 +164,7 @@ def _replayed(message: UserMessage, images: tuple[Image, ...],
         out.append({"type": "text", "text": caption})
     again = 0
     for image in images:
-        if (url := fetch(image) if image.ref else None) is not None:
+        if (url := fetch(image) if isinstance(image.source, Kept) else None) is not None:
             out.append(_picture(image, url))
             again += 1
         else:

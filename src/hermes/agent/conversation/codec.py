@@ -19,6 +19,9 @@ from hermes.agent.conversation.parts import (
     Earlier,
     Image,
     ImageText,
+    Inline,
+    Kept,
+    Linked,
     Part,
     PluginContext,
     Recalled,
@@ -75,9 +78,15 @@ def _part(part: Part) -> JsonObject:
         case PluginContext(text):
             return {"t": "plugin", "text": text}
         case Image():
-            image: JsonObject = {"t": "image", "media_type": part.media_type, "hinted": part.hinted}
-            image["path" if isinstance(part.ref, Path) else "url"] = str(part.ref)
-            if part.detail is not None:
+            image: JsonObject = {"t": "image"}
+            match part.source:
+                case Kept(path, media_type):
+                    image |= {"kept": str(path), "media_type": media_type}
+                case Linked(url):
+                    image["linked"] = url
+                case Inline(media_type):
+                    image["inline"] = media_type
+            if part.detail is not Detail.UNNAMED:
                 image["detail"] = str(part.detail)
             if part.shown_as is not None:
                 image["shown_as"] = part.shown_as
@@ -124,6 +133,19 @@ def _opt(value: Mapping[str, object], key: str) -> str | None:
     return field
 
 
+def _source(value: Mapping[str, object]) -> Kept | Linked | Inline:
+    named = [key for key in ("kept", "linked", "inline") if key in value]
+    if len(named) != 1:
+        raise Undecodable("an image names no source or more than one")
+    match named[0]:
+        case "kept":
+            return Kept(Path(_str(value, "kept")), _opt(value, "media_type"))
+        case "linked":
+            return Linked(_str(value, "linked"))
+        case _:
+            return Inline(_str(value, "inline"))
+
+
 def _decode_part(value: object) -> Part:
     if not isinstance(value, Mapping):
         raise Undecodable("a part is not an object")
@@ -144,16 +166,7 @@ def _decode_part(value: object) -> Part:
             case "plugin":
                 return PluginContext(_str(value, "text"))
             case "image":
-                path, url = _opt(value, "path"), _opt(value, "url")
-                if (path is None) == (url is None):
-                    raise Undecodable("an image names neither or both of a path and a URL")
-                detail = _opt(value, "detail")
-                hinted = value.get("hinted")
-                if not isinstance(hinted, bool):
-                    raise Undecodable("hinted is not a flag")
-                return Image(Path(path) if path is not None else str(url), _opt(value, "media_type"),
-                             detail=Detail(detail) if detail else None, hinted=hinted,
-                             shown_as=_opt(value, "shown_as"))
+                return Image(_source(value), None, Detail(_opt(value, "detail") or ""), _opt(value, "shown_as"))
             case "image_text":
                 on_row = value.get("on_row")
                 if not isinstance(on_row, bool):

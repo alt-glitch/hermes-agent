@@ -27,7 +27,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.conversation.parts import Image, ImageText, Part, Surface, Typed, Unattached, UserMessage
+from hermes.agent.conversation.parts import Image, ImageText, Kept, Part, Surface, Typed, Unattached, UserMessage
 from hermes.agent.events import EventSink, ImageNoted, ImagesAttached
 from hermes.agent.events import ImageNote as Noted
 from hermes.agent.memory import without_recall
@@ -203,7 +203,7 @@ def pictures(paths: Sequence[Path]) -> tuple[tuple[Image | None, ...], tuple[Pat
     out: list[Image | None] = []
     for path in paths:
         loaded = load(path) if path.is_file() else None
-        out.append(Image(path, loaded[0], loaded[1]) if loaded is not None else None)
+        out.append(Image(Kept(path, loaded[0]), loaded[1]) if loaded is not None else None)
     attached = tuple(p for p, i in zip(paths, out, strict=True) if i is not None)
     skipped = tuple(p for p, i in zip(paths, out, strict=True) if i is None)
     return tuple(out), attached, skipped
@@ -359,7 +359,7 @@ class Images:
         """The request's messages with the newest stored pictures sent again (only on a turn whose
         model takes pictures; `vision.replay_recent_images`, default 3, 0 off). *typed*: each
         message's typed form (None where it has none)."""
-        if not any(m is not None and m.images and all(i.url is None for i in m.images) for m in typed):
+        if not any(m is not None and m.images and all(i.data is None for i in m.images) for m in typed):
             return messages
         keep = replay_window(self._setup.config)
         if keep <= 0 or self.mode() is not Mode.NATIVE:
@@ -435,7 +435,7 @@ def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], 
         content, kept = message.get("content"), typed[index] if index < len(typed) else None
         if isinstance(content, list | tuple):
             slots += sum(1 for p in content if isinstance(p, Mapping) and p.get("type") in IMAGE_PARTS)
-        elif kept is not None and kept.images and all(i.url is None for i in kept.images):
+        elif kept is not None and kept.images and all(i.data is None for i in kept.images):
             rows.append((index, kept, slots))
             slots += len(kept.images)
     start = frontier(slots, keep)
@@ -444,7 +444,7 @@ def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], 
         counter = itertools.count(slot)
 
         def fetch(image: Image, counter: Iterator[int] = counter) -> str | None:
-            return _kept(str(image.ref), root) if next(counter) >= start else None
+            return _kept(image.named, root) if next(counter) >= start else None
 
         if isinstance(sent := wire.sent(kept, fetch), list):
             out[index] = {**messages[index], "content": sent}

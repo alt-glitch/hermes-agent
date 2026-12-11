@@ -324,7 +324,7 @@ class Session:
             message = self._images.message(base, images, emit, cancel) if images else base
             message = self._recalled(message, typed)
             turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                 turn_images=tuple(str(i.ref) for i in message.images if i.hinted and i.ref))
+                                 turn_images=tuple(i.named for i in message.images if i.hinted))
             result = run_turn(turn, message, uid)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
