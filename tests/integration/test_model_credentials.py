@@ -300,3 +300,19 @@ def test_an_added_account_refreshes_its_own_row(tmp_path: Path, server: TokenSer
     assert refresh(AuthStore.at(tmp_path), found.grant, http_post(server.url)).refresh_token == "rt-1"
     assert AuthStore.at(tmp_path).read().provider_state("openai-codex") is None
     assert os.stat(tmp_path / "auth.json").st_mode & 0o777 == 0o600
+
+
+def test_a_profile_borrows_nothing_from_a_corrupt_root_and_never_writes_it(tmp_path: Path) -> None:
+    """A root store that cannot be read lends nothing, and a profile's write never replaces it
+    (`main` reads it as empty and can write its own view over it: REASONS.md)."""
+    root, profile = tmp_path / "root", tmp_path / "root" / "profiles" / "work"
+    profile.mkdir(parents=True)
+    (root / "config.yaml").write_text("{}\n")
+    broken = json.dumps({"version": 1, "providers": {"nous": {"access_token": "x"}}})[:-9]
+    (root / "auth.json").write_text(broken)
+    store = AuthStore.at(profile)
+    seen = store.read()
+    assert seen.provider_state("nous") is None and not seen.pools and not seen.borrows("nous")
+    store.transact(lambda document: document.setdefault("providers", {}).update({"nous": {"access_token": "t"}}))
+    assert (root / "auth.json").read_text() == broken
+    assert json.loads((profile / "auth.json").read_text())["providers"]["nous"] == {"access_token": "t"}
