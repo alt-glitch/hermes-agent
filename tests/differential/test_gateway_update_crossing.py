@@ -13,7 +13,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from test_services_update_bridge import SANDBOX, _publish, _reset
 
 pytestmark = pytest.mark.skipif(not (SANDBOX / "s1-pristine").is_dir(), reason="HERMES_BRIDGE_SANDBOX not prepared")
