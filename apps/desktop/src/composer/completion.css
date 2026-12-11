@@ -129,3 +129,8 @@
   font-weight: inherit;
   white-space: nowrap;
 }
+
+/* The shell's slot for the list: no box of its own, so the shell's grid does not see it. */
+.completion-host {
+  display: contents;
+}

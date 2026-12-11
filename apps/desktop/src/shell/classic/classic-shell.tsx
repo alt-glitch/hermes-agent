@@ -37,6 +37,7 @@ import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import { BackendMenu } from '../../menus/backend-menu'
+import { ApprovalMenu } from '../../menus/approval-menu'
 import { field, parseJson } from '@hermes/wire'
 
 import { Commands, useCommands } from '../../commands/commands'
@@ -124,12 +125,14 @@ const Intro = () => {
 
 const Titlebar = () => {
   const services = useServices()
-  const { t, navigate } = services
+  const { t, navigate, chatsOpen } = services
+  const shown = useStore(chatsOpen)
   return (
     <>
       <button
-        aria-label={t.t('titlebar.hideSidebar')}
+        aria-label={shown ? t.t('titlebar.hideSidebar') : t.t('titlebar.showSidebar')}
         className="classic-titlebar-left classic-titlebar-button"
+        onClick={() => chatsOpen.set(!shown)}
         type="button"
       >
         <Codicon name="layout-sidebar-left" />
@@ -143,7 +146,13 @@ const Titlebar = () => {
         >
           <Codicon name="settings-gear" />
         </button>
-        <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
+        {/* The layout editor, side swap and right sidebar are not built yet: drawn disabled. */}
+        <button
+          aria-label={t.t('titlebar.layoutEditor')}
+          className="classic-titlebar-button"
+          disabled
+          type="button"
+        >
           <Codicon name="layout" />
         </button>
         <button
@@ -157,6 +166,7 @@ const Titlebar = () => {
         <button
           aria-label={t.t('titlebar.swapSidebarSides')}
           className="classic-titlebar-button"
+          disabled
           type="button"
         >
           <Codicon name="arrow-swap" />
@@ -164,6 +174,7 @@ const Titlebar = () => {
         <button
           aria-label={t.t('titlebar.showRightSidebar')}
           className="classic-titlebar-button"
+          disabled
           type="button"
         >
           <Codicon name="layout-sidebar-right" />
@@ -341,24 +352,44 @@ const Composer = (props: ComposerProps) => {
 
 const composer: ComposerSlot = props => <Composer {...props} />
 
+const APPROVAL_KEYS = {
+  smart: 'shell.approvalMode.smart',
+  manual: 'shell.approvalMode.manual',
+  off: 'shell.approvalMode.off',
+} as const
+
 const StatusBar = () => {
-  const { t, bridge } = useServices()
+  const { t, bridge, config } = useServices()
+  const mode = useStore(config.state, state => {
+    const approvals = state.value?.values['approvals']
+    const value =
+      approvals !== null && typeof approvals === 'object' && !Array.isArray(approvals) && 'mode' in approvals
+        ? approvals['mode']
+        : undefined
+    return value === 'manual' || value === 'off' ? value : 'smart'
+  })
   return (
     <footer className="classic-status-bar">
-      <button className="classic-status-item" type="button">
+      {/* The terminal pane, the folder picker and the update panel are not built yet: drawn disabled. */}
+      <button className="classic-status-item" disabled type="button">
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />
-      <button aria-label={t.t('sidebar.projects.home')} className="classic-status-item" type="button">
+      <button
+        aria-label={t.t('sidebar.projects.home')}
+        className="classic-status-item"
+        disabled
+        type="button"
+      >
         <IconHome aria-hidden size={12} />
         <span aria-hidden>{t.t('sidebar.projects.home')}</span>
       </button>
       <span className="classic-status-spacer" />
-      <button className="classic-status-item" type="button">
+      <ApprovalMenu className="classic-status-item" mode={mode}>
         <IconShield size={12} />
-        {t.t('shell.approvalMode.smart')}
-      </button>
-      <button className="classic-status-item" type="button">
+        {t.t(APPROVAL_KEYS[mode])}
+      </ApprovalMenu>
+      <button className="classic-status-item" disabled type="button">
         <IconHash size={12} />
         {`v${bridge.boot.version}`}
       </button>
@@ -380,9 +411,12 @@ const ClassicFrame = () => {
   const typed = useNewChatDraft()
   const draft = useStore(useCommands().draftProfile)
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
+  const { chatsOpen } = useServices()
+  const sidebarShown = useStore(chatsOpen)
+  const { newChat } = useCommands()
   return (
     <CompletionHost.Provider value={completionHost}>
-      <div className="classic-shell" data-shell="classic">
+      <div className="classic-shell" data-shell="classic" data-sidebar={sidebarShown ? undefined : 'hidden'}>
         {overlay === null && <Titlebar />}
         <ClassicSidebar />
         <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
@@ -397,13 +431,19 @@ const ClassicFrame = () => {
                 <button
                   aria-label={t.t('common.close')}
                   className="classic-tab-close"
+                  onClick={() => newChat()}
                   tabIndex={-1}
                   type="button"
                 >
                   <Codicon name="close" />
                 </button>
               </div>
-              <button aria-label={t.t('zones.newSessionTab')} className="classic-tab-new" type="button">
+              <button
+                aria-label={t.t('zones.newSessionTab')}
+                className="classic-tab-new"
+                onClick={() => newChat()}
+                type="button"
+              >
                 <Codicon name="add" />
               </button>
             </div>

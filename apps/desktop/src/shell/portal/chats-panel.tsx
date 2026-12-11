@@ -141,6 +141,8 @@ const AgentGroup = ({
   readonly found: readonly Session[] | null
 }) => {
   const { t } = useServices()
+  const { newChat } = useCommands()
+  const [folded, setFolded] = useState(false)
   const listed = useListed(profile)
   const searching = found !== null
   const sessions = found ?? listed.filter(session => !session.pinned)
@@ -151,7 +153,12 @@ const AgentGroup = ({
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
       <div className="portal-agent-card">
-        <button aria-label={name} className="portal-agent-card-main" type="button">
+        <button
+          aria-label={name}
+          className="portal-agent-card-main"
+          onClick={() => setFolded(!folded)}
+          type="button"
+        >
           <AgentOrb className="portal-agent-avatar" profile={profile} />
           <span className="portal-agent-card-text">
             <span className="portal-agent-card-name">{name}</span>
@@ -172,27 +179,33 @@ const AgentGroup = ({
         <button
           aria-label={`${t.t('features.hiddenAgent.newChat')}: ${name}`}
           className="portal-agent-card-action"
+          onClick={() => newChat(profile)}
           type="button"
         >
           <Codicon name="add" />
         </button>
         {!empty && (
           <button
-            aria-expanded
+            aria-expanded={!folded}
             aria-label={`${t.t('common.collapse')}: ${name}`}
             className="portal-agent-card-toggle"
             disabled={searching}
+            onClick={() => setFolded(!folded)}
             type="button"
           >
             <Codicon name="chevron-down" />
           </button>
         )}
       </div>
-      {!empty && (
+      {!empty && (searching || !folded) && (
         <div className="portal-agent-chats">
           {openDraft && !searching && (
             <div className="portal-chat-row" data-active="true">
-              <button className="portal-chat-row-main" type="button">
+              <button
+                className="portal-chat-row-main"
+                onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
+                type="button"
+              >
                 <span className="portal-chat-row-title portal-chat-row-draft">
                   {t.t('sidebar.row.untitledPlaceholder')}
                 </span>
@@ -262,6 +275,8 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const searching = query.trim() !== ''
   const foundFor = (profile: string): readonly Session[] | null =>
     searching ? search.rows.filter(found => found.profile === profile).map(found => found.session) : null
+  const [pinnedFolded, setPinnedFolded] = useState(false)
+  const [machineFolded, setMachineFolded] = useState(false)
   const closeSearch = (): void => {
     setQuery('')
     setSearchOpen(false)
@@ -330,11 +345,16 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
         )}
         {pinned.length > 0 && !searching && (
           <section aria-label={t.t('sidebar.pinned')} className="portal-chats-section">
-            <button aria-expanded className="portal-section-toggle" type="button">
+            <button
+              aria-expanded={!pinnedFolded}
+              className="portal-section-toggle"
+              onClick={() => setPinnedFolded(!pinnedFolded)}
+              type="button"
+            >
               {t.t('sidebar.pinned')}
               <Codicon name="chevron-down" />
             </button>
-            {pinned.map(({ session, profile }) => (
+            {(pinnedFolded ? [] : pinned).map(({ session, profile }) => (
               <ChatRow
                 agent={agentName(profile)}
                 key={session.id}
@@ -351,9 +371,11 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
           <div className="portal-section-header">
             <span>{t.t('simplifiedAgents.agents')}</span>
             {!searching && (
+              // Group chats are Bot Mode's (not built): drawn disabled.
               <button
                 aria-label={t.t('plugins.hermesBots.group.newTitle')}
                 className="portal-icon-button"
+                disabled
                 type="button"
               >
                 <Codicon name="comment-discussion" />
@@ -363,10 +385,11 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
           <div aria-label={machine} className="portal-machine-group" role="group">
             <div className="portal-machine-header">
               <button
-                aria-expanded
+                aria-expanded={!machineFolded}
                 aria-label={`Collapse agents for ${machine}`}
                 className="portal-machine-name"
                 disabled={searching}
+                onClick={() => setMachineFolded(!machineFolded)}
                 type="button"
               >
                 {machine}
@@ -374,26 +397,33 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               <button
                 aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
                 className="portal-machine-details"
+                disabled
                 type="button"
               />
               <span aria-live="polite" className="portal-machine-state">
                 {t.t('connectors.connected')}
               </span>
-              <button aria-label={`New agent: ${machine}`} className="portal-icon-button" type="button">
+              <button
+                aria-label={`New agent: ${machine}`}
+                className="portal-icon-button"
+                onClick={() => services.navigate({ kind: 'page', page: 'profiles', query: {} })}
+                type="button"
+              >
                 <Codicon name="add" />
               </button>
               <button
-                aria-expanded
+                aria-expanded={!machineFolded}
                 aria-label={`Collapse agents for ${machine}`}
                 className="portal-icon-button"
                 disabled={searching}
+                onClick={() => setMachineFolded(!machineFolded)}
                 type="button"
               >
                 <Codicon name="chevron-up" />
               </button>
             </div>
           </div>
-          {profiles.map((profile, index) => (
+          {(machineFolded && !searching ? NONE : profiles).map((profile, index) => (
             <AgentGroup
               first={index === 0}
               last={index === profiles.length - 1}

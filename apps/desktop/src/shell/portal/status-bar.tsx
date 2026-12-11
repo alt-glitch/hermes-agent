@@ -1,6 +1,7 @@
 /** The portal shell's status bar along the bottom edge, and the window controls. */
 
 import { useServices } from '../../app/services'
+import { ApprovalMenu } from '../../menus/approval-menu'
 import type { ReadStore } from '../../core/store'
 import type { Transcript } from '../../transcript/types'
 import { useStore } from '../../core/react'
@@ -50,7 +51,8 @@ export const StatusBar = () => {
         role="button"
         tabIndex={-1}
       >
-        <button className="portal-status-chip" type="button">
+        {/* Choosing the chat's folder waits on the projects surface: drawn disabled. */}
+        <button className="portal-status-chip" disabled type="button">
           <Codicon name={folder === null ? 'home' : 'folder'} />
           {folder ?? t.t('sidebar.projects.home')}
         </button>
@@ -61,13 +63,14 @@ export const StatusBar = () => {
         role="button"
         tabIndex={-1}
       >
-        <button className="portal-status-chip" type="button">
+        <ApprovalMenu className="portal-status-chip" mode={mode}>
           <Codicon name="shield" />
           {t.t(modeKey as never)}
-        </button>
+        </ApprovalMenu>
       </div>
       <span aria-live="polite" className="sr-only" role="status" />
-      <button className="portal-status-chip portal-status-version" type="button">
+      {/* Version & updates opens main's update panel, not built yet: drawn disabled. */}
+      <button className="portal-status-chip portal-status-version" disabled type="button">
         <Codicon name="tag" />
         {`v${bridge.boot.version}`}
       </button>

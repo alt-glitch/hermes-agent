@@ -3,11 +3,12 @@
  * notifications and settings at the foot, and the edge that resizes or folds it.
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import robot from '../../assets/figma-rail-robot.svg'
 import wing from '../../assets/catalog-wing-retro.svg'
 import { areaOf, type Area, type Route } from '../../app/routes'
+import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { Codicon, MaskIcon } from '../../ui/icon'
@@ -65,6 +66,8 @@ export const Rail = () => {
   const ownWindow = bridge.boot.window.kind === 'session'
   const area = useStore(route, areaOf)
   const chatsShown = useStore(chatsOpen)
+  const { context } = useCommands()
+  const [collapsed, setCollapsed] = useState(false)
 
   const destinations: readonly Destination[] = [
     {
@@ -111,13 +114,25 @@ export const Rail = () => {
   ]
 
   return (
-    <nav aria-label={t.t('updates.appName')} className="portal-rail" data-collapsed="false">
+    <nav aria-label={t.t('updates.appName')} className="portal-rail" data-collapsed={collapsed}>
       <div className="portal-nav-header">
-        <button aria-expanded aria-label="Collapse sidebar" className="portal-nav-wing-badge" type="button">
+        <button
+          aria-expanded={!collapsed}
+          aria-label="Collapse sidebar"
+          className="portal-nav-wing-badge"
+          onClick={() => setCollapsed(!collapsed)}
+          type="button"
+        >
           <MaskIcon className="portal-nav-wing-glyph" src={wing} />
         </button>
         <span className="portal-nav-brand">Hermes Agent</span>
-        <button aria-label={t.t('titlebar.search')} className="portal-nav-search-btn" type="button">
+        <button
+          aria-label={t.t('titlebar.search')}
+          className="portal-nav-search-btn"
+          onClick={() => context.togglePalette()}
+          title={t.t('titlebar.searchTitle')}
+          type="button"
+        >
           <Codicon name="search" />
         </button>
       </div>
