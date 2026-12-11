@@ -5,33 +5,36 @@
  */
 
 import type { PrList, PullRequest } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 import { push } from './review.ts'
 import type { Git } from './run.ts'
 
 const CHUNK = 50
 const FIELDS = 'number state isDraft isCrossRepository title url headRefName'
 
-interface Node {
-  readonly number?: unknown
-  readonly state?: unknown
-  readonly isDraft?: unknown
-  readonly isCrossRepository?: unknown
-  readonly title?: unknown
-  readonly url?: unknown
-  readonly headRefName?: unknown
-}
-
-const pr = (node: Node): PullRequest | null =>
-  typeof node.headRefName === 'string' && typeof node.url === 'string'
+const pr = (node: JsonRecord): PullRequest | null => {
+  const { headRefName, url, number, state, title } = node
+  return typeof headRefName === 'string' && typeof url === 'string'
     ? {
-        branch: node.headRefName,
-        number: typeof node.number === 'number' ? node.number : 0,
-        state: typeof node.state === 'string' ? node.state.toLowerCase() : '',
-        draft: node.isDraft === true,
-        title: typeof node.title === 'string' ? node.title : '',
-        url: node.url,
+        branch: headRefName,
+        number: typeof number === 'number' ? number : 0,
+        state: typeof state === 'string' ? state.toLowerCase() : '',
+        draft: node['isDraft'] === true,
+        title: typeof title === 'string' ? title : '',
+        url,
       }
     : null
+}
+
+/** A pull request asked by branch: the first of the branch's that is not a fork's. */
+const ownNode = (value: unknown): JsonRecord | null => {
+  const nodes = s.isRecord(value) ? value['nodes'] : undefined
+  if (!Array.isArray(nodes)) return null
+  return (
+    nodes.find((node): node is JsonRecord => s.isRecord(node) && node['isCrossRepository'] !== true) ?? null
+  )
+}
 
 /** One GraphQL query per 50 branches or numbers: asking per branch cannot be crowded out by newer PRs. */
 function query(owner: string, name: string, branches: readonly string[], numbers: readonly number[]): string {
@@ -71,20 +74,15 @@ export async function pullRequests(
       `query=${query(owner, name, someBranches, someNumbers)}`,
     ])
     if (ran.code !== 0) continue
-    try {
-      const repository =
-        (JSON.parse(ran.stdout) as { data?: { repository?: Record<string, unknown> } }).data?.repository ?? {}
-      for (const [key, value] of Object.entries(repository)) {
-        // Asked by number, it is ours; asked by branch, a fork's PR shares our branch names, so it must not count.
-        const node = key.startsWith('n')
-          ? (value as Node | null)
-          : (((value as { nodes?: Node[] } | null)?.nodes ?? []).find(n => n.isCrossRepository !== true) ??
-            null)
-        const found = node === null ? null : pr(node)
-        if (found !== null) prs.push(found)
-      }
-    } catch {
-      // A malformed answer drops its chunk; the others still count.
+    // A malformed answer drops its chunk; the others still count.
+    const answer = s.parseJsonText(s.jsonObject, ran.stdout)
+    const data = answer.ok ? answer.value['data'] : undefined
+    const repository = s.isRecord(data) && s.isRecord(data['repository']) ? data['repository'] : {}
+    for (const [key, value] of Object.entries(repository)) {
+      // Asked by number, it is ours; asked by branch, a fork's PR shares our branch names, so it must not count.
+      const node = key.startsWith('n') ? (s.isRecord(value) ? value : null) : ownNode(value)
+      const found = node === null ? null : pr(node)
+      if (found !== null) prs.push(found)
     }
   }
   return { ghReady: true, prs }

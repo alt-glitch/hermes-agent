@@ -11,8 +11,8 @@
  */
 
 import type { UpdateStatus } from '@hermes/desktop-ipc'
-import type { Logger } from './log.ts'
-import { newer } from './update-feed.ts'
+import type { Logger } from '../log.ts'
+import { newer } from './feed.ts'
 import type { UpdateMechanism } from './updater.ts'
 
 /** The version a `.appinstaller` descriptor offers: its main bundle's or package's, as x.y.z. */

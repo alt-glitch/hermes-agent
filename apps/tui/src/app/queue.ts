@@ -159,6 +159,10 @@ export class Inputs {
       mode,
       create: this.app.create(),
     })
+    if (receipt.status === 'redirected') {
+      this.app.transcript.redirected(request, receipt.turn)
+      this.app.render()
+    }
     // Held until `queue.changed` shows it: an edit must see every row behind the one it edits.
     if (receipt.status === 'queued' || receipt.status === 'steered')
       this.sentQueued.push({ request, text, mode, attachments: [] })

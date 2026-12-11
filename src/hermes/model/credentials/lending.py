@@ -47,32 +47,32 @@ class Lent:
 NOTHING_LENT = Lent()
 
 
-def _section(document: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+def _section(document: Mapping[str, object], key: str) -> Mapping[str, object]:
     value = document.get(key)
     return value if isinstance(value, Mapping) else {}
 
 
-def has_rows(document: Mapping[str, Any], provider: str) -> bool:
+def has_rows(document: Mapping[str, object], provider: str) -> bool:
     rows = _section(document, "credential_pool").get(provider)
     return isinstance(rows, list | tuple) and bool(rows)
 
 
-def lends_login(own: Mapping[str, Any], lender: Mapping[str, Any], provider: str) -> bool:
+def lends_login(own: Mapping[str, object], lender: Mapping[str, object], provider: str) -> bool:
     return not isinstance(_section(own, "providers").get(provider), Mapping) and isinstance(
         _section(lender, "providers").get(provider), Mapping)
 
 
-def lends_pool(own: Mapping[str, Any], lender: Mapping[str, Any], provider: str) -> bool:
+def lends_pool(own: Mapping[str, object], lender: Mapping[str, object], provider: str) -> bool:
     """The rows a profile's pool reads are the root's (none of its own, the root's not empty)."""
     return not has_rows(own, provider) and has_rows(lender, provider)
 
 
-def holds_root_rows(own: Mapping[str, Any], provider: str) -> bool:
+def holds_root_rows(own: Mapping[str, object], provider: str) -> bool:
     """Writes to *provider*'s pool go to the root's rows: a single-use pool the profile owns no row of."""
     return provider in SINGLE_USE and not has_rows(own, provider)
 
 
-def layered(own: dict[str, Any], lender: Mapping[str, Any]) -> tuple[dict[str, Any], Lent]:
+def layered(own: dict[str, Any], lender: Mapping[str, object]) -> tuple[dict[str, Any], Lent]:
     """The profile's document with every login and pool it borrows put in, as copies."""
     view = copy.deepcopy(own)
     providers = view.get("providers")
@@ -122,7 +122,7 @@ def _merge_into_root(rows: list[Any], root: dict[str, Any], provider: str) -> li
     return kept
 
 
-def _restore(pool: dict[str, Any], own: Mapping[str, Any], provider: str) -> None:
+def _restore(pool: dict[str, Any], own: Mapping[str, object], provider: str) -> None:
     """Put back what the profile's own file held for *provider* (an empty list, or nothing)."""
     held = _section(own, "credential_pool")
     if provider in held:
@@ -131,7 +131,7 @@ def _restore(pool: dict[str, Any], own: Mapping[str, Any], provider: str) -> Non
         del pool[provider]
 
 
-def split(view: dict[str, Any], own: Mapping[str, Any], lender: Mapping[str, Any], lent: Lent
+def split(view: dict[str, Any], own: Mapping[str, object], lender: Mapping[str, object], lent: Lent
           ) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the profile's document, the root's) after a change to *view* (consumed)."""
     root = copy.deepcopy(dict(lender))
