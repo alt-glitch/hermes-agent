@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.gateway_demand import ensure_behind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -109,8 +110,6 @@ def main(ctx: Context) -> int:
                              "--provider openrouter --model anthropic/claude-sonnet-4\n")
             return 1
         raise NotBuilt("hermes --tui --safe-mode")
-    from hermes.cli.gateway_demand import ensure_behind
-
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
 
