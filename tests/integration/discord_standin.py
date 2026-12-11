@@ -143,7 +143,8 @@ class StandIn:
         interaction_id = str(next(self.ids))
         payload: dict[str, Any] = {"id": interaction_id, "application_id": BOT["id"], "type": kind, "data": data,
                                    "channel_id": channel, "channel": dict(self.channels[channel]),
-                                   "token": f"tok-{interaction_id}", "version": 1}
+                                   "token": f"tok-{interaction_id}", "version": 1,
+                                   "attachment_size_limit": 10 * 1024 * 1024}
         if self.channels[channel].get("guild_id"):
             payload["guild_id"] = GUILD
             payload["member"] = {"user": user, "nick": None, "roles": []}
@@ -371,7 +372,11 @@ class StandIn:
         message = self._message(channel, content, body, files)
         with self.lock:
             self.messages.setdefault(channel, []).append(message)
-        self.dispatch("MESSAGE_CREATE", message)
+        event = message
+        if "message_reference" in message:   # what was sent is kept; Discord's event names the channel too
+            event = {**message, "message_reference": {"type": 0, **message["message_reference"], "channel_id": channel,
+                                                      **({"guild_id": GUILD} if "guild_id" in message else {})}}
+        self.dispatch("MESSAGE_CREATE", event)
         return 200, message, {}
 
     def _message(self, channel: str, content: str, body: dict[str, Any],
@@ -393,9 +398,7 @@ class StandIn:
         if self.channels[channel].get("guild_id"):
             message["guild_id"] = GUILD
         if body.get("message_reference"):
-            # Discord names the channel (and server) of the message replied to in what it sends back.
-            message["message_reference"] = {"type": 0, **body["message_reference"], "channel_id": channel,
-                                            **({"guild_id": GUILD} if self.channels[channel].get("guild_id") else {})}
+            message["message_reference"] = body["message_reference"]
             message["type"] = 19
         return message
 

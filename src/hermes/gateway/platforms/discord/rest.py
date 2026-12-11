@@ -118,7 +118,12 @@ class Rest:
                    timeout: float | None = None) -> Reply:
         """Send one request (discord.py waits while its bucket is closed); the answer whatever its status.
         Raises `NotSent` (it never left) or `Lost` (it left and no answer came)."""
-        client = await self.bot.client()
+        try:
+            client = await self.bot.client()
+        except discord.LoginFailure as error:
+            return Reply(401, {}, json.dumps({"code": 0, "message": str(error) or "Unauthorized"}).encode())
+        except (discord.HTTPException, aiohttp.ClientError, OSError, TimeoutError) as error:
+            raise NotSent(f"signing in to Discord failed: {error}") from error   # only the sign-in left
         options: dict[str, Any] = {}
         if files:
             form: list[dict[str, Any]] = [{"name": "payload_json", "value": json.dumps(body)}] if body is not None \
