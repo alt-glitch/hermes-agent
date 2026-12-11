@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.scalars import parse_float
+from hermes.core.units import ByteCount, Seconds, byte_count
 from hermes.tools.files.paths import expand, read_block_error
 from hermes.tools.files.paths import resolve as resolve_path
 from hermes.tools.net import Blocked, Http, HttpError, TooLarge, UrlPolicy, WebsitePolicy
@@ -25,7 +26,7 @@ from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
 
-MAX_INGEST = 50 * 1024 * 1024
+MAX_INGEST = byte_count(50 * 1024 * 1024)
 MAX_HOST_READ = 250 * 1024 * 1024
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://")
 _MEDIA_DIRS = ("cache", "images", "image_cache", "audio_cache", "video_cache", "temp_vision_images",
@@ -120,8 +121,8 @@ def _retryable(error: Exception) -> bool:
         isinstance(error, OSError) and not isinstance(error, Blocked))
 
 
-def download(url: str, ctx: ToolContext, *, attempts: int = 3, accept: str = _ACCEPT, max_bytes: int = MAX_INGEST,
-             timeout: float | None = None, label: str = "Image") -> bytes:
+def download(url: str, ctx: ToolContext, *, attempts: int = 3, accept: str = _ACCEPT,
+             max_bytes: ByteCount = MAX_INGEST, timeout: Seconds | None = None, label: str = "Image") -> bytes:
     policy = UrlPolicy.from_settings(ctx.config, ctx.environ)
     website = WebsitePolicy.load(ctx.config.user, ctx.home.path)
     if policy.refusal(url) is not None:

@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from hermes.core.scalars import parse_float
+from hermes.core.units import Seconds, seconds
 from hermes.model import (
     AuthStore,
     ChatRequest,
@@ -32,6 +33,8 @@ from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
 
+TIMEOUT = seconds(120.0)
+NO_FLOOR = seconds(0.0)
 PROMPT = "Fully describe and explain everything about this image, then answer the following question:\n\n{question}"
 _SIZE_HINTS = ("too large", "payload", "413", "content_too_large", "request_too_large", "exceeds", "size limit")
 _BILLING = ("402", "insufficient", "payment required", "credits", "billing")
@@ -57,7 +60,7 @@ def _aux_model(ctx: ToolContext) -> str | None:
 
 
 def side_model(ctx: ToolContext, pick: Callable[[ToolContext], str | None] = _aux_model, *,
-               default_timeout: float = 120.0, min_timeout: float = 0.0) -> Ask:
+               default_timeout: Seconds = TIMEOUT, min_timeout: Seconds = NO_FLOOR) -> Ask:
     """One call to the `vision` side task's model, reading its answer (else its reasoning). *pick* names
     the model (None: the side task's own); `auxiliary.vision.timeout`, else *default_timeout*, never under
     *min_timeout* (a video takes the model longer than a picture)."""

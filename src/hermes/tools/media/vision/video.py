@@ -15,8 +15,8 @@ import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
+from hermes.core.units import ByteCount, byte_count, seconds
 from hermes.model import ModelError, RouteError
 from hermes.tools.files.paths import read_block_error
 from hermes.tools.files.paths import resolve as resolve_path
@@ -33,9 +33,9 @@ PROMPT = ("Fully describe and explain everything happening in this video, includ
 # Extension -> the type the provider is told; avi and mkv go as mp4.
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/mov", ".avi": "video/mp4", ".mkv": "video/mp4",
         ".mpeg": "video/mpeg", ".mpg": "video/mpeg"}
-MAX_PAYLOAD = 50 * 1024 * 1024
-TIMEOUT = 180.0
-_DOWNLOAD_TIMEOUT = 60.0
+MAX_PAYLOAD = byte_count(50 * 1024 * 1024)
+TIMEOUT = seconds(180.0)
+_DOWNLOAD_TIMEOUT = seconds(60.0)
 _ACCEPT = "video/*,*/*;q=0.8"
 _BILLING = ("402", "insufficient", "payment required", "credits", "billing")
 _RULES = (
@@ -67,12 +67,12 @@ def video_model(ctx: ToolContext) -> str | None:
                                                                          "AUXILIARY_VISION_MODEL")) if v), None)
 
 
-def video_analyze(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def video_analyze(args: Mapping[str, object], ctx: ToolContext) -> str:
     ask = side_model(ctx, video_model, default_timeout=TIMEOUT, min_timeout=TIMEOUT)
     return analyze(args, ctx, ask)
 
 
-def analyze(args: Mapping[str, Any], ctx: ToolContext, ask: Ask) -> str:
+def analyze(args: Mapping[str, object], ctx: ToolContext, ask: Ask) -> str:
     source, question = args.get("video_url", ""), args.get("question", "")
     prompt = PROMPT.format(question=question)
     if ctx.cancel.is_set:
@@ -89,7 +89,7 @@ def analyze(args: Mapping[str, Any], ctx: ToolContext, ask: Ask) -> str:
                    analysis=analysis or "There was a problem with the request and the video could not be analyzed.")
 
 
-def _result(**fields: Any) -> str:
+def _result(**fields: object) -> str:
     return json.dumps(fields, indent=2, ensure_ascii=False)
 
 
@@ -108,8 +108,8 @@ def _unsupported(suffix: str) -> str:
     return f"Unsupported video format: '{suffix}'. Supported: {', '.join(sorted(MIME))}"
 
 
-def _payload_size(mime: str, size: int) -> int:
-    return len(f"data:{mime};base64,") + 4 * ((size + 2) // 3)
+def _payload_size(mime: str, size: ByteCount) -> ByteCount:
+    return byte_count(len(f"data:{mime};base64,") + 4 * ((size + 2) // 3))
 
 
 def _data_url(source: str, ctx: ToolContext) -> str:
@@ -145,7 +145,7 @@ def _file_url(raw: str, resolved: Path, ctx: ToolContext) -> str:
     mime = MIME.get(Path(raw).suffix.lower())
     if mime is None:
         raise ValueError(_unsupported(Path(raw).suffix))
-    size = _payload_size(mime, resolved.stat().st_size)
+    size = _payload_size(mime, byte_count(resolved.stat().st_size))
     if size > MAX_PAYLOAD:
         raise ValueError(_too_large(size))
     return _encoded(mime, resolved.read_bytes())
@@ -154,10 +154,10 @@ def _file_url(raw: str, resolved: Path, ctx: ToolContext) -> str:
 def _encoded(mime: str, data: bytes) -> str:
     url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
     if len(url) > MAX_PAYLOAD:
-        raise ValueError(_too_large(len(url)))
+        raise ValueError(_too_large(byte_count(len(url))))
     return url
 
 
-def _too_large(size: int) -> str:
+def _too_large(size: ByteCount) -> str:
     return (f"Video too large for API: base64 payload is {size / (1024 * 1024):.1f} MB "
             f"(limit {MAX_PAYLOAD / (1024 * 1024):.0f} MB). Compress or trim the video and retry.")

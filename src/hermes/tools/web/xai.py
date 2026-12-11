@@ -38,9 +38,9 @@ def _login_token(s: WebSettings) -> str:
     return next((str(e.get("access_token")).strip() for e in rows if str(e.get("access_token") or "").strip()), "")
 
 
-def _pinned(url: str) -> bool:
+def _pinned(url: str, *, proxy: bool = True) -> bool:
     """An override may only move the bearer within xAI's own origins (https, `x.ai`, `*.x.ai`, or
-    the Grok CLI proxy): a tampered variable must not send the key elsewhere."""
+    the Grok CLI proxy when *proxy*): a tampered variable must not send the key elsewhere."""
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -48,7 +48,7 @@ def _pinned(url: str) -> bool:
         return False
     host = (parts.hostname or "").lower()
     return (parts.scheme == "https" and "@" not in parts.netloc and port in (None, 443)
-            and (host == "x.ai" or host.endswith(".x.ai") or host == "cli-chat-proxy.grok.com"))
+            and (host == "x.ai" or host.endswith(".x.ai") or (proxy and host == "cli-chat-proxy.grok.com")))
 
 
 def credentials(s: WebSettings) -> tuple[str, str]:
@@ -59,6 +59,22 @@ def credentials(s: WebSettings) -> tuple[str, str]:
         logger.warning("Ignoring xAI base URL override outside x.ai; using %s/v1", DEFAULT_BASE)
         override = ""
     return key, override or f"{DEFAULT_BASE}/v1"
+
+
+def metered_credentials(s: WebSettings) -> tuple[str, str, str]:
+    """(bearer, base URL ending in /v1, `xai` or `xai-oauth`) for an API-metered endpoint: `XAI_API_KEY`
+    first, since the subscription login authorizes there but answers in a degraded mode (main 32170dd1a2,
+    #88040), then the login. The REST endpoints live on api.x.ai, so the Grok CLI proxy is no override."""
+    override = (s.env("HERMES_XAI_BASE_URL") or s.env("XAI_BASE_URL")).rstrip("/")
+    if override and not _pinned(override, proxy=False):
+        logger.warning("Ignoring xAI base URL override outside x.ai; using %s/v1", DEFAULT_BASE)
+        override = ""
+    base = override or f"{DEFAULT_BASE}/v1"
+    if key := s.env("XAI_API_KEY"):
+        return key, base, "xai"
+    if token := _login_token(s):
+        return token, base, "xai-oauth"
+    return "", base, "xai"
 
 
 def available(s: WebSettings) -> bool:

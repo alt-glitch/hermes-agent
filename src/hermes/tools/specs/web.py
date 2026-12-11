@@ -1,8 +1,9 @@
-"""web_search, web_extract."""
+"""web_search, web_extract, and x_search (its own `x_search` toolset, on xAI's Responses API)."""
 
 from typing import Any
 
 from hermes.core.scalars import parse_bool
+from hermes.tools.net import logins
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import availability
 
@@ -45,6 +46,16 @@ def web_available(ctx: SurfaceContext) -> bool:
     return any(_backend_available(ctx, name, web) for name in names) or _keyless_ready(ctx, web)
 
 
+def x_search_available(ctx: SurfaceContext) -> bool:
+    """An xAI bearer is at hand: `XAI_API_KEY`, or the xAI login (or a pooled one) in `auth.json`. An expired
+    login still counts: the call names the 401."""
+    if availability.env(ctx, "XAI_API_KEY"):
+        return True
+    home = availability.home_path(ctx)
+    return bool(logins.access_token(logins.login(home, "xai-oauth"))) or any(
+        logins.access_token(row) for row in logins.pool(home, "xai-oauth"))
+
+
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("web_search", "web", s["web_search"], handler="hermes.tools.web:web_search",
@@ -53,4 +64,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("web_extract", "web", s["web_extract"], handler="hermes.tools.web:web_extract",
                  available=f"{_M}:web_available", parallel_safe=True,
                  max_result_chars=100_000),
+        ToolSpec("x_search", "x_search", s["x_search"], handler="hermes.tools.web:x_search",
+                 available=f"{_M}:x_search_available", parallel_safe=True),
     )
