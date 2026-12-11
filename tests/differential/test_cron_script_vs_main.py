@@ -141,8 +141,9 @@ def _ours(home: Path, job: dict[str, Any]) -> dict[str, Any]:
         return {"prompt": _mask(sent[0], home)} | _after(home)
     docs = sorted((home / "cron" / "output" / decoded.id).glob("*.md"))
     courier = Courier()
-    deliver(decoded, Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.notice), courier,
-            False)
+    told = outcome.failure.notice if outcome.failure is not None else ""
+    deliver(decoded, Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.failure),
+            courier, False, notice=told)
     return {"ok": outcome.status is Status.COMPLETED, "doc": _mask(docs[-1].read_text(), home),
             "delivered": _mask(courier.sent[0], home) if courier.sent else ""} | _after(home)
 

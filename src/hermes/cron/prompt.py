@@ -85,8 +85,8 @@ class Parts:
     notepad: str = ""
     context: tuple[Block, ...] = ()                 # in the job's `context_from` order
     script: Block | None = None
-    extra: str | None = None                        # the run-now request's own context
-    monitor: str | None = None                      # the monitor's change report
+    extra: str = ""                                 # the run-now request's own context
+    monitor: str = ""                               # the monitor's change report
 
 
 def run_time_line(now: datetime) -> str:

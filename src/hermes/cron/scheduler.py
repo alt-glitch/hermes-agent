@@ -27,6 +27,7 @@ from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
 from hermes.core.units import seconds
 from hermes.cron import jobs as jobfile
+from hermes.cron.failure import Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
 from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
 from hermes.cron.record import Job, Loaded, decode_all
@@ -87,6 +88,7 @@ class Plan:
     limit: int | None = None            # the most runs the ledger may hold for the job (`repeat`)
     spent: bool = False                 # `repeat` is used up: the job is completed
     manual: str | None = None           # a run-now request to take (`manual_run_at`)
+    retry: Instant | None = None        # a silent re-run due now (`unreachable_retry.at`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +96,8 @@ class Outcome:
     status: Status            # COMPLETED or FAILED
     error: str | None = None
     text: str = ""            # the answer to deliver
-    notice: str | None = None  # a failure before any model: the notice to deliver instead of the generic one
+    failure: Failure | None = None   # FAILED: why, typed
+    manual: bool = False      # a run-now: never silently re-run
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
@@ -177,6 +180,10 @@ class Scheduler:
                                         planned.limit)
                 if isinstance(got, Claimed):
                     fires.append(Fire(job, got.execution))
+            if planned.retry is not None:
+                got = self.ledger.claim(job.id, planned.retry, Source.RETRY.value, self.owner, now, self.lapsed)
+                if isinstance(got, Claimed):
+                    fires.append(Fire(job, got.execution))
             if planned.manual is not None and self._take_request(job, planned.manual):
                 got = self.ledger.claim(job.id, None, Source.TICK.value, self.owner, now, self.lapsed)
                 fires.append(Fire(job, got.execution))
@@ -233,8 +240,15 @@ class Scheduler:
         live = [r for r in open_rows if r not in stale and not self.lapsed(r, now)]
         manual = job.manual if not live else None   # a request made while a run goes waits for it
         due = sorted({*due, *(r.scheduled for r in stale if r.scheduled is not None)})
+        if job.hold_until is not None and due and due[-1] < job.hold_until:
+            # The provider's usage window is closed: nothing runs before it opens, and each slot it
+            # covers is booked missed, never dropped (`main` b680dcd5d4 parks `next_run_at` instead).
+            until = job.hold_until.isoformat()
+            reason = f"{MISSED}{len(due)} (held: the provider's usage window is closed until {until})"
+            return Plan(job, None, tuple(due), (), reason, upcoming, limit)
         if not due:
-            return Plan(job, None, (), (), "", upcoming, limit, manual=manual)
+            retry = job.rung.at if job.rung is not None and job.rung.at <= now and not live else None
+            return Plan(job, None, (), (), "", upcoming, limit, manual=manual, retry=retry)
         grace = grace_seconds(job.schedule, job.zone, now, job.grace_minutes)
         catch_up = catches_up(job.schedule, job.catch_up, job.grace_minutes, self.settings.catch_up_missed)
         decision = decide(due, now, grace, catch_up, busy=bool(live), next_run=upcoming)
@@ -333,7 +347,7 @@ class Scheduler:
             updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.error}
         if row.scheduled is None and job.manual_prompt:
             updates["manual_run_prompt"] = None
-        if row.scheduled is not None:
+        if row.scheduled is not None and row.source != Source.RETRY:   # a re-run spends no `repeat` (c84ef16384)
             done = max(job.repeat.completed + 1, self.ledger.runs(job.id))
             kept = job.stored.get("repeat")   # merged opaquely: keys this build does not know survive
             updates["repeat"] = {**(kept if isinstance(kept, dict) else {"times": job.repeat.times}), "completed": done}

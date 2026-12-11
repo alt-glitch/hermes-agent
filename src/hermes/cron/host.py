@@ -5,26 +5,31 @@ the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch
 `cron.wrap_response`, `cron.output_retention`.
 """
 import logging
+import sqlite3
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
-from typing import Any
 
 from hermes.core import clock, scalars
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config as ProfileConfig
 from hermes.core.home import Home
-from hermes.cron import archive, monitor, notepad, prompt, script, skills
+from hermes.core.ids import JobId
+from hermes.core.json import JsonMapping, JsonObject
+from hermes.core.redact import Mode, Redactor
+from hermes.cron import archive, failure, monitor, notepad, prompt, script, skills
 from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
 from hermes.cron import run as turns
 from hermes.cron.deliver import Courier
+from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery, Execution, Ledger, Status
 from hermes.cron.record import Job
+from hermes.cron.schedule import Cron, next_after
 from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
-from hermes.store.cron import open_executions
+from hermes.store.cron import Incident, Incidents, open_executions
 from hermes.tools.exec._env import child_environ
 
 log = logging.getLogger("hermes.cron")
@@ -38,20 +43,29 @@ class Config:
     output_retention: int = 50
     script_timeout: int = script.DEFAULT_TIMEOUT
     env_passthrough: tuple[str, ...] = ()
+    failures: failure.Settings = field(default_factory=failure.Settings)
 
     @classmethod
-    def of(cls, tree: Mapping[str, Any], environ: Mapping[str, str]) -> Config:
+    def of(cls, tree: JsonMapping, environ: Mapping[str, str]) -> Config:
         named = environ.get("HERMES_TIMEZONE") or tree.get("timezone")
         zone = clock.zone_or_host(named if isinstance(named, str) else None, environ=environ)[0]
         section = tree.get("cron")
-        cron: Mapping[str, Any] = section if isinstance(section, dict) else {}
+        cron: JsonMapping = section if isinstance(section, dict) else {}
         terminal = tree.get("terminal")
         grants = terminal.get("env_passthrough") if isinstance(terminal, dict) else None
         return cls(zone, cron.get("catch_up_missed") is not False,
                    scalars.parse_bool(cron.get("wrap_response"), True),
                    scalars.parse_int(cron.get("output_retention"), 50),
                    script.timeout(environ, cron.get("script_timeout_seconds")),
-                   tuple(str(g) for g in grants) if isinstance(grants, list) else ())
+                   tuple(str(g) for g in grants) if isinstance(grants, list) else (), failure.Settings.of(cron))
+
+
+@dataclass(frozen=True, slots=True)
+class Books:
+    """What happened, durably: the execution ledger and the failure incidents beside it."""
+
+    ledger: Ledger
+    incidents: Incidents
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,13 +78,14 @@ class Work:
     courier: Courier | None
     turn: turns.Turn
     profile: ProfileConfig = field(default_factory=lambda: ProfileConfig({}))
-    ledger: Ledger | None = None
+    books: Books | None = None              # the execution ledger and the incidents; None in a dry run
+    redactor: Redactor = field(default_factory=Redactor)
 
-    def last_outcome(self, job_id: str) -> str | None:
+    def last_outcome(self, job_id: JobId) -> str | None:
         """The delivery outcome of the job's latest run that had a message to deliver."""
-        if self.ledger is None:
+        if self.books is None:
             return None
-        for row in self.ledger.history(job_id, MAX_KEPT):
+        for row in self.books.ledger.history(job_id, MAX_KEPT):
             if row.delivery not in (None, Delivery.SUPPRESSED.value, "suppressed_acked"):
                 return row.delivery
         return None
@@ -99,7 +114,7 @@ class Work:
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
             notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id), script=data,
             context=archive.blocks(job, self.output_root, self.last_outcome),
-            extra=job.manual_prompt if manual else None, monitor=watched)
+            extra=job.manual_prompt or "" if manual else "", monitor=watched or "")
         return prompt.message(parts)
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
@@ -109,7 +124,8 @@ class Work:
         else:
             result, doc = self._agent(job, now, execution.scheduled is None, lost)
         turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
-        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, result.notice)
+        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, result.failure,
+                       manual=execution.scheduled is None)
 
     def _no_agent(self, job: Job, name: str, now: Instant, lost: threading.Event) -> tuple[turns.Result, str]:
         """The script is the job: its output is what is delivered; no model is called."""
@@ -117,8 +133,8 @@ class Work:
         got = self.scripts().run(name, job.workdir, job.interpreter, lost)
         if isinstance(got, script.Failed):
             log.warning("cron: job %s: script failed: %s", job.id, got.text)
-            return (turns.Result(False, "", got.text, got.notice(job.name, job.id, self.output_shown(job))),
-                    f"{head}**Status:** script failed\n\n{got.text}\n")
+            failed = Failure(Cause.SOURCE, got.text, notice=got.notice(job.name, job.id, self.output_shown(job)))
+            return turns.Result(False, "", got.text, failed), f"{head}**Status:** script failed\n\n{got.text}\n"
         if not script.wakes(got.output):
             return turns.Result(True, ""), f"{head}**Status:** silent (wakeAgent=false)\n"
         if not got.output.strip():
@@ -134,9 +150,10 @@ class Work:
             case monitor.Verdict.FAILED:
                 failed = seen.failure or script.Failed(script.Why.ERROR, "monitor source failed")
                 log.error("cron: job %s: monitor source failed: %s", job.id, failed.text)
-                notice = failed.notice(job.name, job.id, self.output_shown(job))
+                told = failed.notice(job.name, job.id, self.output_shown(job))
+                cause = Failure(Cause.SOURCE, failed.text, notice=told)
                 document = f"{head}**Status:** monitor source failed\n\n{failed.text}\n"
-                return turns.Result(False, "", failed.text, notice), document
+                return turns.Result(False, "", failed.text, cause), document
             case monitor.Verdict.UNCHANGED:
                 return turns.Result(True, ""), f"{head}**Status:** no_change (agent run suppressed)\n"
             case monitor.Verdict.CHANGED:
@@ -180,25 +197,108 @@ class Work:
         return result, turns.document(job, message, result, now)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
-        result = turns.Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.notice)
-        got = turns.deliver(job, result, self.courier, self.config.wrap_response)
-        return got.outcome, got.errors
+        """The result to its targets; a failure to exactly one verdict (`failure.decide`): a silent
+        re-run recorded in the job, a notice, or nothing because the user was already told."""
+        now = Instant.now()
+        if outcome.status is Status.COMPLETED:
+            self._recovered(job, now)
+            got = turns.deliver(job, turns.Result(True, outcome.text), self.courier, self.config.wrap_response)
+            return got.outcome, got.errors
+        failed = outcome.failure or Failure(Cause.ERROR, outcome.error or "the run failed")
+        natural = next_after(job.schedule, job.zone, now, job.phase)
+        rung = failure.next_rung(job, failed, now, natural, outcome.manual, self.config.failures)
+        if rung is not None:
+            log.info("cron: job %s: the model was unreachable with zero calls — automatic re-run %d/%d at %s",
+                     job.id, rung.attempt, len(failure.LADDER), rung.at.isoformat())
+            self._patch(job, {"unreachable_retry": {"attempt": rung.attempt, "at": rung.at.at(job.zone).isoformat(),
+                                                    "expr": _expr(job), "cause": rung.cause}})
+            return Delivery.SUPPRESSED, ()
+        incident = self._incident(job, failed, now)
+        verdict = failure.decide(job, failed, now, natural, outcome.manual, self.config.failures, incident,
+                                 self.output_shown(job), self._backup_phrase(job))
+        self._patch(job, {}, drop=("unreachable_retry",))
+        match verdict:
+            case failure.Withheld():
+                return Delivery.SUPPRESSED_ACKED, ()
+            case failure.Retry():   # decided above; kept for the exhaustive match
+                return Delivery.SUPPRESSED, ()
+            case failure.Alert(text, key, held):
+                if held is not None:
+                    self._patch(job, {"quota_hold_until": held.at(job.zone).isoformat()})
+                result = turns.Result(False, "", outcome.error, failed)
+                got = turns.deliver(job, result, self.courier, self.config.wrap_response, notice=text)
+                if key is not None and self.books is not None and got.outcome in (Delivery.DELIVERED,
+                                                                                  Delivery.NOT_CONFIGURED):
+                    self.books.incidents.alerted(key, Instant.now())
+                return got.outcome, got.errors
+
+    def _incident(self, job: Job, failed: Failure, now: Instant) -> Incident | None:
+        """The job's incident for this failure, opened or refreshed; None when the store fails (then the
+        notice is told: an unreadable store never silences a failure)."""
+        if self.books is None:
+            return None
+        sig = failure.signature(job.id, failed.error)
+        try:
+            return self.books.incidents.record(failure.incident_key(job.id, sig), job.id, sig,
+                                         str(self.redactor.redact(failed.error, Mode(force=True)))[:500],
+                                         failure.failure_type(failed), now, None)
+        except (sqlite3.Error, OSError):
+            log.warning("cron: job %s: the incident store failed; the failure is told", job.id, exc_info=True)
+            return None
+
+    def _recovered(self, job: Job, now: Instant) -> None:
+        """A good run: open incidents resolved, the re-run ladder and any hold cleared."""
+        if self.books is not None:
+            try:
+                self.books.incidents.resolve(job.id, now)
+            except (sqlite3.Error, OSError):
+                log.warning("cron: job %s: could not resolve its incidents", job.id, exc_info=True)
+        if job.rung is not None or job.hold_until is not None:
+            self._patch(job, {}, drop=("unreachable_retry", "quota_hold_until", "quota_hold_cron_expr"))
+
+    def _backup_phrase(self, job: Job) -> str:
+        if job.pin.model or job.pin.provider:
+            return (f"This job is pinned to its own provider/model, so it does not fall back to `fallback_providers`; "
+                    f"`hermes cron edit {job.id} --unpin` lets it follow the main model and its fallback chain.")
+        if self.profile.get("fallback_providers"):
+            return "No backup provider succeeded either."
+        return ("No backup provider is configured — add one with `hermes fallback add`, or set a cron-wide default via "
+                "`cron.model` + `cron.model_provider` in config.yaml.")
+
+    def _patch(self, job: Job, updates: JsonObject, drop: tuple[str, ...] = ()) -> None:
+        """Write the job's failure state, unless its schedule changed or it was removed meanwhile."""
+        store = jobfile.Store(self.home, lambda: datetime.now(job.zone))
+        with store.editing() as entries:
+            current = entries.find(job.id)
+            if current is None or current.get("schedule") != job.stored_schedule:
+                return
+            merged = {k: v for k, v in {**current, **updates}.items() if k not in drop}
+            if merged != current:
+                entries.put(merged)
 
 
-def scheduler(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]) -> tuple[Scheduler, Config]:
+def _expr(job: Job) -> str | None:
+    match job.schedule:
+        case Cron(expr):
+            return expr
+        case _:
+            return None
+
+
+def scheduler(home: Home, environ: Mapping[str, str], tree: JsonMapping) -> tuple[Scheduler, Config, Incidents]:
     config = Config.of(tree, environ)
     store = jobfile.Store(home, lambda: datetime.now(config.zone))
     ledger = open_executions(Path(home.path))
     settings = Settings(catch_up_missed=config.catch_up_missed)
-    return Scheduler(store, ledger, this_process(), config.zone, settings), config
+    return Scheduler(store, ledger, this_process(), config.zone, settings), config, Incidents(ledger.db)
 
 
-def serve(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], courier: Courier | None,
+def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Courier | None,
           stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None) -> None:
     """Run the profile's jobs until *stop* is set. Blocks; call it on a thread of its own."""
-    sched, config = scheduler(home, environ, tree)
+    sched, config, incidents = scheduler(home, environ, tree)
     work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
-                sched.ledger)
+                Books(sched.ledger, incidents))
     try:
         sched.serve(work.run, stop, wake, deliverer=work.deliver)
     finally:

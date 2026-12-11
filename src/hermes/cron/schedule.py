@@ -16,16 +16,14 @@ the schedule, a zone and, for an interval, its phase (any one instant on its lat
 computes a run time. A timestamp without an offset is wall time in the job's zone (CRON-2), and every
 accepted recurring schedule has a next occurrence (CRON-3).
 """
-from __future__ import annotations
-
 import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
-from typing import Any
 
 from hermes.core.clock import Instant, parse_instant, wall_instant
+from hermes.core.json import JsonObject
 from hermes.core.units import Seconds, seconds
 from hermes.cron._cronexpr import CronExpr, CronSyntaxError
 
@@ -248,7 +246,7 @@ def parse(text: str, zone: tzinfo, now: Instant) -> Schedule:
 
 # ---- the stored record (`jobs.json` `schedule`) --------------------------------------------------
 
-def to_stored(schedule: Schedule) -> dict[str, Any]:
+def to_stored(schedule: Schedule) -> JsonObject:
     match schedule:
         case Once():
             return {"kind": "once", "run_at": schedule.run_at, "display": schedule.display}
@@ -260,7 +258,13 @@ def to_stored(schedule: Schedule) -> dict[str, Any]:
 
 def kind(schedule: Schedule) -> str:
     """The stored `kind`: `once`, `interval` or `cron`."""
-    return to_stored(schedule)["kind"]
+    match schedule:
+        case Once():
+            return "once"
+        case Every():
+            return "interval"
+        case Cron():
+            return "cron"
 
 
 def from_stored(value: object, zone: tzinfo) -> Schedule:

@@ -34,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hermes.core.ids import JobId
 from hermes.core.redact import Redactor
 
 DEFAULT_TIMEOUT = 3600
@@ -70,11 +71,11 @@ class Failed:
         head = re.match(r"(Script exited with code -?\d+|Script timed out after \d+s|Script cancelled)", self.text)
         return head.group(1) if head else "The script did not finish successfully."
 
-    def notice(self, job_name: str, job_id: str, output_dir: str) -> str:
+    def notice(self, job_name: str, job_id: JobId, shown_folder: str) -> str:
         """`main`'s chat notice for a run that failed before any model was called."""
         if self.why is Why.TIMEOUT:
             return (f"⚠️ Cron '{job_name}' failed: its script timed out. No model was invoked. Check the script's "
-                    f"output under {output_dir} or `hermes cron runs {job_id}`, then run it again with "
+                    f"output under {shown_folder} or `hermes cron runs {job_id}`, then run it again with "
                     f"`hermes cron run {job_id}`.")
         detail = self.diagnostic.strip()
         if detail and detail[-1] not in ".!?":
@@ -82,7 +83,7 @@ class Failed:
         head = (f"⚠️ Cron '{job_name}' failed: {detail} No model was invoked." if detail else
                 f"⚠️ Cron '{job_name}' failed: its script or monitor source did not finish successfully. "
                 "No model was invoked.")
-        return (f"{head} The captured output is in {output_dir} (`hermes cron runs {job_id}`) and may contain "
+        return (f"{head} The captured output is in {shown_folder} (`hermes cron runs {job_id}`) and may contain "
                 "credentials the script printed — read it there, then fix the script or source and retry with "
                 f"`hermes cron run {job_id}` (or pause it: `hermes cron pause {job_id}`).")
 
@@ -108,7 +109,7 @@ class Runner:
         argv = self.argv(found, interpreter)
         if isinstance(argv, Failed):
             return argv
-        cwd = workdir if workdir and Path(workdir).is_dir() else str(found.parent)
+        cwd = Path(workdir) if workdir and Path(workdir).is_dir() else found.parent
         return self._spawn(argv, cwd, found, cancel)
 
     def locate(self, name: str) -> Path | Failed:
@@ -152,7 +153,7 @@ class Runner:
             return python if isinstance(python, Failed) else [python, str(path)]
         return [self.python, str(path)]
 
-    def _spawn(self, argv: Sequence[str], cwd: str, path: Path, cancel: threading.Event | None) -> Result:
+    def _spawn(self, argv: Sequence[str], cwd: Path, path: Path, cancel: threading.Event | None) -> Result:
         try:
             child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      text=True, errors="replace", cwd=cwd, env=dict(self.environ),

@@ -22,6 +22,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from hermes.core.ids import JobId
 from hermes.cron.deliver import silent
 from hermes.cron.prompt import SELF_HEADING, SELF_INTRO, UPSTREAM_INTRO, Block
 from hermes.cron.record import Job
@@ -41,7 +42,7 @@ UNDELIVERED = {
     "queued": "Delivery of that output was never confirmed; the user may not have seen it.",
 }
 
-type LastOutcome = Callable[[str], str | None]
+type LastOutcome = Callable[[JobId], str | None]
 """A job id -> the delivery outcome of its latest run that had a message (None: none, or silent)."""
 
 

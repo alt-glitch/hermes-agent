@@ -236,11 +236,11 @@ def cron_list(ctx: Context) -> int:
     for line in (f"┌{rule}┐", "│" + " " * 25 + f"Scheduled Jobs (profile: {profile})".ljust(48) + "│", f"└{rule}┘"):
         print(_paint(line, CYAN))
     print()
-    latest = _latest(ctx, [j["id"] for j in jobs])
+    latest = _latest(ctx, [str(j["id"]) for j in jobs])
     for job in jobs:
         badge = {"paused": ("[paused]", YELLOW), "completed": ("[completed]", BLUE)}.get(job["state"]) or (
             ("[active]", GREEN) if job.get("enabled", True) else ("[disabled]", RED))
-        print(f"  {_paint(job['id'], YELLOW)} {_paint(*badge)}")
+        print(f"  {_paint(str(job['id']), YELLOW)} {_paint(*badge)}")
         for label, value in _rows(job, latest.get(job["id"])):
             print(f"    {label + ':':<11}{value}")
         for line in _warnings(job):
@@ -359,7 +359,8 @@ def cron_edit(ctx: Context) -> int:
     if job is None:
         print(_paint(f"Job not found: {a.job_id}", RED))
         return 1
-    existing = list(job.get("skills") or ([job["skill"]] if job.get("skill") else []))
+    stored = job.get("skills")
+    existing = list(stored) if isinstance(stored, list) else ([job["skill"]] if job.get("skill") else [])
     replacing = _skills(getattr(a, "skill", None), getattr(a, "skills", None))
     adding = _skills(None, getattr(a, "add_skills", None)) or []
     removing = set(_skills(None, getattr(a, "remove_skills", None)) or [])
@@ -381,7 +382,7 @@ def cron_edit(ctx: Context) -> int:
     if not result.get("success") and not (pins and result.get("error") == NO_UPDATES):
         print(_paint(f"Failed to update job: {result.get('error', 'unknown error')}", RED))
         return 1
-    pinned = _apply_pins(ctx, job["id"], pins)
+    pinned = _apply_pins(ctx, str(job["id"]), pins)
     if result.get("success"):
         updated = result["job"]
     else:
@@ -454,12 +455,14 @@ def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
             zone = job_zone(job, _zone(ctx))
             now = Instant.now()
             parsed = schedule.parse(run_at or now.at(zone).isoformat(), zone, now)
-            if not isinstance(parsed, schedule.Once) or (job.get("schedule") or {}).get("kind") != "once":
+            stored_schedule = job.get("schedule")
+            stored_kind = stored_schedule.get("kind") if isinstance(stored_schedule, dict) else None
+            if not isinstance(parsed, schedule.Once) or stored_kind != "once":
                 raise ValueError(REARM_RECURRING)
             if now - parsed.at > ONESHOT_GRACE:
                 raise ValueError(f"Requested one-shot time {parsed.run_at} is more than {int(ONESHOT_GRACE)}s in "
                                  "the past and cannot be scheduled.")
-            if live_execution(store.cron_dir, job["id"]) is not None:
+            if live_execution(store.cron_dir, str(job["id"])) is not None:
                 raise ValueError("Cannot re-arm one-shot over a live run claim.")
             stored_repeat = job.get("repeat")
             repeat = {**(stored_repeat if isinstance(stored_repeat, dict) else {}), "completed": 0}

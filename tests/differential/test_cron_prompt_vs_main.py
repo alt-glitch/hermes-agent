@@ -19,11 +19,11 @@ from main_tree import launcher, requires_main, venv
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config
 from hermes.core.home import Home
+from hermes.cron.host import Books, Work
 from hermes.cron.host import Config as CronConfig
-from hermes.cron.host import Work
 from hermes.cron.record import Job, decode
 from hermes.cron.run import Result
-from hermes.store.cron import open_executions
+from hermes.store.cron import Incidents, open_executions
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 
@@ -113,7 +113,7 @@ def _ours(home: Path, job: dict[str, Any]) -> str:
     ledger = open_executions(home)
     try:
         work = Work(Home.at(home), {"HOME": str(home)}, CronConfig.of(tree, {}), None,
-                    lambda *_: Result(True, ""), Config(tree), ledger)
+                    lambda *_: Result(True, ""), Config(tree), Books(ledger, Incidents(ledger.db)))
         return work.message(decoded, Instant.now(), manual=False)
     finally:
         ledger.close()

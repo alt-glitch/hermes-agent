@@ -6,6 +6,7 @@ then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a f
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
+import logging
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -16,8 +17,12 @@ from hermes.core import fs
 from hermes.core.clock import Instant
 from hermes.core.home import Home
 from hermes.cron import deliver as delivery
+from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job
+from hermes.model.errors import Classified
+
+log = logging.getLogger("hermes.cron")
 
 NO_RESPONSE = "(No response generated)"
 
@@ -29,7 +34,7 @@ class Result:
     ok: bool
     text: str
     error: str | None = None
-    notice: str | None = None    # a failure before any model: `main`'s notice for it, delivered as is
+    failure: Failure | None = None   # why it failed, typed (None when ok)
 
 
 Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
@@ -57,19 +62,39 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
 
         options = SessionOptions(
             source="cron", platform="cron", oneshot=True, detached_results=False,
-            model=job.pin.model, provider=job.pin.provider, reasoning=job.pin.reasoning, toolsets=job.toolsets)
+            model=job.pin.model or None, provider=job.pin.provider or None, reasoning=job.pin.reasoning or None,
+            toolsets=job.toolsets)
         where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
+        if job.workdir and where == cwd:
+            log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
         with Session.open(home, environ=environ, cwd=where, options=options) as session:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
             result = session.run_turn(message)
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
-            failed = text.lstrip().startswith("[CRON_FAILURE]")
-            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None)
-        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}")
+            if text.lstrip().startswith("[CRON_FAILURE]"):
+                said = text.lstrip()[len("[CRON_FAILURE]"):].strip() or "the run reported [CRON_FAILURE]"
+                return Result(False, text, said, Failure(Cause.DECLARED, said))
+            return Result(True, text)
+        error = result.error or f"the turn ended: {result.reason.value}"
+        return Result(False, result.text or "", error, classify(result.reason.value, result.api_calls, result.failure,
+                                                                 error))
 
     return turn
+
+
+def classify(end: str, api_calls: int, failure: Classified | None, error: str) -> Failure:
+    """The cause of a failed turn: unreachable (no model call completed, no answer from the provider),
+    a closed usage window (a subscription's limit with a reset time), a provider error, or other."""
+    if end != "model_error" or failure is None:
+        return Failure(Cause.ERROR, error)
+    reason = failure.reason.value
+    if api_calls == 0 and failure.status is None and reason in ("timeout", "overloaded", "server_error", "unknown"):
+        return Failure(Cause.UNREACHABLE, error, reason)
+    if reason in ("rate_limit", "billing") and failure.retry_after and not failure.fallback:
+        return Failure(Cause.QUOTA, error, reason, hold=float(failure.retry_after))
+    return Failure(Cause.PROVIDER, error, reason)
 
 
 def _interrupt_when(lost: threading.Event, session: Any) -> None:
@@ -125,20 +150,18 @@ class Delivered:
     errors: tuple[str, ...]
 
 
-def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool) -> Delivered:
-    """Send the answer where the job asked; a failed run sends `main`'s short notice instead."""
+def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool,
+            notice: str = "") -> Delivered:
+    """Send the answer where the job asked; a failed run sends *notice* (the failure verdict's text)
+    to `failure_deliver`, wrapped as `main` wraps every cron message."""
     homes = courier.homes() if courier is not None else {}
     targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok)
     if result.ok:
         if not result.text.strip() or delivery.silent(result.text):
             return Delivered(Delivery.SUPPRESSED, tuple(skipped))
         text = delivery.wrap(job, result.text, wrap_default)
-    elif result.notice:
-        text = result.notice
     else:
-        text = (f"⚠️ Cron '{job.name}' failed: {(result.error or 'unknown error')[:180]}. See the full run with "
-                f"`hermes cron runs {job.id}`; run it again with `hermes cron run {job.id}`, edit it with "
-                f"`hermes cron edit {job.id}`, or pause it with `hermes cron pause {job.id}`.")
+        text = delivery.wrap(job, notice or result.error or "the run failed", wrap_default)
     if not targets:
         return Delivered(Delivery.FAILED if skipped else
                          Delivery.SUPPRESSED if not job.wants_delivery else Delivery.NOT_CONFIGURED,

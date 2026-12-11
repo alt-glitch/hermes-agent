@@ -74,12 +74,22 @@ type Monitor = MonitorScript | MonitorUrl
 
 @dataclass(frozen=True, slots=True)
 class Pin:
-    """The model a job pins, field by field; None inherits the profile's."""
+    """The model a job pins, field by field; an empty field inherits the profile's (as `main`'s
+    normaliser reads a blank value as unset)."""
 
-    model: str | None = None
-    provider: str | None = None
-    base_url: str | None = None
-    reasoning: str | None = None
+    model: str = ""
+    provider: str = ""
+    base_url: str = ""
+    reasoning: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Rung:
+    """`unreachable_retry`: the silent re-run of a run that never reached the model."""
+
+    attempt: int
+    at: Instant
+    cause: str = "model_unreachable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +133,8 @@ class Job:
     wrap_response: bool | None = None
     failure_streak: int = 0
     last_delivery_error: str | None = None
+    rung: Rung | None = None                # a pending re-run after an unreachable model
+    hold_until: Instant | None = None       # `quota_hold_until`: no run before this instant
     manual: str | None = None               # `manual_run_at`: a run-now request not yet taken
     manual_prompt: str | None = None        # `manual_run_prompt`: that request's extra context
     problems: tuple[Problem, ...] = ()
@@ -329,6 +341,16 @@ def _monitor(f: _Fields) -> Monitor | None:
     return MonitorScript(script) if script else MonitorUrl(url) if url else None
 
 
+def _rung(f: _Fields, zone: tzinfo) -> Rung | None:
+    raw = f.obj("unreachable_retry")
+    if raw is None:
+        return None
+    attempt = f.count("unreachable_retry.attempt", raw.get("attempt"), given=True, low=1, high=10)
+    at = _instant(f, "unreachable_retry.at", raw.get("at"), zone)
+    cause = f.text("unreachable_retry.cause", raw.get("cause"), given=True)
+    return Rung(attempt, at, cause or "model_unreachable") if attempt is not None and at is not None else None
+
+
 def _monitor_hash(f: _Fields) -> str | None:
     state = f.obj("monitor_state") or {}
     return f.text("monitor_state.last_output_hash", state.get("last_output_hash"), given=True)
@@ -377,8 +399,8 @@ def _decode(raw: JsonObject, profile_zone: tzinfo) -> Job:
     skills = f.names("skills")
     if skills is None:   # `skill` is `main`'s legacy one-skill mirror
         skills = f.names("skill")
-    pin = Pin(f.text("model"), f.text("provider"), (f.text("base_url") or "").rstrip("/") or None,
-              f.text("reasoning_effort"))
+    pin = Pin(f.text("model") or "", f.text("provider") or "", (f.text("base_url") or "").rstrip("/"),
+              f.text("reasoning_effort") or "")
     state = state_of(raw)
     for name, value in (("paused_at", raw.get("paused_at")), ("state", raw.get("state"))):
         f.text(name, value, given=True)
@@ -395,6 +417,7 @@ def _decode(raw: JsonObject, profile_zone: tzinfo) -> Job:
         failure_deliver=_deliver(f, "failure_deliver"), origin=_origin(f), pin=pin,
         toolsets=f.names("enabled_toolsets"), workdir=f.text("workdir"), wrap_response=f.flag("wrap_response"),
         failure_streak=f.count("failure_streak") or 0, last_delivery_error=f.text("last_delivery_error"),
+        rung=_rung(f, zone), hold_until=_instant(f, "quota_hold_until", raw.get("quota_hold_until"), zone),
         manual=manual, manual_prompt=f.text("manual_run_prompt"),
         problems=tuple(f.problems), stored=raw)
 
