@@ -158,6 +158,13 @@ describe('the new terminal UI against the real backend', () => {
     expect(sent).toContain('pasted line 11')
   }, 60_000)
 
+  test('a slash command the server runs shows its output', async () => {
+    const { pty } = await start('help', [{ text: 'unused' }])
+    await waitFor(pty, '● ')
+    await type(pty, '/help\r')
+    await waitFor(pty, /· .+/)
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)

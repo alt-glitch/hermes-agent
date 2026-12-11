@@ -11,6 +11,7 @@ import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import type { Density, LayoutOptions } from '../transcript/layout'
 import type { Viewport } from '../transcript/viewport'
+import { sanitize } from '../text/sanitize'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
 
@@ -48,6 +49,8 @@ export interface ScreenInput {
   readonly model: string
   readonly cwd: string
   readonly placeholder: string
+  /** Notices and command output since the last send, newest last. */
+  readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
 }
 
 export interface Screen {
@@ -256,6 +259,22 @@ export function screen(input: ScreenInput): Screen {
       sp(truncate(q.text.replace(/\s+/g, ' '), width - 10), { fg: t.muted }),
     ])
   const act = activity(input)
+  const notes: Line[] = []
+  for (const n of input.notices ?? []) {
+    const style: Style = { fg: n.level === 'error' ? t.error : n.level === 'warning' ? t.warn : t.muted }
+    const lines = sanitize(n.text).split('\n')
+    lines
+      .slice(0, 12)
+      .forEach((l, i) =>
+        notes.push([
+          sp(i === 0 ? (n.level === 'info' ? '· ' : '! ') : '  ', style),
+          sp(truncate(l, width - 3), style),
+        ]),
+      )
+    if (lines.length > 12)
+      notes.push([sp(`  … ${lines.length - 12} more lines`, { fg: t.muted, italic: true })])
+  }
+
   const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)
   const pop: Line[] = input.completions
     .slice(0, 8)
@@ -270,7 +289,15 @@ export function screen(input: ScreenInput): Screen {
   const header: Line[] =
     input.look.status === 'header' ? [statusLine(input), [sp('─'.repeat(width), { fg: t.border })]] : []
   const footer: Line[] = input.look.status === 'line' ? [statusLine(input)] : []
-  const below = [...card, ...queue, ...(act === null ? [] : [[], act]), ...pop, ...comp.lines, ...footer]
+  const below = [
+    ...notes,
+    ...card,
+    ...queue,
+    ...(act === null ? [] : [[], act]),
+    ...pop,
+    ...comp.lines,
+    ...footer,
+  ]
   const height = Math.max(1, input.rows - below.length - header.length)
   const win = input.viewport.window(height, layoutOptions(input), optionsKey(input.look))
   const rows: Line[] = [...header, ...win.rows, ...below]
@@ -282,7 +309,7 @@ export function screen(input: ScreenInput): Screen {
     })
   }
   const composerTop =
-    header.length + height + card.length + queue.length + (act === null ? 0 : 2) + pop.length
+    notes.length + header.length + height + card.length + queue.length + (act === null ? 0 : 2) + pop.length
   const cursor =
     input.picker === null && prompt === undefined
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }

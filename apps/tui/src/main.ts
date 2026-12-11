@@ -125,7 +125,11 @@ async function main(): Promise<void> {
     () => ({ cols: renderer.width, rows: renderer.height }),
     draw,
     exit,
-    { title: t => renderer.setTerminalTitle(t), notify: m => void renderer.triggerNotification(m, 'Hermes') },
+    {
+      title: t => renderer.setTerminalTitle(t),
+      notify: m => void renderer.triggerNotification(m, 'Hermes'),
+      copy: t => renderer.copyToClipboardOSC52(t),
+    },
   )
   renderer.keyInput.on('keypress', (e: KeyEvent) =>
     app?.key({

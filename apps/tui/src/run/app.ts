@@ -63,6 +63,8 @@ export class TerminalApp {
   private model = ''
   private fetching = false
   private lastEsc = 0
+  /** Notices before this index were seen before the last send and are no longer shown. */
+  private noticesFrom = 0
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
 
@@ -76,7 +78,8 @@ export class TerminalApp {
     private readonly chrome: {
       readonly title: (text: string) => void
       readonly notify: (text: string) => void
-    } = { title: () => {}, notify: () => {} },
+      readonly copy: (text: string) => boolean
+    } = { title: () => {}, notify: () => {}, copy: () => false },
   ) {
     this.session = new SessionState(newSessionId())
     this.viewport = this.makeViewport()
@@ -422,6 +425,23 @@ export class TerminalApp {
       .slice(0, 8)
   }
 
+  private note(level: 'info' | 'warning' | 'error', text: string): void {
+    this.session.notices = [...this.session.notices, { level, text }]
+  }
+
+  /** The text of the n-th newest assistant reply held in the transcript. */
+  private lastReply(n: number): string | null {
+    const store = this.session.store
+    let seen = 0
+    for (let i = store.count - 1; i >= 0; i--) {
+      const id = store.idAt(i)
+      const m = id === undefined ? undefined : store.body(id)
+      const text = m?.role === 'assistant' ? m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') : ''
+      if (text !== '' && ++seen === n) return text
+    }
+    return null
+  }
+
   private async interrupt(): Promise<void> {
     await this.backend.client.call('turn.interrupt', { session: this.session.id }).catch(() => null)
   }
@@ -430,6 +450,7 @@ export class TerminalApp {
     const text = this.draft.text()
     if (text.trim() === '') return
     this.draft.clear()
+    this.noticesFrom = this.session.notices.length
     this.history.add(text)
     this.viewport.toBottom()
     if (text.startsWith('/')) return this.command(text)
@@ -480,6 +501,13 @@ export class TerminalApp {
           .follow(this.session.id, e => this.onEvent(e))
           .catch(() => null)
         return this.render()
+      case 'copy': {
+        const n = Number(line.trim().split(/\s+/)[1] ?? '1')
+        const text = this.lastReply(Number.isInteger(n) && n > 0 ? n : 1)
+        const ok = text !== null && this.chrome.copy(text)
+        this.note(ok ? 'info' : 'warning', ok ? `copied ${text.length} characters` : 'nothing to copy')
+        return this.render()
+      }
       case 'compact':
         this.look = { ...this.look, density: this.look.density === 'compact' ? 'comfortable' : 'compact' }
         return this.render()
@@ -637,6 +665,7 @@ export class TerminalApp {
       model: this.model === '' ? '…' : this.model,
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
+      notices: this.session.notices.slice(this.noticesFrom).slice(-3),
     })
     this.draw(s)
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
