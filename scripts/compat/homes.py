@@ -489,15 +489,19 @@ def run_turn(b: Battery, profile: str, label: str, argv: list[str], script: list
 
 
 def session_facts(db: Path) -> dict[str, str]:
-    """From a copy's state.db (read only): the most recent session with messages, the one with the most
-    messages, and a search word that occurs in the most recent one's user messages (scratch use only)."""
+    """From a copy's state.db (read only): the most recent of a person's own sessions with messages, the one
+    with the most messages, and a search word that occurs in the most recent one's user messages (scratch use only)."""
     import sqlite3
     from collections import Counter
 
     conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
     try:
+        # A person's own chats: `main` refuses a message typed into a scheduled job's session (cron) and a
+        # subagent's or a kanban worker's session is not one a person resumes.
         rows = conn.execute("SELECT s.id, COUNT(m.id) AS n, MAX(m.timestamp) AS last FROM sessions s "
-                            "JOIN messages m ON m.session_id = s.id GROUP BY s.id ORDER BY last DESC").fetchall()
+                            "JOIN messages m ON m.session_id = s.id "
+                            "WHERE COALESCE(s.source, '') NOT IN ('cron', 'subagent', 'kanban') "
+                            "GROUP BY s.id ORDER BY last DESC").fetchall()
         if not rows:
             return {}
         recent = rows[0][0]
