@@ -18,7 +18,7 @@ import {
   IconRestore,
   IconTrash,
 } from '@tabler/icons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, Section } from '../blocks'
@@ -113,30 +113,34 @@ export const AboutPage = ({ shell }: PageViewProps) => {
 
 export const BackupPage = ({ shell }: PageViewProps) => {
   const { t } = useServices()
-  const icon = (node: ReactNode) => (shell === 'classic' ? node : null)
+  const hide = shell === 'portal'
   return (
-    <div className="s-stack">
-      {shell === 'classic' && <p className="s-note">{t.t('settings.backup.intro')}</p>}
-      <div className="s-block">
-        {icon(<IconArchive size={16} />)}
-        <div className="s-block-copy">
-          <span className="s-block-title">{t.t('settings.backup.backupTitle')}</span>
-          <p>{t.t('settings.backup.backupHelp')}</p>
+    <div>
+      {shell === 'classic' && <p className="s-note s-lead">{t.t('settings.backup.intro')}</p>}
+      <section className="s-backup">
+        <div className="s-backup-head">
+          <IconArchive aria-hidden={hide} size={16} />
+          <span>{t.t('settings.backup.backupTitle')}</span>
         </div>
-        <Button>{t.t('settings.backup.backup')}</Button>
-      </div>
-      <div className="s-block">
-        {icon(<IconCloudUpload size={16} />)}
-        <div className="s-block-copy">
-          <span className="s-block-title">{t.t('settings.backup.transferTitle')}</span>
-          <p>{t.t('settings.backup.transferHelp')}</p>
-          <div className="s-signin">
-            <p className="s-block-title">{t.t('settings.backup.signInTitle')}</p>
-            <p>{t.t('settings.backup.signInHelp')}</p>
-            <Button>{t.t('settings.backup.signIn')}</Button>
-          </div>
+        <div className="s-backup-row">
+          <p className="s-backup-help">{t.t('settings.backup.backupHelp')}</p>
+          <Button>{t.t('settings.backup.backup')}</Button>
         </div>
-      </div>
+      </section>
+      <section className="s-backup">
+        <div className="s-backup-head">
+          <IconCloudUpload aria-hidden={hide} size={16} />
+          <span>{t.t('settings.backup.transferTitle')}</span>
+        </div>
+        <p className="s-backup-help" data-lead>
+          {t.t('settings.backup.transferHelp')}
+        </p>
+        <div className="s-backup-signin">
+          <p className="s-backup-signin-title">{t.t('settings.backup.signInTitle')}</p>
+          <p className="s-backup-help">{t.t('settings.backup.signInHelp')}</p>
+          <Button tone="primary">{t.t('settings.backup.signIn')}</Button>
+        </div>
+      </section>
     </div>
   )
 }

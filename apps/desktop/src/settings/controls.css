@@ -1997,3 +1997,50 @@
   text-decoration: underline;
   color: var(--ui-text-tertiary);
 }
+
+/* Backup & Transfer (backup-settings): two sections, each a titled head with its icon. */
+
+.s-backup {
+  margin-bottom: 24px;
+}
+
+.s-backup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-top: 8px;
+  font-weight: 600;
+}
+
+.s-backup-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.s-backup-help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-backup-help[data-lead] {
+  margin-bottom: 12px;
+}
+
+.s-backup-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.s-backup-signin-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
