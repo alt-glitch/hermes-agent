@@ -376,3 +376,27 @@ def test_nous_selection_uses_the_managed_gateway_only(tmp_path: Path, vendor: St
     assert speak(gone, text="Hi.")["error"].endswith(
         "tts is configured to use nous (set via hermes tools), but the Nous Tool Gateway is not available (not "
         "entitled or unreachable). Run 'hermes tools' to change it.")
+
+
+@needs_ffmpeg
+def test_host_speech_outside_a_tool_call(tmp_path: Path, vendor: StandIn) -> None:
+    """`speak(text, HomeSpeech)` (rpc `voice.speak`, `main`'s desktop `/api/audio/speak`): the profile's provider
+    as configured on disk, the tool's cleanup, a file under the audio cache; a refusal is `Unspoken` with the
+    tool's words."""
+    from hermes.tools.media.stt import HomeSpeech
+    from hermes.tools.media.tts import Spoken, Unspoken
+    from hermes.tools.media.tts import speak as host_speak
+
+    mp3 = audio("mp3")
+    vendor.route("POST", "/v1/audio/speech", (200, {"Content-Type": "audio/mpeg"}, mp3))
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text(f"tts:\n  provider: openai\n  openai:\n    base_url: {vendor.url}/v1\n")
+    speech = HomeSpeech.of(Home.at(home), {"PATH": os.environ.get("PATH", ""), "OPENAI_API_KEY": "sk-test"})
+    spoken = host_speak("**Hello** <think>plan</think> there", speech)
+    assert isinstance(spoken, Spoken), spoken
+    assert vendor.seen[0].json()["input"] == "Hello there"
+    path = Path(spoken.files[0])
+    assert path.parent == home / "cache" / "audio" and path.read_bytes() == mp3 and spoken.provider == "openai"
+    assert host_speak("  ", speech) == Unspoken("Text is required")
+    assert host_speak("<think>only thoughts</think>", speech) == Unspoken("Text is empty after TTS cleanup")
