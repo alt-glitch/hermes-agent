@@ -8,8 +8,6 @@ made under `_refs/tmp/services-setup/capture/<side>/<scenario>/` and kept for a 
 `--side new` the rewrite's records go to `_refs/tmp/services-setup/capture/new-txt/` instead (never here).
 """
 
-from __future__ import annotations
-
 import argparse
 import shutil
 import sys

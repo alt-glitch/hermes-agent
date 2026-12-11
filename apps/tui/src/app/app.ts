@@ -1,7 +1,8 @@
 /**
  * The running UI: owns the state of each feature, turns input and wire events into state changes,
- * and asks for a frame when something visible changed. Drawing is `layout.ts`; keys are
- * `bindings.ts`; slash commands are `commands.ts`.
+ * and asks for a frame when something visible changed. Drawing is `layout.ts`; what keys do is
+ * `keys.ts` (their table `bindings.ts`), the mouse `pointer.ts`, answering a prompt card
+ * `prompt-card.ts`; slash commands are `commands.ts`; what was sent and waits is `queue.ts`.
  */
 
 import { createHash } from 'node:crypto'
@@ -10,7 +11,6 @@ import { join } from 'node:path'
 import {
   newSessionId,
   parseId,
-  type ApprovalDecision,
   type Command,
   type Event,
   type NewSession,
@@ -24,11 +24,11 @@ import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
 import { Prompts } from '../model/prompts'
-import { lineAt, selectedText, wordAt, type Point, type Selection } from '../model/selection'
+import type { Selection } from '../model/selection'
 import { Speed } from '../model/speed'
 import { Transcript } from '../model/transcript'
 import { busy, step, type Turn, type TurnMove } from '../model/turn'
-import type { InputEvent, Key, Mouse } from '../term/input'
+import type { InputEvent } from '../term/input'
 import { InlineWriter } from '../term/inline'
 import { Frame, paint } from '../term/screen'
 import type { Terminal } from '../term/terminal'
@@ -36,15 +36,17 @@ import { errorMessage } from '../errors'
 import type { Backend, Connection } from '../wire/backend'
 import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
-import { approvalChoices, type ConfirmState, type PaletteRow, type SwitcherRow } from '../view/overlays'
+import type { ConfirmState, PaletteRow, SwitcherRow } from '../view/overlays'
 import { skinned } from '../view/skin'
 import { DARK, LIGHT, type Theme } from '../view/theme'
-import { lookup, spec, type Action, type Context } from './bindings'
-import { deleteStored, isLocalCommand, runSlash } from './commands'
+import type { Context } from './bindings'
 import { editInEditor } from './editor'
 import { draw, drawInline } from './layout'
 import { offered, paletteItems, type Item } from './palette'
 import { Inputs } from './queue'
+import { Keys } from './keys'
+import { Pointer } from './pointer'
+import { PromptCard } from './prompt-card'
 import { Reports, type Outcome, type ReportState } from './reports'
 import { PLACEHOLDERS } from '../view/chrome'
 
@@ -99,9 +101,6 @@ export interface Confirm extends ConfirmState {
 }
 
 const DEFAULT_CONTEXT = 256_000
-/** Main's double-Esc and double-Enter windows (`src/config/timing.ts`, `useSubmission.ts`). */
-const DOUBLE_ESC_MS = 500
-const DOUBLE_ENTER_MS = 450
 
 export class App {
   readonly transcript = new Transcript()
@@ -112,6 +111,9 @@ export class App {
   readonly history: History
   /** What was sent and waits: the journal, the queued strip, busy modes, `!cmd`. */
   readonly inputs: Inputs
+  readonly keys = new Keys(this)
+  readonly pointer = new Pointer(this)
+  readonly card = new PromptCard(this)
   readonly startedAt = Date.now()
   readonly facts: Facts = {
     version: null,
@@ -155,15 +157,11 @@ export class App {
   private readonly stored = new Set<string>()
   /** An Esc on an idle, empty composer primes the next one (main's backtrack prime). */
   escPrimed = false
-  private escAt = 0
-  private emptyEnterAt = 0
-  private previous: Frame | null = null
+  previous: Frame | null = null
   /** The transcript as last drawn: which content line is at the top and how many show. */
   view: { start: number; rows: number; content: readonly Line[]; cols: number } | null = null
   /** The transcript text the mouse selected, if any. */
   selection: Selection | null = null
-  private pressed: Point | null = null
-  private clicks = { at: 0, line: -1, col: -1, count: 0 }
   /** Inline mode's writer (the normal screen and its scrollback), or null for the full screen. */
   private readonly inline: InlineWriter | null
   private scheduled = false
@@ -173,7 +171,7 @@ export class App {
 
   constructor(
     readonly launch: Launch,
-    private readonly term: Terminal,
+    readonly term: Terminal,
     readonly backend: Backend,
     private readonly exit: (code: number) => void,
   ) {
@@ -503,7 +501,7 @@ export class App {
     this.render()
   }
 
-  private syncPromptUi(): void {
+  syncPromptUi(): void {
     const current = this.prompts.current()
     if (current === null) this.promptUi = null
     else if (this.promptUi?.id !== current.id) {
@@ -531,11 +529,11 @@ export class App {
     // Characters typed in one read are one edit, so one undo step (main commits a key burst once).
     let typed = ''
     const flush = (): void => {
-      if (typed !== '') this.typeText(typed, false)
+      if (typed !== '') this.keys.typeText(typed, false)
       typed = ''
     }
     for (const event of events) {
-      if (event.kind === 'key' && this.plainChar(event)) {
+      if (event.kind === 'key' && this.keys.plainChar(event)) {
         this.escPrimed = false
         typed += event.text
         continue
@@ -543,361 +541,15 @@ export class App {
       flush()
       if (event.kind === 'paste') {
         this.escPrimed = false
-        this.typeText(event.text, true)
+        this.keys.typeText(event.text, true)
       } else if (event.kind === 'key') {
-        this.key(event)
+        this.keys.key(event)
       } else if (event.kind === 'mouse') {
-        this.mouse(event)
+        this.pointer.mouse(event)
       }
     }
     flush()
     this.render()
-  }
-
-  /** Where a mouse event lands in the transcript's content, or null outside the transcript. */
-  private pointAt(x: number, y: number, clamp: boolean): Point | null {
-    const view = this.view
-    if (view === null || view.rows === 0) return null
-    const maxCol = view.cols - 4
-    if (!clamp && (y < 0 || y >= view.rows || x < 1 || x > maxCol)) return null
-    const row = Math.max(0, Math.min(view.rows - 1, y))
-    return { line: view.start + row, col: Math.max(1, Math.min(maxCol, x)) }
-  }
-
-  /** A transcript line's cells as drawn (selection reads text from the cells, like a terminal). */
-  private cellsOf(line: number): string[] {
-    const view = this.view
-    if (view === null) return []
-    const frame = new Frame(view.cols, 1)
-    frame.put(0, 1, view.content[line] ?? [], view.cols - 3)
-    const cells = frame.rowCells(0)
-    cells[0] = '' // the transcript's left padding column holds no text
-    return cells
-  }
-
-  private mouse(event: Mouse): void {
-    if (event.action === 'wheel-up') this.scrollBy(3)
-    else if (event.action === 'wheel-down') this.scrollBy(-3)
-    else if (event.action === 'press' && event.button === 2) {
-      if (this.selection !== null) this.copySelection()
-    } else if (event.action === 'press' && event.button === 0) {
-      const point = this.pointAt(event.x, event.y, false)
-      this.selection = null
-      this.pressed = point
-      if (point === null) return
-      // Clicks on one cell within 500 ms count up: a word, then the line (main's multi-click).
-      const now = Date.now()
-      const again =
-        now - this.clicks.at <= 500 && this.clicks.line === point.line && this.clicks.col === point.col
-      this.clicks = { at: now, line: point.line, col: point.col, count: again ? this.clicks.count + 1 : 1 }
-      if (this.clicks.count === 2) this.selection = wordAt(this.cellsOf(point.line), point.line, point.col)
-      if (this.clicks.count >= 3) this.selection = lineAt(this.cellsOf(point.line), point.line)
-    } else if (event.action === 'drag' && event.button === 0 && this.pressed !== null) {
-      const focus = this.pointAt(event.x, event.y, true)
-      if (focus !== null) this.selection = { anchor: this.pressed, focus }
-    } else if (event.action === 'release') {
-      this.pressed = null
-    }
-  }
-
-  /** Put the selection on the clipboard (OSC 52; tmux needs it passed through) and drop it. */
-  private copySelection(): void {
-    const selection = this.selection
-    if (selection === null) return
-    const text = selectedText(selection, line => this.cellsOf(line))
-    const osc = `\x1b]52;c;${Buffer.from(text, 'utf8').toString('base64')}\x07`
-    this.term.write(this.launch.tmux ? `\x1bPtmux;${osc.replaceAll('\x1b', '\x1b\x1b')}\x1b\\` : osc)
-    this.selection = null
-  }
-
-  /** A printable key with no binding, typed into the composer. */
-  private plainChar(key: Key): boolean {
-    const context = this.context()
-    return (
-      (context === 'composer' || context === 'palette') &&
-      key.name === 'char' &&
-      !key.ctrl &&
-      !key.alt &&
-      !key.meta &&
-      lookup(context, key) === null
-    )
-  }
-
-  private key(key: Key): void {
-    const context = this.context()
-    const armed = context === 'picker' ? (this.picker?.switcher?.armed ?? null) : null
-    if (armed !== null && this.picker?.switcher !== undefined) {
-      // Once armed, only a second `d` deletes; any other key takes the question back (main).
-      this.picker.switcher.armed = null
-      if (spec(key) === 'd') void deleteStored(this, armed).then(() => this.render())
-      return
-    }
-    const action = lookup(context, key)
-    if (action !== 'escape') this.escPrimed = false
-    if (action !== null) {
-      this.act(action, context, key)
-      return
-    }
-    if (key.name === 'char' && !key.ctrl && !key.alt && !key.meta) this.typeChar(context, key.text)
-  }
-
-  private typeChar(context: Context, text: string): void {
-    if (context === 'approval') {
-      const n = Number.parseInt(text, 10)
-      const prompt = this.prompts.current()
-      if (
-        prompt?.kind === 'approval' &&
-        n >= 1 &&
-        n <= approvalChoices(prompt).length &&
-        this.promptUi !== null
-      ) {
-        this.promptUi.selected = n - 1
-        this.answerApproval()
-      }
-      return
-    }
-    if (context === 'clarify') {
-      const ui = this.promptUi
-      const prompt = this.prompts.current()
-      if (ui === null || prompt?.kind !== 'clarify') return
-      const question = prompt.questions[ui.question]
-      if (ui.typing === null && question !== undefined && question.choices.length > 0) {
-        const n = Number.parseInt(text, 10)
-        if (n >= 1 && n <= question.choices.length + 1) {
-          ui.selected = n - 1
-          this.clarifyEnter()
-        }
-        return
-      }
-      ui.typing = (ui.typing ?? '') + text
-      return
-    }
-    if (context === 'confirm') {
-      const answer = text.toLowerCase()
-      if (answer === 'y' || answer === 'n') this.answerConfirm(answer === 'y')
-      return
-    }
-    if (context === 'picker') {
-      this.armDelete(text)
-      return
-    }
-    this.typeText(text, false)
-  }
-
-  private typeText(text: string, pasted: boolean): void {
-    const ui = this.promptUi
-    if (this.context() === 'clarify' && ui !== null) {
-      ui.typing = (ui.typing ?? '') + text
-      return
-    }
-    if (pasted) this.draft.paste(text)
-    else this.draft.insert(text)
-    this.paletteSelected = 0
-    this.history.reset()
-  }
-
-  private scrollBy(rows: number): void {
-    this.scroll = Math.max(0, this.scroll + rows)
-  }
-
-  private act(action: Action, context: Context, _key: Key): void {
-    switch (action) {
-      case 'cancel':
-        this.cancel(context)
-        return
-      case 'redraw':
-        this.previous = null
-        return
-      case 'page-up':
-        this.scrollBy(Math.max(4, Math.floor(this.term.rows / 2)))
-        return
-      case 'page-down':
-        this.scrollBy(-Math.max(4, Math.floor(this.term.rows / 2)))
-        return
-      case 'scroll-up':
-        this.scrollBy(1)
-        return
-      case 'scroll-down':
-        this.scrollBy(-1)
-        return
-      case 'submit':
-        this.enter(context)
-        return
-      case 'newline':
-        this.draft.insert('\n')
-        return
-      case 'eof':
-        if (this.draft.empty) this.quit()
-        return
-      case 'escape':
-        this.escape(context)
-        return
-      case 'up':
-      case 'down':
-        this.vertical(context, action === 'up' ? -1 : 1)
-        return
-      case 'complete':
-        this.completePalette()
-        return
-      case 'toggle-paste':
-        this.draft.toggleChip()
-        return
-      case 'next-question':
-      case 'prev-question':
-        this.switchQuestion(action === 'next-question' ? 1 : -1)
-        return
-      case 'close':
-        this.picker = null
-        return
-      case 'scope':
-        if (this.picker?.scope !== undefined)
-          this.picker.scope = this.picker.scope === 'session' ? 'global' : 'session'
-        return
-      case 'model-picker':
-        void runSlash(this, '/model')
-        return
-      case 'undo':
-        this.draft.undo()
-        return
-      case 'redo':
-        this.draft.redo()
-        return
-      case 'kill-end':
-        this.draft.killToLineEnd()
-        this.inputs.retry()
-        return
-      case 'retry':
-        this.inputs.retry()
-        return
-      case 'queue-delete':
-        // Ctrl+X deletes the queued row being edited, else opens the session switcher (main).
-        if (this.inputs.queue.editing !== null) {
-          this.inputs.remove(this.inputs.queue.editing)
-          this.draft.clear()
-        } else void runSlash(this, '/resume', { echo: false })
-        return
-      case 'editor':
-        void this.openEditor()
-        return
-      case 'backspace':
-        if (context === 'clarify' && this.promptUi !== null && this.promptUi.typing !== null)
-          this.promptUi.typing = this.promptUi.typing.slice(0, -1)
-        else if (context === 'composer' || context === 'palette') this.draft.backspace()
-        return
-      case 'left':
-      case 'right':
-      case 'home':
-      case 'end':
-      case 'word-left':
-      case 'word-right':
-      case 'delete':
-      case 'delete-word':
-      case 'kill-start':
-      case 'pick':
-        this.edit(action, context)
-        return
-      default: {
-        const _exhaustive: never = action
-        return _exhaustive
-      }
-    }
-  }
-
-  private edit(action: Action, context: Context): void {
-    if (context !== 'composer' && context !== 'palette') return
-    const d = this.draft
-    const table: Partial<Record<Action, () => void>> = {
-      left: () => d.left(),
-      right: () => d.right(),
-      home: () => d.home(),
-      end: () => d.end(),
-      'word-left': () => d.wordLeft(),
-      'word-right': () => d.wordRight(),
-      delete: () => d.deleteForward(),
-      'delete-word': () => d.deleteWordBack(),
-      'kill-start': () => d.killToLineStart(),
-      'kill-end': () => d.killToLineEnd(),
-    }
-    table[action]?.()
-  }
-
-  private cancel(context: Context): void {
-    if (this.selection !== null) {
-      this.copySelection()
-      return
-    }
-    if (context === 'approval') {
-      this.answerApproval('deny')
-      return
-    }
-    if (context === 'clarify') {
-      void this.answerClarify(true)
-      return
-    }
-    if (context === 'confirm' || context === 'picker') {
-      this.confirm = null
-      this.picker = null
-      return
-    }
-    if (!this.draft.empty) {
-      this.draft.clear()
-      this.inputs.queue.editing = null
-      return
-    }
-    if (busy(this.turn)) {
-      void this.interrupt()
-      return
-    }
-    this.quit()
-  }
-
-  private escape(context: Context): void {
-    if (this.selection !== null) this.selection = null
-    else if (context === 'composer' || context === 'palette') this.composerEscape()
-    else if (context === 'confirm') this.confirm = null
-    else if (context === 'picker') {
-      const back = this.picker?.back
-      if (back === undefined) this.picker = null
-      else void Promise.resolve(back()).then(() => this.render())
-    } else if (context === 'approval') this.answerApproval('deny')
-    else if (context === 'clarify') {
-      if (this.promptUi !== null && this.promptUi.typing !== null) this.promptUi.typing = null
-      else void this.answerClarify(true)
-    }
-  }
-
-  /**
-   * Esc in the composer (`INVENTORY.md` §5.1): cancels a queue edit; twice within 500 ms discards
-   * the draft into history, or interrupts a running turn when there is no draft; on an idle, empty
-   * composer one Esc primes `esc again to edit previous message`.
-   */
-  private composerEscape(): void {
-    if (this.inputs.queue.editing !== null) {
-      this.inputs.queue.editing = null
-      this.draft.clear()
-      return
-    }
-    const now = Date.now()
-    const double = now - this.escAt <= DOUBLE_ESC_MS
-    this.escAt = now
-    if (double && !this.draft.empty) {
-      const text = this.draft.text()
-      if (text.trim() !== '') this.history.add(text)
-      this.draft.clear()
-      this.escAt = 0
-      this.escPrimed = false
-      return
-    }
-    if (double && busy(this.turn)) {
-      void this.interrupt()
-      this.escAt = 0
-      this.escPrimed = false
-      return
-    }
-    // The second Esc of a prime opens main's rewind browser, which needs a rewind verb on the
-    // wire (none yet): it only takes the hint down.
-    const eligible = !busy(this.turn) && this.draft.empty && this.session !== null
-    this.escPrimed = eligible && !this.escPrimed
   }
 
   /** The hint row's text, when it has one. */
@@ -905,45 +557,6 @@ export class App {
     return this.escPrimed && this.transcript.rows().some(r => r.kind === 'user')
       ? 'esc again to edit previous message'
       : null
-  }
-
-  private vertical(context: Context, direction: -1 | 1): void {
-    if (context === 'confirm' && this.confirm !== null) {
-      this.confirm.selected = direction < 0 ? 0 : 1
-      return
-    }
-    if (context === 'picker' && this.picker !== null) {
-      const n = this.picker.rows.length
-      this.picker.selected = (this.picker.selected + direction + n) % Math.max(1, n)
-      return
-    }
-    if ((context === 'approval' || context === 'clarify') && this.promptUi !== null) {
-      const count = this.promptChoiceCount()
-      this.promptUi.selected = (this.promptUi.selected + direction + count) % Math.max(1, count)
-      return
-    }
-    if (context === 'palette') {
-      const n = this.paletteRows().length
-      this.paletteSelected = (this.paletteSelected + direction + n) % Math.max(1, n)
-      return
-    }
-    if (this.draft.vertical(direction)) return
-    // The queue comes before history: Up selects its first row, Down its last (main's order).
-    const row = this.inputs.queue.cycle(direction < 0 ? 1 : -1)
-    if (row !== null) {
-      this.draft.set(row.text)
-      return
-    }
-    const entry = this.history.step(direction, this.draft.text())
-    if (entry !== null) this.draft.set(entry)
-  }
-
-  private promptChoiceCount(): number {
-    const prompt = this.prompts.current()
-    if (prompt?.kind === 'approval') return approvalChoices(prompt).length
-    if (prompt?.kind === 'clarify')
-      return (prompt.questions[this.promptUi?.question ?? 0]?.choices.length ?? 0) + 1
-    return 1
   }
 
   // ---- palette -----------------------------------------------------------------------------------
@@ -962,88 +575,10 @@ export class App {
     return offered(this.paletteItems, text)
   }
 
-  private completePalette(): void {
-    const row = this.paletteRows()[this.paletteSelected]
-    if (row !== undefined) this.draft.set(row.name)
-  }
-
   // ---- submit ------------------------------------------------------------------------------------
 
-  private enter(context: Context): void {
-    if (context === 'approval') {
-      this.answerApproval()
-      return
-    }
-    if (context === 'clarify') {
-      this.clarifyEnter()
-      return
-    }
-    if (context === 'picker') {
-      void this.pick()
-      return
-    }
-    if (context === 'confirm') {
-      this.answerConfirm(this.confirm?.selected === 1)
-      return
-    }
-    if (context === 'palette') {
-      const rows = this.paletteRows()
-      const typed = this.draft.text()
-      // A fully typed command name runs as typed; only a partial word takes the selected row.
-      const word = typed.slice(1).toLowerCase()
-      const exact =
-        rows.some(r => r.name === typed) ||
-        isLocalCommand(word) ||
-        this.commands.some(c => c.name === word || c.aliases.includes(word))
-      const row = rows[this.paletteSelected]
-      if (!exact && row !== undefined) this.draft.set(row.name)
-    }
-    const text = this.draft.text()
-    if (text.trim() === '') {
-      this.emptyEnter()
-      return
-    }
-    this.emptyEnterAt = 0
-    if (this.inputs.queue.editing !== null) {
-      void this.inputs.commitEdit(text)
-      return
-    }
-    this.dispatch(text)
-  }
-
-  /** A submitted line: a slash command runs at once (never queued), `!cmd` runs here, the rest is sent. */
-  private dispatch(text: string): void {
-    const shown = [...this.draft.view()]
-    const display = shown.map(u => (typeof u === 'string' ? u : u.label)).join('')
-    const pastes = shown.flatMap(u => (typeof u === 'string' ? [] : [u.text]))
-    this.history.add(text)
-    this.scroll = 0
-    if (text.startsWith('/')) {
-      this.draft.clear()
-      if (!this.inputs.command(text)) void runSlash(this, text)
-      return
-    }
-    if (text.startsWith('!')) {
-      this.draft.clear()
-      void this.inputs.shell(text.slice(1).trim())
-      return
-    }
-    // The journal clears the composer once the input is on disk.
-    void this.inputs.submit(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
-  }
-
-  /** Enter twice on an empty composer: interrupts a running turn, else resends an unconfirmed input. */
-  private emptyEnter(): void {
-    const now = Date.now()
-    const double = now - this.emptyEnterAt < DOUBLE_ENTER_MS
-    this.emptyEnterAt = now
-    if (!double) return
-    if (busy(this.turn)) void this.interrupt()
-    else this.inputs.retry()
-  }
-
   /** Ctrl+G / Alt+G: the draft in `$EDITOR`; what it saves is submitted. */
-  private async openEditor(): Promise<void> {
+  async openEditor(): Promise<void> {
     let edited: string | null = null
     try {
       edited = await this.term.suspend(() => editInEditor(this.draft.text()))
@@ -1052,7 +587,7 @@ export class App {
     }
     if (edited !== null) {
       this.draft.set(edited)
-      this.dispatch(edited)
+      this.keys.dispatch(edited)
     }
     this.render()
   }
@@ -1072,107 +607,7 @@ export class App {
 
   // ---- prompts -----------------------------------------------------------------------------------
 
-  private answerApproval(force?: ApprovalDecision): void {
-    const prompt = this.prompts.current()
-    const ui = this.promptUi
-    if (prompt?.kind !== 'approval' || ui === null || this.session === null) return
-    const choice = approvalChoices(prompt)[ui.selected]
-    const decision: ApprovalDecision = force ?? (choice === 'tell' || choice === undefined ? 'deny' : choice)
-    this.prompts.answered(prompt.id)
-    this.syncPromptUi()
-    void this.backend.client
-      .call('turn.respond', {
-        session: this.session,
-        prompt: prompt.id,
-        answer: { kind: 'approval', decision },
-      })
-      .catch(() => undefined)
-  }
-
-  private clarifyEnter(): void {
-    const prompt = this.prompts.current()
-    const ui = this.promptUi
-    if (prompt?.kind !== 'clarify' || ui === null) return
-    const question = prompt.questions[ui.question]
-    if (question === undefined) return
-    let answer: string | null = null
-    if (ui.typing !== null) answer = ui.typing
-    else if (question.choices.length === 0) {
-      ui.typing = ''
-      return
-    } else if (ui.selected >= question.choices.length) {
-      ui.typing = ''
-      return
-    } else answer = question.choices[ui.selected] ?? null
-    if (answer === null) return
-    ui.answers.set(question.id, answer)
-    ui.typing = null
-    ui.selected = 0
-    const next = prompt.questions.findIndex(q => !ui.answers.has(q.id))
-    if (next >= 0) {
-      ui.question = next
-      return
-    }
-    void this.answerClarify(false)
-  }
-
-  private switchQuestion(direction: 1 | -1): void {
-    const prompt = this.prompts.current()
-    const ui = this.promptUi
-    if (prompt?.kind !== 'clarify' || ui === null) return
-    const n = prompt.questions.length
-    ui.question = (ui.question + direction + n) % n
-    ui.selected = 0
-    ui.typing = null
-  }
-
-  private async answerClarify(cancelled: boolean): Promise<void> {
-    const prompt = this.prompts.current()
-    const ui = this.promptUi
-    if (prompt?.kind !== 'clarify' || ui === null || this.session === null) return
-    const answers: Record<string, string | null> = {}
-    for (const question of prompt.questions)
-      answers[question.id] = cancelled ? null : (ui.answers.get(question.id) ?? null)
-    this.prompts.answered(prompt.id)
-    if (!cancelled) {
-      const lines = prompt.questions.map(q => `${q.question} → ${ui.answers.get(q.id) ?? '(skipped)'}`)
-      const owner = prompt.call === null ? null : this.transcript.rowOfCall(prompt.call)
-      this.transcript.note('clarify', lines.join('\n'), undefined, owner ?? undefined)
-    }
-    this.syncPromptUi()
-    await this.backend.client
-      .call('turn.respond', {
-        session: this.session,
-        prompt: prompt.id,
-        answer: { kind: 'clarify', answers },
-      })
-      .catch(() => undefined)
-    this.render()
-  }
-
   // ---- pickers -----------------------------------------------------------------------------------
-
-  private async pick(): Promise<void> {
-    const picker = this.picker
-    if (picker === null) return
-    // A view with nothing to choose (the skill inspect view): Enter goes back, as Esc does.
-    if (picker.rows.length === 0 && picker.back !== undefined) {
-      await picker.back()
-      this.render()
-      return
-    }
-    const action = picker.actions?.[picker.selected]
-    if (action !== undefined) {
-      await action()
-      this.render()
-      return
-    }
-    const value = picker.values[picker.selected]
-    this.picker = null
-    // The switcher's current row is this session: Enter just closes it.
-    if (value === undefined || value === '') return
-    await runSlash(this, value, { echo: false })
-  }
 
   // ---- exit --------------------------------------------------------------------------------------
 
@@ -1191,19 +626,6 @@ export class App {
     this.term.leave()
     this.backend.stop()
     this.exit(code)
-  }
-
-  /** A `d` on a stored row of the session switcher arms its delete. */
-  private armDelete(text: string): void {
-    const open = this.picker?.switcher
-    const row = open?.rows[this.picker?.selected ?? -1]
-    if (open !== undefined && text.toLowerCase() === 'd' && row?.kind === 'stored') open.armed = row.id
-  }
-
-  private answerConfirm(yes: boolean): void {
-    const open = this.confirm
-    this.confirm = null
-    if (yes) open?.run()
   }
 
   /**

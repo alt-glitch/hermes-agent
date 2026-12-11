@@ -98,7 +98,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     method = "streamGenerateContent?alt=sse" if stream else "generateContent"
     agent = f"{CLIENT}/{route.client_version}"
     headers = (("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("x-goog-api-key", route.api_key.value), ("User-Agent", f"{agent} (gemini-native)"),
+               ("x-goog-api-key", route.api_key.reveal()), ("User-Agent", f"{agent} (gemini-native)"),
                ("X-Goog-Api-Client", agent), *route.headers)
     timeouts = route.timeouts if request.timeout is None else Timeouts(route.timeouts.connect, request.timeout,
                                                                          request.timeout)

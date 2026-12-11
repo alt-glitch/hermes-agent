@@ -141,8 +141,8 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
         catalog = client.ok("models.list")
         assert catalog["current"] == {"provider": "custom", "model": "local-model"}
         rows = {p["id"]: p for p in catalog["providers"]}
-        # Every provider of the model layer's table, in its order, with its label and key state
-        # (`hermes.model.inventory`); then the user's named endpoints.
+        # The providers `main`'s picker lists, in its order, with their labels and key state
+        # (`hermes.model.inventory(...).picker`); then the user's named endpoints.
         assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
         assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
         assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]

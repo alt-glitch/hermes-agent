@@ -73,7 +73,7 @@ def sections(facts: Facts) -> list[tuple[str, str]]:
     if not names:
         return out
     if facts.inputs.platform != "cron" and not facts.oneshot:
-        out.append(("steering", texts.STEER_NOTE))
+        out.append(("notices", texts.NOTICE_NOTE))
     if model_gate(facts.agent("tool_use_enforcement", "auto"), model, texts.TOOL_USE_ENFORCEMENT_MODELS):
         out.append(("tool_use_enforcement", texts.TOOL_USE_ENFORCEMENT))
         if any(g in model.lower() for g in ("gemini", "gemma")):

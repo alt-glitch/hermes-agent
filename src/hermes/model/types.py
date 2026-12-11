@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
 
 if TYPE_CHECKING:
     from hermes.model._catalog import Provider
@@ -30,19 +31,6 @@ class Purpose(enum.StrEnum):
 
     MAIN = "main"
     AUXILIARY = "auxiliary"
-
-
-@dataclass(frozen=True, slots=True)
-class Secret:
-    """A credential value that never prints."""
-
-    value: str = field(repr=False)
-
-    def __repr__(self) -> str:
-        return "Secret(***)" if self.value else "Secret()"
-
-    def __bool__(self) -> bool:
-        return bool(self.value)
 
 
 @dataclass(frozen=True, slots=True)

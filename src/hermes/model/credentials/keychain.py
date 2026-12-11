@@ -15,9 +15,10 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+
+from hermes.core.json import JsonMapping
 
 CLAUDE_CODE = "Claude Code-credentials"
 NOT_FOUND = 44                 # errSecItemNotFound, as `security` exits
@@ -33,7 +34,7 @@ class Unreadable(OSError):
 @dataclass(frozen=True, slots=True)
 class Item:
     account: str
-    payload: Mapping[str, Any] = field(repr=False)
+    payload: JsonMapping = field(repr=False)
 
 
 def _decode(match: re.Match[str] | None) -> str:
@@ -74,7 +75,7 @@ class Keychain:
             raise Unreadable("the Keychain item's account or JSON payload could not be parsed")
         return Item(account, payload)
 
-    def update(self, item: Item, payload: Mapping[str, Any], service: str = CLAUDE_CODE) -> None:
+    def update(self, item: Item, payload: JsonMapping, service: str = CLAUDE_CODE) -> None:
         line = command_line(item.account, payload, service)
         if len(line.rstrip("\n").encode("utf-8")) > 4096:
             raise Unreadable("the Keychain item is too large for one `security -i` line")
@@ -86,7 +87,7 @@ class Keychain:
             raise Unreadable(f"security -i exited {done.returncode}")
 
 
-def command_line(account: str, payload: Mapping[str, Any], service: str = CLAUDE_CODE) -> str:
+def command_line(account: str, payload: JsonMapping, service: str = CLAUDE_CODE) -> str:
     """The `security -i` line that replaces the item's secret with *payload* (`add-generic-password -U`)."""
     def quoted(value: str) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
