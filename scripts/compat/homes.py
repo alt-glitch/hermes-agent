@@ -219,6 +219,7 @@ class Battery:
         self.name, self.new, self.main, self.scratch = name, new, main, scratch
         self.results: list[Result] = []
         self.private: list[str] = profiles_of(new.home)
+        self.set_aside_state = False
 
     def compare(self, profile: str, label: list[str], argv: list[str], allowed: set[int],
                 env: dict[str, str] | None = None) -> Result:
@@ -324,6 +325,10 @@ def battery_turn(b: Battery, profiles: list[str]) -> None:
     for profile in profiles:
         if is_shell(b.new.home, profile):
             continue
+        if b.set_aside_state:  # meet the prompt assembly without the session store (F1: v34 files)
+            for side in sides:
+                for db in profile_dir(side.home, profile).glob("state.db*"):
+                    db.rename(db.with_name("compat-aside-" + db.name))
         logs = [b.scratch / "turn" / side.name / b.name / f"{profile}.jsonl" for side in sides]
         for log in logs:
             log.parent.mkdir(parents=True, exist_ok=True)
@@ -462,6 +467,7 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
     if "profiles" in args.battery:
         battery_profiles(b, profiles)
     if "turn" in args.battery:
+        b.set_aside_state = args.set_aside_state_db
         battery_turn(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
     if not args.keep:
@@ -535,6 +541,8 @@ def main() -> int:
     parser.add_argument("--only", action="append", help="a read command to run, e.g. 'status'")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--set-aside-state-db", action="store_true",
+                        help="turn battery: move each profile's state.db aside first (both sides start a fresh one)")
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     homes = [p for p in sorted(args.fixtures.iterdir()) if p.is_dir() and (not args.home or p.name in args.home)]
