@@ -27,6 +27,7 @@ const commandArb: fc.Arbitrary<Command> = fc.record({
   args: fc.constantFrom('', '[name]', '<prompt>'),
   category: fc.constantFrom('Session', 'Info', 'Skills'),
   runs: fc.constant('server' as const),
+  shared: fc.boolean(),
 })
 
 /** Distinct names across commands and aliases, as a registry guarantees. */
@@ -61,6 +62,7 @@ const c = (name: string, description: string, aliases: string[] = []): Command =
   args: '',
   category: 'Session',
   runs: 'server',
+  shared: false,
 })
 
 describe('slash palette', () => {
