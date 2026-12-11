@@ -110,7 +110,7 @@ def carrier(summary: Summary) -> str:
             text = f"{frame['prior_header']}\n{summary.prior}\n\n{frame['delimiter']}\n\n{inner}\n\n{end}"
         case _:
             assert_never(summary.layout)
-    if summary.restated is None:
+    if not summary.restated:
         return text
     head, _, after = text.rpartition(end)
     return f"{head}{end}\n\n{restated(summary.restated)}{after}"

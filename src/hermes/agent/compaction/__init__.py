@@ -37,7 +37,7 @@ if TYPE_CHECKING:
         stated_window,
         texts,
     )
-    from hermes.agent.compaction.row_kinds import Entry, is_carrier, read, rows_of
+    from hermes.agent.compaction.row_kinds import is_carrier
 
 _LAZY: dict[str, tuple[str, str]] = {
     "CompactionPolicy": ("hermes.agent.compaction.policy", "CompactionPolicy"),
@@ -51,10 +51,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "Window": ("hermes.agent.compaction.cut_plan", "Window"),
     "compact": ("hermes.agent.compaction.attempt", "compact"),
     "image_cost": ("hermes.agent.compaction.media", "image_cost"),
-    "Entry": ("hermes.agent.compaction.row_kinds", "Entry"),
     "is_carrier": ("hermes.agent.compaction.row_kinds", "is_carrier"),
-    "read": ("hermes.agent.compaction.row_kinds", "read"),
-    "rows_of": ("hermes.agent.compaction.row_kinds", "rows_of"),
     "learn": ("hermes.agent.compaction.media", "learn"),
     "plan": ("hermes.agent.compaction.cut_plan", "plan"),
     "request_tokens": ("hermes.agent.compaction.policy", "request_tokens"),
@@ -82,27 +79,7 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
-    "CompactionPolicy",
-    "Entry",
-    "Gauge",
-    "Guard",
-    "Outcome",
-    "Place",
-    "Result",
-    "Summarize",
-    "SummaryFailed",
-    "Window",
-    "compact",
-    "image_cost",
-    "is_carrier",
-    "learn",
-    "plan",
-    "read",
-    "request_tokens",
-    "rough",
-    "rough_rows",
-    "row_price",
-    "rows_of",
-    "stated_window",
-    "texts",
+    "CompactionPolicy", "Gauge", "Guard", "Outcome", "Place", "Result", "Summarize", "SummaryFailed", "Window",
+    "compact", "image_cost", "is_carrier", "learn", "plan", "request_tokens", "rough", "rough_rows", "row_price",
+    "stated_window", "texts",
 ]

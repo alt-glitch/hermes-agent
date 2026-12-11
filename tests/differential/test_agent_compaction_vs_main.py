@@ -38,7 +38,8 @@ from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
-from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, read, rows_of, texts
+from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, texts
+from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 

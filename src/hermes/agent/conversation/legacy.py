@@ -266,7 +266,7 @@ def carrier(text: str, role: str, *, calls: bool = False) -> Summary | None:
     prior = _prior(text)
     layout = Layout.MERGED if _mark(text, "delimiter") in text else Layout.AHEAD if prior else Layout.OWN_ROW
     hit = recognise(prior) if prior else None
-    restated = _restated(text) if role == "user" else None
+    restated = (_restated(text) or "") if role == "user" else ""
     archives = tuple(dict.fromkeys(_ARCHIVE_REF.findall(text)))
     return Summary(text, _body(text), layout, prior, hit.kind if hit else None, restated, archives, marked(text),
                    raw=text)

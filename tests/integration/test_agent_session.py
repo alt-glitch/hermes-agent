@@ -17,7 +17,6 @@ import pytest
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
-    AssistantMessage,
     Compacted,
     CompactionStarted,
     EndReason,
@@ -25,7 +24,6 @@ from hermes.agent import (
     MessageStarted,
     Relayed,
     RowStored,
-    Said,
     Session,
     SessionOptions,
     TextDelta,
@@ -36,6 +34,7 @@ from hermes.agent import (
     UserMessage,
     usage_anchor,
 )
+from hermes.agent.conversation.parts import AssistantMessage, Said
 from hermes.core.home import Home
 from hermes.model import Finish
 from hermes.store import SessionStore, open_state

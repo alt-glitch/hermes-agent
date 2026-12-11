@@ -192,7 +192,7 @@ class Summary:
     layout: Layout = Layout.OWN_ROW
     prior: str = ""
     prior_kind: Kind | None = None
-    restated: str | None = None
+    restated: str = ""                 # "": none
     archives: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
     raw: str | None = None

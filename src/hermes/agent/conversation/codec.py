@@ -121,7 +121,7 @@ def _summary(summary: Summary) -> JsonObject:
         out["prior"] = summary.prior
     if summary.prior_kind is not None:
         out["prior_kind"] = str(summary.prior_kind)
-    if summary.restated is not None:
+    if summary.restated:
         out["restated"] = summary.restated
     if summary.archives:
         out["archives"] = list(summary.archives)
@@ -273,7 +273,7 @@ def _decode_part(value: object) -> Part:
             case "summary":
                 kind = _opt(value, "prior_kind")
                 return Summary(_str(value, "text"), _str(value, "body"), Layout(_str(value, "layout")),
-                               _opt(value, "prior") or "", Kind(kind) if kind else None, _opt(value, "restated"),
+                               _opt(value, "prior") or "", Kind(kind) if kind else None, _opt(value, "restated") or "",
                                _texts(value, "archives"), _texts(value, "skills"))
             case "restated":
                 return Restated(_str(value, "text"))

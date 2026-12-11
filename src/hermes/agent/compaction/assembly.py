@@ -252,7 +252,7 @@ def _carried_request(entry: Entry) -> str | None:
     summary = entry.summary
     if entry.role != "user" or summary is None:
         return None
-    if summary.restated is not None:
+    if summary.restated:
         return summary.restated
     if summary.layout is Layout.AHEAD and summary.prior.strip() and summary.prior_kind is not Kind.STEER:
         return summary.prior

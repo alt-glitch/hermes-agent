@@ -18,7 +18,8 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent.compaction import CompactionPolicy, Outcome, Place, compact, read, rows_of
+from hermes.agent.compaction import CompactionPolicy, Outcome, Place, compact
+from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 
 SKILLS = ("deploy", "lint", "review", "checks")
