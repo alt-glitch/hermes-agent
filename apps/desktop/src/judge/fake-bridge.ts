@@ -96,6 +96,8 @@ const DESKTOP_DEFAULTS = {
 interface JudgeDoors {
   __judgeRelay?: (channel: string, payload: unknown) => Promise<number>
   __judgeDeliver?: (channel: string, payload: unknown) => void
+  /** Every `appearance.translucency` the page sent, oldest first (read by the translucency test). */
+  __judgeTranslucency?: unknown[]
 }
 
 /** What main forwards to which window kind (the rest of a relay is dropped by the other kinds). */
@@ -155,6 +157,9 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
   const sends: { readonly [K in SendName]?: (params: ParamsOf<K>) => void } = {
     'quickEntry.ack': params => void relay('quickEntry.ack', params),
     'window.publish': params => void relay('window.published', params),
+    'appearance.translucency': params => {
+      doors.__judgeTranslucency = [...(doors.__judgeTranslucency ?? []), params]
+    },
   }
 
   let values = storedPrefs() ?? preferencesFor(settings)
@@ -238,6 +243,15 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
       dark: settings.theme === 'dark',
       titleBar: 'custom',
       flags: { local: false, freshInstall: settings.firstRun ?? false },
+      ...(settings.translucency === undefined
+        ? {}
+        : {
+            translucency: {
+              supported: true,
+              glass: settings.translucency.glass,
+              state: { intensity: 0, fade: 0, mode: 'clear', material: 'under-window', scope: 'sidebar' },
+            },
+          }),
     },
     invoke: <K extends InvokeName>(channel: K, ...args: unknown[]): Promise<ResultOf<K>> => {
       const handler = handlers[channel] as

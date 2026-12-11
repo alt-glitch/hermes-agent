@@ -58,6 +58,11 @@ export interface Settings {
    * the browser's default white, so what the renderer leaves unpainted is transparent in the PNG.
    */
   transparent?: boolean
+  /**
+   * The machine has window translucency (macOS, Windows): `glass` when it also has a native
+   * material. Absent: none, as on the Linux host main's captures were taken on.
+   */
+  translucency?: { glass: boolean }
 }
 
 export type WindowKind = 'main' | 'quick' | 'secondary' | 'wake' | 'hud' | 'browser' | 'overlay'
