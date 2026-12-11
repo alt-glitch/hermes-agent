@@ -13,7 +13,7 @@ install:
     cd apps/desktop/node_modules/electron && node install.js
 
 # Type-check, lint, check formatting and run the property and integration tests.
-check: typecheck lint fmt-check
+check: typecheck lint fmt-check types
     just desktop test
     just tui test
 
@@ -21,9 +21,14 @@ typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
     {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
     {{ bin }}/tsrs -p apps/tui/tsconfig.json
+    {{ bin }}/tsrs -p scripts/lint/tsconfig.json
 
 lint:
     {{ bin }}/oxlint -c .oxlintrc.json --deny-warnings apps
+
+# Casts, untyped records and the other counts of the type rules (notes/plans/types-ts.md): none may grow.
+types:
+    bun --no-install scripts/lint/ts_types.ts
 
 fmt:
     {{ bin }}/oxfmt apps
