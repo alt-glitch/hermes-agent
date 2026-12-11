@@ -81,13 +81,15 @@ class SlashHost:
 
     def _toolsets(self) -> tuple[str, ...]:
         """The toolsets this chat enables: `-t`, else `platform_toolsets.cli`, else the platform's default."""
-        from hermes.tools.registry import PLATFORM_TOOLSETS
+        from hermes.tools import toolsets
 
         chosen = self._repl.conversation.launch.options.toolsets
         if chosen:
             return tuple(chosen)
         saved = (self.config.get("platform_toolsets") or {}).get("cli")
-        return tuple(str(name) for name in saved) if isinstance(saved, list) else PLATFORM_TOOLSETS["cli"]
+        if isinstance(saved, list):
+            return tuple(str(name) for name in saved)
+        return tuple(sorted(toolsets.platform_toolsets(toolsets.Table.load(), self.config, "cli")))
 
     def messages(self) -> Sequence[Mapping[str, Any]]:
         return self._repl.host.session.transcript.messages if self._repl.host else ()

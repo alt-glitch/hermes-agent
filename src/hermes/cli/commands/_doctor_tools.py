@@ -25,8 +25,8 @@ def refuse_unbuilt(f: Facts) -> None:
 
 
 def tool_availability(r: Report, f: Facts) -> None:
-    from hermes.tools import SurfaceContext
-    from hermes.tools.registry import load, platform_toolsets
+    from hermes.tools import SurfaceContext, toolsets
+    from hermes.tools.registry import load
     from hermes.tools.types import resolve_ref
 
     r.section("Tool Availability")
@@ -54,7 +54,7 @@ def tool_availability(r: Report, f: Facts) -> None:
     unavailable = sorted(n for n, up in groups.items() if not up and n != "web")
     for name in unavailable:
         r.warn(name, SETUP_HINTS.get(name, "(system dependency not met)"))
-    enabled = set(platform_toolsets(ctx))
+    enabled = set(toolsets.platform_toolsets(toolsets.Table.load(), f.view.config.data, "cli"))
     if any(name in SETUP_HINTS and name in enabled for name in unavailable) or not web_ok:
         r.issues.append("Run 'hermes setup' to configure missing API keys for full tool access")
 
