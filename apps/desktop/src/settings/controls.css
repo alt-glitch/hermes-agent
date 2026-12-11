@@ -2103,3 +2103,23 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--ui-bg-input) 99%, transparent);
 }
+
+.s-empty-state {
+  display: grid;
+  min-height: 192px;
+  place-items: center;
+  text-align: center;
+}
+
+.s-empty-state-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.s-empty-state-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-foreground);
+}

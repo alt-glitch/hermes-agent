@@ -18,7 +18,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
-import { Button } from '../blocks'
+import { Button, EmptyState } from '../blocks'
 import { SettingRow } from '../row'
 import type { PageViewProps } from './views'
 
@@ -98,6 +98,14 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
   const primary = view?.connections.find(connection => connection.id === view.primary)
   const [picked, setPicked] = useState<Kind | null>(null)
   const mode: Kind = picked ?? primary?.kind ?? 'local'
+  // Updating Hermes on an SSH host from here is not kept (the host's Hermes updates itself).
+  if (page === 'managed-updates')
+    return (
+      <EmptyState
+        description={t.t('settings.subpages.gatewayManagedUpdatesUnavailable')}
+        title={t.t('settings.managedUpdates.title')}
+      />
+    )
   if (shell === 'classic' && page !== null && page !== 'connection') return null
   const save = (reconnect: boolean) => {
     const target = view?.connections.find(connection => connection.kind === mode)

@@ -17,6 +17,8 @@ import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 import { FallbackEditor, useFallbackCount } from './fallbacks'
+import { ModelSubpage } from './model-more'
+import { useScopeCatalog } from './scope-catalog'
 import type { PageViewProps } from './views'
 
 /** Main's own English copy on this page (not in the catalog; shown as is in every language). */
@@ -47,33 +49,6 @@ const effortOf = (value: unknown): string => {
 interface Draft {
   readonly provider: string
   readonly model: string
-}
-
-/** The scoped profile's model catalog: the window's own when it is the home profile, else read
- *  from that profile's server (and re-read after an Apply there). */
-const useScopeCatalog = (): [ModelCatalog | null, (next: ModelCatalog) => void] => {
-  const { models, backends, settings } = useServices()
-  const scope = useStore(settings.scope)
-  const home = backends.home()
-  const own = useStore(models.state, state => state.value)
-  const [other, setOther] = useState<ModelCatalog | null>(null)
-  useEffect(() => {
-    setOther(null)
-    if (scope === home) return
-    let live = true
-    void backends
-      .client(scope)
-      .then(client => client.call('models.list'))
-      .then(
-        next => live && setOther(next),
-        () => undefined,
-      )
-    return () => {
-      live = false
-    }
-  }, [backends, home, scope])
-  const update = (next: ModelCatalog): void => (scope === home ? models.push(home, next) : setOther(next))
-  return [scope === home ? own : other, update]
 }
 
 const useMainModel = () => {
@@ -283,6 +258,6 @@ const ClassicModel = () => {
 }
 
 export const ModelPage = ({ page, shell }: PageViewProps) => {
-  if (page !== null && page !== 'main') return null
+  if (page !== null && page !== 'main') return <ModelSubpage page={page} shell={shell} />
   return shell === 'portal' ? <PortalModel /> : <ClassicModel />
 }

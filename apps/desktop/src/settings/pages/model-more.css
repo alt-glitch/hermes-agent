@@ -1,0 +1,148 @@
+/* Model > Auxiliary models, Subagents, Mixture of Agents */
+
+.s-text-button {
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.s-text-button[data-strong] {
+  color: var(--color-foreground);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-foreground) 30%, transparent);
+  text-underline-offset: 4px;
+}
+
+.s-text-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.s-aux-reset {
+  display: flex;
+  justify-content: flex-end;
+  margin: 24px 0 10px;
+}
+
+.s-aux-desc {
+  margin: 30px 0 8px;
+}
+
+.s-aux-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 24px;
+}
+
+.s-aux-row {
+  padding: 8px 0;
+}
+
+.s-aux-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.s-aux-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-aux-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.s-aux-title .s-pill {
+  color: var(--color-muted-foreground);
+  background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
+}
+
+.s-aux-route {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.9px;
+  line-height: 16px;
+}
+
+.s-aux-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.s-aux-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.s-moa {
+  display: grid;
+  gap: 14px;
+}
+
+.s-moa-bar,
+.s-moa-pickers,
+.s-moa-route-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-moa-enabled {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.s-moa-new {
+  width: 140px;
+}
+
+.s-moa-default {
+  font-size: 12px;
+  color: var(--color-muted-foreground);
+}
+
+.s-moa-route {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+.s-moa-route-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.s-moa-route-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.s-moa-route-line {
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}

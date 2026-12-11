@@ -129,3 +129,19 @@ export const Disclosure = ({
     <div className="s-disclosure-body">{children}</div>
   </details>
 )
+
+/** A page with nothing to list: a centred name and a line saying why. */
+export const EmptyState = ({
+  title,
+  description,
+}: {
+  readonly title: string
+  readonly description: string
+}) => (
+  <div className="s-empty-state">
+    <div>
+      <div className="s-empty-state-title">{title}</div>
+      <div className="s-empty-state-desc">{description}</div>
+    </div>
+  </div>
+)
