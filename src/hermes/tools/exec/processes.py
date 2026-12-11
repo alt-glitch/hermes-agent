@@ -454,6 +454,53 @@ class Processes:
                 "persist_on_release": proc.launch.persist, "output_log": "", "owner_pid": owner_pid}
 
 
+def recover(home: Path) -> list[ProcId]:
+    """Settle what a program that died left running in the profile's `processes.json`, so every process it
+    started still reaches exactly one finished state. An entry whose owner is provably gone and whose process is
+    provably gone (or ran in a sandbox the dead owner held) leaves the file and gets one receipt, `Lost(owner_died)`,
+    unless a receipt already says how it ended. Entries of a live owner, and processes still running (a `persist`
+    job, an orphan), are left for their owner or the next look. Returns the ids settled. Idempotent."""
+    me = os.getpid()
+    settled: list[dict[str, Any]] = []
+
+    def gone(pid: object) -> bool:
+        return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
+
+    def change(current: Any) -> list[Any]:
+        rows = current if isinstance(current, list) else []
+        kept: list[Any] = []
+        for row in rows:
+            (settled if _abandoned(row, gone) else kept).append(row)
+        return kept
+    with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
+        fs.update_json(home / "processes.json", change, default=list)
+    directory = home / "logs" / "process-results"
+    for row in settled:
+        target = directory / f"{row['session_id']}.json"
+        if target.exists():
+            continue
+        state = Lost(cause="owner_died", at=EpochSeconds(time.time()))
+        record = {key: row.get(key) for key in ("command", "cwd", "task_id", "owner_task_id", "session_key",
+                                                 "parent_session_id", "started_at")}
+        record.update(id=row["session_id"], exit_code=exit_code(state), completion_reason=completion_reason(state),
+                      termination_source=termination_source(state),
+                      notify_on_complete=bool(row.get("notify_on_complete")), output="")
+        with contextlib.suppress(OSError):
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fs.write_secret(target, fs_json(record))
+    return [ProcId(str(row["session_id"])) for row in settled]
+
+
+def _abandoned(row: Any, gone: Callable[[object], bool]) -> bool:
+    """A `processes.json` entry whose owner is gone and whose process is gone, or ran in the owner's sandbox."""
+    if not isinstance(row, dict):
+        return False
+    ident = row.get("session_id")
+    if not (isinstance(ident, str) and ident.startswith("proc_") and gone(row.get("owner_pid"))):
+        return False
+    return row.get("pid_scope", "host") != "host" or gone(row.get("pid"))
+
+
 def fs_json(value: Any) -> str:
     import json
 
