@@ -120,3 +120,54 @@ def test_without_a_terminal_only_guidance(tmp_path: Path) -> None:
     wizard = start(tmp_path, {}, Request.SETUP, interactive=False)
     assert isinstance(wizard.now, Done) and wizard.now.outcome is Outcome.REFUSED and wizard.now.code == 0
     assert not (tmp_path / "config.yaml").exists()
+
+
+LUMEN = """\
+[plugin]
+id = "lumen"
+name = "Lumen"
+version = "1.0.0"
+api = "1.1"
+
+[[provider]]
+id = "lumen"
+label = "Lumen Cloud"
+wire = "chat"
+base_url = "https://api.lumen.example/v1"
+key_env = "LUMEN_API_KEY"
+models = ["lumen-large", "lumen-small"]
+
+[[provider]]
+id = "lumen-login"
+label = "Lumen Login"
+wire = "chat"
+base_url = "https://login.lumen.example/v1"
+sign_in = "lumen:sign_in"
+"""
+
+
+def test_hermes_model_lists_a_plugin_provider_and_routes_to_it(tmp_path: Path) -> None:
+    """`hermes model` offers the profile's enabled plugin providers after `main`'s rows: a keyed one takes its
+    key and one of its models; one that signs in names `hermes auth add <id>` and opens the menu again."""
+    folder = tmp_path / "plugins" / "lumen"
+    folder.mkdir(parents=True)
+    (folder / "plugin.toml").write_text(LUMEN)
+    (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [lumen]\n")
+    wizard = start(tmp_path, {}, Request.MODEL)
+    step = wizard.now
+    assert isinstance(step, Step) and isinstance(step.ask, Choice)
+    labels = step.ask.options
+    keyed, login = labels.index("Lumen Cloud (plugin)"), labels.index("Lumen Login (plugin)")
+    assert login == keyed + 1 and labels[-1] == "Leave unchanged"
+    step = wizard.answer(Picked(login))
+    assert isinstance(step, Step) and isinstance(step.ask, Note)
+    assert "`hermes auth add lumen-login`" in " ".join(line.text for line in step.said)
+    step = wizard.answer(Typed(""))
+    assert isinstance(step, Step) and isinstance(step.ask, Choice)  # the provider menu again
+    for answer in (Picked(keyed), Keyed(Secret("sk-lumen-1")), Picked(1), Picked(2)):
+        assert isinstance(step, Step)
+        step = wizard.answer(answer)
+    assert isinstance(step, Done) and step.outcome is Outcome.COMPLETED
+    config = (tmp_path / "config.yaml").read_text()
+    assert "default: lumen-small" in config and "provider: lumen" in config and "sk-lumen-1" not in config
+    assert "LUMEN_API_KEY=sk-lumen-1" in (tmp_path / ".env").read_text().splitlines()

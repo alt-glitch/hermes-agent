@@ -104,7 +104,8 @@ def facts(slug: str) -> Facts:
     )
 
 
-def rows(active: str) -> tuple[list[Row], int]:
+def rows(active: str, plugins: tuple[Facts, ...] = ()) -> tuple[list[Row], int]:
+    """The provider menu: `main`'s rows, the profile's plugin providers, the trailing actions."""
     data, out, default = picker(), [], 0
     for row in data["rows"]:
         if row["kind"] == "group":
@@ -118,8 +119,36 @@ def rows(active: str) -> tuple[list[Row], int]:
         if here and active:
             label, default = f"{label}  ← currently active", len(out)
         out.append(Row(key, label, members))
+    for known in plugins:
+        label = f"{known.label} (plugin)"
+        if known.slug == active:
+            label, default = f"{label}  ← currently active", len(out)
+        out.append(Row(known.slug, label))
     out.extend(Row(key, label) for key, label in _TRAILING)
     return out, default
+
+
+def plugin_providers(files: Files, environ: Mapping[str, str]) -> tuple[Facts, ...]:
+    """The enabled plugins' model providers (manifests only, nothing imported) that no built-in row has.
+    `flow`: "plugin_key" when the provider takes a key, "plugin_signin" when it signs in, "plugin" when it
+    needs neither here (a transport with its own login)."""
+    from hermes.core.home import Home
+    from hermes.plugins import Plugins, has_any
+
+    home = Home.at(files.home)
+    if not has_any(home):
+        return ()
+    known = picker()["providers"]
+    out = []
+    for _entry, declared in Plugins.open(home, environ).each_enabled(lambda m: m.providers):
+        if declared.id in known or provider_id(declared.id) != declared.id:
+            continue  # a built-in's id or alias: the host refuses it too (`plugins.providers.catalog`)
+        flow = "plugin_key" if declared.key_env else "plugin_signin" if declared.sign_in else "plugin"
+        menu = tuple(dict.fromkeys(m for m in (declared.default_model, *declared.models) if m))
+        out.append(Facts(slug=declared.id, label=declared.label, name=declared.label, flow=flow,
+                         keys=(declared.key_env,) if declared.key_env else (), base_url=declared.base_url,
+                         base_url_env="", api_mode=None, menu=menu, menu_note="", hint=()))
+    return tuple(out)
 
 
 def active_provider(now: current.Current, files: Files) -> str:
@@ -152,13 +181,17 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
     """One pass from the header to a result; None means "open the provider menu again"."""
     now = current.read(files.store, ctx.environ)
     active = active_provider(now, files)
+    plugged = {known.slug: known for known in plugin_providers(files, ctx.environ)}
     if not active:
         ctx.say("No provider is set up yet — pick one below. (Nous Portal works without an API key.)")
     ctx.say()
     ctx.say(f"  Current model:    {now.model or '(not set)'}")
-    ctx.say(f"  Active provider:  {facts(active).label if active else 'none'}")
+    shown = plugged[active].label if active in plugged else facts(active).label if active else "none"
+    ctx.say(f"  Active provider:  {shown}")
     ctx.say()
-    chosen = yield from _provider(ctx, active)
+    chosen = yield from _provider(ctx, active, tuple(plugged.values()))
+    if chosen in plugged:
+        return (yield from _plugin_flow(ctx, files, plugged[chosen], now))
     if chosen is None:
         ctx.say("No change.")
         return False
@@ -178,8 +211,8 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
     return picked
 
 
-def _provider(ctx: Ctx, active: str) -> Flow[str | None]:
-    listed, default = rows(active)
+def _provider(ctx: Ctx, active: str, plugins: tuple[Facts, ...] = ()) -> Flow[str | None]:
+    listed, default = rows(active, plugins)
     answer = yield from ask(Choice("Select provider:", tuple(r.label for r in listed), default), "model.provider")
     assert isinstance(answer, Picked)
     row = listed[answer.index]
@@ -214,6 +247,38 @@ def _elsewhere(ctx: Ctx, files: Files, slug: str) -> Flow[bool | None]:
     yield from ask(Note(), f"model.elsewhere.{slug}")
     ctx.say()
     return None
+
+
+def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bool | None]:
+    """A plugin's provider: its key (when it takes one) or its sign-in, then one of the models it
+    declares. A sign-in is `hermes auth add <id>`'s (the plugin runs it); until it is stored here,
+    say so and open the provider menu again."""
+    if known.flow == "plugin_signin" and not _signed_in(files, known.slug):
+        ctx.say(f"{known.label} signs in through its plugin.")
+        ctx.say(f"Sign in with `hermes auth add {known.slug}`, then choose its model with `hermes model`.")
+        yield from ask(Note(), f"model.elsewhere.{known.slug}")
+        ctx.say()
+        return None
+    if known.flow == "plugin_key":
+        existing = next((v for k in known.keys if (v := now.value(k))), "")
+        if (yield from _key(ctx, files, known, existing)):
+            return False
+    picked = yield from _model_menu(ctx, list(known.menu or ()), now.model)
+    if not picked:
+        ctx.say("No change.")
+        return False
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None, None))
+    ctx.say(f"Default model set to: {picked} (via {known.name})")
+    yield from effort(ctx, files)
+    files.finish()
+    return True
+
+
+def _signed_in(files: Files, slug: str) -> bool:
+    from hermes.model import AuthStore
+
+    snapshot = AuthStore.at(files.home).read()
+    return bool(snapshot.rows(slug) or snapshot.provider_state(slug))
 
 
 def _sign_in_built(slug: str) -> bool:
