@@ -135,7 +135,7 @@ def decide(config: Mapping[str, Any], route: Route, requested: str = "") -> Mode
     return Mode(image_mode(config, route.provider, route.model, requested))
 
 
-def tool_pictures(config: Mapping[str, Any], route: Route, requested: str = "") -> bool:
+def tool_pictures(config: Mapping[str, object], route: Route, requested: str = "") -> bool:
     """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`); the one gate the
     surface build also asks (`hermes.tools.vision.routing.pictures_in_results`)."""
     return pictures_in_results(config, route.provider, route.model, requested)

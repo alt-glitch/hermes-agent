@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol, assert_never
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.core.json import JsonObject
     from hermes.model import Cancel
     from hermes.tools.ask import Asker
     from hermes.tools.mcp import Hub
@@ -164,7 +165,7 @@ class ImagePart:
 Part = TextPart | ImagePart
 
 
-def wire_part(part: Part) -> dict[str, Any]:
+def wire_part(part: Part) -> JsonObject:
     """A part as `main` puts it in a tool message (`{"type": "text", ...}` or `{"type": "image_url", ...}`);
     the model layer turns that into each provider's own shape."""
     match part:

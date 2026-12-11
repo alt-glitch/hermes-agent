@@ -17,7 +17,6 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from hermes.tools.specs import _host
 from hermes.tools.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
@@ -80,14 +79,14 @@ def key(source: str) -> str:
     return "url:" + bare if "://" in bare else "file:" + str(Path(bare).expanduser().resolve())
 
 
-def _setting(ctx: ToolContext, name: str) -> Any:
+def _setting(ctx: ToolContext, name: str) -> object:
     vision = _host.section(ctx, "vision")
     return vision.get(name) if isinstance(vision, Mapping) else None
 
 
 def embed_target(ctx: ToolContext) -> int:
     raw = _setting(ctx, "embed_target_bytes")
-    if raw is None or isinstance(raw, bool):
+    if not isinstance(raw, (int, float, str)) or isinstance(raw, bool):
         return EMBED_DEFAULT
     try:
         return min(max(int(raw), EMBED_MIN), EMBED_MAX)
@@ -97,7 +96,7 @@ def embed_target(ctx: ToolContext) -> int:
 
 def repeat_cap(ctx: ToolContext) -> int:
     raw = _setting(ctx, "max_calls_per_image")
-    if raw is None or raw == "" or isinstance(raw, bool):
+    if not isinstance(raw, (int, float, str)) or raw == "" or isinstance(raw, bool):
         return 0
     try:
         return max(int(raw), 0)
@@ -111,7 +110,7 @@ def reserve(ctx: ToolContext, source: str) -> bool:
     return _embeds(ctx).reserve(key(source), repeat_cap(ctx)) is None
 
 
-def analyze(args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
+def analyze(args: Mapping[str, object], ctx: ToolContext) -> str | ToolOutcome:
     source, question, region = args.get("image_url", ""), args.get("question", ""), args.get("region")
     if not isinstance(source, str) or not source.strip():
         return _error("image_url is required")
@@ -135,7 +134,7 @@ class _Failed(Exception):
     """The load did not happen; the message is the model's to read."""
 
 
-def _load(source: str, question: Any, region: Any, ctx: ToolContext) -> ToolOutcome:
+def _load(source: str, question: object, region: object, ctx: ToolContext) -> ToolOutcome:
     if ctx.cancel.is_set:
         raise _Failed("Interrupted")
     try:

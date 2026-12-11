@@ -134,7 +134,7 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
             return owned
         if owned is not None:
             settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
-            return plugin_skills.serve(owned, ctx.plugin_skills, file_path, settings, ctx.platform, ctx.session_id)
+            return plugin_skills.serve(owned, ctx.plugin_skills, file_path, settings, ctx)
     if ":" in name:  # `category:skill` as config and gateway prompts write it
         namespace, _, bare = name.partition(":")
         if namespace == "plugin" and ":" in bare:

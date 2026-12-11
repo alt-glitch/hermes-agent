@@ -8,12 +8,12 @@ change with the answer (browser_exec's vision paragraph, vision_analyze's native
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Literal
 
 ImageMode = Literal["native", "text"]
 
 
-def image_mode(config: Mapping[str, Any], provider: str, model: str, requested: str = "") -> ImageMode:
+def image_mode(config: Mapping[str, object], provider: str, model: str, requested: str = "") -> ImageMode:
     """`agent.image_input_mode`: `native` and `text` are absolute; `auto` sends text when the user named an
     `auxiliary.vision` backend, else pictures to a model known to see them."""
     from hermes.model import supports_vision
@@ -28,7 +28,7 @@ def image_mode(config: Mapping[str, Any], provider: str, model: str, requested: 
     return "native" if supports_vision(provider, model, config, requested=requested) else "text"
 
 
-def pictures_in_results(config: Mapping[str, Any], provider: str, model: str, requested: str = "") -> bool:
+def pictures_in_results(config: Mapping[str, object], provider: str, model: str, requested: str = "") -> bool:
     """Whether a tool hands this route the pictures it captures: images go to the model natively, and the
     route takes them inside a tool result (known to, or a model known to see, unless it refuses list-type
     tool content)."""
@@ -41,7 +41,7 @@ def pictures_in_results(config: Mapping[str, Any], provider: str, model: str, re
                                                                    requested=requested) is True)
 
 
-def _explicit_vision_backend(config: Mapping[str, Any]) -> bool:
+def _explicit_vision_backend(config: Mapping[str, object]) -> bool:
     auxiliary = config.get("auxiliary")
     vision = auxiliary.get("vision") if isinstance(auxiliary, Mapping) else None
     if not isinstance(vision, Mapping) or not vision:

@@ -29,7 +29,7 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
     for path in paths[:CANDIDATES]:
         if len(attached) >= MAX_ATTACHED:
             break
-        prepared = _part(path, ctx, MAX_SIDE, MAX_BASE64)
+        prepared = _part(Path(path), ctx, MAX_SIDE, MAX_BASE64)
         if prepared is None:
             continue
         url, note = prepared
@@ -44,14 +44,14 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
     return ToolOutcome(text, Status.OK, (TextPart(text), TextPart(HEADER + notes), *attached))
 
 
-def _part(path: str, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:
+def _part(saved: Path, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:
     from hermes.tools.vision import embed
     from hermes.tools.vision._image import ImageError, decodes, longest_side, normalize, scale_note
     from hermes.tools.vision._native import embed_target
     from hermes.tools.vision._source import sniff
 
     try:
-        raw = Path(path).read_bytes()
+        raw = saved.read_bytes()
         mime = sniff(raw)
         if mime is None:
             return None

@@ -12,11 +12,15 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hermes.tools.skills import view
 from hermes.tools.skills._catalog import SkillRecord
 from hermes.tools.skills._manifest import Manifest, ManifestError, parse_manifest
 from hermes.tools.skills._settings import SkillSettings, clip_description
+
+if TYPE_CHECKING:
+    from hermes.tools.types import ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -106,9 +110,10 @@ def resolve(name: str, skills: tuple[PluginSkill, ...]) -> PluginSkill | str | N
                      hint=f"The '{namespace}' plugin provides {len(ours)} skill(s).")
 
 
-def serve(skill: PluginSkill, skills: tuple[PluginSkill, ...], file_path: str | None, settings: SkillSettings,
-          platform: str, session_id: str) -> str:
-    """`main`'s `_serve_plugin_skill`: the guards, then a linked file or the content under the banner."""
+def serve(skill: PluginSkill, skills: tuple[PluginSkill, ...], linked: str | None, settings: SkillSettings,
+          ctx: ToolContext) -> str:
+    """`main`'s `_serve_plugin_skill`: the guards, then the *linked* file or the content under the banner."""
+    platform = ctx.platform
     name = skill.name
     try:
         content = view.read_text(skill.skill_md)
@@ -121,15 +126,16 @@ def serve(skill: PluginSkill, skills: tuple[PluginSkill, ...], file_path: str | 
     if manifest is not None and not settings.platform_ok(manifest.platforms):
         return view.fail(f"Skill '{name}' is not supported on this platform.", readiness_status="unsupported")
     skill_dir = skill.skill_md.parent
-    if file_path:
-        return view.serve_file(skill_dir, file_path, name)
+    if linked:
+        return view.serve_file(skill_dir, linked, name)
     view.warn_if_suspicious(name, skill.skill_md, content, [skill_dir])
     siblings = sorted(s.bare for s in skills if s.plugin == skill.plugin and s.bare != skill.bare)
     banner = f"[Bundle context: This skill is part of the '{skill.plugin}' plugin." + (
         f"\nSibling skills: {', '.join(siblings)}.\nUse qualified form to invoke siblings "
         f"(e.g. {skill.plugin}:{siblings[0]})." if siblings else "") + "]\n\n"
     links = view.linked_files(skill_dir)
+    shown = banner + view.preprocess(content, skill_dir, ctx.session_id, settings)
     return view.dumps({
-        "success": True, "name": name, "content": banner + view.preprocess(content, skill_dir, session_id, settings),
+        "success": True, "name": name, "content": shown,
         "description": _clip(manifest.description if manifest else ""), "linked_files": links or None,
         "readiness_status": "available", "skill_dir": str(skill_dir)})

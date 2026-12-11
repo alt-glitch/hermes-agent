@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -254,11 +255,11 @@ def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route
     return _with_screenshot(ctx, result) or json.dumps(result, ensure_ascii=False)
 
 
-def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | None:
+def _with_screenshot(ctx: ToolContext, result: Mapping[str, object]) -> ToolOutcome | None:
     """The call's screenshot handed to a model that sees pictures in a tool result, sized for the
     conversation to keep; None (the JSON alone) anywhere else or when it cannot be read."""
     shot = result.get("screenshot_path")
-    if not ctx.pictures or not shot:
+    if not ctx.pictures or not isinstance(shot, str) or not shot:
         return None
     from hermes.tools.vision import embed
     from hermes.tools.vision._source import sniff

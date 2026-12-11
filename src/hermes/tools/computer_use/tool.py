@@ -16,6 +16,7 @@ import json
 import re
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -273,8 +274,8 @@ def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> tuple[
             **({"screenshot_path": path} if path else {})}, fresh
 
 
-def _shown(ctx: ToolContext, cap: Capture, payload: dict[str, Any], fresh: str | None,
-           action: dict[str, Any] | None = None) -> str | ToolOutcome:
+def _shown(ctx: ToolContext, cap: Capture, payload: Mapping[str, object], fresh: str | None,
+           action: Mapping[str, object] | None = None) -> str | ToolOutcome:
     """The capture's result: the picture beside its text where the model sees pictures (`main`'s
     multimodal capture; an action's verdict leads the text), else the JSON with the file's path."""
     if fresh is None or not ctx.pictures or not cap.image:

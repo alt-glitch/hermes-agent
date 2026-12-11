@@ -29,6 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.json import JsonMapping
 from hermes.tools.mcp import _calls, _schema
 from hermes.tools.mcp._connection import Connection, Discovered, Hooks, Transports
 from hermes.tools.mcp._elicit import Sampler, elicit
@@ -98,7 +99,7 @@ class Hub:
 
     # --- configuration --------------------------------------------------------------------------
 
-    def refresh(self, config: Any, extra: Mapping[str, Mapping[str, Any]] | None = None) -> Settings:
+    def refresh(self, config: Any, extra: Mapping[str, JsonMapping] | None = None) -> Settings:
         """*extra*: servers the profile's plugins bring (name -> a `mcp_servers` entry); a configured
         server of the same name wins, and `plugins.mcp_tools.<name>` sets their `enabled` and `tools`."""
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
@@ -130,10 +131,10 @@ class Hub:
             threading.Thread(target=conn.close, daemon=True, name=f"mcp-close-{conn.name}").start()
         return settings
 
-    def _with_plugin_servers(self, native: Any, extra: Mapping[str, Mapping[str, Any]],
-                             plugins: Any) -> dict[str, Any]:
+    def _with_plugin_servers(self, native: object, extra: Mapping[str, JsonMapping],
+                             plugins: object) -> dict[str, object]:
         """`main`'s portable servers: merged under the configured ones, through the same screen."""
-        servers = dict(native) if isinstance(native, Mapping) else {}
+        servers: dict[str, object] = {str(k): v for k, v in native.items()} if isinstance(native, Mapping) else {}
         overrides = plugins.get("mcp_tools") if isinstance(plugins, Mapping) else None
         for name, raw in extra.items():
             if name in servers:
@@ -142,7 +143,7 @@ class Hub:
                     self._warned.add(text)
                     logger.warning("%s", text)
                 continue
-            entry = dict(raw)
+            entry: dict[str, object] = dict(raw)
             own = overrides.get(name) if isinstance(overrides, Mapping) else None
             if isinstance(own, Mapping):
                 if isinstance(own.get("enabled"), bool):

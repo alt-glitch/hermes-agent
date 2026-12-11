@@ -60,6 +60,7 @@ from hermes.tools import (
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
     from hermes.agent.titles import Source
+    from hermes.core.json import JsonObject
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
     from hermes.tools.mcp import Hub
@@ -237,16 +238,16 @@ def mcp_hub(setup: Setup, *, refresh: bool = False) -> Hub | None:
     return hub
 
 
-def _plugin_mcp(setup: Setup) -> dict[str, dict[str, Any]]:
+def _plugin_mcp(setup: Setup) -> dict[str, JsonObject]:
     """Each enabled plugin's `[[mcp]]` rows as `mcp_servers` entries: a stdio server runs in its plugin's
     folder, the secrets it names come from the profile's environment."""
     if setup.plugins is None:
         return {}
     from hermes.plugins._bind_env import mcp_servers
 
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, JsonObject] = {}
     for plugin_id, server in mcp_servers(setup.plugins):
-        entry: dict[str, Any] = {"env": {name: f"${{{name}}}" for name in server.env}}
+        entry: JsonObject = {"env": {name: f"${{{name}}}" for name in server.env}}
         if server.url:
             entry["url"] = server.url
         else:
