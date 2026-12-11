@@ -20,8 +20,6 @@ Names are imported on first use (PEP 562): the trigger reads `_policy` and `_gua
 engine (`_compact` and what it needs) loads when a compaction runs.
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING
 

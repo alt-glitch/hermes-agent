@@ -9,8 +9,6 @@ The scripted provider answers every request without tools (the reviewer's) with 
   so they are asked; the person here refuses, and the command does not run.
 - anything else: the person is asked (`main`'s escalate).
 """
-from __future__ import annotations
-
 import json
 import os
 import subprocess

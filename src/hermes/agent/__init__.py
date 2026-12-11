@@ -19,8 +19,6 @@ commands) or `hermes.agent.notices` does not pay for the conversation loop, and 
 `Session` when it first names one.
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING
 

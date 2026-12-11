@@ -13,8 +13,6 @@ Names are imported on first use (PEP 562): a session reads `policy` (checkpoints
 the store and its maintenance load when snapshots are on or a command asks.
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING
 

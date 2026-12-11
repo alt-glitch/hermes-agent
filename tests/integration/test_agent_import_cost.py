@@ -8,8 +8,6 @@ delegation at the first `delegate_task` or background result, the compaction eng
 runs. This checks the modules a fresh interpreter holds after each import, which a loaded machine cannot
 move, rather than timing it.
 """
-from __future__ import annotations
-
 import importlib
 import json
 import subprocess

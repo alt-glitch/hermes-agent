@@ -1,8 +1,6 @@
 """How much the checkpoint store may hold (`checkpoints.*`), apart from the store so a session can read
 the policy without loading the store."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 

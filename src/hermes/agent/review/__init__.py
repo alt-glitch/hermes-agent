@@ -15,8 +15,6 @@ whether anything should be saved to memory or skills, writes it, and the user is
 Names are imported on first use (PEP 562).
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING
 
