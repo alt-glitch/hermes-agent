@@ -84,3 +84,41 @@ def test_profile_list_warns_of_a_shared_bot_beside_old_plugins(tmp_path: Path) -
     assert done.returncode == 0, done.stderr
     assert "⚠ Profile 'work' shares its discord credential with default" in done.stdout
     assert files(tmp_path) == before
+
+
+def test_status_on_a_long_lived_home_states_every_row_and_writes_nothing(tmp_path: Path) -> None:
+    """The shapes `hermes status` refused on every real home: a Claude Code login under the account home,
+    a credential pool, `providers:` and `custom_providers` entries, several keyed providers, a Webapp
+    turned on in the root, an email address without the rest of the email settings, the webhook
+    platform, and a model provider that is a plugin written for main's old plugin contract."""
+    root = tmp_path / "h"
+    write(tmp_path / "u" / ".claude" / ".credentials.json",
+          json.dumps({"claudeAiOauth": {"accessToken": "invented-access", "expiresAt": 1}}))
+    write(root / "config.yaml", "\n".join((
+        "model: {provider: old-provider, default: invented-model}",
+        "providers: {lab: {name: Lab Endpoint, base_url: 'http://127.0.0.1:9/v1'}}",
+        "custom_providers: [{name: Side Box, base_url: 'http://127.0.0.1:8/v1'}]",
+        "webapp: {enabled: true}",
+        "platforms: {webhook: {enabled: true}, matrix: {enabled: false}}", "")))
+    write(root / ".env", "OPENROUTER_API_KEY=sk-or-invented\nDEEPSEEK_API_KEY=sk-ds-invented\n"
+                         "EMAIL_ADDRESS=someone@example.invalid\n")
+    write(root / "auth.json", json.dumps({"version": 1, "providers": {}, "credential_pool": {
+        "openrouter": [{"id": "a1", "label": "OPENROUTER_API_KEY", "auth_type": "api_key", "priority": 0,
+                        "source": "env:OPENROUTER_API_KEY", "access_token": "sk-or-invented"}]}}))
+    write(root / "plugins" / "old-provider" / "plugin.yaml", "name: old-provider\nkind: model-provider\n")
+    write(root / "profiles" / "work" / "config.yaml", "model: {provider: openrouter, default: m}\n")
+    write(root / "profiles" / "work" / ".env", "OPENROUTER_API_KEY=sk-or-invented\n")
+    before = files(tmp_path)
+    done = hermes(tmp_path, "status")
+    work = hermes(tmp_path, "-p", "work", "status")
+    assert (done.returncode, work.returncode) == (0, 0), done.stderr + work.stderr
+    rows = {line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in done.stdout.splitlines()
+            if line.startswith("  ") and ":" in line}
+    assert rows["Provider"].startswith("old-provider (a plugin written for the previous plugin API: not loaded")
+    assert rows["Providers"] == "DeepSeek, OpenRouter, Anthropic, Lab Endpoint, Side Box"
+    assert rows["Platforms"] == "Webhook"
+    assert rows["Web"] == "gateway Webapp on (not served by this build's gateway yet)"
+    work_rows = [line.split() for line in work.stdout.splitlines()]
+    assert ["Providers:", "OpenRouter,", "Anthropic"] in work_rows
+    assert any(row[:1] == ["Web:"] for row in work_rows)  # the root's Webapp serves the named profile too
+    assert files(tmp_path) == before

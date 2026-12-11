@@ -97,7 +97,7 @@ def provider_label(provider: str) -> str:
     return (row.display or row.id) if row is not None else provider
 
 
-def provider_line(view: TurnView) -> str:
+def provider_line(view: TurnView, home: Home) -> str:
     """The provider a turn would call; when none resolves, the one asked for (config `model.provider`,
     else `HERMES_INFERENCE_PROVIDER`), else `Auto`. An OpenRouter route over a configured base URL
     is a custom endpoint, as main labels it."""
@@ -113,7 +113,21 @@ def provider_line(view: TurnView) -> str:
     asked = section.get("provider") if isinstance(section, dict) else None
     if not (isinstance(asked, str) and asked.strip()):
         asked = view.environ.get("HERMES_INFERENCE_PROVIDER", "")
-    return provider_label(asked.strip().lower() or "auto")
+    return provider_label(asked.strip().lower() or "auto") + _unloaded_plugin(home, view.environ, asked.strip())
+
+
+def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> str:
+    """A note when the provider asked for is a plugin of this profile written for `main`'s plugin API,
+    which this build finds but does not load: the user learns why no turn can reach it."""
+    from hermes.model import providers
+    from hermes.plugins import Plugins, State, has_any
+
+    if not provider or any(row.id == provider for row in providers()) or not has_any(home):
+        return ""
+    entry = Plugins.open(home, environ).entry(provider)
+    if entry is None or entry.state is not State.PREVIOUS_API:
+        return ""
+    return " (a plugin written for the previous plugin API: not loaded; see `hermes plugins list`)"
 
 
 def main(ctx: Context) -> int:
@@ -123,12 +137,14 @@ def main(ctx: Context) -> int:
         raise NotBuilt("hermes status --full")  # API key and login rows: the model package's credential store
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
     paint = _painter(ctx.environ)
-    rows = [("Model:", model_line(view)), ("Provider:", provider_line(view)),
-            ("Providers:", ", ".join(facts.connected_providers(ctx.home, view.config, view.environ))
+    current = view.route.provider if view.route is not None else ""
+    rows = [("Model:", model_line(view)), ("Provider:", provider_line(view, ctx.home)),
+            ("Providers:", ", ".join(facts.connected_providers(ctx.home, view.config, view.environ, current))
              or "none connected")]
     running, words = facts.gateway(ctx.home)
     rows.append(("Gateway:", f"{paint('✓', GREEN) if running else paint('✗', RED)} {words}"))
-    facts.refuse_web_row(ctx.home, view.config, view.environ)
+    if (web := facts.web_row(ctx.home, view.config, view.environ)) is not None:
+        rows.append(("Web:", web))
     rows.append(("Platforms:", ", ".join(facts.platforms(view.config, view.environ)) or "none configured"))
     rows.append(("Jobs:", facts.jobs(ctx.home)))
     paused = facts.paused(ctx.home)

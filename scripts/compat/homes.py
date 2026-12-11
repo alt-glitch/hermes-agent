@@ -152,6 +152,7 @@ _RULES = [
     (re.compile(r"^Hermes Agent v.*$", re.M), "Hermes Agent <install>"),
     (re.compile(r"^(\s*Install directory:).*$", re.M), r"\1 <install>"),
     (re.compile(r"^(\s*OpenAI SDK:).*$", re.M), r"\1 <sdk>"),
+    (re.compile(r"^(version:|openai_sdk:)(\s+).*$", re.M), r"\1\2<install>"),
     (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?"), "<time>"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "<date>"),
     (re.compile(r"\b\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?\b"), "<clock>"),
@@ -167,6 +168,8 @@ _RULES = [
 def normalize(text: str, side: Side) -> str:
     text = _ANSI.sub("", text)
     text = text.replace(str(side.home), "$HERMES_HOME").replace(str(side.cwd), "$CWD")
+    if side.home.is_relative_to(Path.home()):
+        text = text.replace("~/" + side.home.relative_to(Path.home()).as_posix(), "$HERMES_HOME")
     text = text.replace(str(Path.home()), "~")
     for pattern, repl in _RULES:
         text = pattern.sub(repl, text)

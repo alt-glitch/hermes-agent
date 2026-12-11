@@ -40,7 +40,7 @@ from hermes.model.context_probe import cached_windows, probe_context
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
-from hermes.model.inventory import CredentialState, Inventory, ProviderView, inventory, models, turn_request
+from hermes.model.inventory import CredentialState, Inventory, ProviderView, borrowed, inventory, models, turn_request
 from hermes.model.metadata import context_window
 from hermes.model.recovery import (
     Caller,
@@ -122,6 +122,7 @@ __all__ = [
     "Usage",
     "Waiting",
     "auxiliary_request",
+    "borrowed",
     "build_request",
     "cached_windows",
     "canonical_arguments",
