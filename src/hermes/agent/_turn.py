@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from hermes.agent import failures
+from hermes.agent._hooks import Fired
 from hermes.agent._live import PLACEHOLDER, Correction, Live
 from hermes.agent._mutations import MutationLedger
 from hermes.agent.events import (
@@ -94,9 +95,33 @@ BUDGET_EMPTY_SUMMARY = "I reached the iteration limit and couldn't generate a su
 BUDGET_WARNING = ("[SYSTEM NOTICE — iteration budget checkpoint] You have used {used} of {maximum} iterations. "
                   "Checkpoint durable progress now, then continue the task; do not stop solely because of this "
                   "warning.")
+CONTINUATION_NO_TEXT = (
+    "⚠️ **No visible answer was produced.** The model hit its output-token limit on every continuation attempt — "
+    "its reasoning consumed the entire budget each time.\n\nTo fix this:\n→ Lower reasoning effort: "
+    "`/reasoning low` or `/reasoning none`\n→ Or raise max_tokens for this model")
 BUDGET_NO_SUMMARY = ("I ran out of steps for this turn ({limit} tool calls) before finishing, and couldn't "
                      "produce a summary. Send `continue` to keep going, or raise `max_iterations` in your config.")
 _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+# A reply that stopped short (`Finish.LENGTH`: the output cap, or a stream that ended before the reply
+# did) is kept and the model is asked to go on, with one of `main`'s nudges as a user row, up to
+# `CONTINUATIONS` times; the answer is the parts joined.
+CONTINUED_AFTER_DROP = (
+    "[System: The previous response was cut off by a network error mid-stream — a transport interruption, NOT a "
+    "change in your capabilities. Your tools are still fully available; call them as normal and ignore any earlier "
+    "claim that you lack tool access. Continue the task from where you left off. Do not restart or repeat prior "
+    "text.]")
+CONTINUED_AFTER_CAP = (
+    "[System: Your previous response was truncated by the output length limit. Continue exactly where you left "
+    "off. Do not restart or repeat prior text. Finish the answer directly.]")
+CONTINUED_AFTER_DROPPED_CALL = (
+    "[System: Your previous tool call ({tools}) was too large and the stream timed out before it could be "
+    "delivered. Do NOT retry the same tool call with the same large content. Instead, break the content into "
+    "multiple smaller tool calls (e.g. use multiple patch calls or write smaller files). Each tool call's arguments "
+    "must be under ~8K tokens to avoid stream timeouts. The cut was a transport interruption, not a capability "
+    "change — your tools remain fully available.]")
+CONTINUATION_PREFIXES = (CONTINUED_AFTER_DROP, CONTINUED_AFTER_CAP, CONTINUED_AFTER_DROPPED_CALL.split("(")[0])
+CONTINUATIONS = 4
+_MIN_OVERLAP = 32                      # a repeated seam shorter than this is left alone (`main`'s floor)
 
 
 class Inbox(Protocol):
@@ -144,6 +169,9 @@ class Turn:
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
     live: Live | None = None           # what other threads may do to the turn (redirect)
     verify_mutations: bool = False     # name failed edits under the reply (`display.file_mutation_verifier`)
+    hooks: Fired | None = None         # plugin notify hooks (`model.*`); None when no plugin wants them
+    displayed: bool = True             # a reader watches the stream (False: `-z`, where a dropped stream is
+                                       # asked again whole, as `main`'s one-shot has no live display)
 
     def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
         return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
@@ -157,7 +185,11 @@ class Turn:
                 live.streamed(piece.text)
             self.emit(piece)
 
-        return self.caller.complete(request, on_delta=delta, on_notice=self.notice, cancel=cancel or self.cancel)
+        def call() -> AssistantTurn:
+            return self.caller.complete(request, on_delta=delta if self.displayed else None, on_notice=self.notice,
+                                        cancel=cancel or self.cancel)
+
+        return self.hooks.model_call(self.caller, request, "main", call) if self.hooks is not None else call()
 
     def notice(self, notice: Notice) -> None:
         if isinstance(notice, Waiting) and not notice.cycle:
@@ -171,6 +203,8 @@ class _State:
     start: int = 0                     # the turn's user row in the transcript
     api_calls: int = 0
     truncation_retried: bool = False
+    parts: list[tuple[str, bool]] = field(default_factory=list)   # a stopped-short reply's text, dropped?
+    continued: int = 0                 # replies of this turn that stopped short
     redirects: int = 0                 # requests a redirect cut since the last reply
     calls: tuple[ToolCall, ...] = ()
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
@@ -365,7 +399,10 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
 
 
 def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
-    """A cut-off call is never stored or run: retry the request once, then end the turn."""
+    """A reply that stopped short is continued (`_continue`); a cut-off call is never stored or run:
+    retry the request once, then end the turn."""
+    if reply.finish is Finish.LENGTH and not reply.tool_calls and (reply.partial or not reply.truncated):
+        return _continue(turn, state, reply, uid)
     if reply.truncated and not reply.tool_calls:
         if not state.truncation_retried:
             state.truncation_retried = True
@@ -381,7 +418,57 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
-    return TurnResult(EndReason.ANSWER, text=reply.text, exit_reason=f"text_response(finish_reason={reply.finish})")
+    text = joined([*state.parts, (reply.text, False)]) if state.parts else reply.text
+    return TurnResult(EndReason.ANSWER, text=text, exit_reason=f"text_response(finish_reason={reply.finish})")
+
+
+def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
+    """`main`'s length continuation: the words so far stay as an assistant row (none when there were
+    none), a nudge follows as a user row and the model is asked again; the fourth reply that stops
+    short ends the turn with what arrived. A dropped stream's nudge says the cut was the network's
+    (naming a call it was writing); an output cap's says to finish directly."""
+    state.continued += 1
+    if reply.text:
+        turn.transcript.append_assistant(reply, uid=uid)
+        state.parts.append((reply.text, reply.partial))
+    if state.continued < CONTINUATIONS:
+        if reply.partial and reply.truncated:
+            nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(reply.truncated[:3]))
+        else:
+            nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
+        turn.transcript.append_user(nudge)
+        return Continue(Phase.REQUEST)
+    return TurnResult(EndReason.TRUNCATED, text=joined(state.parts) or CONTINUATION_NO_TEXT,
+                      error=f"Response remained truncated after {CONTINUATIONS} continuation attempts")
+
+
+def joined(parts: Sequence[tuple[str, bool]]) -> str:
+    """The parts of a continued reply as one text (`main`'s `_join_truncated_parts`): a newline between
+    two parts that would touch, and after a dropped stream the words the model repeated at the seam
+    left out."""
+    text, after_drop = "", False
+    for part, dropped in parts:
+        if after_drop and text and part:
+            part = part[_overlap(text[-len(part):], part):]
+        if text and part and not text[-1].isspace() and not part[0].isspace():
+            text += "\n"
+        text, after_drop = text + part, dropped
+    return text
+
+
+def _overlap(before: str, after: str) -> int:
+    """The longest start of *after* that *before* ends with (at least `_MIN_OVERLAP` long, else 0): the
+    prefix function of `after + NUL + before` at its end."""
+    if min(len(before), len(after)) < _MIN_OVERLAP:
+        return 0
+    probe = f"{after}\0{before}"
+    border = [0] * len(probe)
+    for i in range(1, len(probe)):
+        k = border[i - 1]
+        while k and probe[i] != probe[k]:
+            k = border[k - 1]
+        border[i] = k + 1 if probe[i] == probe[k] else 0
+    return border[-1] if border[-1] >= _MIN_OVERLAP else 0
 
 
 def _tools(turn: Turn, state: _State) -> Outcome:

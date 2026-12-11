@@ -151,7 +151,7 @@ def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, 
     timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
                           timeout=timeout, response_format=titles.RESPONSE_FORMAT)
-    reply = complete(route, request, setup.environ, stream=route.api_mode is not ApiMode.CHAT)
+    reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
     return titles.judge(reply.text, reply.reasoning or "")
 
 

@@ -25,8 +25,9 @@ from pathlib import Path
 
 from hermes.agent import _compacting, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
+from hermes.agent._hooks import Fired
 from hermes.agent._live import Live
-from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
+from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -164,14 +165,16 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
+        self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
         self._delegations = Delegations(
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
-                   child.depth if child else 0, setup.packages), setup.store.db, self._completion_ready)
+                   child.depth if child else 0, setup.packages, self._fired), setup.store.db, self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
@@ -271,7 +274,7 @@ class Session:
         try:
             cancel = self._cancel = Cancel()
             live = self._live = Live(cancel)
-            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
+            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
@@ -281,7 +284,8 @@ class Session:
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, live=live,
-                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"))
+                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
+                        hooks=self._fired, displayed=self._displayed)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
@@ -315,18 +319,43 @@ class Session:
         return result
 
     def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
-        """The external memory provider hears the turn start; what it recalls rides on what the model
-        is sent for this message, never on what is stored or shown."""
-        if self._memory is None:
-            return message
-        previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
-                         if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
-        block = self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+        """The external memory provider and plugin `turn.start` hooks hear the turn start; what they
+        add (the recall fenced, then the plugins' context, as `main`'s `compose_multimodal_context_part`)
+        rides on what the model is sent for this message, never on what is stored or shown."""
+        block = "\n\n".join(part for part in (self._recall(text), self._hook_context(text)) if part)
         if not block:
             return message
         if isinstance(message.content, str):
             return _images.UserMessage(f"{message.content}\n\n{block}", message.shown or message.content)
         return replace(message, content=(*message.content, {"type": "text", "text": block}))
+
+    def _recall(self, text: str) -> str:
+        previous, self._typed = self._typed, text
+        if self._memory is None:
+            return ""
+        if previous is None:
+            previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
+                             if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
+        return self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+
+    def _hook_context(self, text: str) -> str:
+        """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
+        plugins = self._setup.plugins
+        if plugins is None or not plugins.any_hooks or not plugins.hooks().wants("turn.start"):
+            return ""
+        from hermes_plugin.hooks import TurnStart
+
+        options = self._setup.options
+        event = TurnStart(self.id, self._turns, text, options.platform, options.user_id or "")
+        return plugins.hooks().fire("turn.start", event) or ""
+
+    @property
+    def _displayed(self) -> bool:
+        """Whether a reader watches the stream. A one-shot prints only its answer (`main`'s `-z` has no
+        live display, so a dropped stream is asked again whole); a child's deltas are its parent's sign
+        of life (`delegation.watch`), so a child streams."""
+        options = self._setup.options
+        return not options.oneshot or options.child is not None
 
     def _display_flag(self, key: str, variable: str) -> bool:
         """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""
@@ -507,6 +536,7 @@ class Session:
             cut = taken[0]
             self._setup.store.rewind(self.id, uids[cut])
             self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut])
+            self._typed = None
             return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
             self._lock.release()
@@ -672,7 +702,7 @@ def _typed_by_user(row: Mapping[str, object]) -> bool:
     request at the iteration cap, a compaction summary)."""
     content = str(row.get("content") or "")
     return row.get("role") == "user" and content != BUDGET_SUMMARY_REQUEST and not content.startswith(
-        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT"))
+        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT", *CONTINUATION_PREFIXES))
 
 
 def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:
