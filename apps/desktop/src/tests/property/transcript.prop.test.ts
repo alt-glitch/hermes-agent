@@ -52,6 +52,7 @@ const everyStep = (sim: Simulation): Check => {
     }
     // T8: busy is the server's running turn; T12: cards are the server's open questions.
     const server = sim.states[pos]
+    expect(status(t).running).toBe((server?.turn ?? null) !== null)
     expect(status(t).turn).toBe(server?.turn?.id ?? null)
     expect(prompts(t).map(p => p.id)).toEqual(server?.prompts.map(p => p.id) ?? [])
     // Identity: a row once shown stays shown under its key and kind (a drawn prompt may move
