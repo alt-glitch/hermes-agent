@@ -52,6 +52,9 @@ class Provider:
     base_url: str = ""
     base_url_env: str = ""
     keys: tuple[str, ...] = ()
+    # Other variables a key of this provider may sit in, honoured only when the value has the provider's
+    # shape (variable -> prefix): `OPENAI_API_KEY` is a legacy home for an OpenRouter key (`sk-or-`).
+    shaped_keys: Mapping[str, str] = field(default_factory=dict)
     auth: str = "api_key"
     hosts: tuple[str, ...] = ()
     models: str = "as_is"
@@ -130,7 +133,7 @@ def _typed(raw: dict[str, Any]) -> dict[str, Any]:
     for name in ("keys", "hosts"):
         if name in raw:
             raw[name] = tuple(raw[name])
-    for name in ("headers", "body"):
+    for name in ("headers", "body", "shaped_keys"):
         if name in raw:
             raw[name] = MappingProxyType(dict(raw[name]))
     return raw

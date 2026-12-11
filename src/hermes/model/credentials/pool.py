@@ -47,7 +47,7 @@ class Strategy(enum.StrEnum):
     LEAST_USED = "least_used"
 
     @classmethod
-    def from_config(cls, config: Mapping[str, Any], provider: str) -> Strategy:
+    def from_config(cls, config: Mapping[str, object], provider: str) -> Strategy:
         """`credential_pool_strategies.<provider>`; anything else is fill_first, as before."""
         section = config.get("credential_pool_strategies")
         value = str(section.get(provider) or "").strip().lower() if isinstance(section, Mapping) else ""
@@ -145,6 +145,15 @@ class Mark:
                 or now - last > TRANSIENT_STREAK_RESET
             row["transient_strikes"] = 1 if fresh else strikes + 1
             row["transient_at"] = now
+        return True
+
+
+@dataclass(frozen=True, slots=True)
+class Revived:
+    """A row whose refusal a refresh just cured: `ok`, no error kept (`main` marks a refreshed row so)."""
+
+    def __call__(self, row: dict[str, Any], now: float) -> bool:
+        row.update(dict.fromkeys(STATUS_FIELDS), last_status=str(RowStatus.OK))
         return True
 
 
@@ -371,6 +380,9 @@ class Pool:
         same = [r.id for r in self.rows if row and r.secret and r.secret == row.secret and r.id != row_id]
         return self._commit([(i, Mark(failure)) for i in (row_id, *same)]).get(row_id)
 
+    def revive(self, row_id: str) -> PoolRow | None:
+        return self._commit([(row_id, Revived())]).get(row_id)
+
     def reset(self, row_id: str) -> PoolRow | None:
         return self._commit([(row_id, Reset())]).get(row_id)
 
@@ -396,7 +408,7 @@ class Pool:
         return row if removed else None
 
     def add(self, secret: str, *, label: str = "", source: str = "manual", auth_type: str = "api_key",
-            base_url: str = "", refresh_token: str = "", extra: Mapping[str, Any] | None = None) -> PoolRow:
+            base_url: str = "", refresh_token: str = "", extra: Mapping[str, object] | None = None) -> PoolRow:
         """`hermes auth add`: a new row at the end of the order."""
         row_id = secrets.token_hex(3)
 
