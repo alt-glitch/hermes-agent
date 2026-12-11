@@ -1,0 +1,30 @@
+ {fg=#a93333}│  {/}{fg=#9f1c1c}⠀⠀⠀⣿⡟⠀⠀⣠⣿⠟⠀⠀⠀⠻⣿⣄⠀⠀⢻⣿⠀⠀⠀             {/}{fg=#c7a96b}code_execution: {/}{fg=#dcbf74}execute_code                            {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#9f1c1c}⠀⠀⠀⣿⡇⠀⠀⠙⠋⠀⠀⚔⠀⠀⠙⠋⠀⠀⢸⣿⠀⠀⠀             {/}{fg=#c7a96b}connections: {/}{fg=#dcbf74}manage_connections                         {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#6b1717}⠀⠀⠀⢿⣧⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣼⡿⠀⠀⠀             {/}{fg=#c7a96b}delegation: {/}{fg=#dcbf74}delegate_task                               {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#6b1717}⠀⠀⠀⠘⢿⣷⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣾⡿⠃⠀⠀⠀             {/}{fg=#c7a96b}file: {/}{fg=#dcbf74}patch, read_file, search_files, write_file        {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#c7a96b}⠀⠀⠀⠀⠈⠻⣿⣷⣦⣤⣀⣀⣤⣤⣶⣿⠿⠋⠀⠀⠀⠀              memory: {/}{fg=#dcbf74}memory                                          {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#c7a96b}⠀⠀⠀⠀⠀⠀⠀⠉⠛⠿⠿⠿⠿⠛⠉⠀⠀⠀⠀⠀⠀⠀              other: {/}{fg=#dcbf74}tool_call, tool_describe, tool_search            {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#dd4a3a}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⚔⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀               {/}{fg=#905151}(and 4 more toolsets…)                                  {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#6b1717,dim}⠀⠀⠀⠀⠀⠀⠀⠀war god online⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#dd4a3a}fake-model {/}{fg=#905151}· Nous Research          {/}{fg=#dd4a3a}▸ {/}{fg=#dd4a3a,b}Available Skills {/}{fg=#905151}(39) in 10 categories                {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+ {fg=#a93333}│  {/}{fg=#905151}/home/dev/workspaces/_refs/tmp/tj…  {/}{fg=#f1e6cf}20 tools · 39 skills · {/}{fg=#905151}/help for commands               {/}{fg=#a93333}│  {/}{fg=#614b1e}│{/}
+{~} │  Session: <id>                                                                           │  ┃
+ {fg=#a93333}│                                                                                              │  {/}{fg=#c8961e}┃{/}
+ {fg=#a93333}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  /theme                                                                                         {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  {/}theme: auto                                                                                    {fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  /theme light                                                                                   {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  {/}theme → light                                                                                  {fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  /skin ares                                                                                     {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#905151}·  {/}skin → ares                                                                                    {fg=#c8961e}┃{/}
+
+
+{~} ─ ready │ fake model │ <dur> │ voice off │ 1 session ─ …ces/_refs/tmp/tj/theme/work
+ {fg=#f1e6cf,b}⚔{/}
