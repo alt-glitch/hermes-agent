@@ -9,17 +9,22 @@
 .classic-sidebar-tabs {
   display: flex;
   align-items: center;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
 }
 
 .classic-sidebar-tabs > [role='tablist'] {
   display: flex;
   flex: 1;
+  gap: 17px;
 }
 
 .classic-sidebar-tab {
-  padding: 6px 8px;
+  padding: 0;
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.025em;
   text-transform: uppercase;
 }
 
@@ -32,17 +37,21 @@
 }
 
 .classic-nav {
+  display: grid;
+  gap: 1px;
   list-style: none;
-  padding: 6px;
+  padding: 6px 10px;
 }
 
 .classic-nav-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 29px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 8px;
+  font-weight: 500;
+  line-height: 1.4286;
 }
 
 .classic-nav-label {
@@ -51,8 +60,11 @@
 }
 
 .classic-nav-row kbd {
+  min-width: 18px;
   font-size: 10px;
-  padding: 1px 4px;
+  line-height: 16px;
+  text-align: center;
+  padding: 0 4px;
   border: 1px solid var(--ui-stroke-secondary);
   border-radius: 3px;
   color: var(--ui-text-tertiary);
@@ -62,9 +74,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 20px;
+  height: 28px;
+  margin-top: 6px;
+  padding: 0 20px;
   color: var(--ui-text-primary);
   font-size: 12px;
+  line-height: 16px;
 }
 
 .classic-search input {

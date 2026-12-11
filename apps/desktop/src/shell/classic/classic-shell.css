@@ -4,8 +4,8 @@
   grid-template-rows: 1fr 20px;
   height: 100%;
   background: var(--background);
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .classic-titlebar-button {
@@ -98,6 +98,16 @@
   justify-content: center;
   color: var(--ui-text-tertiary);
   text-align: center;
+  /* main centres the intro in the thread's viewport, which runs 40px under the composer band. */
+  margin-bottom: -40px;
+}
+
+/* main: the line wraps in a 544px measure, slightly tightened. */
+.classic-intro > p {
+  max-width: 544px;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
 }
 
 .brand-wing {
@@ -107,6 +117,39 @@
   width: min(48rem, 100% - 1rem, 80vh);
   aspect-ratio: 1008.72 / 433.61;
   margin: 0 auto 12px;
+}
+
+/* The upright wing drawing used as a luminance mask, turned 45° onto its side inside the box,
+   then twice more as green and red fringes, colour-dodged and offset (main's brand art; the
+   geometry is the design's, as shares of the box). */
+.brand-wing > span {
+  position: absolute;
+  top: 45.957%;
+  left: 48.262%;
+  width: 50.142%;
+  aspect-ratio: 78.1 / 156.92;
+  background: currentcolor;
+  mask: url('../../assets/catalog-wing-retro.svg') center / contain no-repeat;
+  mask-mode: luminance;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.brand-wing > span:nth-child(n + 2) {
+  opacity: 0.45;
+  mix-blend-mode: color-dodge;
+}
+
+.brand-wing > span:nth-child(2) {
+  top: calc(45.957% + 1.296%);
+  left: calc(48.262% + 0.558%);
+  background: #79f200;
+}
+
+.brand-wing > span:nth-child(3) {
+  top: calc(45.957% - 0.862%);
+  left: calc(48.262% - 0.928%);
+  background: #f20000;
 }
 
 .classic-composer {
