@@ -178,13 +178,13 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                     lease = await asyncio.to_thread(take_token, locks, name, f"identity:{identity.id}", "bot")
                 connected(identity)
                 up_at = loop.time()
+                move(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it
                 if failures:
                     log.info("%s reconnected as %s after %d failed attempt(s), %.0f s down", name,
                              identity.name or identity.id, failures, up_at - began)
                 else:
                     log.info("%s connected as %s", name, identity.name or identity.id)
                 failures = 0
-                move(LinkState.CONNECTED)
                 try:
                     await adapter.register(commands)
                 except Exception:
@@ -207,8 +207,8 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 await sleep(pause)
                 wait = min(wait * 2, backoff.ceiling)
     except Fatal as fatal:
+        move(LinkState.FATAL, str(fatal))   # the state first: a reader that saw the log line finds it
         log.error("%s stays down: %s", name, fatal)
-        move(LinkState.FATAL, str(fatal))
         return str(fatal)
     finally:
         if lease is not None:
