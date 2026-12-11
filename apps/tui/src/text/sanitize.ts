@@ -33,15 +33,17 @@ function sequenceEnd(text: string, i: number): number {
     return j
   }
   if (osc) {
-    // ends at BEL or ST (ESC \); an unterminated one stops at the end of its line
+    // ends at BEL or ST (ESC \) before the line ends; an unterminated one loses only its opener, so
+    // nothing after it is hidden (O05)
+    const opener = j
     while (j < text.length) {
       const k = text.charCodeAt(j)
       if (k === BEL) return j + 1
-      if (k === ESC) return text[j + 1] === '\\' ? j + 2 : j
-      if (k === 0x0a) return j
+      if (k === ESC) return text[j + 1] === '\\' ? j + 2 : opener
+      if (k === 0x0a) return opener
       j++
     }
-    return j
+    return opener
   }
   if (c === ESC && (text[i + 1] === '(' || text[i + 1] === ')')) return Math.min(text.length, i + 3)
   const next = text.charCodeAt(i + 1)

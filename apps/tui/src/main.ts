@@ -39,6 +39,10 @@ function rgba(hex: string | null | undefined, fallback: RGBA): RGBA {
   return c
 }
 
+/** `NO_COLOR`: the terminal's own colours (SGR 39/49), never a colour of ours (O08). */
+const PLAIN_FG = RGBA.defaultForeground()
+const PLAIN_BG = RGBA.defaultBackground()
+
 /** One drawing surface: the screen's rows written into OpenTUI's buffer; no renderable per message. */
 class Surface extends Renderable {
   rows: readonly Line[] = []
@@ -60,14 +64,59 @@ class Surface extends Renderable {
           s.text,
           x,
           y,
-          this.plain ? fg : rgba(st.fg, fg),
-          this.plain ? bg : rgba(st.bg, bg),
+          this.plain ? PLAIN_FG : rgba(st.fg, fg),
+          this.plain ? PLAIN_BG : rgba(st.bg, bg),
           attrs,
         )
         x += textWidth(s.text)
       }
     })
   }
+}
+
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~'
+const MOUSE_START = '\x1b[<'
+
+/** Whether `text` ends in a mouse report cut off (`CSI <` and its numbers, no final). */
+function endsInCutMouse(text: string): boolean {
+  const at = text.lastIndexOf(MOUSE_START)
+  return at >= 0 && /^[0-9;]*$/.test(text.slice(at + MOUSE_START.length))
+}
+/** How long input may stay silent in an open paste or a cut mouse report before it is unstuck. */
+const STUCK_MS = 500
+
+/**
+ * Input the renderer's parser would hold forever, unstuck. This listens beside the renderer on
+ * stdin; when input has been silent for `STUCK_MS`:
+ * - K04: inside a bracketed paste whose end marker never came (a dropped byte, a killed `cat`),
+ *   which would swallow every key after it, Enter and Ctrl+C included: it hands the renderer the
+ *   end marker, so the paste lands in the draft and the next key is a key again;
+ * - K10: after a mouse report cut short, which OpenTUI 0.9.9 waits on without a deadline and, where
+ *   the Kitty keyboard protocol is on (Ghostty, kitty), completes with the next key typed, losing
+ *   it: it hands the renderer a NUL, which ends the report (a fragment, never typed) and is itself
+ *   a Ctrl+@ the app ignores.
+ * A report split across reads by less than `STUCK_MS` still arrives whole.
+ */
+function unstickInput(stdin: NodeJS.ReadStream): void {
+  let pasting = false
+  let tail = ''
+  let timer: ReturnType<typeof setTimeout> | null = null
+  stdin.on('data', (chunk: Buffer | string) => {
+    const text = tail + (typeof chunk === 'string' ? chunk : chunk.toString('latin1'))
+    const start = text.lastIndexOf(PASTE_START)
+    const end = text.lastIndexOf(PASTE_END)
+    if (start !== end) pasting = start > end
+    const unstick = pasting ? PASTE_END : endsInCutMouse(text) ? '\x00' : null
+    tail = text.slice(-32)
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    if (unstick !== null)
+      timer = setTimeout(() => {
+        timer = null
+        stdin.emit('data', Buffer.from(unstick, 'latin1'))
+      }, STUCK_MS)
+  })
 }
 
 async function main(): Promise<void> {
@@ -107,6 +156,7 @@ async function main(): Promise<void> {
     debounceDelay: 1,
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
+  unstickInput(process.stdin)
   const surface = new Surface(renderer.root.ctx, { width: '100%', height: '100%' })
   surface.plain = (process.env['NO_COLOR'] ?? '') !== ''
   renderer.root.add(surface)
@@ -193,6 +243,9 @@ async function main(): Promise<void> {
   ] as const)
     process.on(signal, () => exit(code))
   app.start()
+  // A backend that said hello while the renderer was being made changed state before the app
+  // existed: hand the app the state it missed.
+  if (backend.connection.s !== 'starting') app.connectionChanged(backend.connection)
 }
 
 void main()
