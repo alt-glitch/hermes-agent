@@ -27,6 +27,16 @@
   display: none;
 }
 
+.s-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-inline .s-number {
+  width: 80px;
+}
+
 :root[data-shell='portal'] .s-row {
   font-size: 14px;
   line-height: 19.6px;

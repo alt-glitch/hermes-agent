@@ -266,7 +266,7 @@ const PortalTheme = () => {
   const [artwork, setArtwork] = usePrefText(ARTWORK_KEY, 'none')
   const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
   return (
-    <Section aside={saved} region title={t.t('settings.subpages.appearanceTheme')}>
+    <Section aside={saved} region title={t.t('settings.appearance.themeTitle')}>
       <Card>
         <SettingRow
           control={
