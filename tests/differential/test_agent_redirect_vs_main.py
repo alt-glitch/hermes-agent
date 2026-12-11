@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
@@ -100,4 +101,4 @@ def test_redirect_sends_what_main_sends(tmp_path: Path, case: str) -> None:
     theirs, their_answers = converse("main", tmp_path, case)
     ours, our_answers = converse("ours", tmp_path, case)
     assert our_answers == their_answers
-    assert ours == theirs
+    assert ours == as_intended(theirs)

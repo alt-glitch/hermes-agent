@@ -18,9 +18,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.core.json import as_int, as_strings
 from hermes.model.credentials.login._flow import Console, Prompt, json_body, query_url, reply_json
 from hermes.model.credentials.oauth import (
     FileSite,
+    OtherCopy,
     Places,
     Post,
     RefreshSpec,
@@ -214,10 +216,10 @@ def _claude_write(data: dict[str, Any], tokens: Tokens, now: float) -> None:
     record.update(
         accessToken=tokens.access_token,
         refreshToken=tokens.refresh_token or record.get("refreshToken", ""),
-        expiresAt=int(tokens.extra.get("expires_at_ms") or 0),
+        expiresAt=as_int(tokens.extra.get("expires_at_ms")) or 0,
     )
-    if tokens.extra.get("scopes"):
-        record["scopes"] = list(tokens.extra["scopes"])
+    if scopes := as_strings(tokens.extra.get("scopes")):
+        record["scopes"] = list(scopes)
     data["claudeAiOauth"] = record
 
 
@@ -238,7 +240,7 @@ def _hermes_write(data: dict[str, Any], tokens: Tokens, now: float) -> None:
     )
 
 
-def _valid(record: Mapping[str, Any], now: float) -> bool:
+def _valid(record: Mapping[str, object], now: float) -> bool:
     """`main`'s `is_claude_code_token_valid`: unexpired with a minute to spare; no expiry = a managed key."""
     expires = record.get("expiresAt")
     if isinstance(expires, int | float) and not isinstance(expires, bool) and expires > 0:
@@ -259,16 +261,23 @@ def claude_code_document(places: Places) -> dict[str, Any] | None:
         item = places.keychain.find() if places.keychain is not None else None
     except Unreadable:
         item = None
-    in_keychain = dict(item.payload) if item is not None else None
-    docs = [d for d in (in_keychain, on_file) if isinstance(d, dict) and isinstance(d.get("claudeAiOauth"), Mapping)
-            and d["claudeAiOauth"].get("accessToken")]
-    if len(docs) < 2:
-        return docs[0] if docs else on_file
+    held: list[tuple[dict[str, Any], Mapping[str, object]]] = []
+    for document in (dict(item.payload) if item is not None else None, on_file):
+        record = document.get("claudeAiOauth") if isinstance(document, dict) else None
+        if isinstance(document, dict) and isinstance(record, Mapping) and record.get("accessToken"):
+            held.append((document, record))
+    if len(held) < 2:
+        return held[0][0] if held else on_file
     now = time.time()
-    first, second = (d["claudeAiOauth"] for d in docs)
+    (first_doc, first), (second_doc, second) = held
     if _valid(first, now) != _valid(second, now):
-        return docs[0] if _valid(first, now) else docs[1]
-    return docs[0] if (first.get("expiresAt") or 0) >= (second.get("expiresAt") or 0) else docs[1]
+        return first_doc if _valid(first, now) else second_doc
+    return first_doc if _expiry(first) >= _expiry(second) else second_doc
+
+
+def _expiry(record: Mapping[str, object]) -> float:
+    value = record.get("expiresAt")
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
 
 
 def _keychain_guard(places: Places, refresh_token: str) -> str:
@@ -310,8 +319,8 @@ def _keychain_mirror(places: Places, tokens: Tokens, spent: str, now: float) -> 
         return  # the file holds the rotated pair; Claude Code re-reads it there
 
 
-CLAUDE_CODE = FileSite(locate=claude_code_path, read=_claude_read, write=_claude_write, load=claude_code_document,
-                       guard=_keychain_guard, mirror=_keychain_mirror)
+CLAUDE_CODE = FileSite(locate=claude_code_path, read=_claude_read, write=_claude_write,
+                       other=OtherCopy(claude_code_document, _keychain_guard, _keychain_mirror))
 HERMES_PKCE = FileSite(
     locate=lambda places: places.home / ".anthropic_oauth.json", read=_hermes_read, write=_hermes_write, owned=True
 )

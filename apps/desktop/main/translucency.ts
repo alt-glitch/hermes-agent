@@ -25,6 +25,7 @@ import {
 } from '../ipc/features/appearance.ts'
 import type { GlassMaterial } from '../ipc/features/appearance.ts'
 import { JsonFile } from './json-file.ts'
+import type { Raw } from './json-file.ts'
 
 /** Windows 11 22H2: the first build Electron documents `setBackgroundMaterial` for. */
 const WINDOWS_GLASS_BUILD = 22621
@@ -116,13 +117,12 @@ export function hudFrost(
 }
 
 const translucencyCodec = {
-  decode: (raw: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | null =>
-    Object.keys(raw).length === 0 ? null : raw,
-  encode: (state: Readonly<Record<string, unknown>> | null) => state ?? {},
+  decode: (raw: Raw): Raw | null => (Object.keys(raw).length === 0 ? null : raw),
+  encode: (state: Raw | null) => state ?? {},
 }
 
 const themeCodec = {
-  decode: (raw: Readonly<Record<string, unknown>>): 'system' | 'light' | 'dark' => {
+  decode: (raw: Raw): 'system' | 'light' | 'dark' => {
     const source = raw['themeSource']
     return source === 'light' || source === 'dark' ? source : 'system'
   },
@@ -142,7 +142,7 @@ export interface LookDeps {
 export class WindowLook {
   readonly support: TranslucencySupport
   readonly #deps: LookDeps
-  readonly #translucencyFile: JsonFile<Readonly<Record<string, unknown>> | null>
+  readonly #translucencyFile: JsonFile<Raw | null>
   readonly #themeFile: JsonFile<'system' | 'light' | 'dark'>
   #state: Translucency
   #applied = new WeakMap<BrowserWindow, Native>()

@@ -50,13 +50,10 @@ class FakeProcess implements Process {
 class ManualTimers implements Timers {
   #pending = new Map<number, () => void>()
   #next = 1
-  setTimeout(fn: () => void, _ms: number): unknown {
+  setTimeout(fn: () => void, _ms: number): () => void {
     const id = this.#next++
     this.#pending.set(id, fn)
-    return id
-  }
-  clearTimeout(handle: unknown): void {
-    this.#pending.delete(handle as number)
+    return () => void this.#pending.delete(id)
   }
   fireAll(): void {
     const due = [...this.#pending.values()]

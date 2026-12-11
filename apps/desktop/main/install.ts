@@ -16,6 +16,8 @@
 
 import { join } from 'node:path'
 import type { HandlersOf, InstallLine, InstallStage, InstallStatus } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 import type { runtimeChannels } from '../ipc/features/runtime.ts'
 import type { ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
@@ -58,9 +60,8 @@ export function parseManifest(stdout: string): readonly InstallStage[] | null {
   const stages = value?.['stages']
   if (value?.['protocol_version'] !== 1 || !Array.isArray(stages) || stages.length === 0) return null
   const out: InstallStage[] = []
-  for (const raw of stages as unknown[]) {
-    if (typeof raw !== 'object' || raw === null) return null
-    const r = raw as Record<string, unknown>
+  for (const r of stages) {
+    if (!s.isRecord(r)) return null
     if (typeof r['name'] !== 'string' || !/^[a-z0-9-]{1,64}$/.test(r['name'])) return null
     out.push({
       name: r['name'],
@@ -85,20 +86,15 @@ export function parseFrame(stdout: string, stage: string): Frame | null {
   }
 }
 
-function lastJson(stdout: string): Record<string, unknown> | null {
-  for (const line of stdout.trim().split('\n').toReversed()) {
-    const text = line.trim()
-    if (!text.startsWith('{')) continue
-    try {
-      const value: unknown = JSON.parse(text)
-      return typeof value === 'object' && value !== null && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : null
-    } catch {
-      return null
-    }
-  }
-  return null
+function lastJson(stdout: string): JsonRecord | null {
+  const text = stdout
+    .trim()
+    .split('\n')
+    .map(line => line.trim())
+    .findLast(line => line.startsWith('{'))
+  if (text === undefined) return null
+  const parsed = s.parseJsonText(s.jsonObject, text)
+  return parsed.ok ? parsed.value : null
 }
 
 export class RuntimeInstaller {

@@ -24,8 +24,8 @@ export const TIMEOUT_RESULT: QuickEntryResult = {
 }
 
 export interface Timers {
-  readonly set: (run: () => void, ms: number) => unknown
-  readonly clear: (handle: unknown) => void
+  /** Runs `run` after `ms`; the function it returns cancels that. */
+  readonly set: (run: () => void, ms: number) => () => void
 }
 
 export interface SubmitRelayDeps {
@@ -41,7 +41,7 @@ type Correlation =
   | {
       readonly state: 'pending'
       readonly resolve: (result: QuickEntryResult) => void
-      readonly timer: unknown
+      readonly cancel: () => void
     }
   | { readonly state: 'unconfirmed' }
 
@@ -58,12 +58,12 @@ export class SubmitRelay {
   begin(forward: (correlationId: string) => void): Promise<QuickEntryResult> {
     const correlationId = `qe-${Date.now()}-${(this.#sequence += 1)}`
     return new Promise(resolve => {
-      const timer = this.#deps.timers.set(() => {
+      const cancel = this.#deps.timers.set(() => {
         if (this.#open.get(correlationId)?.state !== 'pending') return
         this.#open.set(correlationId, { state: 'unconfirmed' })
         resolve(TIMEOUT_RESULT)
       }, this.#deps.timeoutMs)
-      this.#open.set(correlationId, { state: 'pending', resolve, timer })
+      this.#open.set(correlationId, { state: 'pending', resolve, cancel })
       forward(correlationId)
     })
   }
@@ -76,7 +76,7 @@ export class SubmitRelay {
       this.#deps.onLate(correlationId, result)
       return
     }
-    this.#deps.timers.clear(correlation.timer)
+    correlation.cancel()
     correlation.resolve(result)
     if (result.ok) this.#deps.onSuccess()
   }

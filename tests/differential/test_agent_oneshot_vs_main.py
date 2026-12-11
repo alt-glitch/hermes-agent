@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 
 from hermes.agent.checkpoints import CheckpointStore
 from hermes.core.home import Home
@@ -60,7 +61,7 @@ def test_a_one_shot_prints_exits_and_reports_usage_as_main(tmp_path: Path, case:
     ours = oneshot.invoke("ours", tmp_path, "go", steps, config, prepare, args)
     assert ours[0] == main[0], (ours[1], main[1])
     assert ours[1] == main[1]
-    assert [r["messages"][1:] for r in ours[2]] == [r["messages"][1:] for r in main[2]]
+    assert [r["messages"][1:] for r in ours[2]] == as_intended([r["messages"][1:] for r in main[2]])
     assert report(tmp_path, "ours") == report(tmp_path, "main")
 
 
