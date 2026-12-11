@@ -23,6 +23,7 @@ from hermes.services.setup.changes import (
     ClearEnv,
     DropValue,
     Reset,
+    SaveEndpoint,
     SecretInConfig,
     SetEnv,
     SetKey,
@@ -116,6 +117,42 @@ class Files:
 
     # -- reads -------------------------------------------------------------------------------------
 
+    def apply_endpoint(self, row: SaveEndpoint) -> bool:
+        """Save a `custom_providers` row (see `SaveEndpoint`); True when it is a new row."""
+        added = [False]
+
+        def edit(doc: Document) -> None:
+            listed = doc.get(("custom_providers",))
+            rows = [dict(r) for r in listed] if isinstance(listed, list) else []
+            match = next((r for r in rows if isinstance(r, dict)
+                          and str(r.get("base_url", "")).rstrip("/") == row.base_url.rstrip("/")), None)
+            if match is None:
+                fresh: dict[str, object] = {"name": row.name, "base_url": row.base_url}
+                fresh.update({k: v for k, v in (("key_env", row.key_env), ("model", row.model),
+                                                ("api_mode", row.api_mode)) if v})
+                if row.model and row.context_length:
+                    fresh["models"] = {row.model: {"context_length": row.context_length}}
+                rows.append(fresh)
+                added[0] = True
+            else:
+                if row.model:
+                    match["model"] = row.model
+                if row.model and row.context_length:
+                    models = match.get("models")
+                    match["models"] = {**(models if isinstance(models, dict) else {}),
+                                       row.model: {"context_length": row.context_length}}
+                if row.api_mode:
+                    match["api_mode"] = row.api_mode
+                else:
+                    match.pop("api_mode", None)
+                if row.key_env:
+                    match["key_env"] = row.key_env
+                    match.pop("api_key", None)
+            doc.set(("custom_providers",), rows)
+
+        self.store.update(edit)
+        return added[0]
+
     def finish(self) -> None:
         """Last write of a run that created config.yaml: `main`'s commented tail after every key."""
         if self.created:
@@ -146,10 +183,13 @@ def _at(tree: object, path: tuple[str, ...]) -> object:
 
 
 def _write_route(route: SetRoute, before: Mapping[str, object], doc: Document) -> None:
+    reference = f"${{{route.key_env}}}" if route.key_env else None
     if not isinstance(doc.get(("model",)), dict):  # a new section is written whole, in block style
         section: dict[str, object] = {"default": route.model, "provider": route.provider}
         if route.base_url is not None:
             section["base_url"] = route.base_url
+        if reference is not None:
+            section["api_key"] = reference
         if route.api_mode is not None:
             section["api_mode"] = route.api_mode
         doc.set(("model",), section)
@@ -162,7 +202,10 @@ def _write_route(route: SetRoute, before: Mapping[str, object], doc: Document) -
     else:
         doc.delete(("model", "api_mode"))
     for stale in _ENDPOINT_FIELDS:  # the previous route's credential pointers (ROUTE-SWITCH-STALE)
-        doc.delete(("model", stale))
+        if not (stale == "api_key" and reference is not None):
+            doc.delete(("model", stale))
+    if reference is not None:
+        doc.set(("model", "api_key"), reference)
     if (before.get("provider"), before.get("default")) != (route.provider, route.model):
         doc.delete(("model", "context_length"))  # a pin for the model it was set for
 

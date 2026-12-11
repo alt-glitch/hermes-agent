@@ -18,6 +18,7 @@ class Current:
     model: str  # model.default (or a bare `model: name`)
     provider: str  # model.provider, lowercased
     base_url: str
+    api_mode: str  # model.api_mode, "" when unset
     effort: str  # agent.reasoning_effort as a tier word ("none" when disabled), "" when unset
     terminal: str  # terminal.backend, "local" when unset
     max_turns: str  # agent.max_turns as `main` shows it: "None" when unset (unlimited, main's c32119b12c)
@@ -73,6 +74,7 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
         model=_text(model.get("default")) if model else _text(raw_model),
         provider=_text(model.get("provider")).lower(),
         base_url=_text(model.get("base_url")),
+        api_mode=_text(model.get("api_mode")).lower(),
         effort=_effort(agent.get("reasoning_effort")),
         terminal=_text(_section(tree, "terminal").get("backend")) or "local",
         max_turns=str(max_turns),

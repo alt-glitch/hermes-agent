@@ -21,10 +21,26 @@ Path = tuple[str, ...]
 
 @dataclass(frozen=True, slots=True)
 class SetRoute:
+    """`key_env`: the route's key is that `.env` variable (`api_key: ${VAR}`), as a custom endpoint's."""
+
     provider: ProviderId
     model: ModelId
     base_url: str | None
     api_mode: str | None
+    key_env: EnvName | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SaveEndpoint:
+    """A `custom_providers` row, one per base URL: a new row is appended; an existing one gets the model,
+    its context length, the API mode and the key variable updated (`main`'s `_save_custom_provider`)."""
+
+    name: str
+    base_url: str
+    key_env: str
+    model: str
+    api_mode: str
+    context_length: int | None
 
 
 @dataclass(frozen=True, slots=True)

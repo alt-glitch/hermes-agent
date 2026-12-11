@@ -199,7 +199,15 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
     if chosen == "reasoning":
         yield from effort(ctx, files)
         return False
-    if chosen in ("aux-config", "custom") or facts(chosen).flow not in ("api_key", "openrouter"):
+    if chosen == "custom":
+        from hermes.services.setup import custom
+
+        picked = yield from custom.flow(ctx, files, now)
+        if picked:
+            yield from effort(ctx, files)
+        files.finish()
+        return picked
+    if chosen == "aux-config" or facts(chosen).flow not in ("api_key", "openrouter"):
         return (yield from _elsewhere(ctx, files, chosen))
     picked = yield from _api_key_flow(ctx, files, facts(chosen), now)
     if picked:
