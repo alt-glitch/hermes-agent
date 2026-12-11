@@ -875,7 +875,13 @@ export class App {
   paletteRows(): PaletteRow[] {
     const text = this.draft.text()
     if (!/^\/[\w-]*$/.test(text)) return []
-    this.paletteItems ??= paletteItems(this.commands, this.skillList)
+    // `Command.shared` (rw/cli 906 of contract.ts) is read when the server sends it; a server that
+    // does not counts every command as shared. Either wire version compiles against this line.
+    this.paletteItems ??= paletteItems(
+      this.commands,
+      this.skillList,
+      command => !('shared' in command) || command.shared !== false,
+    )
     return offered(this.paletteItems, text)
   }
 
