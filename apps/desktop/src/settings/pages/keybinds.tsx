@@ -11,7 +11,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import type { MessageKey } from '../../i18n/types'
 import { Codicon } from '../../ui/icon'
-import { Button, Card, Section } from '../blocks'
+import { Button, Card, Disclosure, Section } from '../blocks'
 import { say } from '../catalog'
 import {
   bindingsFrom,
@@ -235,11 +235,20 @@ const PortalKeybinds = () => {
             />
           )}
         </Card>
-        <div className="s-disclosure" role="group">
-          <span className="s-disclosure-title">{t.t('features.settingsPages.keybinds.all')}</span>
-          <span className="s-disclosure-desc">{t.t('features.settingsPages.keybinds.allDesc')}</span>
-          <span className="s-disclosure-count">{bindable.length}</span>
-        </div>
+        <Disclosure
+          count={bindable.length}
+          description={t.t('features.settingsPages.keybinds.allDesc')}
+          title={t.t('features.settingsPages.keybinds.all')}
+        >
+          {bindable.map(action => (
+            <BindingRow
+              action={action}
+              chords={chordsOf(action)}
+              key={action.id}
+              onSet={chords => set(action.id, chords)}
+            />
+          ))}
+        </Disclosure>
       </Section>
       <div>
         <Button onClick={reset}>{t.t('features.settingsPages.keybinds.reset')}</Button>

@@ -13,7 +13,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { BUNDLED_LOCALES } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
-import { Card, Section } from '../blocks'
+import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
@@ -499,11 +499,13 @@ const PortalReading = () => {
           label={artLabel}
         />
       </Card>
-      <div className="s-disclosure" role="group">
-        <span className="s-disclosure-title">{t.t('settings.sections.advanced')}</span>
-        <span className="s-disclosure-desc">{t.t('features.appearanceOverview.advancedDescription')}</span>
-        <span className="s-disclosure-count">{ADVANCED_COUNT}</span>
-      </div>
+      <Disclosure
+        count={ADVANCED_COUNT}
+        description={t.t('features.appearanceOverview.advancedDescription')}
+        title={t.t('settings.sections.advanced')}
+      >
+        <PreferenceRows />
+      </Disclosure>
     </Section>
   )
 }
@@ -523,6 +525,42 @@ const PortalAppearance = () => {
   )
 }
 
+/** The machine's display preferences main lists under General (classic) and Advanced (portal). */
+const PreferenceRows = () => (
+  <>
+    <FlagRow
+      description="settings.appearance.introSplashDesc"
+      fallback
+      prefKey={INTRO_KEY}
+      title="settings.appearance.introSplashTitle"
+    />
+    <FlagRow
+      description="settings.appearance.modelPricingDesc"
+      fallback={false}
+      prefKey={PRICING_KEY}
+      title="settings.appearance.modelPricingTitle"
+    />
+    <FlagRow
+      description="settings.appearance.resumeLastSessionDesc"
+      fallback
+      prefKey={RESUME_KEY}
+      title="settings.appearance.resumeLastSessionTitle"
+    />
+    <FlagRow
+      description="settings.appearance.tipsDesc"
+      fallback
+      prefKey={TIPS_KEY}
+      title="settings.appearance.tipsTitle"
+    />
+    <FlagRow
+      description="settings.appearance.toursDesc"
+      fallback
+      prefKey={TOURS_KEY}
+      title="settings.appearance.toursTitle"
+    />
+  </>
+)
+
 const ClassicGeneral = () => {
   const { t } = useServices()
   return (
@@ -531,36 +569,7 @@ const ClassicGeneral = () => {
       <div className="sc-rows" data-flush>
         <ShellRow />
         <LanguageRow shell="classic" />
-        <FlagRow
-          description="settings.appearance.introSplashDesc"
-          fallback
-          prefKey={INTRO_KEY}
-          title="settings.appearance.introSplashTitle"
-        />
-        <FlagRow
-          description="settings.appearance.modelPricingDesc"
-          fallback={false}
-          prefKey={PRICING_KEY}
-          title="settings.appearance.modelPricingTitle"
-        />
-        <FlagRow
-          description="settings.appearance.resumeLastSessionDesc"
-          fallback
-          prefKey={RESUME_KEY}
-          title="settings.appearance.resumeLastSessionTitle"
-        />
-        <FlagRow
-          description="settings.appearance.tipsDesc"
-          fallback
-          prefKey={TIPS_KEY}
-          title="settings.appearance.tipsTitle"
-        />
-        <FlagRow
-          description="settings.appearance.toursDesc"
-          fallback
-          prefKey={TOURS_KEY}
-          title="settings.appearance.toursTitle"
-        />
+        <PreferenceRows />
       </div>
     </>
   )

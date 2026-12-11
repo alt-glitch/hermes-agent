@@ -4,6 +4,7 @@
  * once for both shells wherever main shows the same content.
  */
 
+import { IconChevronDown } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 export const Section = ({
@@ -103,3 +104,28 @@ export const Note = ({ children, as = 'p' }: { readonly children: ReactNode; rea
   const Tag = as
   return <Tag className="s-note">{children}</Tag>
 }
+
+/** A card that opens to more rows: its name, one line about it, how many rows it holds. */
+export const Disclosure = ({
+  title,
+  description,
+  count,
+  children,
+}: {
+  readonly title: string
+  readonly description: string
+  readonly count: number
+  readonly children: ReactNode
+}) => (
+  <details className="s-disclosure">
+    <summary>
+      <span className="s-disclosure-copy">
+        <span className="s-disclosure-title">{title}</span>{' '}
+        <span className="s-disclosure-desc">{description}</span>
+      </span>{' '}
+      <span className="s-disclosure-count">{count}</span>
+      <IconChevronDown aria-hidden className="s-disclosure-chevron" size={16} />
+    </summary>
+    <div className="s-disclosure-body">{children}</div>
+  </details>
+)

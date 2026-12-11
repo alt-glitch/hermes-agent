@@ -396,24 +396,6 @@
   color: var(--portal-text-on-brand);
 }
 
-.s-disclosure {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 12px 0;
-}
-
-.s-disclosure-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.s-disclosure-desc {
-  flex: 1;
-  font-size: 12px;
-  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
-}
-
 .s-language {
   display: flex;
   align-items: center;

@@ -517,8 +517,16 @@
 :root[data-shell='portal'] .s-button {
   height: 36px;
   padding: 0 16px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 26%, transparent);
   font-size: 14px;
   font-weight: 600;
+}
+
+:root[data-shell='portal'] .s-button[data-tone='primary'] {
+  background: var(--color-primary);
+  box-shadow: none;
 }
 
 .s-button[data-tone='primary'] {
@@ -1647,5 +1655,148 @@
   font-weight: 600;
   line-height: 16px;
   text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+/* A card that opens to more rows (main's SettingsDisclosure). */
+
+.s-disclosure {
+  margin: 0 -24px;
+  border-radius: 15px;
+  background: var(--portal-settings-card);
+}
+
+.s-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.s-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.s-disclosure-copy {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.s-disclosure-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-disclosure-desc {
+  font-size: 12px;
+  line-height: 16.8px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-disclosure-count {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-disclosure-chevron {
+  flex: none;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-disclosure[open] .s-disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+.s-disclosure-body {
+  padding: 0 24px 8px;
+}
+
+.s-disclosure-body > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+/* Approval mode (portal-safety-fields): one card of three choices, each an icon tile, its name and
+   line, and a radio at the end; the chosen one on the brand tint. */
+
+.s-modes {
+  display: grid;
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--portal-settings-card);
+  overflow: clip;
+}
+
+.s-mode {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 2px 20px;
+  margin: 0 -24px;
+  padding: 12px 24px;
+  cursor: pointer;
+}
+
+.s-mode + .s-mode {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-mode:has(input:checked) {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+.s-mode input {
+  grid-area: 1 / 3 / 3 / 4;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 32%, transparent);
+}
+
+.s-mode input:checked {
+  background: var(--color-primary);
+  box-shadow:
+    inset 0 0 0 4px var(--color-primary),
+    inset 0 0 0 8px var(--portal-text-on-brand, #fff);
+}
+
+.s-mode-icon {
+  grid-area: 1 / 1 / 3 / 2;
+  display: flex;
+  padding: 8px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-mode:has(input:checked) .s-mode-icon {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary);
+  color: var(--color-foreground);
+}
+
+.s-mode-name {
+  grid-column: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-mode-line {
+  grid-column: 2;
+  font-size: 14px;
+  line-height: 19.6px;
   color: var(--ui-text-tertiary);
 }
