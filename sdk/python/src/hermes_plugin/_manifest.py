@@ -1,0 +1,668 @@
+"""`plugin.toml`, parsed once into a frozen `Manifest`.
+
+Everything Hermes must know before it runs a plugin's code is in the manifest: who the plugin is, which
+API it was written against, what it contributes (tool schemas, command names, platform names, prompt
+text) and what it needs (settings, secrets, Python packages). So Hermes can list, validate, describe and
+build a conversation's `tools[]` without importing the plugin. Code is named by `Ref` ("module:attr",
+relative to the plugin's directory) and imported on first use.
+
+The parser is strict: an unknown key is a problem, so a typo is caught at `hermes plugins validate`
+instead of silently doing nothing. Every problem is collected; `ManifestError.problems` lists them all.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from hermes_plugin._api import ApiVersion
+
+MANIFEST_NAME = "plugin.toml"
+
+_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_COMMAND = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+_RPC = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
+_ENV = re.compile(r"[A-Z][A-Z0-9_]{0,127}")
+_DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# An exact pin, as Hermes pins its own dependencies: name[extras]==version[; marker].
+_PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-9._+!-]+(\s*;\s*.+)?")
+
+# The events a hook may name; `hermes_plugin.hooks.EVENTS` maps each to its class and rule (kept equal by a
+# check there), named here so reading a manifest does not build the event classes.
+HOOK_EVENTS = frozenset({
+    "session.start", "session.end", "turn.start", "turn.end", "model.request", "model.response",
+    "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response"})
+SETTING_TYPES = ("string", "integer", "number", "boolean", "list", "secret")
+TOOL_WIRES = ("chat", "anthropic", "responses")
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """One thing wrong with a manifest. `where` is the key path (`tool[0].parameters`)."""
+
+    where: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.where}: {self.message}" if self.where else self.message
+
+
+class ManifestError(ValueError):
+    """The manifest cannot be used. `problems` lists every problem found, in file order."""
+
+    def __init__(self, problems: tuple[Problem, ...]) -> None:
+        super().__init__("; ".join(str(p) for p in problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True, slots=True)
+class Ref:
+    """Code in the plugin: `module` is dotted and relative to the plugin's directory, `attribute` a name in it."""
+
+    module: str
+    attribute: str
+
+    def __str__(self) -> str:
+        return f"{self.module}:{self.attribute}"
+
+
+@dataclass(frozen=True, slots=True)
+class Setting:
+    """A setting the user may change (`hermes plugins config`); read as `plugin.settings[key]`.
+
+    `env` names a variable whose value is used when the user set nothing. A `secret` setting is stored in
+    the profile's `.env`, never in `config.yaml`, and is masked wherever it is shown."""
+
+    key: str
+    type: str
+    default: Any = None
+    label: str = ""
+    description: str = ""
+    choices: tuple[Any, ...] = ()
+    env: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Secret:
+    """A credential the plugin reads with `plugin.secret(name)`, kept in the profile's `.env`."""
+
+    name: str
+    description: str = ""
+    url: str = ""
+    required: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    """A tool the model can call. `parameters` is its JSON Schema; the handler is `(args, call) -> result`."""
+
+    name: str
+    description: str
+    parameters: Mapping[str, Any]
+    handler: Ref
+    toolset: str
+    emoji: str = ""
+    available: Ref | None = None
+    parallel_safe: bool = False
+    max_result_chars: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Hook:
+    """Code run at a moment of a session (`event`, one of `hermes_plugin.EVENTS`)."""
+
+    event: str
+    handler: Ref
+
+
+@dataclass(frozen=True, slots=True)
+class PromptSection:
+    """Text added to the system prompt of new sessions: `text`, or `handler(facts) -> str` ("" adds nothing).
+    The text is fixed when a session's prompt is built and kept for its life (the prompt cache)."""
+
+    id: str
+    text: str = ""
+    handler: Ref | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Command:
+    """A slash command (`/name args`) in every chat surface; the handler is `(args, ctx) -> reply text`."""
+
+    name: str
+    description: str
+    handler: Ref
+    args: str = ""
+    aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CliCommand:
+    """`hermes <name> ...`: `arguments(parser)` adds its flags (imported only when the command runs),
+    `handler(args, ctx) -> exit code`."""
+
+    name: str
+    help: str
+    handler: Ref
+    description: str = ""
+    arguments: Ref | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Platform:
+    """A chat platform the gateway can serve. `factory(setup) -> Adapter`; `env` names the variables
+    whose presence turns it on (the first is its token)."""
+
+    name: str
+    label: str
+    factory: Ref
+    env: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ModelProvider:
+    """A model provider as data: an endpoint speaking one of Hermes' wires (`chat`, `anthropic`,
+    `responses`), keyed by `key_env`."""
+
+    id: str
+    label: str
+    wire: str
+    base_url: str
+    key_env: str = ""
+    models: tuple[str, ...] = ()
+    default_model: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Backend:
+    """A provider of one of Hermes' service families (`web_search`, `image`, `speech`, `memory`), chosen by
+    name in the family's config key; `factory(plugin) -> object` implementing the family's protocol."""
+
+    family: str
+    name: str
+    label: str
+    factory: Ref
+
+
+@dataclass(frozen=True, slots=True)
+class McpServer:
+    """An MCP server the plugin ships or names: `command` + `args` (stdio, run in the plugin directory) or
+    `url` (Streamable HTTP). `env` names the secrets passed to it. Its tools join like any MCP server's."""
+
+    name: str
+    command: str = ""
+    args: tuple[str, ...] = ()
+    url: str = ""
+    env: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Rpc:
+    """A method clients call as `plugin.call {plugin: <id>, method, params}`; `handler(params, call) -> result`."""
+
+    method: str
+    handler: Ref
+
+
+@dataclass(frozen=True, slots=True)
+class SessionEnv:
+    """Variables set in every command the agent runs: `handler(session_id) -> {name: value | None}`
+    for the names in `names` (None unsets)."""
+
+    names: tuple[str, ...]
+    handler: Ref
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    """A side task with its own model, configured under `auxiliary.<name>` like Hermes' own."""
+
+    name: str
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """A page in the dashboard or the desktop app: `entry` is an ES module in the plugin directory that
+    the app loads and hands its plugin API."""
+
+    surface: str
+    entry: str
+    label: str
+    icon: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Manifest:
+    """One plugin, as its `plugin.toml` declares it."""
+
+    id: str
+    name: str
+    version: str
+    api: ApiVersion
+    description: str = ""
+    author: str = ""
+    license: str = ""
+    homepage: str = ""
+    tags: tuple[str, ...] = ()
+    setup: Ref | None = None
+    python: tuple[str, ...] = ()
+    secrets: tuple[Secret, ...] = ()
+    settings: tuple[Setting, ...] = ()
+    tools: tuple[Tool, ...] = ()
+    hooks: tuple[Hook, ...] = ()
+    prompts: tuple[PromptSection, ...] = ()
+    commands: tuple[Command, ...] = ()
+    cli: tuple[CliCommand, ...] = ()
+    platforms: tuple[Platform, ...] = ()
+    providers: tuple[ModelProvider, ...] = ()
+    backends: tuple[Backend, ...] = ()
+    mcp: tuple[McpServer, ...] = ()
+    rpc: tuple[Rpc, ...] = ()
+    events: tuple[str, ...] = ()
+    env: tuple[SessionEnv, ...] = ()
+    tasks: tuple[Task, ...] = ()
+    pages: tuple[Page, ...] = ()
+    skills: str = ""
+    raw: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def refs(self) -> tuple[tuple[str, Ref], ...]:
+        """Every piece of code the manifest names, with where it is named (for `validate`)."""
+        found: list[tuple[str, Ref]] = []
+        if self.setup:
+            found.append(("plugin.setup", self.setup))
+        for kind, items in (("tool", self.tools), ("hook", self.hooks), ("prompt", self.prompts),
+                            ("command", self.commands), ("cli", self.cli), ("platform", self.platforms),
+                            ("backend", self.backends), ("rpc", self.rpc), ("env", self.env)):
+            for i, item in enumerate(items):
+                for attr in ("handler", "factory", "available", "arguments"):
+                    ref = getattr(item, attr, None)
+                    if isinstance(ref, Ref):
+                        found.append((f"{kind}[{i}].{attr}", ref))
+        return tuple(found)
+
+    def contributions(self) -> dict[str, int]:
+        """How many of each kind it contributes, for listings (kinds with none left out)."""
+        counts = {"tools": len(self.tools), "hooks": len(self.hooks), "prompt sections": len(self.prompts),
+                  "commands": len(self.commands), "cli commands": len(self.cli), "platforms": len(self.platforms),
+                  "model providers": len(self.providers), "backends": len(self.backends),
+                  "mcp servers": len(self.mcp),
+                  "rpc methods": len(self.rpc), "pages": len(self.pages), "tasks": len(self.tasks),
+                  "skills": 1 if self.skills else 0}
+        return {kind: n for kind, n in counts.items() if n}
+
+
+def load(directory: Path) -> Manifest:
+    """Read and parse `<directory>/plugin.toml`. Raises `ManifestError` (also for a missing or unreadable
+    file, or TOML that does not parse)."""
+    path = directory / MANIFEST_NAME
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ManifestError((Problem("", f"no {MANIFEST_NAME} in {directory}"),)) from None
+    except (OSError, UnicodeDecodeError) as error:
+        raise ManifestError((Problem("", f"cannot read {path}: {error}"),)) from None
+    return parse(text)
+
+
+def parse(text: str) -> Manifest:
+    """Parse manifest text. Raises `ManifestError` listing every problem."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ManifestError((Problem("", f"not valid TOML: {error}"),)) from None
+    return parse_mapping(data)
+
+
+def parse_mapping(data: Mapping[str, Any]) -> Manifest:
+    """Parse an already-decoded manifest (what `parse` does after TOML)."""
+    reader = _Reader()
+    manifest = reader.manifest(data)
+    if reader.problems or manifest is None:
+        raise ManifestError(tuple(reader.problems))
+    return manifest
+
+
+_UNSET = Ref("", "")
+
+
+class _Table:
+    """One TOML table being read: hands out keys and reports, at `close`, every key nobody asked for."""
+
+    def __init__(self, reader: _Reader, where: str, data: Mapping[str, Any]) -> None:
+        self.reader, self.where, self.data, self.used = reader, where, data, set[str]()
+
+    def _at(self, key: str) -> str:
+        return f"{self.where}.{key}" if self.where else key
+
+    def _get(self, key: str, kinds: tuple[type, ...], what: str, required: bool) -> Any:
+        self.used.add(key)
+        if key not in self.data:
+            if required:
+                self.reader.problem(self._at(key), "is required")
+            return None
+        value = self.data[key]
+        if not isinstance(value, kinds) or (bool not in kinds and isinstance(value, bool)):
+            self.reader.problem(self._at(key), f"must be {what}")
+            return None
+        return value
+
+    def text(self, key: str, *, required: bool = False, pattern: re.Pattern[str] | None = None,
+             rule: str = "") -> str:
+        value = self._get(key, (str,), "a string", required)
+        if value is None:
+            return ""
+        if pattern is not None and not pattern.fullmatch(value):
+            self.reader.problem(self._at(key), f"{value!r} is not valid ({rule})")
+            return ""
+        if required and not value.strip():
+            self.reader.problem(self._at(key), "must not be empty")
+        return value
+
+    def flag(self, key: str) -> bool:
+        return bool(self._get(key, (bool,), "true or false", False))
+
+    def integer(self, key: str) -> int | None:
+        value = self._get(key, (int,), "an integer", False)
+        if value is not None and value <= 0:
+            self.reader.problem(self._at(key), "must be positive")
+            return None
+        return value
+
+    def texts(self, key: str, *, pattern: re.Pattern[str] | None = None, rule: str = "") -> tuple[str, ...]:
+        value = self._get(key, (list,), "a list of strings", False) or []
+        out = []
+        for i, item in enumerate(value):
+            if not isinstance(item, str) or (pattern is not None and not pattern.fullmatch(item)):
+                self.reader.problem(f"{self._at(key)}[{i}]", f"{item!r} is not valid ({rule or 'a string'})")
+            else:
+                out.append(item)
+        return tuple(out)
+
+    def ref(self, key: str, *, required: bool = False) -> Ref | None:
+        raw = self.text(key, required=required)
+        if not raw:
+            return None
+        module, sep, attribute = raw.partition(":")
+        if not sep or not _DOTTED.fullmatch(module) or not _IDENT.fullmatch(attribute):
+            self.reader.problem(self._at(key), f"{raw!r} must name code as 'module:attribute' (module relative to "
+                                               "the plugin directory, e.g. 'tools:greet')")
+            return None
+        return Ref(module, attribute)
+
+    def handler(self, key: str) -> Ref:
+        """A required ref. When it is missing or malformed the problem is recorded, so the manifest is never
+        built and the placeholder returned here is never seen."""
+        return self.ref(key, required=True) or _UNSET
+
+    def table(self, key: str) -> Mapping[str, Any] | None:
+        return self._get(key, (dict,), "a table", False)
+
+    def array(self, key: str) -> list[tuple[str, Mapping[str, Any]]]:
+        """An array of tables (`[[key]]`), each with its key path."""
+        value = self._get(key, (list,), f"an array of tables ([[{key}]])", False) or []
+        out = []
+        for i, item in enumerate(value):
+            if isinstance(item, dict):
+                out.append((f"{key}[{i}]", item))
+            else:
+                self.reader.problem(f"{key}[{i}]", "must be a table")
+        return out
+
+    def close(self) -> None:
+        for key in self.data:
+            if key not in self.used:
+                self.reader.problem(self._at(key), "is not a key this manifest format knows")
+
+
+class _Reader:
+    def __init__(self) -> None:
+        self.problems: list[Problem] = []
+
+    def problem(self, where: str, message: str) -> None:
+        self.problems.append(Problem(where, message))
+
+    def each(self, top: _Table, key: str, read: Callable[[_Table], Any]) -> tuple[Any, ...]:
+        out = []
+        for where, data in top.array(key):
+            table = _Table(self, where, data)
+            item = read(table)
+            table.close()
+            if item is not None:
+                out.append(item)
+        return tuple(out)
+
+    def manifest(self, data: Mapping[str, Any]) -> Manifest | None:
+        top = _Table(self, "", data)
+        head = top.table("plugin")
+        if head is None:
+            self.problem("plugin", "a [plugin] table with id, name, version and api is required")
+            top.close()
+            return None
+        plugin = _Table(self, "plugin", head)
+        ident = plugin.text("id", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        api = self.api(plugin)
+        fields: dict[str, Any] = dict(
+            id=ident, name=plugin.text("name", required=True), version=plugin.text("version", required=True),
+            description=plugin.text("description"), author=plugin.text("author"), license=plugin.text("license"),
+            homepage=plugin.text("homepage"), tags=plugin.texts("tags"), setup=plugin.ref("setup"),
+            python=plugin.texts("python", pattern=_PIN, rule="an exact pin such as 'httpx==0.28.1'"),
+            secrets=self.secrets(plugin), skills=self.relative(plugin, "skills"))
+        plugin.close()
+        fields.update(
+            settings=self.settings(top), tools=self.each(top, "tool", lambda t: self.tool(t, ident)),
+            hooks=self.each(top, "hook", self.hook), prompts=self.each(top, "prompt", self.prompt),
+            commands=self.each(top, "command", self.command), cli=self.each(top, "cli", self.cli),
+            platforms=self.each(top, "platform", self.platform), providers=self.each(top, "provider", self.provider),
+            backends=self.each(top, "backend", self.backend), mcp=self.each(top, "mcp", self.mcp),
+            rpc=self.each(top, "rpc", self.rpc),
+            events=top.texts("events", pattern=_RPC, rule="dotted lowercase names such as 'charts.authored'"),
+            env=self.each(top, "env", self.env), tasks=self.each(top, "task", self.task),
+            pages=self.each(top, "page", self.page))
+        top.close()
+        self.duplicates(fields)
+        if api is None or self.problems:
+            return None
+        return Manifest(api=api, raw=data, **fields)
+
+    def api(self, plugin: _Table) -> ApiVersion | None:
+        plugin.used.add("api")
+        raw = plugin.data.get("api")
+        if raw is None:
+            self.problem("plugin.api", "is required: the plugin API version the plugin is written against (api = 1)")
+            return None
+        try:
+            return ApiVersion.parse(raw)
+        except ValueError as error:
+            self.problem("plugin.api", str(error))
+            return None
+
+    def relative(self, table: _Table, key: str) -> str:
+        """A path inside the plugin directory: relative, no `..`."""
+        raw = table.text(key)
+        if raw and (PurePosixPath(raw).is_absolute() or ".." in PurePosixPath(raw).parts or "\\" in raw):
+            self.problem(table._at(key), f"{raw!r} must be a relative path inside the plugin directory")
+            return ""
+        return raw
+
+    def secrets(self, plugin: _Table) -> tuple[Secret, ...]:
+        out = []
+        for i, item in enumerate(plugin._get("secrets", (list,), "a list", False) or []):
+            where = f"plugin.secrets[{i}]"
+            if isinstance(item, str):
+                item = {"name": item}
+            if not isinstance(item, dict):
+                self.problem(where, "must be a variable name or a table with name")
+                continue
+            t = _Table(self, where, item)
+            name = t.text("name", required=True, pattern=_ENV, rule="an UPPER_CASE variable name")
+            secret = Secret(name, t.text("description"), t.text("url"), t.data.get("required", True) is not False)
+            t.used.add("required")
+            t.close()
+            if name:
+                out.append(secret)
+        return tuple(out)
+
+    def settings(self, top: _Table) -> tuple[Setting, ...]:
+        out = []
+        for key, raw in (top.table("settings") or {}).items():
+            where = f"settings.{key}"
+            if not _IDENT.fullmatch(key) or not isinstance(raw, dict):
+                self.problem(where, "must be a table named by a plain key (letters, digits, '_')")
+                continue
+            t = _Table(self, where, raw)
+            kind = t.text("type", required=True)
+            if kind and kind not in SETTING_TYPES:
+                self.problem(f"{where}.type", f"{kind!r} is not one of {', '.join(SETTING_TYPES)}")
+            t.used.add("default")
+            default = raw.get("default")
+            if default is not None and kind in SETTING_TYPES and not _fits(kind, default):
+                self.problem(f"{where}.default", f"{default!r} is not a {kind}")
+            choices = tuple(t._get("choices", (list,), "a list", False) or ())
+            out.append(Setting(key, kind, default, t.text("label"), t.text("description"), choices,
+                               t.text("env", pattern=_ENV, rule="an UPPER_CASE variable name")))
+            t.close()
+        return tuple(out)
+
+    def tool(self, t: _Table, plugin_id: str) -> Tool | None:
+        name = t.text("name", required=True, pattern=_TOOL_NAME, rule="letters, digits, '_' and '-', at most 64")
+        parameters = t.table("parameters")
+        if parameters is None:
+            self.problem(f"{t.where}.parameters", "is required: the JSON Schema of the arguments (type = \"object\")")
+        elif parameters.get("type") != "object":
+            self.problem(f"{t.where}.parameters.type", "must be \"object\"")
+        toolset = t.text("toolset", pattern=_ID, rule="lowercase letters, digits, '-' and '_'") or plugin_id
+        tool = Tool(name, t.text("description", required=True), parameters or {}, t.handler("handler"),
+                    toolset, t.text("emoji"), t.ref("available"), t.flag("parallel_safe"),
+                    t.integer("max_result_chars"))
+        return tool if name and tool.handler and parameters else None
+
+    def hook(self, t: _Table) -> Hook | None:
+        event = t.text("event", required=True)
+        if event and event not in HOOK_EVENTS:
+            self.problem(f"{t.where}.event",
+                         f"{event!r} is not an event Hermes fires ({', '.join(sorted(HOOK_EVENTS))})")
+            event = ""
+        handler = t.handler("handler")
+        return Hook(event, handler) if event and handler else None
+
+    def prompt(self, t: _Table) -> PromptSection | None:
+        ident = t.text("id", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        text, handler = t.text("text"), t.ref("handler")
+        if bool(text) == bool(handler):
+            self.problem(t.where, "needs exactly one of text or handler")
+            return None
+        return PromptSection(ident, text, handler) if ident else None
+
+    def command(self, t: _Table) -> Command | None:
+        rule = "lowercase letters, digits, '-' and '_', at most 32"
+        name = t.text("name", required=True, pattern=_COMMAND, rule=rule)
+        command = Command(name, t.text("description", required=True), t.handler("handler"),
+                          t.text("args"), t.texts("aliases", pattern=_COMMAND, rule=rule))
+        return command if name and command.handler else None
+
+    def cli(self, t: _Table) -> CliCommand | None:
+        name = t.text("name", required=True, pattern=_COMMAND, rule="lowercase letters, digits, '-' and '_'")
+        command = CliCommand(name, t.text("help", required=True), t.handler("handler"),
+                             t.text("description"), t.ref("arguments"))
+        return command if name and command.handler else None
+
+    def platform(self, t: _Table) -> Platform | None:
+        name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        platform = Platform(name, t.text("label", required=True), t.handler("factory"),
+                            t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"))
+        return platform if name and platform.factory else None
+
+    def provider(self, t: _Table) -> ModelProvider | None:
+        ident = t.text("id", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        wire = t.text("wire", required=True)
+        if wire and wire not in TOOL_WIRES:
+            self.problem(f"{t.where}.wire", f"{wire!r} is not one of {', '.join(TOOL_WIRES)}")
+        base_url = t.text("base_url", required=True)
+        if base_url and not base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            self.problem(f"{t.where}.base_url", "must be https:// (or http:// on this machine)")
+        return ModelProvider(ident, t.text("label", required=True), wire, base_url,
+                             t.text("key_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.texts("models"),
+                             t.text("default_model")) if ident else None
+
+    def backend(self, t: _Table) -> Backend | None:
+        from hermes_plugin._backends import FAMILIES
+
+        family = t.text("family", required=True)
+        if family and family not in FAMILIES:
+            self.problem(f"{t.where}.family", f"{family!r} is not one of {', '.join(FAMILIES)}")
+            family = ""
+        name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        backend = Backend(family, name, t.text("label", required=True), t.handler("factory"))
+        return backend if family and name and backend.factory else None
+
+    def mcp(self, t: _Table) -> McpServer | None:
+        name = t.text("name", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
+        command, url = t.text("command"), t.text("url")
+        if bool(command) == bool(url):
+            self.problem(t.where, "needs exactly one of command (stdio) or url (HTTP)")
+            return None
+        if url and not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            self.problem(f"{t.where}.url", "must be https:// (or http:// on this machine)")
+            return None
+        server = McpServer(name, command, t.texts("args"), url,
+                           t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"))
+        return server if name else None
+
+    def rpc(self, t: _Table) -> Rpc | None:
+        method = t.text("method", required=True, pattern=_RPC, rule="dotted lowercase names such as 'viewer.set'")
+        handler = t.handler("handler")
+        return Rpc(method, handler) if method and handler else None
+
+    def env(self, t: _Table) -> SessionEnv | None:
+        names = t.texts("names", pattern=_ENV, rule="an UPPER_CASE variable name")
+        handler = t.handler("handler")
+        if not names:
+            self.problem(f"{t.where}.names", "must list the variables the handler may set")
+        return SessionEnv(names, handler) if names and handler else None
+
+    def task(self, t: _Table) -> Task | None:
+        name = t.text("name", required=True, pattern=_IDENT, rule="letters, digits and '_'")
+        return Task(name, t.text("label", required=True), t.text("description")) if name else None
+
+    def page(self, t: _Table) -> Page | None:
+        surface = t.text("surface", required=True)
+        if surface and surface not in ("dashboard", "desktop"):
+            self.problem(f"{t.where}.surface", "must be \"dashboard\" or \"desktop\"")
+            surface = ""
+        entry = self.relative(t, "entry")
+        if not entry:
+            self.problem(f"{t.where}.entry", "is required: the page's ES module, relative to the plugin directory")
+        page = Page(surface, entry, t.text("label", required=True), t.text("icon"))
+        return page if surface and entry else None
+
+    def duplicates(self, fields: Mapping[str, Any]) -> None:
+        for kind, key in (("tools", "name"), ("commands", "name"), ("cli", "name"), ("platforms", "name"),
+                          ("mcp", "name"), ("providers", "id"), ("rpc", "method"), ("prompts", "id"),
+                          ("tasks", "name")):
+            seen: set[str] = set()
+            for item in fields[kind]:
+                names = [getattr(item, key), *getattr(item, "aliases", ())]
+                for name in names:
+                    if name in seen:
+                        self.problem(kind, f"{name!r} is declared twice")
+                    seen.add(name)
+
+
+def _fits(kind: str, value: Any) -> bool:
+    if kind in ("string", "secret"):
+        return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, list)
