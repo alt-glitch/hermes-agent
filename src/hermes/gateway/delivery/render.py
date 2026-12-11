@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Final, Literal, assert_never
 
 from hermes.core.background import Exited, Lost, Process, Running, Signalled, exit_code
+from hermes.core.units import Seconds, seconds
 
 type ProcessNotices = Literal["off", "concise", "all", "result", "error"]
 """`display.background_process_notifications` (`HERMES_BACKGROUND_NOTIFICATIONS` over it): what the chat is told
@@ -58,11 +59,11 @@ def process_finished(process: Process, mode: ProcessNotices) -> str | None:
     failed = code != 0
     if mode == "off" or (mode == "error" and not failed):
         return None
-    seconds = max(0.0, state.at - process.started_at)
+    took = seconds(max(0.0, state.at - process.started_at))
     tail = process.output.tail[-FINAL_TAIL:]
     if mode == "concise":
-        return _status(process.command, code, tail, seconds)
-    header = _status(process.command, code, "", seconds)
+        return _status(process.command, code, tail, took)
+    header = _status(process.command, code, "", took)
     return FINAL_OUTPUT.format(header=header, output=tail.strip()) if tail.strip() else header
 
 
@@ -74,14 +75,14 @@ def process_running(process: Process) -> str:
     return RECENT_OUTPUT.format(header=header, output=tail) if tail else header
 
 
-def _status(command: str, code: int, output: str, seconds: float) -> str:
+def _status(command: str, code: int, output: str, took: Seconds) -> str:
     """`main`'s one line: finished or failed, the command on one line, the duration, the exit code of a failure;
     a failure adds its last five non-empty lines (at most 500 characters) and the offer to rerun."""
     failed = code != 0
     parts = [FAILED if failed else FINISHED]
     if short := _short(command):
         parts.append(f"— `{short}`")
-    details = [_duration(int(seconds))]
+    details = [_duration(took)]
     if failed:
         details.append(EXIT_CODE.format(code=code))
     parts.append(f"({', '.join(details)})")
@@ -93,7 +94,8 @@ def _status(command: str, code: int, output: str, seconds: float) -> str:
     return text + RERUN_HINT if failed else text
 
 
-def _duration(secs: int) -> str:
+def _duration(took: Seconds) -> str:
+    secs = int(took)
     if secs >= 3600:
         return f"{secs // 3600}h {(secs % 3600) // 60}m"
     if secs >= 60:

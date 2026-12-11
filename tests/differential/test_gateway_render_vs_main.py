@@ -15,7 +15,7 @@ import random
 
 from baseline import requires_baseline, run_baseline
 
-from hermes.core.background import Exited, Lost, Output, Process, Running, Signalled, StartedBy, Watch, exit_code
+from hermes.core.background import Exited, Lost, Output, Process, Signalled, StartedBy, Watch, exit_code
 from hermes.core.units import epoch_seconds
 from hermes.gateway.delivery.render import PROCESS_NOTICES, ProcessNotices, process_finished
 
