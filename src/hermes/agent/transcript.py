@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome
 
@@ -238,7 +239,7 @@ class Transcript:
         # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
         # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
-        content: str | list[dict[str, Any]] = [dict(part) for part in outcome.parts] or outcome.content
+        content: str | list[JsonObject] = [dict(part) for part in outcome.parts] or outcome.content
         if outcome.status is Status.UNKNOWN_TOOL:
             row = {"role": "tool", "tool_call_id": call_id, "content": content}
         else:

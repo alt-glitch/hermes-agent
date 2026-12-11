@@ -237,10 +237,9 @@ class Memory:
     def _guarded[T](self, hook: str, call: Callable[[], T], default: T) -> T:
         return _ask(self.provider, hook, call, default)
 
-    def scrubbed(self, *values: Any, urls: bool = True) -> Any:
-        """Copies of *values* with every secret masked (inline `data:` media passes); one value in,
-        one out, several as a tuple. *urls*: also credentials in URLs (off for a tool argument the
-        provider may fetch)."""
+    def _scrubbed(self, values: Sequence[object], urls: bool) -> list[object]:
+        """Copies of *values* with every secret masked (inline `data:` media passes). *urls*: also
+        credentials in URLs (off for a tool argument the provider may fetch)."""
         mode, learned = Mode(force=True, egress=True, urls=urls), set[str]()
 
         def scrub(text: str) -> str:
@@ -253,7 +252,16 @@ class Memory:
         if learned:
             pattern = re.compile("|".join(map(re.escape, sorted(learned, key=len, reverse=True))))
             out = [_walk(value, lambda t: pattern.sub("[redacted]", t)) for value in out]
-        return out[0] if len(out) == 1 else tuple(out)
+        return out
+
+    def scrubbed_texts(self, *texts: str) -> tuple[str, ...]:
+        return tuple(str(text) for text in self._scrubbed(texts, True))
+
+    def scrubbed_object(self, value: JsonMapping, *, urls: bool = True) -> JsonObject:
+        return as_object(self._scrubbed([dict(value)], urls)[0]) or {}
+
+    def scrubbed_rows(self, rows: Sequence[JsonMapping]) -> list[JsonObject]:
+        return [as_object(row) or {} for row in self._scrubbed(conversation(rows), True)]
 
     def with_tools(self, surface: ToolSurface) -> ToolSurface:
         """*surface* with the provider's tools after its own (a name already there is skipped)."""
@@ -269,7 +277,7 @@ class Memory:
 
     def _handler(self, name: str) -> Callable[[dict[str, Any], ToolContext], str]:
         def handle(args: dict[str, Any], _ctx: ToolContext) -> str:
-            return self.provider.handle_tool_call(name, self.scrubbed(args, urls=False))
+            return self.provider.handle_tool_call(name, self.scrubbed_object(args, urls=False))
         return handle
 
     def block(self) -> str:
@@ -277,7 +285,7 @@ class Memory:
 
     def turn_started(self, turn: int, query: str, *, model: str, previous: str) -> str:
         """The fenced recall for this turn's message ("" when nothing was recalled)."""
-        message, previous = self.scrubbed(query, previous)
+        message, previous = self.scrubbed_texts(query, previous)
         self._guarded("on_turn_start", lambda: self.provider.on_turn_start(
             turn, message, model=model, previous_message=previous), None)
         if trivial(query):
@@ -289,7 +297,7 @@ class Memory:
         """In the background: the turn to the provider, then the next prefetch keyed on it."""
         if not (user.strip() and assistant.strip()):
             return
-        user, assistant = self.scrubbed(user, assistant)
+        user, assistant = self.scrubbed_texts(user, assistant)
 
         def sync() -> None:
             self._guarded("sync_turn", lambda: self.provider.sync_turn(user, assistant, session_id=self.session_id),
@@ -329,7 +337,8 @@ class Memory:
             content = str(op.get("content") or op.get("new_text") or "")
             if action == "patch":  # to a provider a patch rewrote the whole entry: the replace it amounts to
                 action, content = "replace", _entry(outcome, "patched", n if batch else None, after=True)
-            content, metadata = self.scrubbed(content, metadata)
+            clean_content, clean_metadata = self._scrubbed([content, dict(metadata)], True)  # one pass: a secret
+            content, metadata = str(clean_content), as_object(clean_metadata) or {}  # found in one is masked in both
             self._guarded("on_memory_write", lambda a=action, c=content, m=metadata: self.provider.on_memory_write(
                 a, target, c, m), None)
 
@@ -341,18 +350,18 @@ class Memory:
 
     def pre_compress(self, rows: Sequence[JsonMapping]) -> str:
         """What the provider wants the summary of *rows* to keep ("" for nothing)."""
-        given = self.scrubbed(conversation(rows))
+        given = self.scrubbed_rows(rows)
         text = self._guarded("on_pre_compress", lambda: self.provider.on_pre_compress(given), "")
         return text if isinstance(text, str) and text.strip() else ""
 
     def delegated(self, task: str, result: str, child_session_id: str) -> None:
-        task, result = self.scrubbed(task, result)
+        task, result = self.scrubbed_texts(task, result)
         self._guarded("on_delegation", lambda: self.provider.on_delegation(
             task, result, child_session_id=child_session_id), None)
 
     def ended(self, rows: Sequence[JsonMapping]) -> None:
         """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
-        given = self.scrubbed(conversation(rows))
+        given = self.scrubbed_rows(rows)
         self._guarded("on_session_end", lambda: self.provider.on_session_end(given), None)
 
     def close(self, rows: Sequence[JsonMapping], timeout: float = 10.0) -> None:
@@ -418,12 +427,12 @@ def _entry(outcome: JsonMapping, field: str | None, n: int | None, *, after: boo
         if found is None and field == "patched" and not after:
             found = outcome.get("patched_entry_before")
     else:
-        entries = outcome.get(f"{field}_entries_after" if after else f"{field}_entries")
-        found = entries.get(str(n), entries.get(n)) if isinstance(entries, Mapping) else None  # type: ignore[call-overload]
+        table = outcome.get(f"{field}_entries_after" if after else f"{field}_entries")
+        found = next((v for k, v in table.items() if str(k) == str(n)), None) if isinstance(table, Mapping) else None
     return found if isinstance(found, str) else ""
 
 
-def _walk(value: Any, fix: Callable[[str], str]) -> Any:
+def _walk(value: object, fix: Callable[[str], str]) -> object:
     if isinstance(value, str):
         return value if not value or value.startswith("data:") else fix(value)
     if isinstance(value, Mapping):

@@ -32,6 +32,7 @@ from hermes.agent.events import EventSink, ImageNote, ImageNoted, ImagesAttached
 from hermes.core.config.store import Config
 from hermes.core.fs import atomic_write
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping
 from hermes.model import (
     ApiMode,
     AuthStore,
@@ -142,7 +143,7 @@ def decide(config: Mapping[str, Any], route: Route, requested: str = "") -> Mode
     return Mode.NATIVE if supports_vision(route.provider, route.model, config, requested=requested) else Mode.TEXT
 
 
-def tool_pictures(config: Mapping[str, Any], route: Route, requested: str = "") -> bool:
+def tool_pictures(config: JsonMapping, route: Route, requested: str = "") -> bool:
     """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`): images go to
     the model natively (`decide`), and the route takes them inside a tool result (known to, or a
     model known to see, unless it refuses list-type tool content)."""

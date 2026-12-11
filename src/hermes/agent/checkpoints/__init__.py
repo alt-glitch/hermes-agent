@@ -16,7 +16,7 @@ the store and its maintenance load when snapshots are on or a command asks.
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from hermes.agent.checkpoints.maintenance import (
@@ -74,7 +74,7 @@ _LAZY: dict[str, tuple[str, str]] = {
 }
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     target = _LAZY.get(name)
     if target is None:
         raise AttributeError(f"module 'hermes.agent.checkpoints' has no attribute {name!r}")
