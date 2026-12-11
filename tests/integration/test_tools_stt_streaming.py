@@ -74,11 +74,14 @@ def test_close_mid_utterance_closes_the_socket(tmp_path: Path, server: Callable[
 
 
 def test_a_raising_renderer_keeps_the_transcript(tmp_path: Path, server: Callable[[Handler], str]) -> None:
+    heard = threading.Event()
+
     def handler(connection: ServerConnection) -> None:
         connection.send(json.dumps({"type": "transcript.created"}))
         for raw in connection:
             if isinstance(raw, bytes):
                 connection.send(json.dumps({"type": "transcript.partial", "text": "hello", "is_final": True}))
+                heard.set()
             else:
                 connection.send(json.dumps({"type": "transcript.done"}))
 
@@ -87,6 +90,7 @@ def test_a_raising_renderer_keeps_the_transcript(tmp_path: Path, server: Callabl
     with open_stream(_xai(tmp_path, server(handler)), on_partial=renderer) as session:
         assert session is not None
         session.feed(b"\x01\x00" * 800)
+        assert heard.wait(10)   # the audio went out, so the server had accepted it before speech ended
         result = session.finish(10)
     assert (result.success, result.transcript, session.partial) == (True, "hello", "hello")
     assert not _live()
