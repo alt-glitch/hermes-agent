@@ -50,6 +50,7 @@ from hermes.model.credentials.store import epoch
 
 PORTAL = "https://portal.nousresearch.com"
 INFERENCE = "https://inference-api.nousresearch.com/v1"
+WELCOME = "https://welcome-api.nousresearch.com/v1"
 CLIENT_ID = "hermes-cli"
 INVOKE, CLOUD = "inference:invoke", "cloud_agents:manage"
 INFERENCE_HOSTS = frozenset({"inference-api.nousresearch.com", "welcome-api.nousresearch.com"})
@@ -549,7 +550,7 @@ def shared_shape(state: Mapping[str, Any]) -> dict[str, Any]:
         "client_id": state.get("client_id") or CLIENT_ID,
         "portal_base_url": state.get("portal_base_url") or PORTAL,
         "inference_base_url": state.get("inference_base_url")
-        or ("https://welcome-api.nousresearch.com/v1" if guest else INFERENCE),
+        or (WELCOME if guest else INFERENCE),
         "obtained_at": state.get("obtained_at"),
         "expires_at": state.get("expires_at"),
         **{k: state[k] for k in SHARED_KEYS if state.get(k) not in (None, "")},
@@ -584,6 +585,18 @@ def forget_shared(places: Places) -> None:
         return
 
 
+def settle_login(login: dict[str, Any], environ: Mapping[str, str]) -> None:
+    """The login as `main` normalizes it before every refresh, kept whatever the refresh's outcome: its `tls`
+    block, and its inference URL checked as a network-provided one (https and a Nous host, or the host
+    `NOUS_INFERENCE_BASE_URL` names), else reset to the default (the free tier's welcome host for a guest)."""
+    held = login.get("tls")
+    tls: Mapping[str, Any] = held if isinstance(held, Mapping) else {}
+    login["tls"] = {"insecure": bool(tls.get("insecure")), "ca_bundle": tls.get("ca_bundle")}
+    guest = login.get("auth_method") == "anonymous"
+    login["inference_base_url"] = inference_url(login.get("inference_base_url"), environ) or (
+        WELCOME if guest else INFERENCE)
+
+
 def after(event: str, home: Mapping[str, Any], places: Places, now: EpochSeconds) -> None:
     if event == "commit":
         write_shared(home, places, now)
@@ -598,8 +611,8 @@ SPEC = RefreshSpec(
     read=read_reply,
     build=refresh_requests,
     spent=SPENT,
-    defaults={"tls": {"insecure": False, "ca_bundle": None}},
-    mirror_keys=("expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
+    settle=settle_login,
+    mirror_keys=("tls", "expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
                  "obtained_at", "expires_in", "agent_key_id", "agent_key_expires_in", "agent_key_reused",
                  "agent_key_obtained_at"),
     expires=lambda pair: invoke_deadline(pair),

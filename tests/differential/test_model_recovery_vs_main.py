@@ -282,11 +282,6 @@ BENCH_KEYS = {"last_error_reset_at"}
 # Not recovery's to judge: `request_count` counts picks (`main` picks several times per process, at start-up and per
 # client it builds), `row_version` is the store's per-row write counter (`credentials/store.py`, ignored by `main`).
 NOT_JUDGED = {"request_count", "row_version"}
-# What a refresh writes beside the tokens, the sign-in code's (`credentials/oauth.py`, the model lead's) and not yet
-# as `main` writes it (`plans/model.md`, "Recovery helper (round 3)"): Nous's `tls` block, and the inference URL
-# `main` heals to its default when a Nous refresh is refused. (`last_auth_error.reason` is judged since rw/model
-# wrote `main`'s `credential_pool_refresh_failure` for a refresh during a turn.)
-ELSEWHERE = {"tls", "inference_base_url"}
 STATUS = ("last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
           "last_error_reset_at")
 
@@ -316,7 +311,7 @@ def same_auth(main: Any, ours: Any, path: str = "", benched_at: float | None = N
         ours_at = ours.get("last_status_at") if isinstance(ours.get("last_status_at"), int | float) else benched_at
         out = []
         for key in sorted(set(main) | set(ours)):
-            if key in CLOCK_KEYS or key in NOT_JUDGED or key in ELSEWHERE \
+            if key in CLOCK_KEYS or key in NOT_JUDGED \
                     or (key == "id" and key in main and key in ours):
                 continue
             left, right = main.get(key), ours.get(key)
