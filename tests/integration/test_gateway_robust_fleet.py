@@ -42,8 +42,8 @@ HERMES = str(Path(sys.executable).parent / "hermes")
 pytestmark = pytest.mark.platforms("posix")
 
 UNREACHABLE = {
-    "default": ("telegram", "discord", "slack", "mattermost", "matrix", "signal", "simplex", "bluebubbles", "irc", "email",
-                "ntfy"),
+    "default": ("telegram", "discord", "slack", "mattermost", "matrix", "signal", "simplex", "bluebubbles", "irc",
+                "email", "ntfy"),
     "work": ("telegram", "mattermost", "matrix", "signal", "simplex", "irc"),
     "home": (),
 }
