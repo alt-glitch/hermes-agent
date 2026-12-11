@@ -10,6 +10,7 @@
   padding: 16px;
   background: var(--ui-chat-surface-background);
   color: var(--foreground);
+  font-family: var(--dt-font-sans);
   font-size: 13px;
   line-height: 19.5px;
 }

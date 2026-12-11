@@ -44,6 +44,8 @@ export interface WindowBasics {
   readonly route: ReadStore<Route>
   navigate(route: Route): void
   readonly clock: () => number
+  /** This machine's renderer storage (localStorage in the app). */
+  readonly kv: KeyValue
 }
 
 export interface Services extends WindowBasics {
@@ -84,6 +86,7 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
     route,
     navigate: next => deps.location.write(formatRoute(next)),
     clock: deps.clock,
+    kv: deps.kv,
   }
 }
 

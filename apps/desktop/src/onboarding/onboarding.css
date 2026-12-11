@@ -1,0 +1,409 @@
+/* Provider setup card: the whole window under the window controls (z-index 50). */
+
+.setup-surface {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--ui-chat-surface-background);
+  color: var(--foreground);
+  font-family: var(--dt-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 19.5px;
+}
+
+:root[data-shell='portal'] .setup-surface {
+  overflow-y: auto;
+}
+
+@media (max-height: 40rem) {
+  :root[data-shell='portal'] .setup-surface {
+    align-items: flex-start;
+  }
+}
+
+.setup-card {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  overflow: hidden;
+  border: 1px solid var(--stroke-nous);
+  border-radius: var(--radius-xl);
+  background: var(--ui-chat-bubble-background);
+  box-shadow:
+    0 2px 4px -2px rgb(0 0 0 / 7%),
+    0 8px 12px -6px rgb(0 0 0 / 6%),
+    0 20px 28px -14px rgb(0 0 0 / 6%);
+}
+
+:root[data-shell='portal'] .setup-card {
+  flex-shrink: 0;
+  margin-block: auto;
+}
+
+.setup-heading {
+  padding: 20px 20px 4px;
+  background: var(--ui-chat-bubble-background);
+}
+
+.setup-heading :is(h1, h2) {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22.5px;
+  letter-spacing: -0.375px;
+}
+
+.setup-heading p {
+  max-width: 576px;
+  margin: 4px 0 0;
+  color: var(--ui-text-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+:root[data-shell='portal'] .setup-heading {
+  padding: 24px 24px 8px;
+}
+
+:root[data-shell='portal'] .setup-heading :is(h1, h2) {
+  padding-right: 32px;
+  font-size: var(--portal-type-display-lg-size);
+  line-height: 1.25;
+  letter-spacing: -0.75px;
+}
+
+.setup-body {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+
+:root[data-shell='portal'] .setup-body {
+  padding: 16px 24px 24px;
+}
+
+.setup-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.setup-list {
+  display: grid;
+  gap: 8px;
+  max-height: 60dvh;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+/* The Nous Portal row, ringed by a travelling blue-orange arc. */
+.setup-featured {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--dt-primary) 6%, transparent);
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-featured:hover {
+  background: color-mix(in oklab, var(--dt-primary) 10%, transparent);
+}
+
+.setup-arc {
+  --arc-standoff: 2px;
+  --arc-width: 1.25px;
+  pointer-events: none;
+  position: absolute;
+  inset: calc(var(--arc-standoff) * -1);
+  overflow: hidden;
+  border-radius: calc(var(--radius-md) + var(--arc-standoff));
+  padding: var(--arc-width);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.setup-arc::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 240%;
+  height: 240%;
+  background: repeating-linear-gradient(
+    160deg,
+    transparent 0%,
+    color-mix(in srgb, var(--dt-foreground) 0%, transparent) 18.75%,
+    #4f8cff 25%,
+    #ff8c42 31.25%,
+    transparent 43.75%,
+    transparent 50%
+  );
+  animation: setup-arc 3.27s linear infinite reverse;
+  will-change: transform;
+}
+
+@keyframes setup-arc {
+  to {
+    transform: translate(-50%, -50%);
+  }
+}
+
+.setup-featured-main,
+.setup-row-main {
+  min-width: 0;
+}
+
+.setup-featured-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-featured-title img {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.setup-featured-name {
+  font-size: var(--conversation-text-font-size);
+  font-weight: 600;
+}
+
+.setup-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--dt-primary);
+  padding: 2px 8px;
+  color: var(--dt-primary-foreground);
+  font-size: 10.24px;
+  font-weight: 600;
+  line-height: 15.36px;
+  letter-spacing: 1.6384px;
+  text-transform: uppercase;
+}
+
+.setup-dither {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  background: repeating-conic-gradient(currentColor 0% 25%, transparent 0% 50%) 0 0 / 2px 2px;
+}
+
+.setup-pitch {
+  margin: 4px 0 0;
+  color: var(--dt-muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.setup-featured-chevron {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--dt-primary);
+}
+
+.setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border-radius: 6px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-row:hover {
+  background: var(--ui-control-hover-background, var(--chrome-action-hover));
+}
+
+.setup-row-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--dt-muted-foreground);
+}
+
+.setup-button.setup-more {
+  margin-top: 4px;
+  padding: 2px 6px;
+}
+
+.setup-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+.setup-more[data-open] svg {
+  transform: rotate(180deg);
+}
+
+.setup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.setup-key-link {
+  margin-right: -8px;
+}
+
+/* The key form. */
+.setup-key-step,
+.setup-key {
+  display: grid;
+  gap: 12px;
+}
+
+.setup-key {
+  gap: 16px;
+}
+
+.setup-back {
+  justify-self: start;
+  margin-top: -4px;
+}
+
+.setup-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  max-height: 42dvh;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.setup-option {
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-option[data-selected] {
+  border-color: var(--dt-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dt-primary) 20%, transparent);
+}
+
+.setup-option-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.setup-option-short {
+  margin: 4px 0 0;
+  color: var(--dt-muted-foreground);
+  font-size: 12px;
+}
+
+.setup-entry {
+  display: grid;
+  gap: 8px;
+}
+
+.setup-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setup-entry-head p,
+.setup-muted {
+  margin: 0;
+  color: var(--dt-muted-foreground);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.setup-input {
+  height: 32px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 6px;
+  background: var(--background);
+  padding: 0 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+
+.setup-error {
+  margin: 0;
+  color: var(--dt-destructive);
+  font-size: 12px;
+}
+
+.setup-save {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.setup-later {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+/* Signing in through Hermes' own command. */
+.setup-external {
+  display: grid;
+  gap: 16px;
+}
+
+.setup-external h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.setup-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--stroke-nous);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.setup-command code {
+  min-width: 0;
+  flex: 1;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.setup-command code span {
+  margin-right: 8px;
+  color: var(--dt-muted-foreground);
+  user-select: none;
+}
+
+.setup-flow-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

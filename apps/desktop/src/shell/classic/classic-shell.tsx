@@ -23,6 +23,7 @@ import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
 import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
+import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import './classic-shell.css'
 
@@ -219,6 +220,7 @@ export const ClassicShell = () => {
       </div>
       <StatusBar />
       <WindowControls bridge={bridge} t={t} />
+      <SetupLayer />
       {overlay !== null && <PageHost route={overlay} />}
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
       <section aria-label={t.t('notifications.region')} className="classic-toasts" />
