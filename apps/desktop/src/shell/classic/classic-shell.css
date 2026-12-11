@@ -111,9 +111,10 @@
 
 .classic-composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 8px;
   border: 1px solid #2b5fd9;
   border-radius: 6px;
@@ -174,4 +175,8 @@
   align-items: stretch;
   justify-content: flex-start;
   min-height: 0;
+}
+
+.classic-composer .composer-attachments {
+  flex-basis: 100%;
 }

@@ -5,7 +5,7 @@
  * Enter is lost.
  */
 
-import type { SessionId } from '@hermes/wire'
+import type { Attachment, SessionId } from '@hermes/wire'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { Route } from '../app/routes'
@@ -20,7 +20,7 @@ export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
 /** The composer a shell draws, given what it needs to send and stop. */
 export type ComposerSlot = (props: {
-  readonly onSend: (text: string) => Promise<boolean>
+  readonly onSend: (text: string, attachments: readonly Attachment[]) => Promise<boolean>
   readonly busy: boolean
   readonly onStop: () => void
 }) => ReactNode
@@ -45,10 +45,10 @@ const useLive = (profile: string | null, session: string): LiveSession | null =>
 /** Send from a composer into `live`; false when the server refused. */
 const sender =
   (live: LiveSession, create: boolean) =>
-  async (text: string): Promise<boolean> => {
+  async (text: string, attachments: readonly Attachment[]): Promise<boolean> => {
     const receipt = await live.send({
       text,
-      attachments: [],
+      attachments,
       ...(create ? { create: { source: 'desktop' } } : {}),
     })
     return !('refused' in receipt)
@@ -62,10 +62,10 @@ export const NewChat = ({
   readonly composer: ComposerSlot
 }) => {
   const { conversations, navigate } = useServices()
-  const onSend = async (text: string): Promise<boolean> => {
+  const onSend = async (text: string, attachments: readonly Attachment[]): Promise<boolean> => {
     const live = await conversations.start(null)
     navigate({ kind: 'session', session: live.id, owner: null })
-    return sender(live, true)(text)
+    return sender(live, true)(text, attachments)
   }
   return (
     <>

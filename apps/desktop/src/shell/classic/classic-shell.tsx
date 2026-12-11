@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
 import { PageHost } from '../../app/pages'
+import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { ComposerProps } from '../../composer/portal-composer'
 import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
 import { OVERLAY_PAGES } from '../../app/routes'
@@ -96,6 +97,7 @@ const Titlebar = () => {
 
 const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
   const { t, models, config } = useServices()
+  const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useStore(config.state, state => {
     const value = state.value?.values['agent.reasoning_effort']
@@ -108,8 +110,14 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
     return pool[Math.floor(Math.random() * pool.length)] ?? ''
   })
   return (
-    <div className="classic-composer">
-      <button aria-label="Add context" className="classic-composer-icon" type="button">
+    <div className="classic-composer" {...dropHandlers(attachments)}>
+      <AttachmentStrip attachments={attachments} />
+      <button
+        aria-label="Add context"
+        className="classic-composer-icon"
+        onClick={() => void attachments.pick()}
+        type="button"
+      >
         <IconPlus aria-hidden size={16} />
       </button>
       <div
@@ -123,9 +131,11 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
           event.preventDefault()
           const element = event.currentTarget
           const outgoing = (element.innerText ?? '').trim()
-          if (outgoing === '') return
+          const files = attachments.list
+          if (outgoing === '' && files.length === 0) return
           element.textContent = ''
-          void onSend(outgoing).then(sent => {
+          attachments.clear()
+          void onSend(outgoing, files).then(sent => {
             if (!sent && (element.textContent ?? '') === '') element.textContent = outgoing
             return undefined
           })

@@ -3,6 +3,7 @@
  * the model and effort pills, dictation and voice. The draft is a `DraftSlot` (drafts.ts).
  */
 
+import type { Attachment } from '@hermes/wire'
 import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
@@ -10,13 +11,14 @@ import { useStore } from '../core/react'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { agentName } from '../shell/portal/chats-panel'
 import { Codicon } from '../ui/icon'
+import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import './portal-composer.css'
 
 const DEFAULT_EFFORT = 'medium'
 
 export interface ComposerProps {
-  /** Send the text; resolves false when it was refused (the text stays). */
-  readonly onSend: (text: string) => Promise<boolean>
+  /** Send the text and files; resolves false when it was refused (both stay). */
+  readonly onSend: (text: string, attachments: readonly Attachment[]) => Promise<boolean>
   /** The agent is working: the voice button becomes Stop. */
   readonly busy: boolean
   readonly onStop: () => void
@@ -30,6 +32,7 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
     return typeof value === 'string' && value !== '' ? value : DEFAULT_EFFORT
   })
   const [text, setText] = useState('')
+  const attachments = useAttachments(null)
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => box.current?.focus(), [])
   const agent = agentName(backends.home())
@@ -37,10 +40,13 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
   const model = current === null ? null : modelParts(current.model)
 
   return (
-    <div className="portal-composer">
-      <button aria-label={t.t('composer.addFilesOrLinks')} className="portal-composer-add" type="button">
-        <Codicon name="add" />
-      </button>
+    <div className="portal-composer" {...dropHandlers(attachments)}>
+      <AttachmentStrip attachments={attachments} />
+      <AttachMenu
+        attachments={attachments}
+        className="portal-composer-add"
+        onLink={url => setText(current => (current === '' ? url : `${current} ${url}`))}
+      />
       <div className="portal-composer-field">
         {text === '' && (
           <span aria-hidden className="portal-composer-placeholder">
@@ -55,9 +61,11 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()
             const outgoing = text.trim()
-            if (outgoing === '') return
+            const files = attachments.list
+            if (outgoing === '' && files.length === 0) return
             setText('')
-            void onSend(outgoing).then(sent =>
+            attachments.clear()
+            void onSend(outgoing, files).then(sent =>
               sent ? undefined : setText(typed => (typed === '' ? outgoing : typed)),
             )
           }}

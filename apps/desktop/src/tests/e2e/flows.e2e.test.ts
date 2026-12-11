@@ -1,0 +1,199 @@
+/**
+ * The conversation flows a user meets, in the real app against the real backend and the fake
+ * model, in both shells: open a stored chat; resume after a restart; stop a reply; approve a
+ * command; answer a clarifying question; switch chats mid-stream and come back; attach a file;
+ * see a failed turn's words.
+ */
+
+import { afterEach, expect, test } from 'bun:test'
+import { readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { guard, sendPrompt } from './conversation.e2e.test'
+import { World, type AppWindow, type Step } from './world'
+
+const SHELL_KEY = 'hermes.desktop.agentShell.v1'
+const SHELLS = ['portal', 'classic'] as const
+type ShellName = (typeof SHELLS)[number]
+
+let world: World | null = null
+afterEach(() => {
+  world?.close()
+  world = null
+})
+
+const prefs = (shell: ShellName) => (shell === 'classic' ? { [SHELL_KEY]: 'false' } : {})
+
+const has = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
+
+/** Click the list row whose title is `title`. */
+const openRow = async (window: AppWindow, title: string): Promise<void> => {
+  await window.waitFor(
+    `[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].some(b => b.innerText.trim() === ${JSON.stringify(title)})`,
+    `the row ${title}`,
+  )
+  await window.eval(
+    `[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].find(b => b.innerText.trim() === ${JSON.stringify(title)}).click()`,
+  )
+}
+
+/** Click the button whose accessible name is `name`. */
+const press = async (window: AppWindow, name: string): Promise<void> => {
+  const selector = `[aria-label=${JSON.stringify(name)}]`
+  await window.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, `the ${name} button`)
+  await window.click(selector)
+}
+
+const run = (
+  name: string,
+  steps: readonly Step[],
+  body: (w: World, window: AppWindow, shell: ShellName) => Promise<void>,
+  setup?: (w: World) => void,
+) => {
+  for (const shell of SHELLS) {
+    test(`${shell}: ${name}`, async () => {
+      const w = await World.create(steps, { aux: 'A titled chat' })
+      world = w
+      setup?.(w)
+      const window = await w.launch({ prefs: prefs(shell) })
+      await guard(w, window, `${name.replaceAll(' ', '-')}-${shell}`, () => body(w, window, shell))
+    }, 120_000)
+  }
+}
+
+run(
+  'open a stored chat and see its history',
+  [{ text: 'The stored answer.' }],
+  async (_w, window) => {
+    await openRow(window, 'What was stored?')
+    await window.waitFor(has('The stored answer.'), 'the stored reply')
+    expect(await window.eval<boolean>(has('What was stored?'))).toBe(true)
+  },
+  w => w.seed('What was stored?'),
+)
+
+for (const shell of SHELLS) {
+  test(`${shell}: resume after the app restarts`, async () => {
+    const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })
+    world = w
+    const first = await w.launch({ prefs: prefs(shell) })
+    await guard(w, first, `restart-first-${shell}`, async () => {
+      await sendPrompt(first, shell, 'Remember this')
+      await first.waitFor(has('Kept across restarts.'), 'the reply')
+      await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    })
+    const second = await w.launch({ prefs: prefs(shell) })
+    await guard(w, second, `restart-second-${shell}`, async () => {
+      await openRow(second, 'Restart chat')
+      await second.waitFor(has('Kept across restarts.'), 'the reply after the restart')
+      expect(await second.eval<boolean>(has('Remember this'))).toBe(true)
+    })
+  }, 120_000)
+}
+
+const LONG = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
+
+run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window, shell) => {
+  await sendPrompt(window, shell, 'Write a long answer')
+  await window.waitFor(has('word2'), 'the reply to start streaming')
+  await press(window, 'Stop')
+  await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to stop')
+  await window.waitFor(has('Response stopped'), 'the stopped marker')
+  expect(await window.eval<boolean>(has('word79'))).toBe(false)
+})
+
+run(
+  'approve a command from the approval card',
+  [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+    { text: 'The folder is gone.' },
+  ],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'Clean the build folder.')
+    await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
+    expect(await window.eval<string>(`document.querySelector('.approval-detail').innerText`)).toContain(
+      'rm -rf build-output/',
+    )
+    await press(window, 'Run ↵')
+    await window.waitFor(has('The folder is gone.'), 'the reply after approving')
+    await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave')
+  },
+)
+
+run(
+  'answer a clarifying question',
+  [
+    {
+      tool_calls: [
+        {
+          name: 'clarify',
+          arguments: { questions: [{ question: 'Which colour?', choices: ['Red', 'Blue'] }] },
+        },
+      ],
+    },
+    { text: 'Blue it is.' },
+  ],
+  async (w, window, shell) => {
+    await sendPrompt(window, shell, 'Paint it')
+    await window.waitFor(`!!document.querySelector('.clarify-card')`, 'the clarify card', 60_000)
+    await window.eval(
+      `[...document.querySelectorAll('.clarify-choice')].find(l => l.innerText.includes('Blue')).querySelector('input').click()`,
+    )
+    await window.eval(`document.querySelector('.clarify-card button[type=submit]').click()`)
+    await window.waitFor(has('Blue it is.'), 'the reply after answering')
+    const tool = w.requests().flatMap(r => (r.body['messages'] as { role: string; content: unknown }[]) ?? [])
+    expect(JSON.stringify(tool.filter(m => m.role === 'tool'))).toContain('Blue')
+  },
+)
+
+run(
+  'switch chats mid-stream and come back',
+  [{ text: 'Stored before.' }, { text: LONG, chunk_delay: 0.05 }],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'Stream for a while')
+    await window.waitFor(has('word2'), 'the stream to start')
+    await openRow(window, 'An older chat')
+    await window.waitFor(has('Stored before.'), 'the other chat')
+    await window.waitFor(`!${has('word2')}`, 'the first chat to be gone from view')
+    await openRow(window, 'A titled chat')
+    await window.waitFor(has('word79'), 'the whole reply after coming back', 60_000)
+    const words = await window.eval<string>(`document.querySelector('.response-text')?.innerText ?? ''`)
+    expect(words.split('word5 ').length).toBe(2)
+  },
+  w => w.seed('An older chat'),
+)
+
+run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window, shell) => {
+  await sendPrompt(window, shell, 'Try to answer')
+  await window.waitFor(`!!document.querySelector('.turn-end-failed')`, 'the failure', 60_000)
+  await window.screenshot(`${world?.dir}/failed-${shell}.png`)
+})
+
+run(
+  'attach a file by dropping it on the composer',
+  [{ text: 'I read your file.' }],
+  async (w, window, shell) => {
+    const file = join(w.dir, 'notes.txt')
+    writeFileSync(file, 'attached contents\n')
+    const target =
+      shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+    await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
+    const box = await window.eval<{ x: number; y: number }>(
+      `(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 } })()`,
+    )
+    const data = { items: [], files: [file], dragOperationsMask: 1 }
+    for (const type of ['dragEnter', 'dragOver', 'drop'])
+      // oxlint-disable-next-line no-await-in-loop -- one drag, in order
+      await window.page.call('Input.dispatchDragEvent', { type, x: box.x, y: box.y, data })
+    await window.waitFor(`!!document.querySelector('.composer-attachment')`, 'the attachment tile')
+    expect(await window.eval<string>(`document.querySelector('.composer-attachment')?.innerText`)).toContain(
+      'notes.txt',
+    )
+    await sendPrompt(window, shell, 'Read this')
+    await window.waitFor(has('I read your file.'), 'the reply')
+    // The backend holds the file under the attachment id the send carried. It does not reach the
+    // model yet: rpc's engine runs `run_turn(job.text)` without `job.attachments` (plan, needs).
+    expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
+    expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
+  },
+)

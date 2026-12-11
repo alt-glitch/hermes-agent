@@ -236,9 +236,21 @@ const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly on
     <div className="prompt-row" data-pending={block.pending}>
       <div className="prompt-line">
         <div className="prompt-bubble-wrap">
-          <button aria-label={t.t('assistant.thread.editMessage')} className="prompt-bubble" type="button">
-            <span className="prompt-text">{block.text}</span>
-          </button>
+          {block.attachments.length > 0 && (
+            <div className="prompt-attachments">
+              {block.attachments.map(file => (
+                <span className="prompt-attachment" key={file.id}>
+                  <Codicon name={file.mime.startsWith('image/') ? 'file-media' : 'file'} />
+                  <span>{file.name}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {block.text !== '' && (
+            <button aria-label={t.t('assistant.thread.editMessage')} className="prompt-bubble" type="button">
+              <span className="prompt-text">{block.text}</span>
+            </button>
+          )}
         </div>
         <div className="prompt-meta">
           <time className="prompt-time">{clockTime(block.at, t.locale)}</time>
