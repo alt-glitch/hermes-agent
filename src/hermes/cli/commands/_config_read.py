@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import paths
-from hermes.core.config import layers
+from hermes.core.config import backups, layers
 from hermes.core.config.env import EnvFile
 from hermes.core.config.store import ConfigStore, Unreadable
 
@@ -185,14 +185,8 @@ def _user_tree(store: ConfigStore) -> tuple[dict[str, Any], bool]:
         return dict(store.user()), False
     except Unreadable as error:
         _warn_unreadable(store.config_path, error.error)
-    backups = store.config_path.parent / "backups" / "config"
-    prefix = store.config_path.name + ".good."
+    newest = backups.newest(store.config_path, "good")
     try:
-        newest = max(
-            (p for p in backups.iterdir() if p.name.startswith(prefix) and p.is_file()),
-            key=lambda p: p.name,
-            default=None,
-        )
         good = ConfigStore.file(newest).user() if newest is not None else {}
     except OSError, Unreadable:
         good = {}

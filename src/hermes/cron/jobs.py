@@ -24,6 +24,7 @@ from typing import Any
 
 from hermes.core import fs
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
 
 LOCK_TIMEOUT = 30.0
 TERMINAL = frozenset({"completed", "error"})
@@ -141,7 +142,7 @@ class Store:
             lock.release()
 
 
-def _shape(data: Any) -> Jobs:
+def _shape(data: JsonValue) -> Jobs:
     if isinstance(data, list):
         return Jobs(list(data))
     if not isinstance(data, dict):
@@ -160,11 +161,11 @@ def _shape(data: Any) -> Jobs:
 # --- reading one record ------------------------------------------------------------------------
 
 
-def text(value: Any) -> str:
+def text(value: object) -> str:
     return "" if value is None else str(value)
 
 
-def skills(skill: Any, many: Any) -> list[str]:
+def skills(skill: object, many: object) -> list[str]:
     """The ordered, unique skill names of a `skill`/`skills` pair; anything else reads as none."""
     items = [skill] if many is None and skill else [many] if isinstance(many, str) else many
     if not isinstance(items, list):
@@ -177,35 +178,35 @@ def skills(skill: Any, many: Any) -> list[str]:
     return out
 
 
-def repeat(record: dict[str, Any]) -> dict[str, Any]:
+def repeat(record: JsonMapping) -> JsonObject:
     value = record.get("repeat")
     return value if isinstance(value, dict) else {}
 
 
-def paused_marker(record: dict[str, Any]) -> bool:
+def paused_marker(record: JsonMapping) -> bool:
     return text(record.get("state")).strip() == "paused" or bool(record.get("paused_at"))
 
 
-def runnable(record: dict[str, Any]) -> bool:
+def runnable(record: JsonMapping) -> bool:
     """The scheduler may fire it: enabled and no pause marker (a half-paused record never fires)."""
     return bool(record.get("enabled", True)) and not paused_marker(record)
 
 
-def schedule_kind(record: dict[str, Any]) -> Any:
+def schedule_kind(record: JsonMapping) -> JsonValue:
     schedule = record.get("schedule")
     return schedule.get("kind") if isinstance(schedule, dict) else None
 
 
-def terminal(record: dict[str, Any]) -> bool:
+def terminal(record: JsonMapping) -> bool:
     return record.get("state") in TERMINAL
 
 
-def recoverable_error(record: dict[str, Any]) -> bool:
+def recoverable_error(record: JsonMapping) -> bool:
     """A recurring job left in `error` (its next run could not be computed) is not finished."""
     return record.get("state") == "error" and schedule_kind(record) in ("cron", "interval")
 
 
-def effective_state(record: dict[str, Any]) -> str:
+def effective_state(record: JsonMapping) -> str:
     """The state shown: derived from `enabled`, so an enabled job never reads as paused."""
     stored = text(record.get("state")).strip()
     if stored in TERMINAL:
@@ -215,7 +216,7 @@ def effective_state(record: dict[str, Any]) -> str:
     return "scheduled" if stored == "paused" or record.get("paused_at") else stored or "scheduled"
 
 
-def _display(record: dict[str, Any]) -> str:
+def _display(record: JsonMapping) -> str:
     if shown := text(record.get("schedule_display")).strip():
         return shown
     schedule = record.get("schedule")
@@ -224,9 +225,9 @@ def _display(record: dict[str, Any]) -> str:
     return "?" if schedule is None else str(schedule)
 
 
-def view(record: dict[str, Any]) -> dict[str, Any]:
+def view(record: JsonMapping) -> dict[str, Any]:
     """The record as readers see it: skill fields aligned, text fields filled, state derived."""
-    out = dict(record)
+    out: dict[str, Any] = dict(record)  # returned to readers in cli and rpc as before
     out["skills"] = names = skills(record.get("skill"), record.get("skills"))
     out["skill"] = names[0] if names else None
     out["id"] = job_id = text(record.get("id")) or "unknown"

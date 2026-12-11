@@ -1,9 +1,9 @@
-"""Sessions and their messages in `state.db`, on `main`'s schema 35 plus the lineage overlay.
+"""Sessions and their messages in `state.db`, on `main`'s schema 35.
 
 Users' files must keep opening in every Hermes that reads them, so a fresh file starts with what
 any reader of it expects (schema text, version row, provenance and "already done" markers), and
 rows carry what listing and resuming need. Triggers in the schema fill the derived
-columns (message uids, display order, lineage, full-text index).
+columns (message uids, display order, full-text index); lineage is computed (`lineage`).
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from hermes.store import lineage
 from hermes.store._state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store._state_upgrade import plan as upgrade_plan
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
@@ -293,7 +294,6 @@ def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageR
 # A reader never creates or migrates the file; the commands that only look (`sessions list`, `stats`)
 # open it read-only so a profile that never chatted keeps no state.db.
 
-_IN_WINDOW = "BETWEEN 0.0 AND 4200000000.0"  # trusted epoch seconds: a garbage cell ranks nowhere
 _RESET_END_REASONS = ("session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired")
 # Sources nobody types into (cron ticks, deliveries, tools, one-shots): hidden from human listings.
 AUTOMATED_SOURCES = ("cron", "webhook", "push", "kanban", "tool", "oneshot")
@@ -323,19 +323,12 @@ def _marker(alias: str, key: str) -> str:
     return f"json_extract(CASE WHEN json_valid({column}) THEN {column} ELSE '{{}}' END, '$.{key}')"
 
 
-def _freshest(alias: str) -> str:
-    """When a row was last active: the newer of its activity stamp and its newest message, else its start."""
-    return (f"COALESCE((SELECT MAX(v) FROM (SELECT {alias}.last_activity_at AS v UNION ALL SELECT MAX(m.timestamp)"
-            f" FROM messages m WHERE m.session_id = {alias}.id AND m.timestamp {_IN_WINDOW}) WHERE v {_IN_WINDOW}),"
-            f" CASE WHEN {alias}.started_at {_IN_WINDOW} THEN {alias}.started_at END)")
-
-
 _RESETS = ", ".join(f"'{r}'" for r in _RESET_END_REASONS)
 # A conversation of its own: a root, a /branch fork or a reset continuation; never a subagent run
-# or a compression continuation. Continuation is the one lineage relation the schema keeps
-# (`lineage_root_id`), so a listing, its tips and its message floor cannot disagree on it.
+# or a compression continuation. Continuation is one rule (`lineage`), so a listing, its tips and
+# its message floor cannot disagree on it. Needs `lineage.WALK` in the statement's WITH clause.
 _LISTABLE = (
-    "s.lineage_root_id = s.id"
+    f"{lineage.listed_root('s')}"
     f" AND (s.parent_session_id IS NULL OR {_marker('s', '_branched_from')} IS NOT NULL"
     " OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason = 'branched'"
     " AND s.started_at >= p.ended_at)"
@@ -366,8 +359,8 @@ class SessionFilter:
             clauses.append(f"s.source NOT IN ({', '.join('?' * len(self.exclude_sources))})")
             params.extend(self.exclude_sources)
         if self.min_messages > 0:
-            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM sessions l"
-                           " WHERE l.lineage_root_id = s.id AND l.message_count >= ?))")
+            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM lineage_walk l JOIN sessions x"
+                           " ON x.id = l.id WHERE l.root = s.id AND x.message_count >= ?))")  # a one-segment root is s
             params += [self.min_messages, self.min_messages]
         if not self.include_archived:
             clauses.append("s.archived = 0")
@@ -408,8 +401,9 @@ class ListedSession:
         return (self.git_repo_root or "").strip() or (self.cwd or "").strip() or None
 
 
-_ROW = (f"SELECT s.id, s.source, s.created_source, s.title, s.end_reason, s.cwd, s.git_repo_root, {_freshest('s')},"
-        " s.message_count, s.pinned FROM sessions s")
+_ROW = (f"SELECT s.id, s.source, s.created_source, s.title, s.end_reason, s.cwd, s.git_repo_root,"
+        f" {lineage.freshest('s')}, s.message_count, s.pinned FROM sessions s")
+_WITH = f"WITH RECURSIVE {lineage.WALK} "  # what `SessionFilter.where` reads
 
 
 def open_state_reader(home_path: Path) -> Database | None:
@@ -459,7 +453,7 @@ class SessionReader:
 
     def count(self, admit: SessionFilter) -> int:
         where, params = admit.where()
-        sql = f"SELECT COUNT(*) FROM sessions s{where}"
+        sql = f"{_WITH}SELECT COUNT(*) FROM sessions s{where}"
         return self.db.read(lambda conn: int(conn.execute(sql, params).fetchone()[0]))
 
     def message_total(self) -> int:
@@ -496,10 +490,13 @@ class SessionReader:
 def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: bool = False) -> list[ListedSession]:
     _refuse_local_lineages(conn)
     where, params = admit.where()
-    rank = "s.started_at" if by_start else (
-        f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})")
-    rows = conn.execute(f"{_ROW}{where} ORDER BY {rank} DESC, s.started_at DESC, s.id DESC LIMIT ?",
-                        [*params, limit]).fetchall()
+    if by_start:
+        sql = f"{_WITH}{_ROW}{where} ORDER BY s.started_at DESC, s.id DESC LIMIT ?"
+    else:  # a root by its conversation's activity, any other row by its own
+        sql = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
+               f" LEFT JOIN lineage_chain_activity la ON la.root = s.id{where}"
+               f" ORDER BY COALESCE(la.at, {lineage.freshest('s')}) DESC, s.started_at DESC, s.id DESC LIMIT ?")
+    rows = conn.execute(sql, [*params, limit]).fetchall()
     return [_listed(conn, row) for row in rows]
 
 
@@ -515,9 +512,9 @@ def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
 def _pinned(conn: sqlite3.Connection, admit: SessionFilter) -> list[ListedSession]:
     _refuse_local_lineages(conn)
     where, params = admit.where()
-    first = conn.execute(f"{_ROW}{where} ORDER BY s.started_at DESC LIMIT 1", params).fetchall()
+    first = conn.execute(f"{_WITH}{_ROW}{where} ORDER BY s.started_at DESC LIMIT 1", params).fetchall()
     keep = replace(admit, include_archived=True).where()
-    rows = conn.execute(f"{_ROW}{keep[0]} AND s.pinned = 1 ORDER BY s.started_at DESC", keep[1]).fetchall()
+    rows = conn.execute(f"{_WITH}{_ROW}{keep[0]} AND s.pinned = 1 ORDER BY s.started_at DESC", keep[1]).fetchall()
     ordered = [r for r in dict((r[0], r) for r in [*first, *rows] if r[-1]).values()]  # first sighting wins
     return [_listed(conn, row) for row in ordered]
 
@@ -540,9 +537,9 @@ def _compression_chain(conn: sqlite3.Connection, root: str) -> list[str]:
     for _ in range(1000):
         step = conn.execute(
             "SELECT c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-            " WHERE c.parent_session_id = ? AND c.lineage_root_id = ? AND p.end_reason = 'compression'"
+            f" WHERE c.parent_session_id = ? AND {lineage.continues('c', 'p')}"
             " ORDER BY CASE WHEN c.end_reason = 'compression' THEN 0 WHEN c.ended_at IS NULL THEN 1 ELSE 2 END,"
-            f" {_freshest('c')} DESC, c.started_at DESC, c.id DESC LIMIT 1", (chain[-1], root)).fetchone()
+            f" {lineage.freshest('c')} DESC, c.started_at DESC, c.id DESC LIMIT 1", (chain[-1],)).fetchone()
         if step is None or step[0] in seen:
             break
         seen.add(step[0])
@@ -628,9 +625,9 @@ def _lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
     """*session_id* with every compression segment before and after it on its own line."""
     rows = conn.execute(
         "WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.id FROM up JOIN sessions c ON c.id = up.id"
-        " JOIN sessions p ON p.id = c.parent_session_id AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id),"
+        f" JOIN sessions p ON p.id = c.parent_session_id WHERE {lineage.continues('c', 'p')}),"
         " down(id) AS (SELECT ? UNION SELECT c.id FROM down JOIN sessions p ON p.id = down.id"
-        " JOIN sessions c ON c.parent_session_id = p.id AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id)"
+        f" JOIN sessions c ON c.parent_session_id = p.id WHERE {lineage.continues('c', 'p')})"
         " SELECT id FROM up UNION SELECT id FROM down", (session_id, session_id)).fetchall()
     return [r[0] for r in rows]
 
@@ -657,8 +654,7 @@ def _is_ancestor(conn: sqlite3.Connection, ancestor: str, session_id: str) -> bo
     current, seen = session_id, {session_id}
     while True:
         row = conn.execute("SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-                           " WHERE c.id = ? AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id",
-                           (current,)).fetchone()
+                           f" WHERE c.id = ? AND {lineage.continues('c', 'p')}", (current,)).fetchone()
         if row is None or row[0] in seen:
             return False
         if row[0] == ancestor:
