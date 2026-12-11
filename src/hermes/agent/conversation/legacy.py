@@ -1,20 +1,35 @@
-"""The one reader of text forms: a user row stored without parts (written by `main`, or by this tree
-before parts were kept, or edited by `main` since) becomes a `UserMessage`, once, at the store's
-boundary.
+"""The one reader of text forms: a row stored without parts (written by `main`, or by this tree before
+parts were kept, or edited by `main` since) becomes a typed message, once, at the store's boundary.
 
-This is the only module of the package that knows the forms by their spelling: the notice
-envelope's opening, `main`'s bracket notices (`LEGACY`, the notices lead's table of every form ever
-stored), the image hint lines and `[screenshot]` markers. What it finds is kept as an `Earlier` part
-(the row's text, sent and shown exactly as stored, so a resumed request is byte-equal to what was
-sent before) with what the text says it is; nothing downstream reads the text again.
+This is the only module of the package that knows the forms by their spelling: the notice envelope's
+opening, `main`'s bracket notices (`LEGACY`, the notices lead's table of every form ever stored), the
+image hint lines and `[screenshot]` markers, a compaction's carrier (its prefixes, end and prior lines)
+and its stubs (the one-line stub, the demotion line, the archive pointer, the skill marker). What it
+finds keeps the row's text byte for byte (`Earlier`, `Summary.raw`, `Stub.content`), so a resumed request
+is byte-equal to what was sent before, beside what the text says it is; nothing downstream reads the
+text again.
 """
 
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from functools import cache
+
+from hermes.agent.compaction.policy import texts
 from hermes.agent.conversation import wire
-from hermes.agent.conversation.parts import Detail, Earlier, Image, Kept, Linked, UserMessage
+from hermes.agent.conversation.parts import (
+    Detail,
+    Earlier,
+    Image,
+    Kept,
+    Layout,
+    Linked,
+    Stub,
+    StubKind,
+    Summary,
+    UserMessage,
+)
 from hermes.agent.notices import POLICY, REF_PATTERN, TAG, Intent, Kind, Notice, Source, Urgency, notice_ref, render
 
 
@@ -119,8 +134,11 @@ _DELEGATION_FRAME = re.compile(r"\[ASYNC DELEGATION BATCH COMPLETE — (?P<ref>[
 def decode(content: str, api_content: str | None = None) -> UserMessage:
     """A user row from its stored text: *api_content* (what the model was sent, when it differs) and
     *content* (what clients show). A row that is exactly one envelope (stored by this tree before
-    parts were kept) is that `Notice` again; anything else keeps its text as an `Earlier` part."""
+    parts were kept) is that `Notice` again; a compaction's carrier is its `Summary`; anything else
+    keeps its text as an `Earlier` part."""
     sent = api_content if api_content is not None else content
+    if (summary := carrier(sent, "user")) is not None and sent == content:
+        return UserMessage((summary,))
     if sent == content and (notice := parse(sent)) is not None and render(notice) == sent \
             and wire.stored(as_notice := UserMessage((notice,))).content == content:
         return as_notice
@@ -152,3 +170,154 @@ def pieces(text: str) -> tuple[str | Image, ...]:
     if start < len(lines):
         out.append("\n".join(lines[start:]))
     return tuple(out)
+
+
+# --- a compaction's carrier ----------------------------------------------------------------------
+
+_PARAPHRASE_WINDOW = 400
+
+
+@cache
+def _snapshot_section() -> re.Pattern[str]:
+    post = texts()["post"]
+    headings = "|".join(re.escape(h) for h in (post["snapshot_heading"], post["legacy_heading"]))
+    return re.compile(rf"(?ms)^(?:{headings})\s*\n.*?(?=^## |\Z)")
+
+
+def _mark(text: str, key: str) -> str:
+    """The frame string *key* as *text* holds it: the envelope's, else `main`'s bracket one (rows
+    stored before the envelope). The envelope's end contains the old end line, so it is looked for first."""
+    frame = texts()["frame"]
+    return frame[key] if frame[key] in text else frame["legacy"][key]
+
+
+def _has_prefix(text: str, paraphrased: bool) -> bool:
+    frame = texts()["frame"]
+    if text.startswith((frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"])):
+        return True
+    marker = frame["marker_prefix"]
+    if not (paraphrased and text.startswith(marker)):
+        return False
+    window = text[len(marker):len(marker) + _PARAPHRASE_WINDOW].lower()
+    return any(t in window for t in ("compacted", "handoff")) and bool(_snapshot_section().search(text))
+
+
+def _is_carrier(text: str, paraphrased: bool) -> bool:
+    text = text.lstrip()
+    delimiter = _mark(text, "delimiter")
+    if delimiter in text:
+        return _has_prefix(text.split(delimiter, 1)[1].lstrip(), paraphrased)
+    return _has_prefix(text, paraphrased)
+
+
+def _prior(text: str) -> str:
+    """A carrier's kept row's own text ("" when it held only the summary)."""
+    delimiter, header, end = _mark(text, "delimiter"), _mark(text, "prior_header"), _mark(text, "end")
+    if delimiter in text:
+        prior = text.split(delimiter, 1)[0].strip()
+        return prior[len(header):].lstrip() if prior.startswith(header) else prior
+    if end in text:
+        return text.split(end, 1)[1].lstrip()
+    return ""
+
+
+def _unprefixed(text: str) -> str:
+    """The summary a carrier holds: no prior content, prefix or end marker."""
+    frame = texts()["frame"]
+    text = text.strip()
+    if (delimiter := _mark(text, "delimiter")) in text:
+        text = text.split(delimiter, 1)[1].strip()
+    for prefix in (frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"],
+                   frame["marker_prefix"]):
+        if text.startswith(prefix):
+            text = text[len(prefix):].lstrip()
+            break
+    return text[:end].rstrip() if (end := text.find(_mark(text, "end"))) >= 0 else text
+
+
+def _body(text: str) -> str:
+    """The summary without the archive list (it stays on the stored row only)."""
+    text, heading = _unprefixed(text), texts()["post"]["archive_heading"]
+    if heading not in text:
+        return text
+    pattern = r"\n*" + re.escape(heading) + r"(?:\n- [^\n]*cache/pruned/[A-Za-z0-9_.-]+)+(?=\n|$)"
+    return re.sub(pattern, "", text).rstrip()
+
+
+def _unframed(text: str) -> str:
+    """A request as typed, without the frame an earlier restatement put ahead of it."""
+    marker = _mark(text, "in_progress")
+    return text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
+
+
+def _restated(text: str) -> str | None:
+    """The request a user-role carrier restates after its last end line, None when none."""
+    end = _mark(text, "end")
+    if end not in text:
+        return None
+    after = text.rsplit(end, 1)[1]
+    return _unframed(after) if _mark(after, "in_progress") in after else None
+
+
+def carrier(text: str, role: str, *, calls: bool = False) -> Summary | None:
+    """*text* (a row's) as a compaction's summary carrier, recognised as `main` recognises one, so a
+    resumed session finds it again; None for any other row. The text is kept exactly (`raw`)."""
+    if not _is_carrier(text, role == "assistant" and not calls):
+        return None
+    prior = _prior(text)
+    layout = Layout.MERGED if _mark(text, "delimiter") in text else Layout.AHEAD if prior else Layout.OWN_ROW
+    hit = recognise(prior) if prior else None
+    restated = _restated(text) if role == "user" else None
+    return Summary(text, _body(text), layout, prior, hit.kind if hit else None, restated, raw=text)
+
+
+# --- a compaction's stubs ------------------------------------------------------------------------
+
+_POINTER = re.compile(r" — full result: (\S*cache/pruned/[A-Za-z0-9_.-]+)")
+_DEMOTED = re.compile(r"\[[^\s\]]* output demoted at compaction — [\d,]+ chars preserved in session history\.")
+_MARKER_PREFIX = "[SKILL_PRUNED:"
+
+
+@cache
+def _skill_marker() -> re.Pattern[str]:
+    return re.compile(re.escape(_MARKER_PREFIX) + r"[^\]]*?reload with skill_view\(name='([^']+)'\)")
+
+
+def marked(text: str) -> tuple[str, ...]:
+    """The skills a stored text's `[SKILL_PRUNED: ...]` markers name, in order, once each."""
+    return tuple(dict.fromkeys(m.group(1) for m in _skill_marker().finditer(text or "")))
+
+
+def _pointer(content: str) -> str | None:
+    if len(content) >= 2_000 or texts()["stubs"]["pointer"] not in content:
+        return None
+    return m.group(1) if (m := _POINTER.search(content)) is not None else None
+
+
+def stub(content: object) -> Stub | None:
+    """A stored tool result that is already one of compaction's shortened forms (`main`'s or this
+    tree's before parts were kept), as `main` tells one; None for a tool's own output."""
+    if not isinstance(content, str):
+        return None
+    stubs = texts()["stubs"]
+    rule = texts()["skills"]["rule"]
+    bare = content.replace(f"\n\n{rule}", "")
+    archive = _pointer(bare)
+    if content == stubs["placeholder"]:
+        kind = StubKind.CLEARED
+    elif content.startswith("[Duplicate tool output"):
+        kind = StubKind.DUPLICATE
+    elif content.startswith("[screenshot removed"):
+        kind = StubKind.NO_PICTURES
+    elif content.startswith(stubs["archived"]):
+        kind = StubKind.ARCHIVED
+    elif len(bare) < 1_000 and _DEMOTED.match(bare):
+        kind = StubKind.DEMOTED
+    elif bare.startswith("[") and (" chars)" in bare or " chars result)" in bare) and len(bare) < 400:
+        kind = StubKind.STUB
+    elif archive is not None:
+        kind = StubKind.STUB
+    else:
+        return None
+    failed = bare.startswith("[skill_view] ") and " FAILED" in bare.split(" (", 1)[0]
+    return Stub(kind, content, archive, marked(content), failed)
