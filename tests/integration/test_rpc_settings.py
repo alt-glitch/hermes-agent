@@ -298,7 +298,11 @@ def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
     assert board["tasks"] == [{"id": "t1", "title": "Write tests", "status": "todo", "body": "all of them",
                                "assignee": None, "updated_at": 100.0}]
     assert client.fails("kanban.board", {"board": "elsewhere"}) == "not_found"
-    assert client.fails("kanban.move", {"board": None, "task": "t1", "status": "done"}) == "unsupported"
+    # t1 is a parentless To do: `main`'s matrix offers Ready, refuses Done without evidence.
+    assert client.fails("kanban.move", {"board": None, "task": "t1", "status": "done"}) == "invalid_params"
+    assert client.ok("kanban.move", {"board": None, "task": "t1", "status": "ready"})["status"] == "ready"
+    assert client.fails("kanban.move", {"board": None, "task": "t1", "status": "done"}) == "conflict"
+    assert client.fails("kanban.move", {"board": None, "task": "t9", "status": "ready"}) == "not_found"
 
 
 def test_files_complete_stays_in_the_typed_directory(client: Client, tmp_path: Path) -> None:

@@ -9,8 +9,8 @@
 Jobs are created, changed, removed and run through `hermes.cron`'s `cronjob_manage`, the one writer
 `hermes cron` uses too (`main`'s checks, locks and wording); a run is handed to the scheduler serving
 the home (the gateway's), so with none running `cron.run` answers `unsupported`. Boards are read
-through `hermes.store.kanban`. Moving a card runs the board's workflow rules, which no package offers
-yet: `kanban.move` answers `unsupported` instead of editing the file halfway.
+through `hermes.store.kanban`; `kanban.move` runs the board's workflow rules through the store's writer
+(`BoardWriter.move_card`, the same gates as the `hermes kanban` verbs).
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from hermes.rpc.types import CronJob, CronJobId, KanbanTask, PlatformStatus
 
 if TYPE_CHECKING:
     from hermes.rpc._app import Services
+    from hermes.store.kanban import Task
 
 # The board's columns in the dashboard's order (`main`'s default workflow).
 COLUMNS = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done")
@@ -173,8 +174,44 @@ def kanban_board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
 
 
 def kanban_move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
-    raise Fail("unsupported", "moving a card runs the board's workflow rules, which no package of this build offers "
-               "yet; use `hermes kanban` from the full install")
+    """A card dragged to another column, through the board's own writer: `main`'s manual matrix, then the
+    gates of the verb behind the target (`invalid_params` for a move the matrix does not offer,
+    `conflict` for a gate: open parents, no evidence, a live worker)."""
+    import sqlite3
+    import time
+
+    from hermes.core.ids import InvalidId, task_id
+    from hermes.core.units import epoch_seconds
+    from hermes.store.kanban import TaskStatus, open_board
+    from hermes.store.kanban_transaction import KanbanRefused, UnknownTask
+    from hermes.store.kanban_writes import BoardWriter, NotAllowed
+
+    root = _kanban_root(call.services.home.root)
+    board = _board(root, params.board)
+    path = root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
+    if not path.is_file():
+        raise Fail("not_found", f"no task {params.task!r} on board {board!r}", path="$.task")
+    try:
+        task, target = task_id(params.task), TaskStatus(params.status)
+    except (InvalidId, ValueError) as error:
+        raise Fail("invalid_params", str(error), path="$.status") from None
+    store = open_board(path)
+    try:
+        BoardWriter(store.db).move_card(task, target, epoch_seconds(time.time()))
+        moved = store.task(task)
+    except UnknownTask as error:
+        raise Fail("not_found", str(error), path="$.task") from None
+    except NotAllowed as error:
+        raise Fail("invalid_params", str(error), path="$.status") from None
+    except KanbanRefused as error:
+        raise Fail("conflict", str(error)) from None
+    except sqlite3.OperationalError as error:
+        raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name}: {error}") from None
+    finally:
+        store.close()
+    if moved is None:
+        raise Fail("not_found", f"no such task: {task}", path="$.task")
+    return _wire_task(moved)
 
 
 def _kanban_root(root: Path) -> Path:
@@ -215,9 +252,12 @@ def _tasks(path: Path) -> tuple[KanbanTask, ...]:
         raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name}: {error}") from None
     finally:
         board.close()
-    return tuple(KanbanTask(id=str(t.id), title=str(t.title), status=str(t.status), body=t.body or "",
-                            assignee=t.assignee, updated_at=_latest((t.created_at, t.started_at, t.completed_at)))
-                 for t in tasks)
+    return tuple(_wire_task(t) for t in tasks)
+
+
+def _wire_task(t: Task) -> KanbanTask:
+    return KanbanTask(id=str(t.id), title=str(t.title), status=str(t.status), body=t.body or "",
+                      assignee=t.assignee, updated_at=_latest((t.created_at, t.started_at, t.completed_at)))
 
 
 def _latest(stamps: tuple[Any, ...]) -> float | None:

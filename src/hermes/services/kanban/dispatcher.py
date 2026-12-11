@@ -8,8 +8,6 @@ turns (the non-blocking dispatch lock), and even without it the claim's compare-
 run per task. Processes, the clock and the caps are passed in, so a test drives every path.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import socket
@@ -21,16 +19,17 @@ from typing import Protocol
 from hermes.core.ids import TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.kanban import KanbanStore, Task, TaskStatus
-from hermes.store.kanban_workflow import ClaimLock
-from hermes.store.kanban_writes import (
+from hermes.store.kanban_claims import ClaimWriter
+from hermes.store.kanban_transaction import (
     DEFAULT_CLAIM_TTL,
     DEFAULT_FAILURE_LIMIT,
     UNVERIFIED_WORKER,
-    BoardWriter,
     Claim,
     KanbanRefused,
     claim_of,
 )
+from hermes.store.kanban_workflow import ClaimLock
+from hermes.store.kanban_writes import BoardWriter
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +121,6 @@ NEVER_HELD = NeverHeld()
 @dataclass(frozen=True, slots=True)
 class Dispatcher:
     store: KanbanStore
-    writer: BoardWriter
     processes: Processes
     spawner: Spawner
     lock: ClaimLock
@@ -131,6 +129,14 @@ class Dispatcher:
     worker_of: Callable[[Task], Worker | None] = recorded_worker
     pause: Hold = NEVER_HELD
 
+    @property
+    def claims(self) -> ClaimWriter:
+        return ClaimWriter(self.store.db)
+
+    @property
+    def board(self) -> BoardWriter:
+        return BoardWriter(self.store.db)
+
     def tick(self, now: EpochSeconds, caps: Caps = NO_CAPS, *, dry_run: bool = False) -> TickResult:
         """While the emergency stop is held the tick still keeps live workers' claims and ends dead
         ones (in-flight work is never touched, and a live worker's claim must not lapse during the
@@ -138,8 +144,8 @@ class Dispatcher:
         result = TickResult()
         if not dry_run:
             self._keep_or_end(now, result)
-            result.reclaimed += self.writer.expire(now, self.failure_limit)
-            result.promoted = self.writer.settle(now, self.failure_limit)
+            result.reclaimed += self.claims.expire(now, self.failure_limit)
+            result.promoted = self.board.settle(now, self.failure_limit)
         if self.pause.held():
             result.paused = True
             return result
@@ -155,7 +161,7 @@ class Dispatcher:
                 continue
             alive = self.processes.alive(worker)
             if alive and now < claim.expires and claim.expires - now <= self.ttl / 2:
-                if self.writer.renew(claim, now, self.ttl) is not None:
+                if self.claims.renew(claim, now, self.ttl) is not None:
                     result.renewed.append(claim.task)
             elif alive and now >= claim.expires:
                 self.processes.stop(worker)
@@ -188,18 +194,18 @@ class Dispatcher:
                 per_profile[task.assignee] = per_profile.get(task.assignee, 0) + 1
 
     def _start(self, task: Task, assignee: str, now: EpochSeconds, result: TickResult) -> bool:
-        claim = self.writer.claim(task_id(task.id), self.lock, now, self.ttl, expect_assignee=assignee)
+        claim = self.claims.claim(task_id(task.id), self.lock, now, self.ttl, expect_assignee=assignee)
         if claim is None:
             return False  # another dispatcher or a person took it first
         try:
             worker = self.spawner.spawn(task, claim)
         except OSError as error:
             with contextlib.suppress(KanbanRefused):
-                self.writer.fail(claim.task, "spawn_failed", str(error), now, self.failure_limit, run=claim.run)
+                self.claims.fail(claim.task, "spawn_failed", str(error), now, self.failure_limit, run=claim.run)
             result.spawn_failed.append(claim.task)
             return False
         try:
-            self.writer.adopt(claim, worker.pid, worker.fingerprint, now)
+            self.claims.adopt(claim, worker.pid, worker.fingerprint, now)
         except KanbanRefused:
             # The claim ended between the spawn and now (a person reclaimed it): the worker must not run.
             self.processes.stop(worker)

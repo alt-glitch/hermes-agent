@@ -14,7 +14,7 @@ import socket
 import time
 from pathlib import Path
 
-from hermes.store.kanban_writes import UNVERIFIED_WORKER
+from hermes.store.kanban_transaction import UNVERIFIED_WORKER
 
 GRACE = 5.0  # seconds a worker has to exit after SIGTERM before SIGKILL (`main`'s `_poll_worker_exit`)
 

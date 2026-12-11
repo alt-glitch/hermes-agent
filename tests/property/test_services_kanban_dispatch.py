@@ -13,8 +13,6 @@ variants (a claim without the status check, no expiry check, no cycle check, pro
 fail it: `_refs/tmp/services-kanban/broken/`.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import shutil
@@ -31,8 +29,10 @@ from hermes.core.ids import TaskId
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, Worker
 from hermes.store.kanban import Task, TaskStatus, open_board
+from hermes.store.kanban_claims import ClaimWriter
+from hermes.store.kanban_transaction import Claim, ClaimLost, KanbanRefused
 from hermes.store.kanban_workflow import ClaimLock
-from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused, Verdict
+from hermes.store.kanban_writes import BoardWriter, Verdict
 
 TTL = 3
 AGENTS = ("a1", "a2", "a3")
@@ -93,8 +93,8 @@ class Board(RuleBasedStateMachine):
         path = self.tmp / "kanban.db"
         self.stores = [open_board(path) for _ in range(DISPATCHERS + len(AGENTS) + 1)]
         self.people = BoardWriter(self.stores[0].db)
-        self.dispatchers = [BoardWriter(s.db) for s in self.stores[1 : 1 + DISPATCHERS]]
-        self.workers = {a: BoardWriter(s.db) for a, s in zip(AGENTS, self.stores[1 + DISPATCHERS :], strict=True)}
+        self.dispatchers = [ClaimWriter(s.db) for s in self.stores[1 : 1 + DISPATCHERS]]
+        self.workers = {a: ClaimWriter(s.db) for a, s in zip(AGENTS, self.stores[1 + DISPATCHERS :], strict=True)}
         self.raw = sqlite3.connect(path)
         self.now = 1_000
         self.tasks: list[TaskId] = []
@@ -102,8 +102,8 @@ class Board(RuleBasedStateMachine):
         self.alive = dict.fromkeys(AGENTS, True)
         self.fleet = Fleet(self)
         self.ticks = [
-            Dispatcher(store, writer, self.fleet, self.fleet, ClaimLock(f"host:d{n}"), seconds(TTL), pause=self.fleet)
-            for n, (store, writer) in enumerate(zip(self.stores[1 : 1 + DISPATCHERS], self.dispatchers, strict=True))
+            Dispatcher(store, self.fleet, self.fleet, ClaimLock(f"host:d{n}"), seconds(TTL), pause=self.fleet)
+            for n, store in enumerate(self.stores[1 : 1 + DISPATCHERS])
         ]
 
     def at(self) -> EpochSeconds:
@@ -205,7 +205,7 @@ class Board(RuleBasedStateMachine):
 
     @rule(d=st.integers(0, DISPATCHERS - 1))
     def settle(self, d: int) -> None:
-        self.dispatchers[d].settle(self.at())
+        BoardWriter(self.stores[1 + d].db).settle(self.at())
 
     # --- the workers --------------------------------------------------------------------------------
 

@@ -23,8 +23,9 @@ from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.services.kanban._boards import BoardError
 from hermes.services.kanban._read import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
+from hermes.store.kanban_transaction import KanbanRefused
 from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
-from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict
+from hermes.store.kanban_writes import BoardWriter, Verdict
 
 
 class Flags:
