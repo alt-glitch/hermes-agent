@@ -268,7 +268,8 @@ def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:
 def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None) -> str:
     """No provider named: OpenRouter when its key is set, else the first provider whose key is, else the
     login `auth.json` marks active (a stale login never overrides a key the user exported)."""
-    if environ.get("OPENROUTER_API_KEY", "").strip():
+    if environ.get("OPENROUTER_API_KEY", "").strip() or (
+            (router := table.providers.get("openrouter")) is not None and _shaped_key(router, environ)):
         return "openrouter"
     for row in table.providers.values():
         if row.auth == "api_key" and any(environ.get(name, "").strip() for name in row.keys):
@@ -363,6 +364,9 @@ def _env_key(row: Provider, endpoint: Endpoint, environ: Mapping[str, str]) -> s
         for name in row.keys:
             if value := environ.get(name, "").strip():
                 return value
+        paired = environ.get("OPENAI_BASE_URL", "").strip()
+        if row.shaped_keys and (not paired or _same_endpoint(paired, endpoint)):
+            return _shaped_key(row, environ)
         return ""
     paired = environ.get("OPENAI_BASE_URL", "").strip()
     openai_ok = (_host_matches(endpoint, "openai.com") or _host_matches(endpoint, "openai.azure.com")
@@ -373,6 +377,16 @@ def _env_key(row: Provider, endpoint: Endpoint, environ: Mapping[str, str]) -> s
         if candidate.strip():
             return candidate.strip()
     return NO_KEY
+
+
+def _shaped_key(row: Provider, environ: Mapping[str, str]) -> str:
+    """A key of *row*'s shape left in another provider's variable (`main` b085de8e3c: an OpenRouter key in
+    `OPENAI_API_KEY` is OpenRouter's; a real OpenAI key never goes to openrouter.ai)."""
+    for name, prefix in row.shaped_keys.items():
+        value = environ.get(name, "").strip()
+        if value.startswith(prefix):
+            return value
+    return ""
 
 
 def _same_endpoint(text: str, endpoint: Endpoint) -> bool:
