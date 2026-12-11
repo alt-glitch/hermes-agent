@@ -50,7 +50,8 @@ const parseEntry = (raw: string | null): OutboxEntry | null => {
   if (typeof value !== 'object' || value === null) return null
   const { submissionId, draftKey, target, draft, enteredAt } = value as Record<string, unknown>
   const parsed = parseDraft((draft as { segments?: unknown } | null)?.segments)
-  if (typeof submissionId !== 'string' || typeof draftKey !== 'string' || typeof target !== 'string') return null
+  if (typeof submissionId !== 'string' || typeof draftKey !== 'string' || typeof target !== 'string')
+    return null
   if (typeof enteredAt !== 'number' || parsed === null) return null
   return { submissionId, draftKey, target, draft: parsed, enteredAt }
 }
@@ -73,15 +74,17 @@ export const createOutbox = ({ kv, submit, restore }: OutboxDeps): Outbox => {
       .keys(PREFIX)
       .map(key => parseEntry(kv.get(key)))
       .filter((entry): entry is OutboxEntry => entry !== null)
-      .sort((a, b) => a.enteredAt - b.enteredAt)
+      .toSorted((a, b) => a.enteredAt - b.enteredAt)
   return {
     enter: entry => {
       kv.set(PREFIX + entry.submissionId, JSON.stringify(entry))
       return send(entry)
     },
     resume: async () => {
+      // One at a time, oldest first: prompts reach the backend in the order they were entered.
+      // oxlint-disable-next-line no-await-in-loop
       for (const entry of pending()) await send(entry)
     },
-    pending
+    pending,
   }
 }

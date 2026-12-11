@@ -21,7 +21,7 @@ export const memoryKeyValue = (): KeyValue => {
     set: (key, value) => void data.set(key, value),
     remove: key => void data.delete(key),
     keys: prefix => [...data.keys()].filter(key => key.startsWith(prefix)),
-    subscribe: () => () => undefined
+    subscribe: () => () => undefined,
   }
 }
 
@@ -30,12 +30,15 @@ export const browserKeyValue = (storage: Storage, target: Window): KeyValue => (
   get: key => storage.getItem(key),
   set: (key, value) => storage.setItem(key, value),
   remove: key => storage.removeItem(key),
-  keys: prefix => Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '').filter(key => key.startsWith(prefix)),
+  keys: prefix =>
+    Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '').filter(key =>
+      key.startsWith(prefix),
+    ),
   subscribe: listener => {
     const onStorage = (event: StorageEvent): void => {
       if (event.storageArea === storage && event.key !== null) listener(event.key)
     }
     target.addEventListener('storage', onStorage)
     return () => target.removeEventListener('storage', onStorage)
-  }
+  },
 })

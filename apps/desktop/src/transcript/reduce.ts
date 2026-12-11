@@ -24,7 +24,7 @@ import type {
   StoredRow,
   StreamEvent,
   Transcript,
-  TurnMessage
+  TurnMessage,
 } from './types'
 
 export const emptyTranscript = (): Transcript => ({
@@ -36,7 +36,7 @@ export const emptyTranscript = (): Transcript => ({
   status: { running: false, turnId: null },
   hasOlder: false,
   loading: true,
-  nextArrival: 0
+  nextArrival: 0,
 })
 
 export const promptKey = (id: SubmissionId): MessageKey => `sub:${id}`
@@ -61,7 +61,7 @@ export const writeAt = (body: LiveText, offset: number, chunk: string): LiveText
   let text = body.text + chunk.slice(body.text.length - offset)
   if (body.ahead.size === 0) return { text, ahead: body.ahead }
   const ahead = new Map(body.ahead)
-  for (let moved = true; moved; ) {
+  for (let moved = true; moved;) {
     moved = false
     for (const [at, waiting] of ahead) {
       if (at > text.length) continue
@@ -83,7 +83,13 @@ const withMessage = (t: Transcript, message: Message): Transcript => {
 
 const minRow = <T extends number | null>(a: T, b: T): T => (a === null ? b : b === null ? a : a < b ? a : b)
 
-const newTurn = (t: Transcript, key: MessageKey, turnId: TurnId | null, submissionId: SubmissionId | null, at: number): TurnMessage => ({
+const newTurn = (
+  t: Transcript,
+  key: MessageKey,
+  turnId: TurnId | null,
+  submissionId: SubmissionId | null,
+  at: number,
+): TurnMessage => ({
   kind: 'turn',
   key,
   turnId,
@@ -93,7 +99,7 @@ const newTurn = (t: Transcript, key: MessageKey, turnId: TurnId | null, submissi
   rows: new Map(),
   rowId: null,
   arrival: t.nextArrival,
-  createdAt: at
+  createdAt: at,
 })
 
 const promptFromRow = (row: StoredRow): { text: string; attachments: Attachment[] } => {
@@ -121,7 +127,7 @@ const mergeRow = (t: Transcript, row: StoredRow): Transcript => {
       state: 'committed',
       rowId: minRow(base?.rowId ?? null, row.rowId),
       arrival: base?.arrival ?? t.nextArrival,
-      createdAt: base?.createdAt ?? row.createdAt
+      createdAt: base?.createdAt ?? row.createdAt,
     }
     return withMessage(bump, prompt)
   }
@@ -135,7 +141,12 @@ const mergeRow = (t: Transcript, row: StoredRow): Transcript => {
 
 const mergeRows = (t: Transcript, rows: readonly StoredRow[]): Transcript => rows.reduce(mergeRow, t)
 
-const touchTurn = (t: Transcript, turnId: TurnId, at: number, edit: (turn: TurnMessage) => TurnMessage): Transcript => {
+const touchTurn = (
+  t: Transcript,
+  turnId: TurnId,
+  at: number,
+  edit: (turn: TurnMessage) => TurnMessage,
+): Transcript => {
   const key = turnKey(turnId)
   const existing = t.messages.get(key)
   if (existing !== undefined && existing.kind !== 'turn') return t
@@ -146,7 +157,11 @@ const touchTurn = (t: Transcript, turnId: TurnId, at: number, edit: (turn: TurnM
   return withMessage(bumped, next)
 }
 
-const editLive = (turn: TurnMessage, index: number, edit: (part: LivePart | undefined) => LivePart | undefined): TurnMessage => {
+const editLive = (
+  turn: TurnMessage,
+  index: number,
+  edit: (part: LivePart | undefined) => LivePart | undefined,
+): TurnMessage => {
   const before = turn.live.get(index)
   const after = edit(before)
   if (after === before || after === undefined) return turn
@@ -171,35 +186,50 @@ const applyEvent = (t: Transcript, event: StreamEvent): Transcript => {
         state: 'accepted',
         rowId: null,
         arrival: t.nextArrival,
-        createdAt: event.at
+        createdAt: event.at,
       }
       return withMessage({ ...t, nextArrival: t.nextArrival + 1 }, prompt)
     }
     case 'turn.started':
-      return touchTurn(t, event.turnId, event.at, turn => ({ ...turn, submissionId: turn.submissionId ?? event.submissionId }))
+      return touchTurn(t, event.turnId, event.at, turn => ({
+        ...turn,
+        submissionId: turn.submissionId ?? event.submissionId,
+      }))
     case 'part.text':
       return touchTurn(t, event.turnId, 0, turn =>
         editLive(turn, event.index, part => {
           const body = part !== undefined && part.kind === event.channel ? part.body : emptyText
           const next = writeAt(body, event.offset, event.text)
           return next === body && part !== undefined ? part : { kind: event.channel, body: next }
-        })
+        }),
       )
     case 'tool.started':
       return touchTurn(t, event.turnId, 0, turn =>
         editLive(turn, event.index, part =>
           part?.kind === 'tool'
             ? part
-            : { kind: 'tool', callId: event.callId, name: event.name, args: event.args, status: 'running', progress: null, result: null }
-        )
+            : {
+                kind: 'tool',
+                callId: event.callId,
+                name: event.name,
+                args: event.args,
+                status: 'running',
+                progress: null,
+                result: null,
+              },
+        ),
       )
     case 'tool.progress':
       return touchTurn(t, event.turnId, 0, turn =>
-        editLive(turn, event.index, part => (part?.kind === 'tool' && part.status === 'running' ? { ...part, progress: event.text } : part))
+        editLive(turn, event.index, part =>
+          part?.kind === 'tool' && part.status === 'running' ? { ...part, progress: event.text } : part,
+        ),
       )
     case 'tool.finished':
       return touchTurn(t, event.turnId, 0, turn =>
-        editLive(turn, event.index, part => (part?.kind === 'tool' ? { ...part, status: event.status, result: event.result } : part))
+        editLive(turn, event.index, part =>
+          part?.kind === 'tool' ? { ...part, status: event.status, result: event.result } : part,
+        ),
       )
     case 'turn.committed': {
       const merged = mergeRows(t, event.rows)
@@ -246,7 +276,8 @@ const dropStored = (t: Transcript): Transcript => {
   for (const [key, message] of t.messages) {
     if (message.kind === 'notice') messages.set(key, message)
     if (message.kind === 'prompt' && message.rowId === null) messages.set(key, message)
-    if (message.kind === 'turn' && message.phase === 'live') messages.set(key, { ...message, rows: new Map(), rowId: null })
+    if (message.kind === 'turn' && message.phase === 'live')
+      messages.set(key, { ...message, rows: new Map(), rowId: null })
   }
   return { ...t, messages }
 }
@@ -259,16 +290,14 @@ const holdsRow = (t: Transcript, row: StoredRow): boolean => {
 
 const holdsStored = (t: Transcript): boolean => oldestRow(t) !== null
 
+/** Apply the frames waiting right after `applied`, in seq order, until the next gap. */
 const drain = (t: Transcript): Transcript => {
-  let current = t
-  for (;;) {
-    const next = current.applied + 1
-    const event = current.ahead.get(next)
-    if (event === undefined) return current
-    const ahead = new Map(current.ahead)
-    ahead.delete(next)
-    current = { ...applyEvent({ ...current, ahead }, event), applied: next as Seq }
-  }
+  const next = t.applied + 1
+  const event = t.ahead.get(next)
+  if (event === undefined) return t
+  const ahead = new Map(t.ahead)
+  ahead.delete(next)
+  return drain({ ...applyEvent({ ...t, ahead }, event), applied: next as Seq })
 }
 
 /** Apply one frame. Frames at or below `applied` are already in; frames past a gap wait. */
@@ -283,7 +312,8 @@ export const applyFrame = (t: Transcript, frame: Frame): Transcript => {
 export const hasGap = (t: Transcript): boolean => !t.loading && t.ahead.size > 0
 
 const livePartFrom = (part: Part): LivePart | undefined => {
-  if (part.kind === 'text' || part.kind === 'reasoning') return { kind: part.kind, body: { text: part.text, ahead: new Map() } }
+  if (part.kind === 'text' || part.kind === 'reasoning')
+    return { kind: part.kind, body: { text: part.text, ahead: new Map() } }
   if (part.kind === 'tool') return part
   return undefined
 }
@@ -326,7 +356,15 @@ export const applySnapshot = (t: Transcript, snap: Snapshot): Transcript => {
   const ahead = new Map<number, StreamEvent>()
   for (const [at, event] of next.ahead) if (at > snap.cursor) ahead.set(at, event)
   const hasOlder = restart ? snap.hasOlder : next.hasOlder
-  return drain({ ...next, requests, ahead, status: snap.status, applied: snap.cursor, loading: false, hasOlder })
+  return drain({
+    ...next,
+    requests,
+    ahead,
+    status: snap.status,
+    applied: snap.cursor,
+    loading: false,
+    hasOlder,
+  })
 }
 
 /** As of a snapshot only its live turn streams; any other turn held as live has finished. */
@@ -359,7 +397,7 @@ export const oldestRow = (t: Transcript): number | null => {
 /** The composer's optimistic prompt, shown at Enter. Idempotent per submission id. */
 export const submitLocal = (
   t: Transcript,
-  prompt: { submissionId: SubmissionId; text: string; attachments: readonly Attachment[]; at: number }
+  prompt: { submissionId: SubmissionId; text: string; attachments: readonly Attachment[]; at: number },
 ): Transcript => {
   const key = promptKey(prompt.submissionId)
   if (t.messages.has(key)) return t
@@ -371,7 +409,7 @@ export const submitLocal = (
     state: 'pending',
     rowId: null,
     arrival: t.nextArrival,
-    createdAt: prompt.at
+    createdAt: prompt.at,
   }
   return withMessage({ ...t, nextArrival: t.nextArrival + 1 }, message)
 }
@@ -386,10 +424,20 @@ export const refuseLocal = (t: Transcript, id: SubmissionId): Transcript => {
   return { ...t, messages }
 }
 
-export const addNotice = (t: Transcript, notice: { id: string; tone: NoticeMessage['tone']; text: string; anchor: MessageKey | null }): Transcript => {
+export const addNotice = (
+  t: Transcript,
+  notice: { id: string; tone: NoticeMessage['tone']; text: string; anchor: MessageKey | null },
+): Transcript => {
   const key: MessageKey = `local:${notice.id}`
   if (t.messages.has(key)) return t
-  const message: NoticeMessage = { kind: 'notice', key, tone: notice.tone, text: notice.text, anchor: notice.anchor, arrival: t.nextArrival }
+  const message: NoticeMessage = {
+    kind: 'notice',
+    key,
+    tone: notice.tone,
+    text: notice.text,
+    anchor: notice.anchor,
+    arrival: t.nextArrival,
+  }
   return withMessage({ ...t, nextArrival: t.nextArrival + 1 }, message)
 }
 

@@ -212,7 +212,11 @@ export function formatMessage(message: string, args: MessageArgs | undefined, lo
  *  renders its own element in each `{ slot }`. */
 export type MessagePart = string | { readonly slot: string }
 
-export function formatMessageParts(message: string, args: MessageArgs | undefined, locale: string): MessagePart[] {
+export function formatMessageParts(
+  message: string,
+  args: MessageArgs | undefined,
+  locale: string,
+): MessagePart[] {
   const given = args ?? {}
   const out: MessagePart[] = []
   for (const node of parseMessage(message)) {
@@ -227,7 +231,12 @@ export function formatMessageParts(message: string, args: MessageArgs | undefine
   return out
 }
 
-function render(nodes: readonly Node[], args: MessageArgs, locale: string, pound: number | undefined): string {
+function render(
+  nodes: readonly Node[],
+  args: MessageArgs,
+  locale: string,
+  pound: number | undefined,
+): string {
   let out = ''
   for (const node of nodes) {
     if (typeof node === 'string') {
@@ -268,18 +277,18 @@ function render(nodes: readonly Node[], args: MessageArgs, locale: string, pound
     if (node.kind === 'plural') {
       const n = Number(value)
       let branch: readonly Node[] | undefined
-      for (const [key, nodes] of node.cases) {
+      for (const [key, exact] of node.cases) {
         if (key.startsWith('=') && Number(key.slice(1)) === n) {
-          branch = nodes
+          branch = exact
           break
         }
       }
-      branch ??= node.cases.get(category(locale, n)) ?? node.cases.get('other')!
+      branch ??= node.cases.get(category(locale, n)) ?? node.cases.get('other') ?? []
       out += render(branch, args, locale, n)
       continue
     }
     const key = value === '' || value === null || value === undefined ? '=empty' : String(value)
-    out += render(node.cases.get(key) ?? node.cases.get('other')!, args, locale, pound)
+    out += render(node.cases.get(key) ?? node.cases.get('other') ?? [], args, locale, pound)
   }
   return out
 }

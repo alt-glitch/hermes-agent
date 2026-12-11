@@ -41,7 +41,13 @@ const parseChip = (value: unknown): Chip | null => {
   const r = value as Record<string, unknown>
   const { id, kind, label, text, status, href } = r
   if (typeof id !== 'string' || typeof label !== 'string') return null
-  if (typeof kind !== 'string' || !CHIP_KINDS.has(kind) || typeof status !== 'string' || !CHIP_STATUSES.has(status)) return null
+  if (
+    typeof kind !== 'string' ||
+    !CHIP_KINDS.has(kind) ||
+    typeof status !== 'string' ||
+    !CHIP_STATUSES.has(status)
+  )
+    return null
   if ((text !== null && typeof text !== 'string') || (href !== null && typeof href !== 'string')) return null
   return { id, kind: kind as Chip['kind'], label, text, status: status as Chip['status'], href }
 }
@@ -54,7 +60,8 @@ export const parseDraft = (value: unknown): Draft | null => {
     if (typeof item !== 'object' || item === null) return null
     const r = item as Record<string, unknown>
     const chip = r['kind'] === 'chip' ? parseChip(r['chip']) : null
-    if (r['kind'] === 'text' && typeof r['text'] === 'string') segments.push({ kind: 'text', text: r['text'] })
+    if (r['kind'] === 'text' && typeof r['text'] === 'string')
+      segments.push({ kind: 'text', text: r['text'] })
     else if (chip !== null) segments.push({ kind: 'chip', chip })
     else return null
   }
@@ -73,14 +80,19 @@ export const parseSaved = (raw: string | null): SavedDraft | null => {
   const r = value as Record<string, unknown>
   const draft = r['segments'] === null ? null : parseDraft(r['segments'])
   if (draft === null && r['segments'] !== null) return null
-  const restored = Array.isArray(r['restored']) ? r['restored'].filter((s): s is string => typeof s === 'string') : []
+  const restored = Array.isArray(r['restored'])
+    ? r['restored'].filter((s): s is string => typeof s === 'string')
+    : []
   return { draft, restored }
 }
 
 export const createDrafts = (kv: KeyValue): Drafts => {
   const read = (key: string): SavedDraft | null => parseSaved(kv.get(draftStorageKey(key)))
   const put = (key: string, saved: SavedDraft): void =>
-    kv.set(draftStorageKey(key), JSON.stringify({ segments: saved.draft?.segments ?? null, restored: saved.restored }))
+    kv.set(
+      draftStorageKey(key),
+      JSON.stringify({ segments: saved.draft?.segments ?? null, restored: saved.restored }),
+    )
   const restoredOf = (key: string): readonly string[] => read(key)?.restored ?? []
 
   return {
@@ -91,7 +103,10 @@ export const createDrafts = (kv: KeyValue): Drafts => {
       const current = read(key)
       if (current?.restored.includes(submission)) return
       const kept = current?.draft?.segments ?? []
-      put(key, { draft: { segments: [...draft.segments, ...kept] }, restored: [...(current?.restored ?? []), submission] })
+      put(key, {
+        draft: { segments: [...draft.segments, ...kept] },
+        restored: [...(current?.restored ?? []), submission],
+      })
     },
     move: (from, to) => {
       const source = read(from)?.draft ?? null
@@ -102,7 +117,7 @@ export const createDrafts = (kv: KeyValue): Drafts => {
     subscribe: (key, listener) =>
       kv.subscribe(changed => {
         if (changed === draftStorageKey(key)) listener()
-      })
+      }),
   }
 }
 
@@ -148,6 +163,6 @@ export const createDraftSlot = (drafts: Drafts, initialKey: string): DraftSlot =
       shown = drafts.read(key)?.draft ?? emptyDraft
       unsubscribe = listen()
     },
-    close: () => unsubscribe()
+    close: () => unsubscribe(),
   }
 }

@@ -4,8 +4,17 @@
  * transcript store in hostile orders and compare against what the server holds.
  */
 
-import { requestId, rowId, seq, submissionId, toolCallId, turnId } from '../../../src/core/ids'
-import type { Frame, OpenRequest, Page, Part, RunStatus, Snapshot, StoredRow, StreamEvent } from '../../../src/transcript/types'
+import { requestId, rowId, seq, submissionId, toolCallId, turnId } from '../../../core/ids'
+import type {
+  Frame,
+  OpenRequest,
+  Page,
+  Part,
+  RunStatus,
+  Snapshot,
+  StoredRow,
+  StreamEvent,
+} from '../../../transcript/types'
 
 export type PartSpec =
   | { readonly kind: 'text' | 'reasoning'; readonly text: string; readonly cuts: readonly number[] }
@@ -35,7 +44,7 @@ export interface Simulation {
 }
 
 const chunks = (text: string, cuts: readonly number[]): { offset: number; text: string }[] => {
-  const points = [...new Set(cuts.map(c => Math.min(Math.max(c, 0), text.length)))].sort((a, b) => a - b)
+  const points = [...new Set(cuts.map(c => Math.min(Math.max(c, 0), text.length)))].toSorted((a, b) => a - b)
   const bounds = [0, ...points.filter(p => p > 0 && p < text.length), text.length]
   const out: { offset: number; text: string }[] = []
   for (let i = 0; i + 1 < bounds.length; i++) {
@@ -51,15 +60,21 @@ export const ids = {
   turn: (i: number) => turnId(`t${i}`),
   /** Providers reuse call ids across turns and within one (b5f606f161): pairing must be by turn. */
   call: (_turn: number, j: number) => toolCallId(`call_${j % 2}`),
-  request: (i: number, j: number) => requestId(`r${i}_${j}`)
+  request: (i: number, j: number) => requestId(`r${i}_${j}`),
 }
 
 export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => {
   const frames: Frame[] = []
-  const states: ServerState[] = [{ rows: [], live: null, requests: [], status: { running: false, turnId: null } }]
+  const states: ServerState[] = [
+    { rows: [], live: null, requests: [], status: { running: false, turnId: null } },
+  ]
   const acceptedAt: number[] = []
   let rows: StoredRow[] = []
-  let live: { turnId: ReturnType<typeof turnId>; submissionId: ReturnType<typeof submissionId>; parts: Map<number, Part> } | null = null
+  let live: {
+    turnId: ReturnType<typeof turnId>
+    submissionId: ReturnType<typeof submissionId>
+    parts: Map<number, Part>
+  } | null = null
   let requests: OpenRequest[] = []
   let status: RunStatus = { running: false, turnId: null }
   let nextRow = 1
@@ -68,9 +83,17 @@ export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => 
     frames.push({ seq: seq(frames.length + 1), event })
     states.push({
       rows,
-      live: live === null ? null : { turnId: live.turnId, submissionId: live.submissionId, at, parts: [...live.parts].map(([index, part]) => ({ index, part })) },
+      live:
+        live === null
+          ? null
+          : {
+              turnId: live.turnId,
+              submissionId: live.submissionId,
+              at,
+              parts: [...live.parts].map(([index, part]) => ({ index, part })),
+            },
       requests,
-      status
+      status,
     })
   }
 
@@ -84,7 +107,7 @@ export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => 
       submissionId: sub,
       parts: [{ kind: 'text', text: turn.prompt }],
       answers: null,
-      createdAt: at
+      createdAt: at,
     }
     emit({ type: 'prompt.accepted', submissionId: sub, text: turn.prompt, attachments: [], at })
     acceptedAt.push(frames.length)
@@ -99,7 +122,15 @@ export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => 
     let pending: Part[] = []
     const flush = (): void => {
       if (pending.length === 0) return
-      committed.push({ rowId: rowId(0), role: 'assistant', turnId: tid, submissionId: null, parts: pending, answers: null, createdAt: at })
+      committed.push({
+        rowId: rowId(0),
+        role: 'assistant',
+        turnId: tid,
+        submissionId: null,
+        parts: pending,
+        answers: null,
+        createdAt: at,
+      })
       pending = []
     }
     turn.parts.forEach((spec, j) => {
@@ -110,17 +141,37 @@ export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => 
           const before = current.parts.get(j)
           const text = (before?.kind === spec.kind ? before.text : '') + piece.text
           current.parts.set(j, { kind: spec.kind, text })
-          emit({ type: 'part.text', turnId: tid, index: j, channel: spec.kind, offset: piece.offset, text: piece.text })
+          emit({
+            type: 'part.text',
+            turnId: tid,
+            index: j,
+            channel: spec.kind,
+            offset: piece.offset,
+            text: piece.text,
+          })
         }
         pending.push({ kind: spec.kind, text: spec.text })
         return
       }
       const callId = ids.call(i, j)
-      const started = { kind: 'tool', callId, name: spec.name, args: { n: j }, status: 'running', progress: null, result: null } as const
+      const started = {
+        kind: 'tool',
+        callId,
+        name: spec.name,
+        args: { n: j },
+        status: 'running',
+        progress: null,
+        result: null,
+      } as const
       current.parts.set(j, started)
       emit({ type: 'tool.started', turnId: tid, index: j, callId, name: spec.name, args: { n: j } })
       if (spec.approval) {
-        const request: OpenRequest = { requestId: ids.request(i, j), kind: 'approval', turnId: tid, payload: { command: spec.name } }
+        const request: OpenRequest = {
+          requestId: ids.request(i, j),
+          kind: 'approval',
+          turnId: tid,
+          payload: { command: spec.name },
+        }
         requests = [...requests, request]
         emit({ type: 'request.opened', request })
         requests = requests.filter(r => r.requestId !== request.requestId)
@@ -132,7 +183,15 @@ export const simulate = (turns: readonly TurnSpec[], at = 1_000): Simulation => 
       emit({ type: 'tool.finished', turnId: tid, index: j, status: 'done', result: spec.result })
       pending.push(started)
       flush()
-      committed.push({ rowId: rowId(0), role: 'tool', turnId: tid, submissionId: null, parts: [{ kind: 'text', text: spec.result }], answers: callId, createdAt: at })
+      committed.push({
+        rowId: rowId(0),
+        role: 'tool',
+        turnId: tid,
+        submissionId: null,
+        parts: [{ kind: 'text', text: spec.result }],
+        answers: callId,
+        createdAt: at,
+      })
     })
     flush()
     const numbered = committed.map(row => ({ ...row, rowId: rowId(nextRow++) }))
@@ -158,7 +217,7 @@ export const snapshotAt = (sim: Simulation, k: number, window: number): Snapshot
     hasOlder: tail.length < state.rows.length,
     live: state.live,
     requests: state.requests,
-    status: state.status
+    status: state.status,
   }
 }
 

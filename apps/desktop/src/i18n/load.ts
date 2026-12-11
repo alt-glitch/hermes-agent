@@ -62,7 +62,7 @@ export function flatten(tree: MessageTree): ReadonlyMap<string, Leaf> {
 /** A translator over `files` (later files win) for `locale`'s number and plural rules. */
 export function createTranslator(locale: string, files: readonly LocaleFile[], shell: Shell): Translator {
   const tables: ReadonlyMap<string, Leaf>[] = []
-  for (const file of [...files].reverse()) {
+  for (const file of files.toReversed()) {
     if (shell === 'portal' && file.portal) tables.push(new Map(Object.entries(file.portal)))
     tables.push(flatten(file.messages))
   }
@@ -87,7 +87,7 @@ export function createTranslator(locale: string, files: readonly LocaleFile[], s
     list: (key, args) => {
       const v = resolve(key)
       return Array.isArray(v) ? v.map(m => formatMessage(m, args, locale)) : []
-    }
+    },
   }
 }
 
@@ -102,7 +102,7 @@ const FILES: Record<string, () => Promise<{ default: unknown }>> = {
   de: () => import('../../locales/de.json'),
   es: () => import('../../locales/es.json'),
   ko: () => import('../../locales/ko.json'),
-  pt: () => import('../../locales/pt.json')
+  pt: () => import('../../locales/pt.json'),
 }
 
 export const isBundledLocale = (locale: string): locale is BundledLocale =>
@@ -111,13 +111,21 @@ export const isBundledLocale = (locale: string): locale is BundledLocale =>
 /** The shipped files to layer for `locale`: its own complete file, English under a partial
  *  file, or English alone for a language the app ships nothing for. */
 export async function loadLocaleFiles(locale: string): Promise<LocaleFile[]> {
-  const read = async (id: string) => (await FILES[id]!()).default as LocaleFile
+  const read = async (id: string): Promise<LocaleFile> => {
+    const file = FILES[id] ?? FILES['en']
+    if (file === undefined) throw new Error('the English locale file is missing')
+    return (await file()).default as LocaleFile
+  }
   if (!FILES[locale]) return [await read('en')]
   const own = await read(locale)
   return own.partial ? [await read('en'), own] : [own]
 }
 
 /** A translator for `locale` in `shell`, with language packs (same shape, partial) on top. */
-export async function loadTranslator(locale: string, shell: Shell, packs: readonly LocaleFile[] = []): Promise<Translator> {
+export async function loadTranslator(
+  locale: string,
+  shell: Shell,
+  packs: readonly LocaleFile[] = [],
+): Promise<Translator> {
   return createTranslator(locale, [...(await loadLocaleFiles(locale)), ...packs], shell)
 }

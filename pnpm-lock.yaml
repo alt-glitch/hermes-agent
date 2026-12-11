@@ -50,6 +50,15 @@ importers:
 
   apps/desktop/ipc: {}
 
+  apps/desktop/src:
+    dependencies:
+      '@hermes/desktop-ipc':
+        specifier: workspace:*
+        version: link:../ipc
+      '@hermes/wire':
+        specifier: workspace:*
+        version: link:../../../packages/wire
+
   apps/tui:
     dependencies:
       '@hermes/wire':

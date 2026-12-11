@@ -11,20 +11,41 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 
-import { submissionId } from '../../src/core/ids'
-import { addNotice, applyFrame, applyPage, applySnapshot, emptyTranscript, oldestRow, submitLocal } from '../../src/transcript/reduce'
-import type { MessageKey, Page, Part, Transcript } from '../../src/transcript/types'
-import { isBusy, openRequests, orderedMessages, viewMessages } from '../../src/transcript/view'
+import { submissionId } from '../../core/ids'
+import {
+  addNotice,
+  applyFrame,
+  applyPage,
+  applySnapshot,
+  emptyTranscript,
+  oldestRow,
+  submitLocal,
+} from '../../transcript/reduce'
+import type { MessageKey, Page, Part, Transcript } from '../../transcript/types'
+import { isBusy, openRequests, orderedMessages, viewMessages } from '../../transcript/view'
 import { holds } from './support/holds'
 import { pageAt, simulate, snapshotAt, type Simulation, type TurnSpec } from './support/server-model'
 
 const word = fc.constantFrom('yes', 'ok', 'Done.', 'Done. Done.')
 const text = fc.array(word, { minLength: 1, maxLength: 3 }).map(ws => ws.join(' '))
 const partSpec = fc.oneof(
-  fc.record({ kind: fc.constantFrom('text' as const, 'reasoning' as const), text, cuts: fc.array(fc.nat(24), { maxLength: 4 }) }),
-  fc.record({ kind: fc.constant('tool' as const), name: fc.constantFrom('terminal', 'read'), result: word, approval: fc.boolean() })
+  fc.record({
+    kind: fc.constantFrom('text' as const, 'reasoning' as const),
+    text,
+    cuts: fc.array(fc.nat(24), { maxLength: 4 }),
+  }),
+  fc.record({
+    kind: fc.constant('tool' as const),
+    name: fc.constantFrom('terminal', 'read'),
+    result: word,
+    approval: fc.boolean(),
+  }),
 )
-const turnSpec: fc.Arbitrary<TurnSpec> = fc.record({ prompt: word, parts: fc.array(partSpec, { maxLength: 4 }), mine: fc.boolean() })
+const turnSpec: fc.Arbitrary<TurnSpec> = fc.record({
+  prompt: word,
+  parts: fc.array(partSpec, { maxLength: 4 }),
+  mine: fc.boolean(),
+})
 
 type Action =
   | { readonly kind: 'frame'; readonly seq: number }
@@ -34,7 +55,8 @@ type Action =
   | { readonly kind: 'submit'; readonly turn: number }
   | { readonly kind: 'notice'; readonly id: number; readonly anchorPick: number }
 
-const horizon = (a: Action): number => (a.kind === 'frame' ? a.seq : a.kind === 'snapshot' || a.kind === 'page' ? a.k : -1)
+const horizon = (a: Action): number =>
+  a.kind === 'frame' ? a.seq : a.kind === 'snapshot' || a.kind === 'page' ? a.k : -1
 
 interface Plan {
   readonly swaps: readonly number[]
@@ -52,11 +74,16 @@ const plan: fc.Arbitrary<Plan> = fc.record({
   dups: fc.array(fc.tuple(fc.nat(200), fc.nat(200)), { maxLength: 8 }),
   replays: fc.array(fc.tuple(fc.nat(200), fc.nat(200)), { maxLength: 4 }),
   snapshots: fc.array(fc.tuple(fc.nat(200), fc.nat(200), fc.integer({ min: 1, max: 6 })), { maxLength: 4 }),
-  pages: fc.array(fc.tuple(fc.nat(200), fc.nat(200), fc.integer({ min: 1, max: 4 }), fc.nat(8)), { maxLength: 6 }),
+  pages: fc.array(fc.tuple(fc.nat(200), fc.nat(200), fc.integer({ min: 1, max: 4 }), fc.nat(8)), {
+    maxLength: 6,
+  }),
   notices: fc.array(fc.tuple(fc.nat(200), fc.nat(200)), { maxLength: 3 }),
   open: fc.tuple(fc.nat(200), fc.nat(200), fc.integer({ min: 1, max: 6 })),
-  backoff: fc.array(fc.nat(3), { maxLength: 6 })
+  backoff: fc.array(fc.nat(3), { maxLength: 6 }),
 })
+
+/** An insertion point in a list of `len` items. */
+const insertAt = (pick: number, len: number): number => pick % (len + 1)
 
 /** Turn a plan into one hostile delivery order for a simulation. */
 export const schedule = (sim: Simulation, p: Plan): Action[] => {
@@ -70,18 +97,28 @@ export const schedule = (sim: Simulation, p: Plan): Action[] => {
     order[i + 1] = a
   }
   const actions: Action[] = order.map(seq => ({ kind: 'frame', seq }))
-  const at = (pick: number, len: number) => pick % (len + 1)
-  for (const [pos, which] of p.dups) actions.splice(at(pos, actions.length), 0, { kind: 'frame', seq: (which % Math.max(n, 1)) + 1 })
+  for (const [pos, which] of p.dups)
+    actions.splice(insertAt(pos, actions.length), 0, { kind: 'frame', seq: (which % Math.max(n, 1)) + 1 })
   for (const [pos, from] of p.replays) {
     const start = (from % Math.max(n, 1)) + 1
-    const range: Action[] = Array.from({ length: Math.min(5, n - start + 1) }, (_, i) => ({ kind: 'frame', seq: start + i }))
-    actions.splice(at(pos, actions.length), 0, ...range)
+    const range: Action[] = Array.from({ length: Math.min(5, n - start + 1) }, (_, i) => ({
+      kind: 'frame',
+      seq: start + i,
+    }))
+    actions.splice(insertAt(pos, actions.length), 0, ...range)
   }
-  for (const [pos, k, window] of p.snapshots) actions.splice(at(pos, actions.length), 0, { kind: 'snapshot', k: k % (n + 1), window })
-  for (const [pos, k, limit, delay] of p.pages) actions.splice(at(pos, actions.length), 0, { kind: 'page', k: k % (n + 1), limit, delay })
-  for (const [pos, id] of p.notices) actions.splice(at(pos, actions.length), 0, { kind: 'notice', id, anchorPick: pos })
+  for (const [pos, k, window] of p.snapshots)
+    actions.splice(insertAt(pos, actions.length), 0, { kind: 'snapshot', k: k % (n + 1), window })
+  for (const [pos, k, limit, delay] of p.pages)
+    actions.splice(insertAt(pos, actions.length), 0, { kind: 'page', k: k % (n + 1), limit, delay })
+  for (const [pos, id] of p.notices)
+    actions.splice(insertAt(pos, actions.length), 0, { kind: 'notice', id, anchorPick: pos })
   const [openPos, openK, openWindow] = p.open
-  actions.splice(at(openPos, actions.length), 0, { kind: 'snapshot', k: openK % (n + 1), window: openWindow })
+  actions.splice(insertAt(openPos, actions.length), 0, {
+    kind: 'snapshot',
+    k: openK % (n + 1),
+    window: openWindow,
+  })
   // A prompt typed here is on screen before anything from the server can mention it.
   sim.turns.forEach((turn, i) => {
     if (!turn.mine) return
@@ -116,12 +153,22 @@ const run = (sim: Simulation, actions: readonly Action[], check: (t: Transcript)
         break
       case 'page': {
         const before = oldestRow(t)
-        if (before !== null) inflight.push({ due: step + action.delay, page: pageAt(sim, Math.max(action.k, heard), before, action.limit) })
+        if (before !== null)
+          inflight.push({
+            due: step + action.delay,
+            page: pageAt(sim, Math.max(action.k, heard), before, action.limit),
+          })
         break
       }
       case 'submit': {
         const turn = sim.turns[action.turn]
-        if (turn !== undefined) t = submitLocal(t, { submissionId: submissionId(`s${action.turn}`), text: turn.prompt, attachments: [], at: 1 })
+        if (turn !== undefined)
+          t = submitLocal(t, {
+            submissionId: submissionId(`s${action.turn}`),
+            text: turn.prompt,
+            attachments: [],
+            at: 1,
+          })
         break
       }
       case 'notice': {
@@ -167,7 +214,9 @@ const projectPart = (part: Part): string => {
 const expected = (sim: Simulation): string[] =>
   sim.turns.flatMap((turn, i) => {
     const parts = turn.parts.map((spec, j) =>
-      spec.kind === 'tool' ? `tool:call_${j % 2}:${spec.name}:done:${spec.result}` : `${spec.kind}:${spec.text}`
+      spec.kind === 'tool'
+        ? `tool:call_${j % 2}:${spec.name}:done:${spec.result}`
+        : `${spec.kind}:${spec.text}`,
     )
     const prompt = `prompt sub:s${i} ${turn.prompt}`
     return parts.length === 0 ? [prompt] : [prompt, `turn turn:t${i} ${parts.join(' | ')}`]
@@ -175,7 +224,11 @@ const expected = (sim: Simulation): string[] =>
 
 const projection = (t: Transcript): string[] =>
   viewMessages(t).flatMap(m =>
-    m.kind === 'prompt' ? [`prompt ${m.key} ${m.text}`] : m.kind === 'turn' ? [`turn ${m.key} ${m.parts.map(projectPart).join(' | ')}`] : []
+    m.kind === 'prompt'
+      ? [`prompt ${m.key} ${m.text}`]
+      : m.kind === 'turn'
+        ? [`turn ${m.key} ${m.parts.map(projectPart).join(' | ')}`]
+        : [],
   )
 
 const invariants = (sim: Simulation) => (t: Transcript) => {
@@ -207,7 +260,9 @@ const noticesInPlace = (t: Transcript): void => {
     if (message.kind !== 'notice') continue
     const at = view.findIndex(m => m.key === message.key)
     // T3: a notice whose anchor survives shows once, after its anchor (or its anchor's notices).
-    expect(view.filter(m => m.key === message.key).length).toBe(message.anchor === null || t.messages.has(message.anchor) ? 1 : 0)
+    expect(view.filter(m => m.key === message.key).length).toBe(
+      message.anchor === null || t.messages.has(message.anchor) ? 1 : 0,
+    )
     if (message.anchor === null || at === -1) continue
     const anchorAt = view.findIndex(m => m.key === message.anchor)
     expect(anchorAt).toBeLessThan(at)
@@ -227,7 +282,7 @@ describe('transcript store', () => {
         expect(openRequests(t)).toEqual([])
         noticesInPlace(t)
       }),
-      400
+      400,
     )
   })
 
@@ -235,11 +290,24 @@ describe('transcript store', () => {
     holds(
       fc.property(fc.array(turnSpec, { minLength: 1, maxLength: 4 }), plan, (turns, p) => {
         const sim = simulate(turns)
-        const noisy = settle(sim, run(sim, schedule(sim, { ...p, notices: [] }), () => undefined))
-        const clean = settle(sim, run(sim, [{ kind: 'snapshot', k: 0, window: 1 }, ...sim.frames.map(f => ({ kind: 'frame' as const, seq: f.seq }))], () => undefined))
+        const noisy = settle(
+          sim,
+          run(sim, schedule(sim, { ...p, notices: [] }), () => undefined),
+        )
+        const clean = settle(
+          sim,
+          run(
+            sim,
+            [
+              { kind: 'snapshot', k: 0, window: 1 },
+              ...sim.frames.map(f => ({ kind: 'frame' as const, seq: f.seq })),
+            ],
+            () => undefined,
+          ),
+        )
         expect(projection(noisy)).toEqual(projection(clean))
       }),
-      300
+      300,
     )
   })
 
@@ -248,7 +316,12 @@ describe('transcript store', () => {
       fc.property(fc.array(turnSpec, { minLength: 1, maxLength: 3 }), plan, (turns, p) => {
         const sim = simulate(turns)
         const seen = new Set<MessageKey>()
-        const wide = { ...p, notices: [], open: [p.open[0], p.open[1], 1000] as const, snapshots: p.snapshots.map(([a, b]) => [a, b, 1000] as const) }
+        const wide = {
+          ...p,
+          notices: [],
+          open: [p.open[0], p.open[1], 1000] as const,
+          snapshots: p.snapshots.map(([a, b]) => [a, b, 1000] as const),
+        }
         run(sim, schedule(sim, wide), t => {
           const now = new Set(viewMessages(t).map(m => m.key))
           // A key once on screen stays on screen: nothing is removed and re-added under another key.
@@ -257,7 +330,7 @@ describe('transcript store', () => {
           for (const key of now) seen.add(key)
         })
       }),
-      300
+      300,
     )
   })
 
@@ -265,7 +338,7 @@ describe('transcript store', () => {
     const sim = simulate([
       { prompt: 'yes', parts: [{ kind: 'text', text: 'Done.', cuts: [2] }], mine: true },
       { prompt: 'ok', parts: [{ kind: 'text', text: 'Done.', cuts: [] }], mine: true },
-      { prompt: 'ok', parts: [{ kind: 'text', text: 'Done.', cuts: [3] }], mine: true }
+      { prompt: 'ok', parts: [{ kind: 'text', text: 'Done.', cuts: [3] }], mine: true },
     ])
     const third = sim.acceptedAt[2] ?? 0
     const actions: Action[] = [
@@ -274,7 +347,7 @@ describe('transcript store', () => {
       { kind: 'submit', turn: 1 },
       { kind: 'submit', turn: 2 },
       ...sim.frames.map(f => ({ kind: 'frame' as const, seq: f.seq })),
-      { kind: 'snapshot', k: third + 2, window: 4 }
+      { kind: 'snapshot', k: third + 2, window: 4 },
     ]
     const t = settle(sim, run(sim, actions, invariants(sim)))
     expect(projection(t)).toEqual(expected(sim))

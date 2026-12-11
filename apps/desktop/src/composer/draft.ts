@@ -20,7 +20,9 @@ export interface Chip {
   readonly href: string | null
 }
 
-export type Segment = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'chip'; readonly chip: Chip }
+export type Segment =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'chip'; readonly chip: Chip }
 
 export interface Draft {
   readonly segments: readonly Segment[]
@@ -38,7 +40,8 @@ const normalize = (segments: readonly Segment[]): Segment[] => {
   for (const segment of segments) {
     if (segment.kind === 'text' && segment.text.length === 0) continue
     const last = out.at(-1)
-    if (segment.kind === 'text' && last?.kind === 'text') out[out.length - 1] = { kind: 'text', text: last.text + segment.text }
+    if (segment.kind === 'text' && last?.kind === 'text')
+      out[out.length - 1] = { kind: 'text', text: last.text + segment.text }
     else out.push(segment)
   }
   return out
@@ -83,26 +86,38 @@ export const deleteRange = (draft: Draft, from: number, to: number): Draft => {
 }
 
 export const findChip = (draft: Draft, id: string): Chip | null => {
-  for (const segment of draft.segments) if (segment.kind === 'chip' && segment.chip.id === id) return segment.chip
+  for (const segment of draft.segments)
+    if (segment.kind === 'chip' && segment.chip.id === id) return segment.chip
   return null
 }
 
 const mapChip = (draft: Draft, id: string, edit: (chip: Chip) => Segment): Draft => ({
-  segments: normalize(draft.segments.map(segment => (segment.kind === 'chip' && segment.chip.id === id ? edit(segment.chip) : segment)))
+  segments: normalize(
+    draft.segments.map(segment =>
+      segment.kind === 'chip' && segment.chip.id === id ? edit(segment.chip) : segment,
+    ),
+  ),
 })
 
 /** A chip's content landed (a paste's text, an upload's handle). It stays where it was put. */
 export const resolveChip = (draft: Draft, id: string, content: { text?: string; href?: string }): Draft =>
-  mapChip(draft, id, chip => ({ kind: 'chip', chip: { ...chip, status: 'ready', text: content.text ?? chip.text, href: content.href ?? chip.href } }))
+  mapChip(draft, id, chip => ({
+    kind: 'chip',
+    chip: { ...chip, status: 'ready', text: content.text ?? chip.text, href: content.href ?? chip.href },
+  }))
 
-export const failChip = (draft: Draft, id: string): Draft => mapChip(draft, id, chip => ({ kind: 'chip', chip: { ...chip, status: 'failed' } }))
+export const failChip = (draft: Draft, id: string): Draft =>
+  mapChip(draft, id, chip => ({ kind: 'chip', chip: { ...chip, status: 'failed' } }))
 
 /** Show a collapsed paste as plain text in its place. */
 export const expandChip = (draft: Draft, id: string): Draft =>
-  mapChip(draft, id, chip => (chip.kind === 'paste' && chip.text !== null ? { kind: 'text', text: chip.text } : { kind: 'chip', chip }))
+  mapChip(draft, id, chip =>
+    chip.kind === 'paste' && chip.text !== null ? { kind: 'text', text: chip.text } : { kind: 'chip', chip },
+  )
 
 /** True while some chip's content has not landed: sending now would lose it. */
-export const isLanding = (draft: Draft): boolean => draft.segments.some(s => s.kind === 'chip' && s.chip.status === 'reading')
+export const isLanding = (draft: Draft): boolean =>
+  draft.segments.some(s => s.kind === 'chip' && s.chip.status === 'reading')
 
 export interface Outgoing {
   /** The prompt text: on-screen text with every paste expanded in place. */

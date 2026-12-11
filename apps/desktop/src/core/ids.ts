@@ -40,7 +40,8 @@ const nonEmpty = (kind: string, value: string): string => {
 }
 
 const naturalNumber = (kind: string, value: number): number => {
-  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`${kind} must be a natural number, got ${value}`)
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new TypeError(`${kind} must be a natural number, got ${value}`)
   return value
 }
 
@@ -59,18 +60,21 @@ export const seq = (value: number): Seq => {
 
 export const owner = (connection: string, profile: string): Owner => ({
   connection: connectionId(connection),
-  profile: profileId(profile)
+  profile: profileId(profile),
 })
 
 export const sessionRef = (o: Owner, id: string): SessionRef => ({ owner: o, sessionId: sessionId(id) })
 
 /** The only stringifier for owners. The separator cannot occur in an encoded part. */
-export const ownerKey = (o: Owner): string => `${encodeURIComponent(o.connection)}/${encodeURIComponent(o.profile)}`
+export const ownerKey = (o: Owner): string =>
+  `${encodeURIComponent(o.connection)}/${encodeURIComponent(o.profile)}`
 
 /** The only stringifier for sessions: every map keyed by session uses this (T13). */
-export const refKey = (ref: SessionRef): string => `${ownerKey(ref.owner)}/${encodeURIComponent(ref.sessionId)}`
+export const refKey = (ref: SessionRef): string =>
+  `${ownerKey(ref.owner)}/${encodeURIComponent(ref.sessionId)}`
 
-export const sameOwner = (a: Owner, b: Owner): boolean => a.connection === b.connection && a.profile === b.profile
+export const sameOwner = (a: Owner, b: Owner): boolean =>
+  a.connection === b.connection && a.profile === b.profile
 
 export const sameRef = (a: SessionRef, b: SessionRef): boolean =>
   a.sessionId === b.sessionId && sameOwner(a.owner, b.owner)

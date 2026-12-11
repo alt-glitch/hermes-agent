@@ -640,10 +640,7 @@
       "skills.plugins.settingsForm.secretStoredAs",
       "tips.items.messaging.title"
     ],
-    "arguments": [
-      "settings.plugins.installModal.missingEnv",
-      "settings.sessions.defaultDirUpdated"
-    ]
+    "arguments": ["settings.plugins.installModal.missingEnv", "settings.sessions.defaultDirUpdated"]
   },
   "zh-hant": {
     "messages": [
@@ -2080,9 +2077,7 @@
       "webhooks.restarting",
       "zones.closeRunningBody"
     ],
-    "arguments": [
-      "settings.sessions.defaultDirUpdated"
-    ]
+    "arguments": ["settings.sessions.defaultDirUpdated"]
   },
   "ja": {
     "messages": [
@@ -3764,9 +3759,7 @@
       "webhooks.restarting",
       "zones.closeRunningBody"
     ],
-    "arguments": [
-      "settings.sessions.defaultDirUpdated"
-    ]
+    "arguments": ["settings.sessions.defaultDirUpdated"]
   },
   "ar": {
     "messages": [
@@ -8460,9 +8453,7 @@
       "tips.items.profiles.title",
       "tips.items.skills.text"
     ],
-    "arguments": [
-      "settings.plugins.installModal.missingEnv"
-    ]
+    "arguments": ["settings.plugins.installModal.missingEnv"]
   },
   "fr": {
     "messages": [

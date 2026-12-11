@@ -3,7 +3,7 @@
  * notifications that the test delivers late, out of order, or never.
  */
 
-import type { KeyValue } from '../../../src/core/kv'
+import type { KeyValue } from '../../../core/kv'
 
 export interface SharedStorage {
   readonly data: Map<string, string>
@@ -40,7 +40,7 @@ export const sharedStorage = (): SharedStorage => {
           set.add(listener)
           listeners.set(window, set)
           return () => set.delete(listener)
-        }
+        },
       }
     },
     deliver: (window, drop) => {
@@ -48,6 +48,6 @@ export const sharedStorage = (): SharedStorage => {
       if (key === undefined || drop) return
       for (const listener of listeners.get(window) ?? []) listener(key)
     },
-    pendingFor: window => queues.get(window)?.length ?? 0
+    pendingFor: window => queues.get(window)?.length ?? 0,
   }
 }

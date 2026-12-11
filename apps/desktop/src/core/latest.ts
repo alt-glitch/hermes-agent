@@ -59,6 +59,6 @@ export const createResource = <T>(fetch: (scope: string, signal: AbortSignal) =>
       if (current.scope !== null && current.scope !== scope) return
       supersede()
       state.set({ status: 'ready', scope, value })
-    }
+    },
   }
 }

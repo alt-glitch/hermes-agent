@@ -11,7 +11,13 @@
 
 import type { RequestId, RowId, Seq, SubmissionId, ToolCallId, TurnId } from '../core/ids'
 
-export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue }
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue }
 
 export interface Attachment {
   readonly id: string
@@ -125,12 +131,43 @@ export interface RunStatus {
 
 /** Events of one session's stream. Every frame carries a seq; the store applies them in seq order. */
 export type StreamEvent =
-  | { readonly type: 'prompt.accepted'; readonly submissionId: SubmissionId; readonly text: string; readonly attachments: readonly Attachment[]; readonly at: number }
-  | { readonly type: 'turn.started'; readonly turnId: TurnId; readonly submissionId: SubmissionId | null; readonly at: number }
-  | { readonly type: 'part.text'; readonly turnId: TurnId; readonly index: number; readonly channel: 'text' | 'reasoning'; readonly offset: number; readonly text: string }
-  | { readonly type: 'tool.started'; readonly turnId: TurnId; readonly index: number; readonly callId: ToolCallId; readonly name: string; readonly args: JsonValue }
+  | {
+      readonly type: 'prompt.accepted'
+      readonly submissionId: SubmissionId
+      readonly text: string
+      readonly attachments: readonly Attachment[]
+      readonly at: number
+    }
+  | {
+      readonly type: 'turn.started'
+      readonly turnId: TurnId
+      readonly submissionId: SubmissionId | null
+      readonly at: number
+    }
+  | {
+      readonly type: 'part.text'
+      readonly turnId: TurnId
+      readonly index: number
+      readonly channel: 'text' | 'reasoning'
+      readonly offset: number
+      readonly text: string
+    }
+  | {
+      readonly type: 'tool.started'
+      readonly turnId: TurnId
+      readonly index: number
+      readonly callId: ToolCallId
+      readonly name: string
+      readonly args: JsonValue
+    }
   | { readonly type: 'tool.progress'; readonly turnId: TurnId; readonly index: number; readonly text: string }
-  | { readonly type: 'tool.finished'; readonly turnId: TurnId; readonly index: number; readonly status: 'done' | 'failed'; readonly result: JsonValue }
+  | {
+      readonly type: 'tool.finished'
+      readonly turnId: TurnId
+      readonly index: number
+      readonly status: 'done' | 'failed'
+      readonly result: JsonValue
+    }
   /** The turn's final rows. After it, live deltas for the turn are ignored. */
   | { readonly type: 'turn.committed'; readonly turnId: TurnId; readonly rows: readonly StoredRow[] }
   | { readonly type: 'rows.appended'; readonly rows: readonly StoredRow[] }

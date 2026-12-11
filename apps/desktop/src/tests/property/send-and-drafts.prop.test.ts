@@ -9,9 +9,15 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 
-import { emptyDraft, insertText, outgoing } from '../../src/composer/draft'
-import { createDrafts, createDraftSlot, draftStorageKey, parseSaved, type DraftSlot } from '../../src/composer/drafts'
-import { createOutbox, type Outbox, type OutboxEntry, type SubmitOutcome } from '../../src/session/outbox'
+import { emptyDraft, insertText, outgoing } from '../../composer/draft'
+import {
+  createDrafts,
+  createDraftSlot,
+  draftStorageKey,
+  parseSaved,
+  type DraftSlot,
+} from '../../composer/drafts'
+import { createOutbox, type Outbox, type OutboxEntry, type SubmitOutcome } from '../../session/outbox'
 import { holds } from './support/holds'
 import { sharedStorage } from './support/shared-storage'
 
@@ -29,84 +35,110 @@ type SendCommand =
   | { readonly kind: 'boot'; readonly w: number }
 
 const sendCommand: fc.Arbitrary<SendCommand> = fc.oneof(
-  fc.record({ kind: fc.constant('enter' as const), w: fc.nat(2), key: fc.nat(1), text: fc.constantFrom('hi', 'ship it', 'hi') }),
+  fc.record({
+    kind: fc.constant('enter' as const),
+    w: fc.nat(2),
+    key: fc.nat(1),
+    text: fc.constantFrom('hi', 'ship it', 'hi'),
+  }),
   fc.record({ kind: fc.constant('reply' as const), pick: fc.nat(), lost: fc.boolean() }),
   fc.record({ kind: fc.constant('crash' as const), w: fc.nat(2) }),
-  fc.record({ kind: fc.constant('boot' as const), w: fc.nat(2) })
+  fc.record({ kind: fc.constant('boot' as const), w: fc.nat(2) }),
 )
 
 describe('send exactly once', () => {
   test('every Enter ends as one admission or one restored draft, never both, never neither', async () => {
     await holds(
-      fc.asyncProperty(fc.array(sendCommand, { maxLength: 30 }), fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (commands, refusals) => {
-        const storage = sharedStorage()
-        const decided = new Map<string, SubmitOutcome>()
-        const admitted = new Map<string, number>()
-        const inflight: { w: number; life: number; entry: OutboxEntry; resolve: (o: SubmitOutcome) => void; reject: (e: Error) => void }[] = []
-        const life = windows.map(() => 0)
-        const alive = windows.map(() => true)
-        let minted = 0
-        const decide = (entry: OutboxEntry): SubmitOutcome => {
-          const known = decided.get(entry.submissionId)
-          if (known !== undefined) return known
-          const outcome: SubmitOutcome = refusals[decided.size % refusals.length] ? 'refused' : 'admitted'
-          decided.set(entry.submissionId, outcome)
-          if (outcome === 'admitted') admitted.set(entry.submissionId, (admitted.get(entry.submissionId) ?? 0) + 1)
-          return outcome
-        }
-        const outboxFor = (w: number, deliverNow: boolean): Outbox => {
-          const kv = storage.view(windows[w] ?? 'w0')
-          const drafts = createDrafts(kv)
-          const born = life[w] ?? 0
-          return createOutbox({
-            kv,
-            restore: entry => void drafts.restore(entry.draftKey, entry.submissionId, entry.draft),
-            submit: entry =>
-              deliverNow
-                ? Promise.resolve(decide(entry))
-                : new Promise<SubmitOutcome>((resolve, reject) => inflight.push({ w, life: born, entry, resolve, reject }))
-          })
-        }
-        let outboxes = windows.map((_, w) => outboxFor(w, false))
-        for (const c of commands) {
-          if (c.kind === 'enter' && alive[c.w]) {
-            const draftKey = keys[c.key] ?? 'chat-a'
-            const draft = insertText(emptyDraft, 0, c.text)
-            createDrafts(storage.view(windows[c.w] ?? 'w0')).discard(draftKey)
-            void outboxes[c.w]?.enter({ submissionId: `sub-${minted++}`, draftKey, target: draftKey, draft, enteredAt: minted })
-          } else if (c.kind === 'reply' && inflight.length > 0) {
-            const [request] = inflight.splice(c.pick % inflight.length, 1)
-            if (request === undefined) continue
-            const outcome = decide(request.entry)
-            // A crashed window never hears back, whatever the backend did.
-            if (request.life !== life[request.w]) continue
-            if (c.lost) request.reject(new Error('connection lost'))
-            else request.resolve(outcome)
-          } else if (c.kind === 'crash') {
-            alive[c.w] = false
-            life[c.w] = (life[c.w] ?? 0) + 1
-          } else if (c.kind === 'boot' && !alive[c.w]) {
-            alive[c.w] = true
-            outboxes[c.w] = outboxFor(c.w, false)
-            void outboxes[c.w]?.resume()
+      fc.asyncProperty(
+        fc.array(sendCommand, { maxLength: 30 }),
+        fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }),
+        async (commands, refusals) => {
+          const storage = sharedStorage()
+          const decided = new Map<string, SubmitOutcome>()
+          const admitted = new Map<string, number>()
+          const inflight: {
+            w: number
+            life: number
+            entry: OutboxEntry
+            resolve: (o: SubmitOutcome) => void
+            reject: (e: Error) => void
+          }[] = []
+          const life = windows.map(() => 0)
+          const alive = windows.map(() => true)
+          let minted = 0
+          const decide = (entry: OutboxEntry): SubmitOutcome => {
+            const known = decided.get(entry.submissionId)
+            if (known !== undefined) return known
+            const outcome: SubmitOutcome = refusals[decided.size % refusals.length] ? 'refused' : 'admitted'
+            decided.set(entry.submissionId, outcome)
+            if (outcome === 'admitted')
+              admitted.set(entry.submissionId, (admitted.get(entry.submissionId) ?? 0) + 1)
+            return outcome
           }
+          const outboxFor = (w: number, deliverNow: boolean): Outbox => {
+            const kv = storage.view(windows[w] ?? 'w0')
+            const drafts = createDrafts(kv)
+            const born = life[w] ?? 0
+            return createOutbox({
+              kv,
+              restore: entry => void drafts.restore(entry.draftKey, entry.submissionId, entry.draft),
+              submit: entry =>
+                deliverNow
+                  ? Promise.resolve(decide(entry))
+                  : new Promise<SubmitOutcome>((resolve, reject) =>
+                      inflight.push({ w, life: born, entry, resolve, reject }),
+                    ),
+            })
+          }
+          let outboxes = windows.map((_, w) => outboxFor(w, false))
+          for (const c of commands) {
+            if (c.kind === 'enter' && alive[c.w]) {
+              const draftKey = keys[c.key] ?? 'chat-a'
+              const draft = insertText(emptyDraft, 0, c.text)
+              createDrafts(storage.view(windows[c.w] ?? 'w0')).discard(draftKey)
+              void outboxes[c.w]?.enter({
+                submissionId: `sub-${minted++}`,
+                draftKey,
+                target: draftKey,
+                draft,
+                enteredAt: minted,
+              })
+            } else if (c.kind === 'reply' && inflight.length > 0) {
+              const [request] = inflight.splice(c.pick % inflight.length, 1)
+              if (request === undefined) continue
+              const outcome = decide(request.entry)
+              // A crashed window never hears back, whatever the backend did.
+              if (request.life !== life[request.w]) continue
+              if (c.lost) request.reject(new Error('connection lost'))
+              else request.resolve(outcome)
+            } else if (c.kind === 'crash') {
+              alive[c.w] = false
+              life[c.w] = (life[c.w] ?? 0) + 1
+            } else if (c.kind === 'boot' && !alive[c.w]) {
+              alive[c.w] = true
+              outboxes[c.w] = outboxFor(c.w, false)
+              void outboxes[c.w]?.resume()
+            }
+            await flush()
+          }
+          // Quiescence: every window boots with a reliable link and drains the journal.
+          outboxes = windows.map((_, w) => outboxFor(w, true))
+          for (const outbox of outboxes) await outbox.resume()
           await flush()
-        }
-        // Quiescence: every window boots with a reliable link and drains the journal.
-        outboxes = windows.map((_, w) => outboxFor(w, true))
-        for (const outbox of outboxes) await outbox.resume()
-        await flush()
-        expect(outboxes[0]?.pending()).toEqual([])
-        for (let id = 0; id < minted; id++) {
-          const submission = `sub-${id}`
-          // How many times its text was put back into a draft, across every key.
-          const restored = keys.flatMap(key => parseSaved(storage.data.get(draftStorageKey(key)) ?? null)?.restored ?? []).filter(s => s === submission).length
-          const wasAdmitted = admitted.get(submission) ?? 0
-          expect(wasAdmitted <= 1).toBe(true)
-          expect(wasAdmitted + restored).toBe(1)
-        }
-      }),
-      300
+          expect(outboxes[0]?.pending()).toEqual([])
+          for (let id = 0; id < minted; id++) {
+            const submission = `sub-${id}`
+            // How many times its text was put back into a draft, across every key.
+            const restored = keys
+              .flatMap(key => parseSaved(storage.data.get(draftStorageKey(key)) ?? null)?.restored ?? [])
+              .filter(s => s === submission).length
+            const wasAdmitted = admitted.get(submission) ?? 0
+            expect(wasAdmitted <= 1).toBe(true)
+            expect(wasAdmitted + restored).toBe(1)
+          }
+        },
+      ),
+      300,
     )
   })
 })
@@ -114,13 +146,27 @@ describe('send exactly once', () => {
 describe('send exactly once, fixed cases', () => {
   test('two windows resume the same journaled entry and both hear it was refused: its text comes back once', async () => {
     const storage = sharedStorage()
-    const entry: OutboxEntry = { submissionId: 'sub-0', draftKey: 'chat-a', target: 'chat-a', draft: insertText(emptyDraft, 0, 'hi'), enteredAt: 1 }
+    const entry: OutboxEntry = {
+      submissionId: 'sub-0',
+      draftKey: 'chat-a',
+      target: 'chat-a',
+      draft: insertText(emptyDraft, 0, 'hi'),
+      enteredAt: 1,
+    }
     // The window that pressed Enter crashed before any reply.
-    void createOutbox({ kv: storage.view('w0'), restore: () => undefined, submit: () => new Promise<SubmitOutcome>(() => undefined) }).enter(entry)
+    void createOutbox({
+      kv: storage.view('w0'),
+      restore: () => undefined,
+      submit: () => new Promise<SubmitOutcome>(() => undefined),
+    }).enter(entry)
     const boot = (w: string): Promise<void> => {
       const kv = storage.view(w)
       const drafts = createDrafts(kv)
-      return createOutbox({ kv, restore: e => drafts.restore(e.draftKey, e.submissionId, e.draft), submit: () => Promise.resolve('refused') }).resume()
+      return createOutbox({
+        kv,
+        restore: e => drafts.restore(e.draftKey, e.submissionId, e.draft),
+        submit: () => Promise.resolve('refused'),
+      }).resume()
     }
     await Promise.all([boot('w1'), boot('w2')])
     const saved = parseSaved(storage.data.get(draftStorageKey('chat-a')) ?? null)
@@ -145,7 +191,7 @@ const draftCommand: fc.Arbitrary<DraftCommand> = fc.oneof(
   fc.record({ kind: fc.constant('notify' as const), w: fc.nat(2), drop: fc.boolean() }),
   fc.record({ kind: fc.constant('open' as const), w: fc.nat(2), key: fc.nat(3) }),
   fc.record({ kind: fc.constant('close' as const), w: fc.nat(2) }),
-  fc.record({ kind: fc.constant('rehome' as const), w: fc.nat(2) })
+  fc.record({ kind: fc.constant('rehome' as const), w: fc.nat(2) }),
 )
 
 describe('draft ownership', () => {
@@ -158,7 +204,10 @@ describe('draft ownership', () => {
         const slotFor = (w: number): DraftSlot | null => slots[w] ?? null
         // The text of the last user action on each key; absent means never touched.
         const last = new Map<string, string | null>()
-        const homes = new Map<string, string>([['new-1', 'chat-a'], ['new-2', 'chat-b']])
+        const homes = new Map<string, string>([
+          ['new-1', 'chat-a'],
+          ['new-2', 'chat-b'],
+        ])
         for (const c of commands) {
           const slot = slotFor(c.w)
           const window = windows[c.w] ?? 'w0'
@@ -195,7 +244,7 @@ describe('draft ownership', () => {
           }
         }
       }),
-      500
+      500,
     )
   })
 

@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 
-import { createResource, type ResourceState } from '../../src/core/latest'
+import { createResource, type ResourceState } from '../../core/latest'
 import { holds } from './support/holds'
 
 type Command =
@@ -20,7 +20,12 @@ const scope = fc.constantFrom('owner-a', 'owner-b')
 const command: fc.Arbitrary<Command> = fc.oneof(
   fc.record({ kind: fc.constant('load' as const), scope }),
   fc.record({ kind: fc.constant('push' as const), scope, value: fc.integer({ min: 0, max: 9 }) }),
-  fc.record({ kind: fc.constant('settle' as const), pick: fc.nat(), ok: fc.boolean(), value: fc.integer({ min: 0, max: 9 }) })
+  fc.record({
+    kind: fc.constant('settle' as const),
+    pick: fc.nat(),
+    ok: fc.boolean(),
+    value: fc.integer({ min: 0, max: 9 }),
+  }),
 )
 
 interface Model {
@@ -44,7 +49,7 @@ describe('latest-wins resource', () => {
           () =>
             new Promise<number>((resolve, reject) => {
               open.push({ id: issued++, resolve, reject })
-            })
+            }),
         )
         const model: Model = { scope: null, pending: null, value: null, status: 'idle' }
         for (const c of commands) {
@@ -79,11 +84,11 @@ describe('latest-wins resource', () => {
           expect({ scope: state.scope, value: state.value, status: state.status }).toEqual({
             scope: model.scope,
             value: model.value,
-            status: model.status
+            status: model.status,
           })
         }
       }),
-      300
+      300,
     )
   })
 })

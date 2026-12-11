@@ -4,18 +4,43 @@
  * function of it.
  */
 
-import type { JsonValue, MessageKey, Message, Part, RequestEntry, StoredRow, Transcript, TurnMessage } from './types'
+import type {
+  JsonValue,
+  MessageKey,
+  Message,
+  Part,
+  RequestEntry,
+  StoredRow,
+  Transcript,
+  TurnMessage,
+} from './types'
 
 export type ViewMessage =
-  | { readonly kind: 'prompt'; readonly key: MessageKey; readonly text: string; readonly attachments: Extract<Part, { kind: 'attachment' }>['attachment'][]; readonly pending: boolean }
-  | { readonly kind: 'turn'; readonly key: MessageKey; readonly parts: readonly Part[]; readonly streaming: boolean }
-  | { readonly kind: 'notice'; readonly key: MessageKey; readonly tone: 'info' | 'error'; readonly text: string }
+  | {
+      readonly kind: 'prompt'
+      readonly key: MessageKey
+      readonly text: string
+      readonly attachments: Extract<Part, { kind: 'attachment' }>['attachment'][]
+      readonly pending: boolean
+    }
+  | {
+      readonly kind: 'turn'
+      readonly key: MessageKey
+      readonly parts: readonly Part[]
+      readonly streaming: boolean
+    }
+  | {
+      readonly kind: 'notice'
+      readonly key: MessageKey
+      readonly tone: 'info' | 'error'
+      readonly text: string
+    }
 
 /** The parts of a turn: live parts while it streams, else its stored rows in row order. */
 export const turnParts = (turn: TurnMessage): Part[] => {
   if (turn.phase === 'live') {
     return [...turn.live.entries()]
-      .sort(([a], [b]) => a - b)
+      .toSorted(([a], [b]) => a - b)
       .map(([, part]) => (part.kind === 'tool' ? part : { kind: part.kind, text: part.body.text }))
       .filter(part => part.kind === 'tool' || part.text.length > 0)
   }
@@ -25,7 +50,7 @@ export const turnParts = (turn: TurnMessage): Part[] => {
 /** Rows to parts. A tool row answers the latest unanswered call with its id within the turn. */
 export const partsFromRows = (rows: readonly StoredRow[]): Part[] => {
   const parts: Part[] = []
-  for (const row of [...rows].sort((a, b) => a.rowId - b.rowId)) {
+  for (const row of rows.toSorted((a, b) => a.rowId - b.rowId)) {
     if (row.role !== 'tool') {
       parts.push(...row.parts)
       continue
@@ -66,7 +91,7 @@ export const orderedMessages = (t: Transcript): Message[] => {
     if (!t.messages.has(message.anchor)) continue
     notices.set(message.anchor, [...(notices.get(message.anchor) ?? []), message])
   }
-  const all = [...main, ...loose].sort((a, b) => {
+  const all = [...main, ...loose].toSorted((a, b) => {
     const [ra, aa] = sortKey(a)
     const [rb, ab] = sortKey(b)
     return ra === rb ? aa - ab : ra - rb
@@ -75,7 +100,7 @@ export const orderedMessages = (t: Transcript): Message[] => {
   for (const message of all) {
     out.push(message)
     const attached = notices.get(message.key)
-    if (attached !== undefined) out.push(...attached.sort((a, b) => sortKey(a)[1] - sortKey(b)[1]))
+    if (attached !== undefined) out.push(...attached.toSorted((a, b) => sortKey(a)[1] - sortKey(b)[1]))
   }
   return out
 }
@@ -85,7 +110,15 @@ export const viewMessages = (t: Transcript): ViewMessage[] =>
   orderedMessages(t).flatMap((message): ViewMessage[] => {
     switch (message.kind) {
       case 'prompt':
-        return [{ kind: 'prompt', key: message.key, text: message.text, attachments: [...message.attachments], pending: message.state === 'pending' }]
+        return [
+          {
+            kind: 'prompt',
+            key: message.key,
+            text: message.text,
+            attachments: [...message.attachments],
+            pending: message.state === 'pending',
+          },
+        ]
       case 'turn': {
         const parts = turnParts(message)
         const streaming = message.phase === 'live'

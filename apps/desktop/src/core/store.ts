@@ -23,7 +23,8 @@ export const createStore = <T>(initial: T): Store<T> => {
   const set = (next: T): void => {
     if (Object.is(next, value)) return
     value = next
-    for (const listener of [...listeners]) listener()
+    // A listener may unsubscribe others while we notify: notify the set as it was.
+    for (const listener of Array.from(listeners)) listener()
   }
   return {
     get: () => value,
@@ -32,7 +33,7 @@ export const createStore = <T>(initial: T): Store<T> => {
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)
-    }
+    },
   }
 }
 
