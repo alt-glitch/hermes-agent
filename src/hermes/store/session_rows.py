@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+from hermes.core.ids import SessionId
+from hermes.store import lineage
 from hermes.store.catalog import CONTENT_JSON_PREFIX, HIDDEN_SOURCES, SessionExists, TitleTaken, decode_content
 from hermes.store.db import Database
 from hermes.store.sessions import RETIRED_PREFIX, clean_title
@@ -207,7 +209,7 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
              " '$._delegate_from'), '') = ''"]
     params: list[Any] = []
     if not listing.include_children:
-        where.append("s.lineage_root_id = s.id")
+        where.append(lineage.listed_root("s"))
     if listing.source:
         where.append("s.source = ?")
         params.append(listing.source)
@@ -220,13 +222,18 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
         where.append("s.title LIKE ? ESCAPE '\\'")
         params.append("%" + listing.title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     shared = " AND ".join(where)
-    order = ("ORDER BY COALESCE((SELECT r.lineage_activity_at FROM sessions r WHERE r.id = s.lineage_root_id),"
-             " s.started_at) DESC, s.started_at DESC, s.id DESC")
+    # Every row ranks by its conversation's activity (the freshest of its members), a child row too.
+    ranked = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
+              " JOIN lineage ON lineage.id = s.id JOIN sessions chain_root ON chain_root.id = lineage.root"
+              " LEFT JOIN lineage_chain_activity ca ON ca.root = lineage.root")
+    order = (f"ORDER BY COALESCE(ca.at, {lineage.freshest("chain_root")}, s.started_at) DESC,"
+             " s.started_at DESC, s.id DESC")
 
     def query(conn: sqlite3.Connection) -> list[SessionColumns]:
-        page = conn.execute(f"{_ROW} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
+        page = conn.execute(f"{ranked} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
                             (*params, listing.limit, listing.offset)).fetchall()
-        pins = conn.execute(f"{_ROW} WHERE {shared} AND s.pinned = 1 ORDER BY s.started_at DESC", params).fetchall()
+        pins = conn.execute(f"WITH RECURSIVE {lineage.WALK} {_ROW} WHERE {shared} AND s.pinned = 1"
+                            " ORDER BY s.started_at DESC", params).fetchall()
         rows = [_columns(row) for row in page]
         seen = {row.id for row in rows}
         rows += [found for found in map(_columns, pins) if found.id not in seen]
@@ -318,7 +325,7 @@ def file_in_inbox(db: Database, session_id: str, marker: dict[str, Json]) -> str
     The tip's id, or None when no such session exists."""
     def change(conn: sqlite3.Connection) -> str | None:
         try:
-            root, tip = _lineage(conn, session_id)
+            members, tip = _lineage(conn, session_id)
         except KeyError:
             return None
         row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()
@@ -326,7 +333,7 @@ def file_in_inbox(db: Database, session_id: str, marker: dict[str, Json]) -> str
             return tip
         config = {**current, INBOX_MARKER: marker}
         conn.execute("UPDATE sessions SET model_config = ? WHERE id = ?", (json.dumps(config), tip))
-        conn.execute("UPDATE sessions SET last_read_at = 0.0 WHERE id = ? OR lineage_root_id = ?", (root, root))
+        conn.execute(f"UPDATE sessions SET last_read_at = 0.0 WHERE id IN ({_MEMBERS})", (members,))
         return tip
 
     return db.write(change)
@@ -346,24 +353,27 @@ def next_title(db: Database, base: str) -> str:
     return db.read(query)
 
 
+_MEMBERS: Final = "SELECT value FROM json_each(?)"  # bound to the members `_lineage` returns
+
+
 def _lineage(conn: sqlite3.Connection, session_id: str) -> tuple[str, str]:
-    """(root, tip) of the lineage *session_id* belongs to."""
-    root = conn.execute("SELECT COALESCE(lineage_root_id, id) FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    """(members, tip) of the conversation *session_id* belongs to: its row ids as a JSON array for
+    `_MEMBERS`, and its newest member (`lineage.root_of`, `lineage.members`). KeyError when no such session."""
+    root = lineage.root_of(conn, SessionId(session_id))
     if root is None:
         raise KeyError(session_id)
-    tip = conn.execute("SELECT id FROM sessions WHERE lineage_root_id = ? ORDER BY started_at DESC, rowid DESC"
-                       " LIMIT 1", (root[0],)).fetchone()
-    return root[0], tip[0] if tip else session_id
+    members = lineage.members(conn, root) or [root]
+    return json.dumps(members), members[-1]
 
 
 def read_messages(db: Database, session_id: str, query: MessageQuery) -> MessagePage:
     """A page of the conversation's messages across its lineage, oldest first."""
     def read(conn: sqlite3.Connection) -> MessagePage:
-        root, tip = _lineage(conn, session_id)
+        members, tip = _lineage(conn, session_id)
         shown = "(m.active = 1 OR m.compacted = 1)" if query.compacted else "m.active = 1"
-        where = (f"m.session_id IN (SELECT id FROM sessions WHERE lineage_root_id = ? OR id = ?) AND {shown}"
+        where = (f"m.session_id IN ({_MEMBERS}) AND {shown}"
                  " AND (? IS NULL OR m.id < ?) AND (? IS NULL OR m.id > ?)")
-        params = (root, root, query.before, query.before, query.after, query.after)
+        params = (members, query.before, query.before, query.after, query.after)
         if query.latest:
             found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id DESC LIMIT ? OFFSET ?",
                                  (*params, query.limit + 1, query.offset)).fetchall()
@@ -380,10 +390,9 @@ def read_messages(db: Database, session_id: str, query: MessageQuery) -> Message
 def read_message(db: Database, session_id: str, message_id: int) -> tuple[str, MessageColumns] | None:
     """One shown message of the conversation, whole, with the tip id the conversation resolves to."""
     def read(conn: sqlite3.Connection) -> tuple[str, MessageColumns] | None:
-        root, tip = _lineage(conn, session_id)
-        row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1) AND m.session_id IN"
-                           " (SELECT id FROM sessions WHERE lineage_root_id = ? OR id = ?)",
-                           (message_id, root, root)).fetchone()
+        members, tip = _lineage(conn, session_id)
+        row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1)"
+                           f" AND m.session_id IN ({_MEMBERS})", (message_id, members)).fetchone()
         return (tip, _message(row, None)) if row is not None else None
 
     return db.read(read)
