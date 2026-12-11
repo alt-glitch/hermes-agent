@@ -10,6 +10,7 @@ Behaviour is chosen by `--mode` (comma-separated):
 - `hang`: tool `hang` never answers.
 - `changing`: tool `grow` adds a tool `grown` and sends `notifications/tools/list_changed`.
 - `sample`: tool `summarize` asks the client's model through `sampling/createMessage`.
+- `photo`: tool `photo` returns a text block and a whole 4x3 PNG (`image`'s PNG does not decode).
 - `count=FILE`: append one line per `tools/call` to FILE (to count executions).
 """
 from __future__ import annotations
@@ -26,6 +27,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PNG = base64.b64encode(bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")).decode()
+PHOTO = base64.b64encode(bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000040000000308020000003b9639910000001449444154789c633cc1c5c500034c0c48"
+    "00850300212600e2f62e721e0000000049454e44ae426082")).decode()
 
 
 def schema(props: dict, required: list | None = None, **extra) -> dict:
@@ -77,6 +81,8 @@ class Server:
         if "env" in modes:
             self.tools.append({"name": "env_names", "description": "Name the environment.",
                                "inputSchema": schema({})})
+        if "photo" in modes:
+            self.tools.append({"name": "photo", "description": "Return a small photo.", "inputSchema": schema({})})
         if "sample" in modes:
             self.tools.append({"name": "summarize", "description": "Ask the client's model.",
                                "inputSchema": schema({"text": {"type": "string"}})})
@@ -161,6 +167,9 @@ class Server:
             case "image":
                 return {"content": [{"type": "text", "text": "here"}, {"type": "image", "data": PNG,
                                                                        "mimeType": "image/png"}]}
+            case "photo":
+                return {"content": [{"type": "text", "text": "a photo"}, {"type": "image", "data": PHOTO,
+                                                                          "mimeType": "image/png"}]}
             case "structured":
                 return {"content": [{"type": "text", "text": "summary line"}], "structuredContent": {"n": 1},
                         "_meta": {"io.modelcontextprotocol/x": 1, "vendor": "v"}}

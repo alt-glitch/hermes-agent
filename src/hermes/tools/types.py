@@ -144,10 +144,17 @@ class Status(enum.Enum):
 
 @dataclass(frozen=True, slots=True)
 class ToolOutcome:
-    """The one result a call gets: the text the model sees, and how it was produced."""
+    """The one result a call gets: the text the model sees, and how it was produced.
+
+    *parts*, when a tool captured a picture (a screenshot, an image an MCP server returned): the result
+    as content parts (`{"type": "text", ...}`, `{"type": "image_url", "image_url": {"url": "data:..."}}`),
+    which the conversation sends instead of *content* on a route that takes images in a tool result.
+    *content* stays the text every text-only reader and route uses. Only a tool told it may
+    (`ToolContext.pictures`) returns parts."""
 
     content: str
     status: Status
+    parts: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(slots=True)
@@ -281,7 +288,11 @@ class ToolContext:
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
+    pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
+    turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
 
 
 class Handler(Protocol):
-    def __call__(self, args: Mapping[str, Any], ctx: ToolContext) -> str: ...
+    """Returns the result text, or a `ToolOutcome` (status OK) carrying pictures in its *parts*."""
+
+    def __call__(self, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome: ...

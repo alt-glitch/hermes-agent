@@ -250,3 +250,33 @@ def test_the_lightpanda_engine_is_launched_and_driven(tmp_path: Path, site: str)
     while _ours(str(tmp_path / "lp-profile")) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert _ours(str(tmp_path / "lp-profile")) == []
+
+
+def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_path: Path, site: str) -> None:
+    """Where the model sees pictures in a tool result (`ToolContext.pictures`), the call's screenshot goes
+    beside the JSON, within `vision.embed_target_bytes` (256 KB) and 1568 px, as `main` attaches it."""
+    import base64
+    import io
+    from dataclasses import replace
+
+    from PIL import Image
+    from tests.integration.test_agent_tool_images import Pillow
+
+    from hermes.tools.types import ToolOutcome
+
+    ctx = replace(_ctx(tmp_path), pictures=True, packages=Pillow())
+    try:
+        outcome = browser_exec({"code": f"new_tab({site!r})\nwait_for_load()\nprint(capture_screenshot())"}, ctx)
+        assert isinstance(outcome, ToolOutcome), outcome
+        result = json.loads(outcome.content)
+        assert result["success"] is True and Path(result["screenshot_path"]).is_file()
+        text, image = outcome.parts
+        assert text == {"type": "text", "text": outcome.content + "\n\nThe screenshot from this call is attached — "
+                                                                  "inspect it with your native vision."}
+        url = image["image_url"]["url"]
+        mime, data = url.removeprefix("data:").split(";base64,")
+        picture = Image.open(io.BytesIO(base64.b64decode(data)))
+        assert len(url) <= 256 * 1024 and max(picture.size) <= 1568
+        assert mime == ("image/png" if picture.format == "PNG" else "image/jpeg")
+    finally:
+        ctx.state.close()

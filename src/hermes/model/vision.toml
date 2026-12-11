@@ -1652,3 +1652,20 @@
   "glm-5.4",
   "glm-5v-turbo",
 ]
+
+# Whether a route takes images inside a tool result (`main`: tools/vision_tools.py
+# `_TOOL_RESULT_MEDIA_PROVIDERS`, `_GEMINI_PROVIDERS`, and the provider profiles that set
+# `supports_vision_tool_messages=False`; providers/__init__.py `routed_model_rejects_vision_tool_messages`).
+[tool_results]
+# Known to carry images in a tool result, whatever the catalog says.
+carry = ["openrouter", "nous", "vertex", "bedrock", "anthropic-vertex", "google-vertex", "anthropic", "claude",
+         "anthropic-direct", "openai", "openai-api", "openai-chat", "openai-codex", "azure-openai",
+         "router", "ramp-router", "ramp", "router.com"]
+# Gemini takes them only from its 3.x models (a model id naming one of `gemini_models`).
+gemini = ["gemini", "google", "google-gemini", "google-vertex-gemini"]
+gemini_models = ["gemini-3", "gemini-pro-3", "gemini-flash-3"]
+# Take images from the user but refuse a list-type tool message (400 "text is not set", 422 "tool.content.str").
+refuse = ["xiaomi", "mimo", "xiaomi-mimo", "meta-ai", "meta", "muse", "muse-spark", "model-api", "msl",
+          "opencode-go", "opencode_go", "go", "opencode-go-sub"]
+# Routing aggregators: a `vendor/model` id is served by the vendor, so the vendor's refusal holds there too.
+routers = ["openrouter", "ai-gateway", "vercel", "kilocode", "kilo", "huggingface", "novita"]

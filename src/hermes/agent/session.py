@@ -285,13 +285,15 @@ class Session:
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, live=live,
                         verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
-                        hooks=self._fired, displayed=self._displayed)
+                        hooks=self._fired, displayed=self._displayed, pictures=self._images)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
             message = self._recalled(message, text)
+            turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
+                                 turn_images=_images.attached(message.content))
             result = run_turn(turn, message.content, uid, message.shown)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
