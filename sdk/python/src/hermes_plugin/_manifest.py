@@ -265,6 +265,7 @@ class Manifest:
     tags: tuple[str, ...] = ()
     setup: Ref | None = None
     python: tuple[str, ...] = ()
+    auth: tuple[str, ...] = ()  # API 1.1: names of sign-in state kept in Hermes' credential store
     secrets: tuple[Secret, ...] = ()
     settings: tuple[Setting, ...] = ()
     tools: tuple[Tool, ...] = ()
@@ -468,6 +469,7 @@ class _Reader:
             description=plugin.text("description"), author=plugin.text("author"), license=plugin.text("license"),
             homepage=plugin.text("homepage"), tags=plugin.texts("tags"), setup=plugin.ref("setup"),
             python=plugin.texts("python", pattern=_PIN, rule="an exact pin such as 'httpx==0.28.1'"),
+            auth=plugin.texts("auth", pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
             secrets=self.secrets(plugin), skills=self.relative(plugin, "skills"))
         plugin.close()
         fields.update(
