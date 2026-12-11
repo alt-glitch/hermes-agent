@@ -149,3 +149,8 @@ def test_web_rows_follow_a_vendor_key(tmp_path: Path) -> None:
     lines, _ = _doctor(tmp_path, "", TAVILY_API_KEY="invented")
     rows = _section(lines, "Tool Availability")
     assert [r for r in rows if " web " in r] == ["  ✓ web search (tavily)", "  ✓ web extract (tavily)"]
+
+
+def test_an_openrouter_key_not_of_its_shape_is_not_configured(tmp_path: Path) -> None:
+    lines, _ = _doctor(tmp_path, "", OPENROUTER_API_KEY="REDACTED-invented-value")
+    assert "  ⚠ OpenRouter API (not configured)" in "\n".join(_section(lines, "API Connectivity")).replace("\r", "\n")

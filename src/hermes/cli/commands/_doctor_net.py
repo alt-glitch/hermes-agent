@@ -206,8 +206,13 @@ def _ipv6(force_ipv4: bool) -> Probed:
 
 
 def _openrouter(f: Facts, http: Http) -> Probed:
+    """A key not of OpenRouter's shape (`sk-or-`) counts as none and never shadows a pooled one
+    (main's resolution, a87d314e44)."""
+    from hermes.model.credentials.singletons import usable_secret
+
     name = "OpenRouter API"
-    key = f.env_value("OPENROUTER_API_KEY") or next((row.secret for row in f.auth.rows("openrouter")), "")
+    candidates = (f.env_value("OPENROUTER_API_KEY"), *(row.secret for row in f.auth.rows("openrouter")))
+    key = next((k.strip() for k in candidates if usable_secret(k) and k.strip().startswith("sk-or-")), "")
     if not key:
         return _row(Kind.WARN, name, "(not configured)")
     answer = http.get(OPENROUTER_MODELS, {"Authorization": f"Bearer {key}"})
