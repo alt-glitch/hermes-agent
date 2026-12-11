@@ -185,7 +185,7 @@ def _points_upstream(skill_md: Path) -> bool:
     another repository."""
     from hermes.tools.skills._manifest import Manifest, read_manifest
 
-    manifest = read_manifest(skill_md) if skill_md.is_file() else None
+    manifest = read_manifest(skill_md, lenient=True) if skill_md.is_file() else None
     upstream = manifest.hermes.get("upstream") if isinstance(manifest, Manifest) else None
     if not isinstance(upstream, dict):
         return False

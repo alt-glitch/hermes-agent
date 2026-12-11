@@ -270,7 +270,7 @@ Reader = Callable[[Path, os.stat_result], SkillRecord | ManifestError]
 
 
 def read_record(path: Path, _st: os.stat_result) -> SkillRecord | ManifestError:
-    manifest = read_manifest(path)
+    manifest = read_manifest(path, lenient=True)
     return manifest if isinstance(manifest, ManifestError) else SkillRecord.of(manifest, path.parent.name)
 
 

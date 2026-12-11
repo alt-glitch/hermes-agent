@@ -139,7 +139,7 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
     except OSError as e:
         return view.fail(f"Failed to read skill '{name}': {e}")
     view.warn_if_suspicious(name, entry.path, content, [root.path for root in catalog.roots])
-    manifest = parse_manifest(content)
+    manifest = parse_manifest(content, lenient=True)
     if isinstance(manifest, ManifestError):
         return view.fail(f"Skill '{name}' has an invalid SKILL.md: {manifest}")
     if not settings.platform_ok(manifest.platforms):
