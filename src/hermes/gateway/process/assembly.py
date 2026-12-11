@@ -237,7 +237,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, sett
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
                     thread_follows=spec.thread_follows,
-                    display=display.resolve(user, spec.name, spec.tier, spec.display))
+                    display=display.resolve(user, spec.name, spec.tier, spec.display, configured.secrets))
 
 
 def _reactions_on(configured: Any) -> bool:
