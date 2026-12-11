@@ -1,0 +1,195 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Collapse: Notifications" [expanded]'
+  - button "Desktop alerts":
+    - img
+    - text: Desktop alerts
+  - button "Sounds":
+    - img
+    - text: Sounds
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Notifications":
+    - button "Settings"
+    - text: Notifications Desktop alerts
+  - paragraph: OS notifications (not in-app toasts). Per device.
+  - text: Enable notifications Off silences every notification below.
+  - switch "Enable notifications" [checked]
+  - text: Approval needed A command is waiting for you to approve or reject it.
+  - switch "Approval needed" [checked]
+  - text: Input needed Hermes asked a question or needs a password or secret.
+  - switch "Input needed" [checked]
+  - text: Response ready A turn finished while Hermes was in the background.
+  - switch "Response ready" [checked]
+  - text: Turn failed Background turn errors.
+  - switch "Turn failed" [checked]
+  - text: Background task finished A backgrounded terminal command completed.
+  - switch "Background task finished" [checked]
+  - text: Scheduled job results A scheduled job finished and its result is in the Inbox.
+  - switch "Scheduled job results" [checked]
+  - text: Credit alerts Credit access is paused or restored.
+  - switch "Credit alerts" [checked]
+  - text: Plugin notifications A desktop plugin sent a notification while Hermes was in the background.
+  - switch "Plugin notifications" [checked]
+  - text: This computer for phone notifications What this window tells Hermes about you being here. A phone notification plugin decides what to do with it. Phone notifications are not affected by activity on this backend.
+  - button "Send test notification":
+    - img
+    - text: Send test notification
+  - paragraph: Completion alerts only fire while Hermes is in the background.
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

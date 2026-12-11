@@ -1,0 +1,18 @@
+- region "Approval needed"
+- button "Add context"
+- textbox "Message": Give Hermes a task
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice"
+- button "Start voice conversation":
+  - img
+- button "Voice chat engine":
+  - img
+- button "Reset HUD size and position"
+- button "Exit HUD mode"
+- region "Notifications"
+- region "Notifications"

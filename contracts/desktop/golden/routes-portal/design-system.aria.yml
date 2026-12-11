@@ -1,0 +1,3405 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- region "Design system":
+  - complementary "Contents":
+    - heading "Contents" [level=2]
+    - paragraph: Tokens
+    - button "Primitives"
+    - button "Colour"
+    - button "Type"
+    - button "Space and layout"
+    - button "Shape"
+    - button "Motion"
+    - button "Layers"
+    - button "Bridge"
+    - button "Chat sidebar"
+    - button "Utilities"
+    - paragraph: Components
+    - button "Actions"
+    - button "Inputs"
+    - button "Overlays"
+    - button "Feedback"
+    - button "Layout"
+    - button "Text"
+    - button "Icons"
+    - button "Not shown"
+    - button "Content system"
+    - button "Still to unify"
+  - heading "Design system" [level=1]
+  - text: The tokens and primitives the redesign is built from, drawn from the code that ships them. Figma sets the direction; this page, the tokens and DESIGN.md are the reference.
+  - group "Preview":
+    - text: Mode
+    - button "Light" [pressed]
+    - button "Dark"
+    - text: Accent
+    - button "Blue" [pressed]
+    - button "Violet"
+    - button "Pink"
+    - button "Red"
+    - button "Orange"
+    - button "Yellow"
+    - button "Green"
+    - button "Cyan"
+    - paragraph: These change your appearance setting.
+  - heading "Tokens" [level=2]
+  - paragraph: Every token in src/app/redesign/tokens, read from the CSS. Values are resolved in the current theme; select a name to copy it.
+  - region "Primitives":
+    - heading "Primitives" [level=3]
+    - text: 99 tokens
+    - code: src/app/redesign/tokens/raw.css
+    - paragraph: "Primitives: the only colour literals in the redesign (scripts/check_desktop_design_tokens.py flags a colour anywhere else). Theme-independent; the roles in color.css choose among them. An ink step is the skin's foreground (--ui-base) at an alpha, so it is right in both modes and every skin."
+    - button "Copy --portal-raw-blue": "--portal-raw-blue"
+    - paragraph: "Figma primary/blue: fills of primary actions, toggles, checked states, the active tab underline."
+    - code: "#0000f2"
+    - button "Copy --portal-raw-blue-ink-dark": "--portal-raw-blue-ink-dark"
+    - paragraph: The blue lightened to AA for thin marks (rings, links, counts) on navy.
+    - code: "#8585ff"
+    - button "Copy --portal-raw-loading-subtitle-light": "--portal-raw-loading-subtitle-light"
+    - paragraph: "The loading screen's subtitle (HADESK-464): a cool slate, one step off the ink ladder so the brand headline keeps the eye. The light mode's slate is ~6:1 on #f2f2f2."
+    - code: "#565883"
+    - button "Copy --portal-raw-loading-subtitle-dark": "--portal-raw-loading-subtitle-dark"
+    - paragraph: "The dark mode's slate: ~7.9:1 on the navy (#07071a)."
+    - code: "#9ea0c7"
+    - button "Copy --portal-raw-violet": "--portal-raw-violet"
+    - paragraph: "\"Make it yours\" (Onboarding 18695:18059): the seven other colours the brand gesture can wear, in the swatches' order. Each is a fill, the ink on it, the brand ink on light and the brand ink on navy. Deep fills (violet, pink, red, orange) take white ink and are their own light ink; bright ones (yellow, green, cyan: Figma's secondary colours as drawn) take the navy ink and a darkened light ink. Every set keeps the blue's contrast duties: 4.5:1 for the on-brand ink, the brand ink on every light and dark panel, and the text on a brand selection (portal-accent-contrast.test.ts)."
+    - code: "#6d28d9"
+    - button "Copy --portal-raw-violet-ink-dark": "--portal-raw-violet-ink-dark"
+    - code: "#b79cff"
+    - button "Copy --portal-raw-pink": "--portal-raw-pink"
+    - code: "#b0124f"
+    - button "Copy --portal-raw-pink-ink-dark": "--portal-raw-pink-ink-dark"
+    - code: "#ff80b0"
+    - button "Copy --portal-raw-red": "--portal-raw-red"
+    - code: "#c40d0d"
+    - button "Copy --portal-raw-red-ink-light": "--portal-raw-red-ink-light"
+    - code: "#b00c0c"
+    - button "Copy --portal-raw-red-ink-dark": "--portal-raw-red-ink-dark"
+    - code: "#ff8080"
+    - button "Copy --portal-raw-orange-deep": "--portal-raw-orange-deep"
+    - code: "#a33f00"
+    - button "Copy --portal-raw-orange-ink-dark": "--portal-raw-orange-ink-dark"
+    - code: "#ff9a52"
+    - button "Copy --portal-raw-yellow": "--portal-raw-yellow"
+    - code: "#f2f200"
+    - button "Copy --portal-raw-yellow-ink-light": "--portal-raw-yellow-ink-light"
+    - code: "#666000"
+    - button "Copy --portal-raw-orb-yellow-light": "--portal-raw-orb-yellow-light"
+    - code: "#9e7400"
+    - button "Copy --portal-raw-green-deep": "--portal-raw-green-deep"
+    - code: "#086b36"
+    - button "Copy --portal-raw-green-ink-dark": "--portal-raw-green-ink-dark"
+    - code: "#3fd68a"
+    - button "Copy --portal-raw-cyan": "--portal-raw-cyan"
+    - code: "#00f2f2"
+    - button "Copy --portal-raw-cyan-ink-light": "--portal-raw-cyan-ink-light"
+    - code: "#00696b"
+    - button "Copy --portal-raw-navy": "--portal-raw-navy"
+    - paragraph: "The ink on a bright fill: the dark canvas navy (--portal-raw-navy-channels)."
+    - code: "#0b0b24"
+    - button "Copy --portal-raw-accent": "--portal-raw-accent"
+    - paragraph: "The accent the brand gesture wears: the blue, or the person's pick (data-portal-accent, below). The navy family (veils, panels, the composer card) stays on the blue whatever the accent."
+    - code: var(--portal-raw-blue)
+    - code: "[data-portal-accent='violet']: var(--portal-raw-violet)"
+    - code: "[data-portal-accent='pink']: var(--portal-raw-pink)"
+    - code: "[data-portal-accent='red']: var(--portal-raw-red)"
+    - code: "[data-portal-accent='orange']: var(--portal-raw-orange-deep)"
+    - code: "[data-portal-accent='yellow']: var(--portal-raw-yellow)"
+    - code: "[data-portal-accent='green']: var(--portal-raw-green)"
+    - code: "[data-portal-accent='cyan']: var(--portal-raw-cyan)"
+    - code: "#0000f2"
+    - button "Copy --portal-raw-accent-on": "--portal-raw-accent-on"
+    - code: var(--portal-raw-white)
+    - code: "[data-portal-accent='violet']: var(--portal-raw-white)"
+    - code: "[data-portal-accent='pink']: var(--portal-raw-white)"
+    - code: "[data-portal-accent='red']: var(--portal-raw-white)"
+    - code: "[data-portal-accent='orange']: var(--portal-raw-white)"
+    - code: "[data-portal-accent='yellow']: var(--portal-raw-navy)"
+    - code: "[data-portal-accent='green']: var(--portal-raw-navy)"
+    - code: "[data-portal-accent='cyan']: var(--portal-raw-navy)"
+    - code: "#f2f2f2"
+    - button "Copy --portal-raw-accent-ink-light": "--portal-raw-accent-ink-light"
+    - code: var(--portal-raw-blue)
+    - code: "[data-portal-accent='violet']: var(--portal-raw-violet)"
+    - code: "[data-portal-accent='pink']: var(--portal-raw-pink)"
+    - code: "[data-portal-accent='red']: var(--portal-raw-red-ink-light)"
+    - code: "[data-portal-accent='orange']: var(--portal-raw-orange-deep)"
+    - code: "[data-portal-accent='yellow']: var(--portal-raw-yellow-ink-light)"
+    - code: "[data-portal-accent='green']: var(--portal-raw-green-deep)"
+    - code: "[data-portal-accent='cyan']: var(--portal-raw-cyan-ink-light)"
+    - code: "#0000f2"
+    - button "Copy --portal-raw-accent-ink-dark": "--portal-raw-accent-ink-dark"
+    - code: var(--portal-raw-blue-ink-dark)
+    - code: "[data-portal-accent='violet']: var(--portal-raw-violet-ink-dark)"
+    - code: "[data-portal-accent='pink']: var(--portal-raw-pink-ink-dark)"
+    - code: "[data-portal-accent='red']: var(--portal-raw-red-ink-dark)"
+    - code: "[data-portal-accent='orange']: var(--portal-raw-orange-ink-dark)"
+    - code: "[data-portal-accent='yellow']: var(--portal-raw-yellow)"
+    - code: "[data-portal-accent='green']: var(--portal-raw-green-ink-dark)"
+    - code: "[data-portal-accent='cyan']: var(--portal-raw-cyan)"
+    - code: "#8585ff"
+    - button "Copy --portal-raw-white": "--portal-raw-white"
+    - paragraph: "Figma primary/white: ink on the brand fill."
+    - code: "#f2f2f2"
+    - button "Copy --portal-raw-pure-white": "--portal-raw-pure-white"
+    - code: "#ffffff"
+    - button "Copy --portal-raw-black": "--portal-raw-black"
+    - code: "#000000"
+    - button "Copy --portal-raw-elevated-dark": "--portal-raw-elevated-dark"
+    - paragraph: "The floating fill (menus, popovers, dialogs, drawers, toasts): solid in both modes, never see-through (LB-08; Figma 878:6044 #0D0D1E on dark, white on light)."
+    - code: "#0d0d1e"
+    - button "Copy --portal-raw-elevated-light": "--portal-raw-elevated-light"
+    - code: "#ffffff"
+    - button "Copy --portal-raw-thumb-canvas-light": "--portal-raw-thumb-canvas-light"
+    - paragraph: "Appearance thumbnails (HADESK-644): the sidebar-view schematic canvas on light and on dark, and the Dark color-mode preview, which keeps its own canvas in both modes so it stays recognizable."
+    - code: "#f3f3f6"
+    - button "Copy --portal-raw-thumb-canvas-dark": "--portal-raw-thumb-canvas-dark"
+    - code: "#111129"
+    - button "Copy --portal-raw-thumb-dark-preview": "--portal-raw-thumb-dark-preview"
+    - code: "#0e0e22"
+    - button "Copy --portal-raw-floating-dark": "--portal-raw-floating-dark"
+    - paragraph: Opaque navy-charcoal for model picker, filter, provider, effort, and benchmark help floating menus on dark.
+    - code: "#202033"
+    - button "Copy --portal-raw-green": "--portal-raw-green"
+    - paragraph: Figma secondary/green (live dots and gradients); at .6 it is the connected / online ink on dark (1089:8305).
+    - code: "#00f279"
+    - button "Copy --portal-raw-green-60": "--portal-raw-green-60"
+    - code: color-mix(in srgb, var(--portal-raw-green) 60%, transparent)
+    - code: "#00f27999"
+    - button "Copy --portal-raw-mint-deep": "--portal-raw-mint-deep"
+    - paragraph: "Connected / online ink on light: the green darkened to AA."
+    - code: "#0f6d4a"
+    - button "Copy --portal-raw-badge-green": "--portal-raw-badge-green"
+    - paragraph: "Status labels (redesign/status-label.css): each semantic pair is chosen for ≥ 4.5:1 between its ink and fill in both modes, computed in status-label.test.tsx. Dark wears the solid pill with white (or amber-on-brown) ink; light wears the pale tint with the deepened ink."
+    - code: "#007a3d"
+    - button "Copy --portal-raw-badge-green-tint": "--portal-raw-badge-green-tint"
+    - code: "#e6f4ec"
+    - button "Copy --portal-raw-badge-red": "--portal-raw-badge-red"
+    - code: "#b42318"
+    - button "Copy --portal-raw-badge-red-tint": "--portal-raw-badge-red-tint"
+    - code: "#fdecec"
+    - button "Copy --portal-raw-badge-amber-deep": "--portal-raw-badge-amber-deep"
+    - code: "#5c3b00"
+    - button "Copy --portal-raw-amber": "--portal-raw-amber"
+    - code: "#f2c230"
+    - button "Copy --portal-raw-badge-amber": "--portal-raw-badge-amber"
+    - code: "#8a4b00"
+    - button "Copy --portal-raw-badge-amber-tint": "--portal-raw-badge-amber-tint"
+    - code: "#fff4e0"
+    - button "Copy --portal-raw-badge-neutral-strong": "--portal-raw-badge-neutral-strong"
+    - code: "#2b2b3d"
+    - button "Copy --portal-raw-badge-neutral-ink": "--portal-raw-badge-neutral-ink"
+    - code: "#e8e8f0"
+    - button "Copy --portal-raw-badge-neutral-ink-strong": "--portal-raw-badge-neutral-ink-strong"
+    - code: "#3f3f46"
+    - button "Copy --portal-raw-badge-neutral-tint": "--portal-raw-badge-neutral-tint"
+    - code: "#ececef"
+    - button "Copy --portal-raw-msg-chip-good-fill": "--portal-raw-msg-chip-good-fill"
+    - paragraph: "Messaging platform status chips (HADESK-411, Figma 2937:10668): the dark-mode solid pills."
+    - code: "#005a2e"
+    - button "Copy --portal-raw-msg-chip-good-ink": "--portal-raw-msg-chip-good-ink"
+    - code: "#e2f5ea"
+    - button "Copy --portal-raw-msg-chip-warn-fill": "--portal-raw-msg-chip-warn-fill"
+    - code: "#4d4a00"
+    - button "Copy --portal-raw-msg-chip-warn-ink": "--portal-raw-msg-chip-warn-ink"
+    - code: "#faf6c8"
+    - button "Copy --portal-raw-msg-chip-attention-fill": "--portal-raw-msg-chip-attention-fill"
+    - code: "#6b4000"
+    - button "Copy --portal-raw-msg-chip-attention-ink": "--portal-raw-msg-chip-attention-ink"
+    - code: "#fdf0dc"
+    - button "Copy --portal-raw-msg-chip-danger-fill": "--portal-raw-msg-chip-danger-fill"
+    - code: "#931a25"
+    - button "Copy --portal-raw-msg-chip-danger-ink": "--portal-raw-msg-chip-danger-ink"
+    - code: "#fce7e8"
+    - button "Copy --portal-raw-msg-chip-neutral-fill": "--portal-raw-msg-chip-neutral-fill"
+    - code: "#4a4a55"
+    - button "Copy --portal-raw-msg-chip-neutral-ink": "--portal-raw-msg-chip-neutral-ink"
+    - code: "#ededf0"
+    - button "Copy --portal-raw-orange": "--portal-raw-orange"
+    - paragraph: "Figma secondary/orange: pending and warning."
+    - code: "#f27900"
+    - button "Copy --portal-raw-danger": "--portal-raw-danger"
+    - paragraph: Danger fill and stroke (877:4212, 878:7066, 1038:7836) and its soft status text (877:4312).
+    - code: "#a22a20"
+    - button "Copy --portal-raw-danger-soft": "--portal-raw-danger-soft"
+    - code: "#cc8a84"
+    - button "Copy --portal-raw-danger-bright": "--portal-raw-danger-bright"
+    - paragraph: "The danger label on dark (1038:7836): bright enough for 4.5:1 on the danger tint."
+    - code: "#ff7373"
+    - button "Copy --portal-raw-spectrum-red": "--portal-raw-spectrum-red"
+    - paragraph: The composer's spectrum edge (906:19872).
+    - code: "#aa1515"
+    - button "Copy --portal-raw-spectrum-yellow": "--portal-raw-spectrum-yellow"
+    - code: "#ddd61c"
+    - button "Copy --portal-raw-gray": "--portal-raw-gray"
+    - paragraph: "The neutral of a hovered sidebar row's gradient (1089:8351): the selected row's brand ramp in grayscale."
+    - code: "#797979"
+    - button "Copy --portal-raw-navy-channels": "--portal-raw-navy-channels"
+    - paragraph: "The HUD's transcript sheet: the dark canvas navy as channels, laid at the HUD's own alphas (styles.css). Always dark, in both modes: its ink is white over someone else's window."
+    - code: 11 11 36
+    - button "Copy --portal-raw-shadow-4": "--portal-raw-shadow-4"
+    - paragraph: Shadow inks.
+    - code: rgb(0 0 0 / 0.04)
+    - code: "#0000000a"
+    - button "Copy --portal-raw-shadow-8": "--portal-raw-shadow-8"
+    - code: rgb(0 0 0 / 0.08)
+    - code: "#00000014"
+    - button "Copy --portal-raw-shadow-20": "--portal-raw-shadow-20"
+    - code: rgb(0 0 0 / 0.2)
+    - code: "#00000033"
+    - button "Copy --portal-raw-shadow-50": "--portal-raw-shadow-50"
+    - code: rgb(0 0 0 / 0.5)
+    - code: "#00000080"
+    - button "Copy --portal-raw-highlight-5": "--portal-raw-highlight-5"
+    - paragraph: "The workspace frame's top highlight (16292:14463): white at .05."
+    - code: rgb(255 255 255 / 0.05)
+    - code: "#ffffff0d"
+    - button "Copy --portal-raw-shadow-navy-10": "--portal-raw-shadow-navy-10"
+    - paragraph: "Light's workspace frame shadow ink (16292:23801): a navy at .1."
+    - code: rgb(18 20 38 / 0.1)
+    - code: "#1214261a"
+    - button "Copy --portal-raw-ink-2": "--portal-raw-ink-2"
+    - paragraph: "The ink ladder (LANGUAGE §1.1): Figma's light/2, 5, 10, 40 plus the page steps 3, 4, 8, 14, 22, 28 and the rail's 7 (hover) and 60 (rest ink). No other neutral alpha belongs to the language; the off-ladder steps still in use are listed in color.css and the \"Still to unify\" table."
+    - code: color-mix(in srgb, var(--ui-base) 2%, transparent)
+    - code: "#17171905"
+    - button "Copy --portal-raw-ink-3": "--portal-raw-ink-3"
+    - code: color-mix(in srgb, var(--ui-base) 3%, transparent)
+    - code: "#17171908"
+    - button "Copy --portal-raw-ink-4": "--portal-raw-ink-4"
+    - code: color-mix(in srgb, var(--ui-base) 4%, transparent)
+    - code: "#1717190a"
+    - button "Copy --portal-raw-ink-5": "--portal-raw-ink-5"
+    - code: color-mix(in srgb, var(--ui-base) 5%, transparent)
+    - code: "#1717190d"
+    - button "Copy --portal-raw-ink-7": "--portal-raw-ink-7"
+    - code: color-mix(in srgb, var(--ui-base) 7%, transparent)
+    - code: "#17171912"
+    - button "Copy --portal-raw-ink-8": "--portal-raw-ink-8"
+    - code: color-mix(in srgb, var(--ui-base) 8%, transparent)
+    - code: "#17171914"
+    - button "Copy --portal-raw-ink-10": "--portal-raw-ink-10"
+    - code: color-mix(in srgb, var(--ui-base) 10%, transparent)
+    - code: "#1717191a"
+    - button "Copy --portal-raw-ink-14": "--portal-raw-ink-14"
+    - code: color-mix(in srgb, var(--ui-base) 14%, transparent)
+    - code: "#17171924"
+    - button "Copy --portal-raw-ink-20": "--portal-raw-ink-20"
+    - code: color-mix(in srgb, var(--ui-base) 20%, transparent)
+    - code: "#17171933"
+    - button "Copy --portal-raw-ink-22": "--portal-raw-ink-22"
+    - code: color-mix(in srgb, var(--ui-base) 22%, transparent)
+    - code: "#17171938"
+    - button "Copy --portal-raw-ink-28": "--portal-raw-ink-28"
+    - code: color-mix(in srgb, var(--ui-base) 28%, transparent)
+    - code: "#17171947"
+    - button "Copy --portal-raw-ink-40": "--portal-raw-ink-40"
+    - code: color-mix(in srgb, var(--ui-base) 40%, transparent)
+    - code: "#17171966"
+    - button "Copy --portal-raw-ink-50": "--portal-raw-ink-50"
+    - code: color-mix(in srgb, var(--ui-base) 50%, transparent)
+    - code: "#17171980"
+    - button "Copy --portal-raw-ink-60": "--portal-raw-ink-60"
+    - code: color-mix(in srgb, var(--ui-base) 60%, transparent)
+    - code: "#17171999"
+    - button "Copy --portal-raw-ink-85": "--portal-raw-ink-85"
+    - paragraph: "The simplified composer's waveform and its high-contrast CTA (HADESK-378): the dictation bars rest at 60 and read 85 once hot; Talk / Stop fill with 90."
+    - code: color-mix(in srgb, var(--ui-base) 85%, transparent)
+    - code: "#171719d9"
+    - button "Copy --portal-raw-ink-90": "--portal-raw-ink-90"
+    - code: color-mix(in srgb, var(--ui-base) 90%, transparent)
+    - code: "#171719e6"
+    - button "Copy --portal-raw-voice-halo": "--portal-raw-voice-halo"
+    - paragraph: "The Talk to Hermes avatar's halo (HADESK-378): the prototype's pink, at .28, blurred under the face. The one literal the composer needed."
+    - code: rgb(214 40 110 / 0.28)
+    - code: "#d6286e47"
+    - button "Copy --portal-raw-brand-8": "--portal-raw-brand-8"
+    - paragraph: "Brand tints, in the accent: row selection 8, info banner 10, light brand selection 12, dark brand selection 25, info banner stroke 60."
+    - code: color-mix(in srgb, var(--portal-raw-accent) 8%, transparent)
+    - code: "#0000f214"
+    - button "Copy --portal-raw-brand-10": "--portal-raw-brand-10"
+    - code: color-mix(in srgb, var(--portal-raw-accent) 10%, transparent)
+    - code: "#0000f21a"
+    - button "Copy --portal-raw-brand-12": "--portal-raw-brand-12"
+    - code: color-mix(in srgb, var(--portal-raw-accent) 12%, transparent)
+    - code: "#0000f21f"
+    - button "Copy --portal-raw-brand-25": "--portal-raw-brand-25"
+    - code: color-mix(in srgb, var(--portal-raw-accent) 25%, transparent)
+    - code: "#0000f240"
+    - button "Copy --portal-raw-brand-60": "--portal-raw-brand-60"
+    - code: color-mix(in srgb, var(--portal-raw-accent) 60%, transparent)
+    - code: "#0000f299"
+    - button "Copy --portal-raw-danger-8": "--portal-raw-danger-8"
+    - paragraph: "Danger tints (1038:7836): the tint 8, its hover and pressed steps 14 and 20, the stroke 50."
+    - code: color-mix(in srgb, var(--portal-raw-danger) 8%, transparent)
+    - code: "#a22a2014"
+    - button "Copy --portal-raw-danger-14": "--portal-raw-danger-14"
+    - code: color-mix(in srgb, var(--portal-raw-danger) 14%, transparent)
+    - code: "#a22a2024"
+    - button "Copy --portal-raw-danger-20": "--portal-raw-danger-20"
+    - code: color-mix(in srgb, var(--portal-raw-danger) 20%, transparent)
+    - code: "#a22a2033"
+    - button "Copy --portal-raw-danger-50": "--portal-raw-danger-50"
+    - code: color-mix(in srgb, var(--portal-raw-danger) 50%, transparent)
+    - code: "#a22a2080"
+  - region "Colour":
+    - heading "Colour" [level=3]
+    - text: 161 tokens
+    - code: src/app/redesign/tokens/color.css
+    - paragraph: "Colour roles (LANGUAGE §1.2). Base = dark, `:not(.dark)` = light. A role reads primitives (raw.css) or the skin's seeds (--ui-base, --ui-bg-chrome, --ui-bg-elevated, --portal-skin-window); a skin never decides a role. Values are today's: where Figma's newest frames want another value, the \"Still to unify\" table in DESIGN.md says so, and the change is a one-line edit here."
+    - button "Copy --portal-surface-tint": "--portal-surface-tint"
+    - paragraph: The one tint the dark surfaces mix in. The Portal skin paints Figma's navy with it; a custom skin clears it so its own theme supplies an untinted surface (see [data-custom-skin] below). Keeping it a token is what lets the default dark mode stay mathematically identical to Figma while every other theme paints clean.
+    - code: var(--portal-raw-blue)
+    - code: "[data-custom-skin]: transparent"
+    - code: "#0000f2"
+    - button "Copy --portal-surface-brand": "--portal-surface-brand"
+    - paragraph: Brand, in the accent (blue unless the person picked another). The fill is the same in every theme and mode, and so is the ink on it (white, or the navy on a bright accent); thin rings, underlines and small brand text use the brand ink, which lightens on dark canvases and darkens on light ones for contrast.
+    - code: var(--portal-raw-accent)
+    - code: "#0000f2"
+    - button "Copy --portal-text-on-brand": "--portal-text-on-brand"
+    - code: var(--portal-raw-accent-on)
+    - code: "#f2f2f2"
+    - button "Copy --portal-loading-subtitle": "--portal-loading-subtitle"
+    - paragraph: "The loading screen's subtitle (HADESK-464): the slate for this mode (see raw.css)."
+    - code: "Dark: var(--portal-raw-loading-subtitle-dark)"
+    - code: "Light: var(--portal-raw-loading-subtitle-light)"
+    - code: "[data-custom-skin]: var(--portal-text-secondary)"
+    - code: "#565883"
+    - button "Copy --portal-surface-brand-hover": "--portal-surface-brand-hover"
+    - paragraph: "A brand-filled card under the pointer (the sidebar's Create an Account): a step toward the ink."
+    - code: color-mix(in srgb, var(--portal-surface-brand) 86%, var(--ui-base))
+    - code: "#0303d4"
+    - button "Copy --portal-text-brand": "--portal-text-brand"
+    - code: "Dark: var(--portal-raw-accent-ink-dark)"
+    - code: "Light: var(--portal-raw-accent-ink-light)"
+    - code: "#0000f2"
+    - button "Copy --portal-thumb-canvas": "--portal-thumb-canvas"
+    - paragraph: "Appearance thumbnails (settings/appearance-thumbnails.css, HADESK-644): canvas, the schematic's row pills and their stroke, its strong and quiet bars, the unselected frame and the selected one (brand ink: AA on either canvas) with its soft ring."
+    - code: "Dark: var(--portal-raw-thumb-canvas-dark)"
+    - code: "Light: var(--portal-raw-thumb-canvas-light)"
+    - code: "#f3f3f6"
+    - button "Copy --portal-thumb-pill": "--portal-thumb-pill"
+    - code: "Dark: var(--portal-raw-highlight-5)"
+    - code: "Light: var(--portal-raw-pure-white)"
+    - code: "#ffffff"
+    - button "Copy --portal-thumb-stroke": "--portal-thumb-stroke"
+    - code: "Dark: var(--portal-raw-ink-14)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 12%, transparent)"
+    - code: "#1717191f"
+    - button "Copy --portal-thumb-bar-strong": "--portal-thumb-bar-strong"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 24%, transparent)"
+    - code: "Light: var(--portal-raw-ink-22)"
+    - code: "#17171938"
+    - button "Copy --portal-thumb-bar": "--portal-thumb-bar"
+    - code: "Dark: var(--portal-raw-ink-14)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 12%, transparent)"
+    - code: "#1717191f"
+    - button "Copy --portal-thumb-frame": "--portal-thumb-frame"
+    - code: "Dark: var(--portal-raw-ink-14)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 12%, transparent)"
+    - code: "#1717191f"
+    - button "Copy --portal-thumb-frame-selected": "--portal-thumb-frame-selected"
+    - code: var(--portal-text-brand)
+    - code: "#0000f2"
+    - button "Copy --portal-thumb-ring-selected": "--portal-thumb-ring-selected"
+    - code: "Dark: color-mix(in srgb, var(--portal-text-brand) 25%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--portal-text-brand) 10%, transparent)"
+    - code: "#0000f21a"
+    - button "Copy --portal-composer-fill": "--portal-composer-fill"
+    - paragraph: "The composer card (msg 16292:15670): white .05 / blue .10 / black .80 at .94, flattened onto the stage so the transcript never shows through. Figma's card lets 6% of the art through, which lifts it to #171635 on Wing; the opaque card takes white .08 to land there. Light draws it white (16292:27185). Its resting prompt is the card's heading line (16292:15681), a step back from typed text."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 8%, color-mix( in srgb, var(--portal-surface-tint) 10%, color-mix(in srgb, var(--portal-raw-black) 80%, var(--ui-chat-surface-background)) ) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 98%, var(--ui-chat-surface-background))"
+    - code: "[data-custom-skin]: var(--ui-bg-elevated)"
+    - code: "#ffffff"
+    - button "Copy --portal-composer-prompt-ink": "--portal-composer-prompt-ink"
+    - code: var(--portal-text-tertiary)
+    - code: "#171719b8"
+    - button "Copy --portal-composer-cta-fill": "--portal-composer-cta-fill"
+    - paragraph: "The composer's high-contrast CTA circle: Talk, Stop and the dictation strip's insert. Ink at .9 carrying the card's own colour — black-on-white in light, white-on-navy in dark (HADESK-378)."
+    - code: var(--portal-raw-ink-90)
+    - code: "#171719e6"
+    - button "Copy --portal-composer-cta-ink": "--portal-composer-cta-ink"
+    - code: var(--portal-composer-fill)
+    - code: "#ffffff"
+    - button "Copy --portal-surface-brand-selected": "--portal-surface-brand-selected"
+    - paragraph: "Brand selection: selected destinations, segments, scope chips, choice tiles and the DEFAULT / RUNNING chips (856:3444, 1036:7318)."
+    - code: "Dark: var(--portal-raw-brand-25)"
+    - code: "Light: var(--portal-raw-brand-12)"
+    - code: "#0000f21f"
+    - button "Copy --portal-spectrum-red": "--portal-spectrum-red"
+    - code: var(--portal-raw-spectrum-red)
+    - code: "#aa1515"
+    - button "Copy --portal-spectrum-yellow": "--portal-spectrum-yellow"
+    - code: var(--portal-raw-spectrum-yellow)
+    - code: "#ddd61c"
+    - button "Copy --portal-text-primary": "--portal-text-primary"
+    - paragraph: "Text ladder. Figma steps ink 1 / .8 / .6 / .5 / .4 / .3, but .4 and .3 fail AA for the 12-13px meta and labels that use them, so the ladder's floor is 60% ink: the least alpha that keeps readable text at every real surface (sidebar, stage, page canvas, cards, popovers, selected rows), with the rungs above spaced by contrast rather than alpha (LB-08)."
+    - code: var(--ui-base)
+    - code: "#171719"
+    - button "Copy --portal-text-secondary": "--portal-text-secondary"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 70%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 80%, transparent)"
+    - code: "#171719cc"
+    - button "Copy --portal-text-tertiary": "--portal-text-tertiary"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 64%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 72%, transparent)"
+    - code: "#171719b8"
+    - button "Copy --portal-text-quaternary": "--portal-text-quaternary"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 60%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 64%, transparent)"
+    - code: "#171719a3"
+    - button "Copy --portal-breadcrumb-ink": "--portal-breadcrumb-ink"
+    - paragraph: "A page's breadcrumb trail (HADESK-387): 60% ink at rest, its parent steps 90% ink and underlined under the pointer, the current page plain text at the trail's own ink."
+    - code: color-mix(in srgb, var(--ui-base) 60%, transparent)
+    - code: "#17171999"
+    - button "Copy --portal-breadcrumb-link-ink": "--portal-breadcrumb-link-ink"
+    - code: color-mix(in srgb, var(--ui-base) 90%, transparent)
+    - code: "#171719e6"
+    - button "Copy --portal-page-description-ink": "--portal-page-description-ink"
+    - paragraph: "The one-line description under a page's H1 (HADESK-387): 72% ink, the same on every page."
+    - code: color-mix(in srgb, var(--ui-base) 72%, transparent)
+    - code: "#171719b8"
+    - button "Copy --portal-text-quiet-opacity": "--portal-text-quiet-opacity"
+    - paragraph: "The floor as a layer opacity, for a live line that dims as a whole: full-ink regular text quieted by opacity, not a pale ink stacked under a fade (the working row, design review 2026-11-17). Never below 60%: a dimmer line stops being readable (LB-08)."
+    - code: "Dark: 0.6"
+    - code: "Light: 0.64"
+    - code: ".64"
+    - button "Copy --portal-backdrop-opacity": "--portal-backdrop-opacity"
+    - paragraph: "What the rest of the first-time splash fades to while one of its rows is lit (Figma 18924:28709, 18924:28895: everything but that row dims by a fifth): one value for the card's dimmed ink and, inverted, the navigation veil laid around the place the row points at."
+    - code: "0.8"
+    - code: ".8"
+    - button "Copy --portal-surface-canvas": "--portal-surface-canvas"
+    - paragraph: "Window canvas (rails, titlebar band): the skin's own canvas, else its chrome. Under the launch's artwork (portal-artwork.css) it is that artwork's ground instead."
+    - code: "Dark: var(--portal-skin-window, var(--ui-bg-chrome))"
+    - code: "Light: var(--portal-skin-window, color-mix(in srgb, var(--ui-base) 5%, var(--ui-bg-chrome)))"
+    - code: "[data-custom-skin]: var(--portal-skin-window, var(--ui-bg-chrome))"
+    - code: "#f2f2f2"
+    - button "Copy --portal-artwork-ground-vanilla": "--portal-artwork-ground-vanilla"
+    - paragraph: "The artworks' grounds (Prod - Desktop › Brand 16291:10506, each row's Background fill): brand blue under black .94 and white .05 (Vanilla 16292:10768), black .90 (Wing 16292:13812), black .96 (Angel 16292:17116, Ascend 16292:20301); Karborn lays black .98 on the blue and lightens it with a blue .10 filter (16292:35757). Light paints #f2f2f2 under both of its artworks (16292:26683)."
+    - code: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 94%, var(--portal-surface-tint)) )
+    - code: "#0d0d1b"
+    - button "Copy --portal-artwork-ground-wing": "--portal-artwork-ground-wing"
+    - code: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 90%, var(--portal-surface-tint)) )
+    - code: "#0d0d24"
+    - button "Copy --portal-artwork-ground-photo": "--portal-artwork-ground-photo"
+    - code: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 96%, var(--portal-surface-tint)) )
+    - code: "#0d0d16"
+    - button "Copy --portal-artwork-ground-karborn": "--portal-artwork-ground-karborn"
+    - code: color-mix( in srgb, var(--portal-surface-tint) 10%, color-mix(in srgb, var(--portal-raw-black) 98%, var(--portal-surface-tint)) )
+    - code: "#00001d"
+    - button "Copy --portal-artwork-ground-light": "--portal-artwork-ground-light"
+    - code: var(--portal-raw-white)
+    - code: "#f2f2f2"
+    - button "Copy --portal-surface-stage-veil": "--portal-surface-stage-veil"
+    - paragraph: "Panels over the artwork are veils, Figma's three-layer fills (top layer first), so the art reads through each at its own strength: navy, the brand blue under black, where the previous design put chat on a neutral (white 5% on black). The stage of a new chat and a page body (Panel/flexible 16292:18060, 16292:19906): white .05 / black .80 / blue .40, about 89% opaque, #0E0E23 where it is solid."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 80%, color-mix(in srgb, var(--portal-surface-tint) 40%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--theme-background-seed) 92%, transparent)"
+    - code: "#ffffffcc"
+    - button "Copy --portal-surface-stage-veil-conversation": "--portal-surface-stage-veil-conversation"
+    - paragraph: "A conversation strengthens it to focus the transcript (05 · Workspace/Chat 16292:18949): white .05 / black .85 / blue .60, about 94% opaque."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 60%, transparent)) )"
+    - code: "Light: color-mix( in srgb, var(--portal-raw-black) 2%, color-mix(in srgb, var(--portal-raw-pure-white) 96%, transparent) )"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--theme-background-seed) 96%, transparent)"
+    - code: "#fafafaf5"
+    - button "Copy --portal-surface-stage": "--portal-surface-stage"
+    - paragraph: "The stage flattened onto the canvas: what covers inside a conversation paint (the docked composer's floor, overlays on the transcript) where the art itself is not repainted."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix( in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 60%, var(--portal-surface-canvas)) ) )"
+    - code: "Light: color-mix( in srgb, var(--portal-raw-black) 2%, color-mix(in srgb, var(--portal-raw-pure-white) 96%, var(--portal-surface-canvas)) )"
+    - code: "[data-custom-skin]: var(--theme-background-seed)"
+    - code: "#f9f9f9"
+    - button "Copy --portal-sidebar-background": "--portal-sidebar-background"
+    - paragraph: "The chat sidebar's opaque fill (the shared sidebar surface, sheets): its veil flattened onto the canvas."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix( in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 70%, var(--portal-surface-canvas)) ) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 98%, var(--portal-surface-canvas))"
+    - code: "[data-custom-skin]: var(--ui-bg-sidebar)"
+    - code: "#ffffff"
+    - button "Copy --portal-page-background": "--portal-page-background"
+    - paragraph: "Routed pages lay their nav and body on the window canvas like chat (06 · Settings/Account 16292:19723): the band shows the art, the body is the new chat's stage, flattened here for what covers it."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix( in srgb, var(--portal-raw-black) 80%, color-mix(in srgb, var(--portal-surface-tint) 40%, var(--portal-surface-canvas)) ) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 80%, var(--portal-surface-canvas))"
+    - code: "[data-custom-skin]: var(--theme-background-seed)"
+    - code: "#fcfcfc"
+    - button "Copy --portal-page-sidebar-background": "--portal-page-sidebar-background"
+    - code: var(--portal-sidebar-background)
+    - code: "[data-custom-skin]: var(--portal-sidebar-background)"
+    - code: "#ffffff"
+    - button "Copy --portal-surface-collection": "--portal-surface-collection"
+    - paragraph: "A collection's cards and table on a page body (Library 1163:18113, 1163:18155): white .02 / black .50 / blue .10 over the stage."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-black) 5%, transparent)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--ui-base) 3%, var(--theme-background-seed))"
+    - code: "#0000000d"
+    - button "Copy --portal-surface-elevated": "--portal-surface-elevated"
+    - paragraph: "Menus, popovers, dialogs, drawers, toasts: the solid floating fill (#0D0D1E on dark, #FFFFFF on light). Solid, never see-through (LB-08)."
+    - code: "Dark: var(--portal-raw-elevated-dark)"
+    - code: "Light: var(--portal-raw-elevated-light)"
+    - code: "[data-custom-skin]: var(--ui-bg-elevated)"
+    - code: "#ffffff"
+    - button "Copy --portal-surface-floating": "--portal-surface-floating"
+    - paragraph: "Model picker, filter, provider, effort, and help floating menus: opaque #202033 on dark, elevated white on light."
+    - code: "Dark: var(--portal-raw-floating-dark)"
+    - code: "Light: var(--portal-surface-elevated)"
+    - code: "[data-custom-skin]: var(--ui-bg-elevated)"
+    - code: "#ffffff"
+    - button "Copy --portal-surface-card": "--portal-surface-card"
+    - paragraph: "Cards of grouped rows (1036:7576, 18563:9589): white .02 / black .60 / blue .10 over artwork."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-black) 5%, transparent)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--ui-base) 4%, var(--theme-background-seed))"
+    - code: "#0000000d"
+    - button "Copy --portal-settings-card": "--portal-settings-card"
+    - paragraph: "Global Settings' cards lift off the page with no stroke (18563:9589): white .02 / black .60 / blue .10 stacked (~65% opaque dark navy-black); their dividers light/5. Section heads at .8 ink."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-surface-tint) 10%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-black) 5%, transparent)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--ui-base) 4%, var(--theme-background-seed))"
+    - code: "#0000000d"
+    - button "Copy --portal-settings-divider": "--portal-settings-divider"
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-welcome-card": "--portal-welcome-card"
+    - paragraph: "The first-time splash's cards (Onboarding 18695:17163 \"Information\", the artwork cards): white .02 / black .60 / blue .20 over the stage."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 20%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 85%, transparent)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--ui-base) 5%, var(--theme-background-seed))"
+    - code: "#ffffffd9"
+    - button "Copy --portal-surface-brand-card": "--portal-surface-brand-card"
+    - paragraph: "Hermes' answer to a message held until sign up (18695:18641): the accent at 10%."
+    - code: var(--portal-raw-brand-10)
+    - code: "#0000f21a"
+    - button "Copy --portal-badge-ok-fill": "--portal-badge-ok-fill"
+    - paragraph: "Status labels (redesign/status-label.tsx): dark wears the solid pill with crisp ink, light the pale tint with the deepened ink; every pair is ≥ 4.5:1 in both modes, computed in status-label.test.tsx. The waiting names are the settings and agent badges' aliases."
+    - code: "Dark: var(--portal-raw-badge-green)"
+    - code: "Light: var(--portal-raw-badge-green-tint)"
+    - code: "#e6f4ec"
+    - button "Copy --portal-badge-ok-ink": "--portal-badge-ok-ink"
+    - code: "Dark: var(--portal-raw-pure-white)"
+    - code: "Light: var(--portal-raw-badge-green)"
+    - code: "#007a3d"
+    - button "Copy --portal-badge-error-fill": "--portal-badge-error-fill"
+    - code: "Dark: var(--portal-raw-badge-red)"
+    - code: "Light: var(--portal-raw-badge-red-tint)"
+    - code: "#fdecec"
+    - button "Copy --portal-badge-error-ink": "--portal-badge-error-ink"
+    - code: "Dark: var(--portal-raw-pure-white)"
+    - code: "Light: var(--portal-raw-badge-red)"
+    - code: "#b42318"
+    - button "Copy --portal-badge-warn-fill": "--portal-badge-warn-fill"
+    - code: "Dark: var(--portal-raw-badge-amber-deep)"
+    - code: "Light: var(--portal-raw-badge-amber-tint)"
+    - code: "#fff4e0"
+    - button "Copy --portal-badge-warn-ink": "--portal-badge-warn-ink"
+    - code: var(--portal-status-attention)
+    - code: "#8a4b00"
+    - button "Copy --portal-badge-neutral-fill": "--portal-badge-neutral-fill"
+    - code: "Dark: var(--portal-raw-badge-neutral-strong)"
+    - code: "Light: var(--portal-raw-badge-neutral-tint)"
+    - code: "#ececef"
+    - button "Copy --portal-badge-neutral-ink": "--portal-badge-neutral-ink"
+    - code: "Dark: var(--portal-raw-badge-neutral-ink)"
+    - code: "Light: var(--portal-raw-badge-neutral-ink-strong)"
+    - code: "#3f3f46"
+    - button "Copy --portal-badge-waiting-fill": "--portal-badge-waiting-fill"
+    - code: var(--portal-badge-warn-fill)
+    - code: "#fff4e0"
+    - button "Copy --portal-badge-waiting-ink": "--portal-badge-waiting-ink"
+    - code: var(--portal-badge-warn-ink)
+    - code: "#8a4b00"
+    - button "Copy --portal-choice-rim": "--portal-choice-rim"
+    - paragraph: "The dark rim inside a colour swatch and a chosen artwork card (18695:18079): black .80."
+    - code: "Dark: color-mix(in srgb, var(--portal-raw-black) 80%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent)"
+    - code: "#ffffffcc"
+    - button "Copy --portal-settings-section-ink": "--portal-settings-section-ink"
+    - code: color-mix(in srgb, var(--ui-base) 80%, transparent)
+    - code: "#171719cc"
+    - button "Copy --portal-settings-link": "--portal-settings-link"
+    - paragraph: "The column's Agent settings card (16292:16428): light/5."
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-surface-selected": "--portal-surface-selected"
+    - paragraph: "Neutral selection: list rows, nav rows (1036:7409), with --portal-stroke-selected."
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-surface-row-hover": "--portal-surface-row-hover"
+    - paragraph: "A row under the pointer on a panel, the stage or a card: hover 7%, selected 10%, one level per state everywhere (LB-08)."
+    - code: var(--portal-raw-ink-7)
+    - code: "#17171912"
+    - button "Copy --portal-surface-skeleton": "--portal-surface-skeleton"
+    - paragraph: "Content still loading (skeleton bars, tiles and rows): one quiet ink block on any surface."
+    - code: var(--portal-raw-ink-8)
+    - code: "#17171914"
+    - button "Copy --portal-surface-chrome": "--portal-surface-chrome"
+    - paragraph: "30px chrome buttons and the session pill: the band's navy tile, white .05 / black .60 / blue .20 (16292:15285, 16292:15297), the glyph at .4; hover and pressed brighten a step each."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 5%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 20%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 20%, transparent)"
+    - code: "[data-custom-skin]: var(--portal-raw-ink-5)"
+    - code: "#ffffff33"
+    - button "Copy --portal-surface-chrome-hover": "--portal-surface-chrome-hover"
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 8%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 30%, transparent)) )"
+    - code: "Light: var(--portal-raw-ink-5)"
+    - code: "[data-custom-skin]: var(--portal-raw-ink-8)"
+    - code: "#1717190d"
+    - button "Copy --portal-surface-chrome-pressed": "--portal-surface-chrome-pressed"
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-surface-tint) 40%, transparent)) )"
+    - code: "Light: var(--portal-raw-ink-10)"
+    - code: "[data-custom-skin]: var(--portal-raw-ink-10)"
+    - code: "#1717191a"
+    - button "Copy --portal-text-chrome": "--portal-text-chrome"
+    - code: "Dark: var(--portal-raw-ink-40)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 48%, transparent)"
+    - code: "[data-custom-skin]: var(--portal-raw-ink-60)"
+    - code: "#1717197a"
+    - button "Copy --portal-status-chip-fill": "--portal-status-chip-fill"
+    - paragraph: "The status bar's chips (tab 1262:39845): the band's chrome tile in dark, white .6 in light."
+    - code: "Dark: var(--portal-surface-chrome)"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 60%, transparent)"
+    - code: "[data-custom-skin]: var(--portal-surface-chrome)"
+    - code: "#ffffff99"
+    - button "Copy --portal-hud-ink-user": "--portal-hud-ink-user"
+    - paragraph: "Your own lines in the HUD's transcript: the brand ink lightened to body-text contrast on its navy sheet. One value in both modes; the sheet is always dark."
+    - code: color-mix(in srgb, var(--portal-raw-blue-ink-dark) 55%, var(--portal-raw-pure-white))
+    - code: "#bcbcff"
+    - button "Copy --portal-rail-fill": "--portal-rail-fill"
+    - paragraph: "The global rail's buttons (Figma 2366:20518): no fill at rest (canvas shows through), 60% rest ink, 7% fill on hover, and 10% fill with full ink when selected."
+    - code: "#00000000"
+    - button "Copy --portal-rail-fill-hover": "--portal-rail-fill-hover"
+    - code: var(--portal-raw-ink-7)
+    - code: "#17171912"
+    - button "Copy --portal-rail-fill-selected": "--portal-rail-fill-selected"
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-rail-ink": "--portal-rail-ink"
+    - code: var(--portal-raw-ink-60)
+    - code: "#17171999"
+    - button "Copy --portal-rail-ink-selected": "--portal-rail-ink-selected"
+    - code: var(--portal-text-primary)
+    - code: "#171719"
+    - button "Copy --portal-panel-action": "--portal-panel-action"
+    - paragraph: "A list panel's start row (New agent, New routine) wears New chat's slab (16292:15511): light/5, no rim; dark/2 on light."
+    - code: "Dark: var(--portal-raw-ink-5)"
+    - code: "Light: var(--portal-raw-ink-2)"
+    - code: "#17171905"
+    - button "Copy --portal-panel-action-hover": "--portal-panel-action-hover"
+    - code: "Dark: var(--portal-raw-ink-8)"
+    - code: "Light: var(--portal-raw-ink-5)"
+    - code: "#1717190d"
+    - button "Copy --portal-surface-control": "--portal-surface-control"
+    - paragraph: "Secondary and icon buttons (877:4189) at rest, hover and pressed: one ink step each."
+    - code: "Dark: var(--portal-raw-ink-5)"
+    - code: "Light: var(--portal-raw-ink-3)"
+    - code: "#17171908"
+    - button "Copy --portal-surface-control-hover": "--portal-surface-control-hover"
+    - code: "Dark: var(--portal-raw-ink-8)"
+    - code: "Light: var(--portal-raw-ink-5)"
+    - code: "#1717190d"
+    - button "Copy --portal-surface-control-pressed": "--portal-surface-control-pressed"
+    - code: "Dark: var(--portal-raw-ink-10)"
+    - code: "Light: var(--portal-raw-ink-8)"
+    - code: "#17171914"
+    - button "Copy --portal-surface-field": "--portal-surface-field"
+    - paragraph: Inputs, search, segmented tracks (895:9670).
+    - code: "Dark: var(--portal-raw-ink-4)"
+    - code: "Light: var(--portal-raw-ink-2)"
+    - code: "#17171905"
+    - button "Copy --portal-surface-select": "--portal-surface-select"
+    - paragraph: Select triggers (856:3456).
+    - code: "Dark: var(--portal-raw-ink-8)"
+    - code: "Light: var(--portal-raw-ink-4)"
+    - code: "#1717190a"
+    - button "Copy --portal-surface-floating-hover": "--portal-surface-floating-hover"
+    - paragraph: A menu item under the pointer, on the elevated surface.
+    - code: var(--portal-raw-ink-7)
+    - code: "#17171912"
+    - button "Copy --portal-surface-scrim": "--portal-surface-scrim"
+    - paragraph: "The modal scrim: a plain dim, never a blur."
+    - code: "Dark: var(--portal-raw-shadow-50)"
+    - code: "Light: var(--portal-raw-shadow-20)"
+    - code: "#00000033"
+    - button "Copy --portal-surface-danger-solid": "--portal-surface-danger-solid"
+    - paragraph: "Danger, one family (1038:7836). The confirm of a destructive dialog (878:7066) is the solid slab with white ink (7.3:1); every other destructive mark (outline buttons, menu items, banners) is the 8% tint with a 50% stroke and the danger ink, which keeps 4.5:1 on that tint: #FF7373 on dark (≈7:1), the slab's own red on light (≈6:1)."
+    - code: var(--portal-raw-danger)
+    - code: "#a22a20"
+    - button "Copy --portal-text-on-danger": "--portal-text-on-danger"
+    - code: var(--portal-raw-pure-white)
+    - code: "#ffffff"
+    - button "Copy --portal-surface-danger": "--portal-surface-danger"
+    - code: var(--portal-raw-danger-8)
+    - code: "#a22a2014"
+    - button "Copy --portal-surface-danger-hover": "--portal-surface-danger-hover"
+    - code: var(--portal-raw-danger-14)
+    - code: "#a22a2024"
+    - button "Copy --portal-surface-danger-pressed": "--portal-surface-danger-pressed"
+    - code: var(--portal-raw-danger-20)
+    - code: "#a22a2033"
+    - button "Copy --portal-stroke-danger": "--portal-stroke-danger"
+    - code: var(--portal-raw-danger-50)
+    - code: "#a22a2080"
+    - button "Copy --portal-text-danger": "--portal-text-danger"
+    - code: "Dark: var(--portal-raw-danger-bright)"
+    - code: "Light: var(--portal-raw-danger)"
+    - code: "#a22a20"
+    - button "Copy --portal-stroke-hairline": "--portal-stroke-hairline"
+    - paragraph: Strokes. Card edges, the panel-to-stage edge, page footer rules (1038:7803).
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-stroke-divider": "--portal-stroke-divider"
+    - paragraph: "Between rows inside a card and under the page tabs (877:4229, 1038:7499): one level, 10% (LB-08)."
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-stroke-edge": "--portal-stroke-edge"
+    - paragraph: "The chat sidebar's edge and header rule (Var1 147:7470: light/10)."
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-stroke-control": "--portal-stroke-control"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 18%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 26%, transparent)"
+    - code: "#17171942"
+    - button "Copy --portal-stroke-field": "--portal-stroke-field"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 24%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 32%, transparent)"
+    - code: "#17171952"
+    - button "Copy --portal-stroke-strong": "--portal-stroke-strong"
+    - paragraph: Selects, checkbox and radio at rest.
+    - code: var(--portal-raw-ink-28)
+    - code: "#17171947"
+    - button "Copy --portal-stroke-selected": "--portal-stroke-selected"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-stroke-floating": "--portal-stroke-floating"
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-stroke-floating-menu": "--portal-stroke-floating-menu"
+    - paragraph: 1px 14%-ink perimeter stroke for model picker, filter, provider, effort, and help floating menus.
+    - code: var(--portal-raw-ink-14)
+    - code: "#17171924"
+    - button "Copy --portal-status-online": "--portal-status-online"
+    - paragraph: "Status inks, one set for the whole redesign (sidebar machines, dots, chips, page status text): online is secondary/green at .6 (1089:8305, the newest sidebar), pending Figma's orange, failed its soft red; each passes 4.5:1 on its mode's panels."
+    - code: "Dark: var(--portal-raw-green-60)"
+    - code: "Light: var(--portal-raw-mint-deep)"
+    - code: "#0f6d4a"
+    - button "Copy --portal-status-pending": "--portal-status-pending"
+    - code: "Dark: var(--portal-raw-orange)"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-orange) 70%, var(--portal-raw-black))"
+    - code: "#a95500"
+    - button "Copy --portal-status-attention": "--portal-status-attention"
+    - code: "Dark: var(--portal-raw-amber)"
+    - code: "Light: var(--portal-raw-badge-amber)"
+    - code: "#8a4b00"
+    - button "Copy --portal-status-error-ink": "--portal-status-error-ink"
+    - code: "Dark: var(--portal-raw-danger-soft)"
+    - code: "Light: var(--portal-raw-danger)"
+    - code: "#a22a20"
+    - button "Copy --portal-badge-online-fill": "--portal-badge-online-fill"
+    - paragraph: "Status badges (components/ui/badge.tsx success / warn): the status ink on a tint of itself, so each mode's ink brings its own tint."
+    - code: color-mix(in srgb, var(--portal-status-online) 12%, transparent)
+    - code: "#0f6d4a1f"
+    - button "Copy --portal-badge-pending-fill": "--portal-badge-pending-fill"
+    - code: color-mix(in srgb, var(--portal-status-pending) 12%, transparent)
+    - code: "#a955001f"
+    - button "Copy --portal-surface-alert": "--portal-surface-alert"
+    - paragraph: "Alerts (components/ui/alert.tsx): the redesign card, ink 2 under an ink 5 hairline; the variant speaks through its icon's status ink only."
+    - code: var(--portal-raw-ink-2)
+    - code: "#17171905"
+    - button "Copy --portal-stroke-alert": "--portal-stroke-alert"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-surface-keycap": "--portal-surface-keycap"
+    - paragraph: "Keycaps (components/ui/kbd.tsx and the New agent row, 1038:7401): ink 4 under a 1px ink 14 rim."
+    - code: var(--portal-raw-ink-4)
+    - code: "#1717190a"
+    - button "Copy --portal-stroke-keycap": "--portal-stroke-keycap"
+    - code: var(--portal-raw-ink-14)
+    - code: "#17171924"
+    - button "Copy --portal-pr-merged-ink": "--portal-pr-merged-ink"
+    - paragraph: "GitHub pull-request state inks (chat PR link chips and their hover card): merged violet, open green, closed red, draft the muted tertiary ink; each is the swatch set's AA ink for its mode."
+    - code: "Dark: var(--portal-raw-violet-ink-dark)"
+    - code: "Light: var(--portal-raw-violet)"
+    - code: "#6d28d9"
+    - button "Copy --portal-pr-open-ink": "--portal-pr-open-ink"
+    - code: "Dark: var(--portal-raw-green-ink-dark)"
+    - code: "Light: var(--portal-raw-green-deep)"
+    - code: "#086b36"
+    - button "Copy --portal-pr-closed-ink": "--portal-pr-closed-ink"
+    - code: "Dark: var(--portal-raw-red-ink-dark)"
+    - code: "Light: var(--portal-raw-red-ink-light)"
+    - code: "#b00c0c"
+    - button "Copy --portal-pr-draft-ink": "--portal-pr-draft-ink"
+    - code: var(--portal-text-tertiary)
+    - code: "#171719b8"
+    - button "Copy --msg-chip-good-fill": "--msg-chip-good-fill"
+    - paragraph: Messaging platform status chips (HADESK-411, Figma 2937:10668).
+    - code: "Dark: var(--portal-raw-msg-chip-good-fill)"
+    - code: "Light: var(--portal-raw-badge-green-tint)"
+    - code: "#e6f4ec"
+    - button "Copy --msg-chip-good-ink": "--msg-chip-good-ink"
+    - code: "Dark: var(--portal-raw-msg-chip-good-ink)"
+    - code: "Light: var(--portal-raw-badge-green)"
+    - code: "#007a3d"
+    - button "Copy --msg-chip-warn-fill": "--msg-chip-warn-fill"
+    - code: "Dark: var(--portal-raw-msg-chip-warn-fill)"
+    - code: "Light: var(--portal-raw-badge-amber-tint)"
+    - code: "#fff4e0"
+    - button "Copy --msg-chip-warn-ink": "--msg-chip-warn-ink"
+    - code: "Dark: var(--portal-raw-msg-chip-warn-ink)"
+    - code: "Light: var(--portal-raw-badge-amber)"
+    - code: "#8a4b00"
+    - button "Copy --msg-chip-attention-fill": "--msg-chip-attention-fill"
+    - code: "Dark: var(--portal-raw-msg-chip-attention-fill)"
+    - code: "Light: var(--portal-raw-badge-amber-tint)"
+    - code: "#fff4e0"
+    - button "Copy --msg-chip-attention-ink": "--msg-chip-attention-ink"
+    - code: "Dark: var(--portal-raw-msg-chip-attention-ink)"
+    - code: "Light: var(--portal-raw-badge-amber)"
+    - code: "#8a4b00"
+    - button "Copy --msg-chip-danger-fill": "--msg-chip-danger-fill"
+    - code: "Dark: var(--portal-raw-msg-chip-danger-fill)"
+    - code: "Light: var(--portal-raw-badge-red-tint)"
+    - code: "#fdecec"
+    - button "Copy --msg-chip-danger-ink": "--msg-chip-danger-ink"
+    - code: "Dark: var(--portal-raw-msg-chip-danger-ink)"
+    - code: "Light: var(--portal-raw-badge-red)"
+    - code: "#b42318"
+    - button "Copy --msg-chip-neutral-fill": "--msg-chip-neutral-fill"
+    - code: "Dark: var(--portal-raw-msg-chip-neutral-fill)"
+    - code: "Light: var(--portal-raw-badge-neutral-tint)"
+    - code: "#ececef"
+    - button "Copy --msg-chip-neutral-ink": "--msg-chip-neutral-ink"
+    - code: "Dark: var(--portal-raw-msg-chip-neutral-ink)"
+    - code: "Light: var(--portal-raw-badge-neutral-ink-strong)"
+    - code: "#3f3f46"
+    - button "Copy --msg-chip-brand-fill": "--msg-chip-brand-fill"
+    - code: "Dark: var(--portal-surface-brand)"
+    - code: "Light: var(--portal-raw-brand-12)"
+    - code: "#0000f21f"
+    - button "Copy --msg-chip-brand-ink": "--msg-chip-brand-ink"
+    - code: "Dark: var(--portal-text-on-brand)"
+    - code: "Light: var(--portal-raw-accent-ink-light)"
+    - code: "#0000f2"
+    - button "Copy --portal-focus-ring-color": "--portal-focus-ring-color"
+    - code: var(--portal-text-brand)
+    - code: "#0000f2"
+    - button "Copy --portal-surface-brand-pressed": "--portal-surface-brand-pressed"
+    - paragraph: Interactive control state fills and strokes.
+    - code: color-mix(in srgb, var(--portal-surface-brand) 80%, var(--portal-raw-black))
+    - code: "#0000c2"
+    - button "Copy --portal-surface-brand-tile-hover": "--portal-surface-brand-tile-hover"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 85%, var(--portal-raw-black))
+    - code: "#0000ce"
+    - button "Copy --portal-surface-brand-tile-pressed": "--portal-surface-brand-tile-pressed"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 70%, var(--portal-raw-black))
+    - code: "#0000a9"
+    - button "Copy --portal-surface-brand-chip-hover": "--portal-surface-brand-chip-hover"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 85%, var(--portal-text-on-brand))
+    - code: "#2424f2"
+    - button "Copy --portal-surface-control-toggled": "--portal-surface-control-toggled"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 22%, transparent)
+    - code: "#0000f238"
+    - button "Copy --portal-surface-switch-hover": "--portal-surface-switch-hover"
+    - code: color-mix(in srgb, var(--ui-base) 20%, transparent)
+    - code: "#17171933"
+    - button "Copy --portal-stroke-checkbox-hover": "--portal-stroke-checkbox-hover"
+    - code: color-mix(in srgb, var(--ui-base) 45%, transparent)
+    - code: "#17171973"
+    - button "Copy --portal-surface-card-inline": "--portal-surface-card-inline"
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 5%, var(--ui-chat-surface-background))"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 2%, var(--ui-chat-surface-background))"
+    - code: "#f5f5f5"
+    - button "Copy --portal-sidebar-panel-background": "--portal-sidebar-panel-background"
+    - paragraph: "The chat sidebar, side tool panels and page navs (Panel 16292:18203): white .02 / black .85 / blue .70, about 96% opaque, so the art still reads through."
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 85%, color-mix(in srgb, var(--portal-surface-tint) 70%, transparent)) )"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-pure-white) 98%, transparent)"
+    - code: "[data-custom-skin]: var(--portal-sidebar-background)"
+    - code: "#fffffffa"
+    - button "Copy --portal-orb-mask-blue": "--portal-orb-mask-blue"
+    - paragraph: Agent orb cyanotype duotone masks (Figma Artwork 17032:1351).
+    - code: var(--portal-raw-blue)
+    - code: "#0000f2"
+    - button "Copy --portal-orb-mask-violet": "--portal-orb-mask-violet"
+    - code: var(--portal-raw-violet)
+    - code: "#6d28d9"
+    - button "Copy --portal-orb-mask-pink": "--portal-orb-mask-pink"
+    - code: var(--portal-raw-pink)
+    - code: "#b0124f"
+    - button "Copy --portal-orb-mask-red": "--portal-orb-mask-red"
+    - code: var(--portal-raw-red)
+    - code: "#c40d0d"
+    - button "Copy --portal-orb-mask-orange": "--portal-orb-mask-orange"
+    - code: var(--portal-raw-orange-deep)
+    - code: "#a33f00"
+    - button "Copy --portal-orb-mask-yellow": "--portal-orb-mask-yellow"
+    - paragraph: High-contrast light-mode orb masks & swatches for yellow, green, and cyan (HADESK-233).
+    - code: "Dark: var(--portal-raw-yellow)"
+    - code: "Light: var(--portal-raw-orb-yellow-light)"
+    - code: "#9e7400"
+    - button "Copy --portal-orb-mask-green": "--portal-orb-mask-green"
+    - code: "Dark: var(--portal-raw-green)"
+    - code: "Light: var(--portal-raw-badge-green)"
+    - code: "#007a3d"
+    - button "Copy --portal-orb-mask-cyan": "--portal-orb-mask-cyan"
+    - code: "Dark: var(--portal-raw-cyan)"
+    - code: "Light: var(--portal-raw-cyan-ink-light)"
+    - code: "#00696b"
+    - button "Copy --portal-orb-ring": "--portal-orb-ring"
+    - code: var(--portal-stroke-hairline)
+    - code: "#1717191a"
+    - button "Copy --portal-tab-ink": "--portal-tab-ink"
+    - paragraph: "Page tabs (Foundations 03.1, HADESK-236): 72% rest, 90% hover/selected, 60% count, 20%/90% underline."
+    - code: color-mix(in srgb, var(--ui-base) 72%, transparent)
+    - code: "#171719b8"
+    - button "Copy --portal-tab-ink-active": "--portal-tab-ink-active"
+    - code: color-mix(in srgb, var(--ui-base) 90%, transparent)
+    - code: "#171719e6"
+    - button "Copy --portal-tab-count-ink": "--portal-tab-count-ink"
+    - code: color-mix(in srgb, var(--ui-base) 60%, transparent)
+    - code: "#17171999"
+    - button "Copy --portal-tab-underline-hover": "--portal-tab-underline-hover"
+    - code: color-mix(in srgb, var(--ui-base) 20%, transparent)
+    - code: "#17171933"
+    - button "Copy --portal-tab-underline-active": "--portal-tab-underline-active"
+    - code: color-mix(in srgb, var(--ui-base) 90%, transparent)
+    - code: "#171719e6"
+    - button "Copy --portal-nav-brand-ink": "--portal-nav-brand-ink"
+    - paragraph: Global nav sidebar (HADESK-265 / Figma 2660:22050).
+    - code: color-mix(in srgb, var(--ui-base) 98%, transparent)
+    - code: "#171719fa"
+    - button "Copy --portal-nav-ink": "--portal-nav-ink"
+    - code: color-mix(in srgb, var(--ui-base) 72%, transparent)
+    - code: "#171719b8"
+    - button "Copy --portal-nav-ink-active": "--portal-nav-ink-active"
+    - code: color-mix(in srgb, var(--ui-base) 90%, transparent)
+    - code: "#171719e6"
+    - button "Copy --portal-nav-count-ink": "--portal-nav-count-ink"
+    - paragraph: "Counts need AA on the light canvas and on the 10% selected fill (HADESK-326): 63% clears 4.5:1 on both; dark keeps the 60% default."
+    - code: "Dark: color-mix(in srgb, var(--ui-base) 60%, transparent)"
+    - code: "Light: color-mix(in srgb, var(--ui-base) 63%, transparent)"
+    - code: "#171719a1"
+    - button "Copy --portal-nav-fill-hover": "--portal-nav-fill-hover"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-nav-fill-selected": "--portal-nav-fill-selected"
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-nav-handle-hover": "--portal-nav-handle-hover"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 60%, transparent)
+    - code: "#0000f299"
+    - button "Copy --portal-nav-collapse-outline": "--portal-nav-collapse-outline"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 35%, transparent)
+    - code: "#0000f259"
+    - button "Copy --portal-nav-collapse-tint": "--portal-nav-collapse-tint"
+    - code: color-mix(in srgb, var(--portal-surface-brand) 6%, transparent)
+    - code: "#0000f20f"
+  - region "Type":
+    - heading "Type" [level=3]
+    - text: 41 tokens
+    - code: src/app/redesign/tokens/type.css
+    - paragraph: "Type (LANGUAGE §2). Figma sets Rules Compressed and Aeonik Fono Pro (trial-licensed); the redesign ships the bundled SIL OFL stand-ins: Oswald for display, Mona Sans for everything else. Sizes are rem, so the user's text-size preference scales them; each size belongs to one role."
+    - button "Copy --portal-font-display": "--portal-font-display"
+    - paragraph: H1, panel, dialog and drawer titles, the wordmark.
+    - code: var(--dt-font-chosen, 'Oswald'), var(--dt-font-sans)
+    - code: "\"Oswald\", \"Mona Sans\", \"Noto Sans Thai\", \"Sukhumvit Set\", \"Thonburi\", \"Leelawadee UI\", system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-font-body": "--portal-font-body"
+    - paragraph: Every other line of UI.
+    - code: var(--dt-font-chosen, 'Mona Sans'), var(--dt-font-sans)
+    - code: "\"Mona Sans\", \"Mona Sans\", \"Noto Sans Thai\", \"Sukhumvit Set\", \"Thonburi\", \"Leelawadee UI\", system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-font-mono": "--portal-font-mono"
+    - paragraph: "Raw data only: code, paths, ids, slugs and backend output, where columns and glyph shapes carry meaning. The theme's mono, the bundled JetBrains Mono standing in for Aeonik Fono."
+    - code: var(--dt-font-mono)
+    - code: "\"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-font-signal": "--portal-font-signal"
+    - paragraph: "Signal text drawn in the mono face (Figma's Nous/Uppercase and Nous/Metadata: tags, statuses, eyebrows, keycaps, captions, status-bar chips, an agent's own words). It is read, not parsed, so a chosen font leads it too; without one it is the mono face Figma draws."
+    - code: var(--dt-font-chosen, var(--dt-font-mono)), var(--dt-font-mono)
+    - code: "\"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji, \"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-type-loading-headline-size": "--portal-type-loading-headline-size"
+    - paragraph: "The loading screen's headline (HADESK-464): Oswald Regular, 34px at a wide window, down to 30 at a narrow one, on the display tracking step."
+    - code: clamp(30px, 3.2vw, 34px)
+    - button "Copy --portal-tracking-loading-headline": "--portal-tracking-loading-headline"
+    - code: "-1px"
+    - button "Copy --portal-type-display-xl-size": "--portal-type-display-xl-size"
+    - paragraph: Page H1, agent name (1036:7378).
+    - code: 2.5rem
+    - button "Copy --portal-type-display-lg-size": "--portal-type-display-lg-size"
+    - paragraph: Panel title, sub-page H2, dialog and drawer title (1036:7476, 1038:7797).
+    - code: 1.875rem
+    - button "Copy --portal-type-display-md-size": "--portal-type-display-md-size"
+    - paragraph: "Messaging platform drawer title (HADESK-411, Figma 2937:10668: Oswald Light 36/44)."
+    - code: 2.25rem
+    - button "Copy --portal-type-display-sm-size": "--portal-type-display-sm-size"
+    - paragraph: "Global nav brand mark (HADESK-265 / Figma 2659:20401: Oswald Light 20/24, -1%)."
+    - code: 1.25rem
+    - button "Copy --portal-type-section-size": "--portal-type-section-size"
+    - paragraph: Section heading, stat value (1036:7481).
+    - code: 0.875rem
+    - code: .875rem
+    - button "Copy --portal-type-body-size": "--portal-type-body-size"
+    - paragraph: "Row label, button, tab, input value (label 500, body 400); a dialog's body, its field labels and its lists (design review 2026-11-17: 14px body in the redesign)."
+    - code: 0.875rem
+    - code: .875rem
+    - button "Copy --portal-type-ui-size": "--portal-type-ui-size"
+    - paragraph: Nav row, sidebar row, menu item, description. Figma draws 13px (1036:7410); the designer asked for 14 after seeing it in the app (2026-11-13).
+    - code: 0.875rem
+    - code: .875rem
+    - button "Copy --portal-type-meta-size": "--portal-type-meta-size"
+    - paragraph: Timestamps, row meta, the composer's model row (906:19738).
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-type-micro-size": "--portal-type-micro-size"
+    - paragraph: Nav counts, tags, the "You" label (1036:7434).
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-type-keycap-size": "--portal-type-keycap-size"
+    - paragraph: "Keycaps (1038:7401): one step under micro, so ⌘ N sits inside its 20px cap."
+    - code: 0.6875rem
+    - code: .6875rem
+    - button "Copy --portal-type-composer-size": "--portal-type-composer-size"
+    - paragraph: "The simplified composer's own two steps (HADESK-378, Yuna's prototype): the editor is 15/22, the queued line and the sub-row's pills ride the prototype's 13."
+    - code: 0.9375rem
+    - code: .9375rem
+    - button "Copy --portal-type-composer-line": "--portal-type-composer-line"
+    - code: 1.375rem
+    - button "Copy --portal-type-compact-size": "--portal-type-compact-size"
+    - code: 0.8125rem
+    - code: .8125rem
+    - button "Copy --portal-type-caption-size": "--portal-type-caption-size"
+    - paragraph: UPPERCASE group labels, table headers, stat labels, menu labels (1036:7408).
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-type-chip-size": "--portal-type-chip-size"
+    - paragraph: UPPERCASE DEFAULT / RUNNING / EMPTY chips (1036:7318).
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-type-field-touch-min": "--portal-type-field-touch-min"
+    - paragraph: "The smallest text a field may use on a coarse pointer in the browser: iOS Safari zooms into any focused field under 16px (px, not rem: the zoom rule reads CSS pixels)."
+    - code: 16px
+    - button "Copy --portal-settings-h1-line": "--portal-settings-h1-line"
+    - paragraph: "Global Settings (16292:16447): the H1 at Figma's display tracking (Oswald ExtraLight); row labels in the 14px body; descriptions in Mona Sans (the mono face is for raw data only)."
+    - code: 3rem
+    - button "Copy --portal-settings-h1-tracking": "--portal-settings-h1-tracking"
+    - code: var(--portal-tracking-title)
+    - code: "-1px"
+    - button "Copy --portal-settings-row-label-size": "--portal-settings-row-label-size"
+    - code: 0.875rem
+    - code: .875rem
+    - button "Copy --portal-settings-row-label-line": "--portal-settings-row-label-line"
+    - code: "1.4"
+    - button "Copy --portal-settings-section-line": "--portal-settings-section-line"
+    - paragraph: "Section heads: Nous/Compact SemiBold on a 20px line, at the UI step (Figma's 13 drawn at 14)."
+    - code: 1.25rem
+    - button "Copy --portal-settings-meta-font": "--portal-settings-meta-font"
+    - code: var(--portal-font-body)
+    - code: "\"Mona Sans\", \"Mona Sans\", \"Noto Sans Thai\", \"Sukhumvit Set\", \"Thonburi\", \"Leelawadee UI\", system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-weight-display": "--portal-weight-display"
+    - paragraph: "Weights (HADESK-332): Oswald display headers stay Regular 400; Mona Sans shifts up one step (400 -> 500, 500 -> 600, 600/700 unchanged) for legibility on dark surfaces."
+    - code: "400"
+    - button "Copy --portal-weight-light": "--portal-weight-light"
+    - code: "300"
+    - button "Copy --portal-weight-regular": "--portal-weight-regular"
+    - code: "500"
+    - button "Copy --portal-weight-medium": "--portal-weight-medium"
+    - code: "600"
+    - button "Copy --portal-weight-semibold": "--portal-weight-semibold"
+    - code: "600"
+    - button "Copy --font-weight-normal": "--font-weight-normal"
+    - code: "500"
+    - button "Copy --font-weight-medium": "--font-weight-medium"
+    - code: "600"
+    - button "Copy --portal-tracking-title": "--portal-tracking-title"
+    - paragraph: "Tracking per role: display headers take -1px (HADESK-332), small UI opens up, captions and chips open most."
+    - code: "-1px"
+    - button "Copy --portal-tracking-overview": "--portal-tracking-overview"
+    - code: "-1px"
+    - button "Copy --portal-tracking-display": "--portal-tracking-display"
+    - code: "-1px"
+    - button "Copy --portal-tracking-ui": "--portal-tracking-ui"
+    - code: 0.01em
+    - code: .01em
+    - button "Copy --portal-tracking-chip": "--portal-tracking-chip"
+    - code: 0.04em
+    - code: .04em
+    - button "Copy --portal-tracking-caption": "--portal-tracking-caption"
+    - code: 0.06em
+    - code: .06em
+  - region "Space and layout":
+    - heading "Space and layout" [level=3]
+    - text: 93 tokens
+    - code: src/app/redesign/tokens/space.css
+    - paragraph: "Space and layout (LANGUAGE §3). Spacing itself is Tailwind's 4px scale (`gap-3` = 12px); these are the named geometry every page and the shell share. Root-scoped so route overlays and body-portalled dialogs, menus and popovers see the shell's geometry."
+    - button "Copy --portal-rail-width": "--portal-rail-width"
+    - paragraph: "The global rail and the developer rail: 74px, 15px either side of a 44px button, the inset the band's trailing cluster keeps from the window. Figma draws 60 (1036:7202); the owner asked for less canvas around the rails, then for a larger hit target around the rail's glyphs. app/shell/titlebar.ts mirrors the number for the band's lead."
+    - code: 5rem
+    - code: 200px
+    - button "Copy --portal-developer-rail-width": "--portal-developer-rail-width"
+    - paragraph: "The right developer rail holds 30px chrome buttons (no macOS lights): 52px gives 11px each side."
+    - code: 3.25rem
+    - button "Copy --portal-rail-reserve": "--portal-rail-reserve"
+    - paragraph: "What the rail takes from the layout: its width, none on compact, where it rides the sheet."
+    - code: var(--portal-rail-width)
+    - code: "@media (max-width: 639.98px): 0px"
+    - code: 200px
+    - button "Copy --portal-rail-top": "--portal-rail-top"
+    - paragraph: The global rail's destinations start clear of the macOS traffic lights, which the native window seats at the top of the rail's own column. The workspace frame is no longer held down by a band, so this inset alone keeps the lights out of the rail's buttons.
+    - code: 4.9375rem
+    - button "Copy --portal-rail-button": "--portal-rail-button"
+    - code: 2.5rem
+    - button "Copy --portal-rail-glyph": "--portal-rail-glyph"
+    - code: 1.25rem
+    - button "Copy --portal-rail-gap": "--portal-rail-gap"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-chrome-glyph": "--portal-chrome-glyph"
+    - paragraph: "The band's and developer rail's chrome glyphs: 20px, the size the global rail's destinations carried before their buttons grew."
+    - code: 1.25rem
+    - button "Copy --portal-rail-popover-offset": "--portal-rail-popover-offset"
+    - paragraph: "A rail menu or popover opens one tight gap past the rail's edge, whatever the rail button's size (44px, the touch target too): the distance from the button's end to the rail's, plus that gap."
+    - code: calc( (var(--portal-rail-width) - var(--portal-rail-button)) / 2 + var(--portal-space-tight) )
+    - code: calc(.75rem + .5rem)
+    - button "Copy --portal-panel-reveal-width": "--portal-panel-reveal-width"
+    - paragraph: "The way back to a folded sidebar or page panel in Simple mode (1061:7816): a 44×40 floating button at the stage's top-leading corner, clear of the band. Advanced keeps it in the band."
+    - code: 2.75rem
+    - button "Copy --portal-panel-reveal-height": "--portal-panel-reveal-height"
+    - code: 2.5rem
+    - button "Copy --portal-panel-reveal-inset": "--portal-panel-reveal-inset"
+    - code: 1rem
+    - button "Copy --portal-panel-reveal-glyph": "--portal-panel-reveal-glyph"
+    - code: 1.125rem
+    - button "Copy --portal-sheet-width": "--portal-sheet-width"
+    - paragraph: "Below wide the chat sidebar and page panels are sheets over the stage: the sidebar's width, leaving a 56px strip of scrim to tap. Divide (100vw - 3.5rem) by --browser-ui-scale so Webapp zoom > 100% keeps the dismiss scrim at 56 screen px instead of clipping past the viewport edge or bloating it."
+    - code: min(var(--sessions-pane-width), calc((100vw - 3.5rem) / var(--browser-ui-scale, 1)))
+    - code: min(21.25rem, calc((100vw - 3.5rem) / 1))
+    - button "Copy --portal-sheet-panel-width": "--portal-sheet-panel-width"
+    - paragraph: "The sheet's panel past the rail: the whole sheet on medium (the rail stays in the layout), the sheet less the rail on compact (the rail rides the sheet)."
+    - code: calc(var(--portal-sheet-width) - var(--portal-rail-width) + var(--portal-rail-reserve))
+    - code: calc(min(21.25rem, calc((100vw - 3.5rem) / 1)) - 200px + 200px)
+    - button "Copy --portal-sheet-panel-max-width": "--portal-sheet-panel-max-width"
+    - paragraph: "The widest a sheet's panel may be: from the rail's edge to the scrim strip. A plugin pane's sheet keeps the width the pane declares, up to this."
+    - code: calc(100vw - 3.5rem - var(--portal-rail-width))
+    - code: calc(100vw - 3.5rem - 200px)
+    - button "Copy --portal-touch-target": "--portal-touch-target"
+    - paragraph: The smallest hit area on a coarse pointer (WCAG 2.5.5); a control's visual may stay smaller.
+    - code: 2.75rem
+    - button "Copy --portal-target-min": "--portal-target-min"
+    - paragraph: "The smallest hit area on a fine pointer (WCAG 2.5.8, HADESK-322): every icon and text control is at least 24px square, however small its glyph; a dense row keeps its rhythm with negative block margins rather than a shrunken target."
+    - code: 1.5rem
+    - button "Copy --portal-space-compact": "--portal-space-compact"
+    - paragraph: "A phone's tighter rhythm (compact and short windows): the composer's padding and gaps, its dock's floor, and on touch its control rows, whose 44px targets overlap the padding."
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-space-tight": "--portal-space-tight"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-composer-single-row": "--portal-composer-single-row"
+    - paragraph: The simplified composer's resting row (HADESK-378).
+    - code: 3.125rem
+    - button "Copy --portal-composer-row-touch": "--portal-composer-row-touch"
+    - code: 1.75rem
+    - button "Copy --portal-safe-top": "--portal-safe-top"
+    - paragraph: The browser's safe area (notch, home indicator) once the page is laid out under it (viewport-fit=cover, app/redesign/browser-chrome.ts); zero on every other host. The app root is inset by it as a whole (portal-shell.css), so only body-portalled surfaces (dialogs) read these.
+    - code: env(safe-area-inset-top, 0px)
+    - code: 0px
+    - button "Copy --portal-safe-bottom": "--portal-safe-bottom"
+    - code: env(safe-area-inset-bottom, 0px)
+    - code: 0px
+    - button "Copy --portal-safe-start": "--portal-safe-start"
+    - code: env(safe-area-inset-left, 0px)
+    - code: 0px
+    - button "Copy --portal-safe-end": "--portal-safe-end"
+    - code: env(safe-area-inset-right, 0px)
+    - code: 0px
+    - button "Copy --portal-panel-width": "--portal-panel-width"
+    - paragraph: "ONE sidebar column for every rail destination: page panels (Agents, Routines, Settings) take the chat sidebar's width — the user's sash width once they size it (published by the pane tree as --portal-sidebar-width), else its default — so switching destinations never moves the panel edge, its divider or the stage's content edge."
+    - code: var(--portal-sidebar-width, var(--sessions-pane-width))
+    - code: 21.25rem
+    - button "Copy --portal-panel-width-compact": "--portal-panel-width-compact"
+    - paragraph: "Narrow split route tiles (portal-layout.css <= 48rem): keep list panels readable without crushing detail panes."
+    - code: clamp(11rem, 34cqi, 13rem)
+    - button "Copy --portal-frame-inset": "--portal-frame-inset"
+    - paragraph: "The page-frame contract: a page's content column sits centred in its stage (the frame past the page's sidebar panel, where it has one), as the chat column does, and never closer to the stage's edges than this inset. Figma left-anchors the column; the owner centres it."
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.25rem
+    - button "Copy --portal-workspace-inset-top": "--portal-workspace-inset-top"
+    - paragraph: "The workspace frame's gaps: the content container sits 6px from the window's top, end and floor and flush against the global rail's edge on the leading side. Only that outer container rounds (15px, --portal-radius-frame); the columns inside it keep square corners and are divided by 1px hairlines. The same gaps apply on every section, chat or not."
+    - code: 0.375rem
+    - code: .375rem
+    - button "Copy --portal-workspace-inset-end": "--portal-workspace-inset-end"
+    - code: 0.375rem
+    - code: .375rem
+    - button "Copy --portal-workspace-inset-bottom": "--portal-workspace-inset-bottom"
+    - code: 0.375rem
+    - code: 2.5rem
+    - button "Copy --portal-status-bar-rest-opacity": "--portal-status-bar-rest-opacity"
+    - paragraph: "The status bar (\"status bar\", rev 11/16: Frame 403 1262:39850) stands in the floor under the frame: 20px chips 9px apart, 12px off the window's floor and 8px under the frame, whose floor gap grows to 40px while the bar is open. Collapsed (1264:40699), its toggle floats 7px inside the frame's end corner. Open, it rests a step back so the floor stays quiet, and comes to full under the pointer or the keyboard. The step is small: at half ink the readouts could not be read over the artwork until the pointer found them."
+    - code: "0.95"
+    - code: ".95"
+    - button "Copy --portal-status-bar-height": "--portal-status-bar-height"
+    - code: 1.25rem
+    - button "Copy --portal-status-bar-gap": "--portal-status-bar-gap"
+    - code: 0.5625rem
+    - code: .5625rem
+    - button "Copy --portal-status-bar-floor": "--portal-status-bar-floor"
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-status-bar-open-inset": "--portal-status-bar-open-inset"
+    - code: 2.5rem
+    - button "Copy --portal-status-bar-corner": "--portal-status-bar-corner"
+    - code: 0.4375rem
+    - code: .4375rem
+    - button "Copy --portal-status-bar-glyph": "--portal-status-bar-glyph"
+    - code: 0.8125rem
+    - code: .8125rem
+    - button "Copy --portal-welcome-glyph": "--portal-welcome-glyph"
+    - paragraph: "The first-time splash's glyph (Onboarding 18695:17165): 16 on a place's row."
+    - code: 1rem
+    - button "Copy --portal-notice-strip-height": "--portal-notice-strip-height"
+    - paragraph: "The notice strip (app/shell/butterbar.tsx: the terms) is one 24px row at the window's floor, under the frame; while it shows, the status bar stands on it rather than over it."
+    - code: 1.5rem
+    - button "Copy --portal-column-page": "--portal-column-page"
+    - paragraph: "The one column every rail page shares (Capabilities 919:9281: 980): Agents, Capabilities, Library, Routines, Messaging, Webhooks and the Spawn tree all centre it in their stage through the page stage contract (portal-pages.css), which is its only reader outside this folder (scripts/check_desktop_design_tokens.py). Figma draws forms and details at 840 (1036:7189); the owner keeps one width so no heading moves between pages. Then the conversation shared by the transcript and the docked composer: as wide as its stage allows, up to 960. The composer's card is the column's width and the turns stand inside it by the card's own inset, so a reply starts where the composer's text does and a prompt ends inside the card's far edge. Figma draws 440 (chat 16292:16175) and the column was 640; at either, a wide window left most of the stage empty beside a narrow column, and dragging the sidebar narrower gave the chat nothing. It now takes the room there is, as classic's does, with a cap so a line never runs the width of a wide monitor."
+    - code: "@media (min-width: 1440px): 72rem"
+    - code: "@media (min-width: 1760px): 80rem"
+    - code: 61.25rem
+    - button "Copy --portal-column-conversation": "--portal-column-conversation"
+    - code: "[data-portal-reading-width='wide']: 75rem"
+    - code: "[data-portal-reading-width='full']: 100%"
+    - code: 60rem
+    - button "Copy --portal-column-conversation-gutter": "--portal-column-conversation-gutter"
+    - code: 1rem
+    - button "Copy --portal-composer-inset": "--portal-composer-inset"
+    - code: "@media (max-width: 639.98px): var(--portal-space-compact)"
+    - code: 1.25rem
+    - button "Copy --portal-column-landing": "--portal-column-landing"
+    - paragraph: "The 640 column: the landing's composer before the first message (16292:14822), and what stands on the stage in its place (the splashes, the held exchange, the offers over the composer)."
+    - code: 40rem
+    - button "Copy --portal-tool-panel-width": "--portal-tool-panel-width"
+    - paragraph: "The developer tool panel's default width (Files, Terminal, Review and Browser share one width, redesign/developer-tool-panel.ts): room for an 80-column terminal beside the conversation."
+    - code: 23.75rem
+    - button "Copy --page-content-inset": "--page-content-inset"
+    - paragraph: The least a page's column keeps clear of its stage's sides, when the stage is narrower than the column.
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.5rem
+    - button "Copy --portal-scroll-edge-fade": "--portal-scroll-edge-fade"
+    - paragraph: How far a sideways scroller's trailing edge fades while more follows (portal-pages.css).
+    - code: 1.5rem
+    - button "Copy --page-content-max-width": "--page-content-max-width"
+    - code: calc(var(--portal-column-page) + 2 * var(--page-content-inset))
+    - code: calc(61.25rem + 2 * 1.5rem)
+    - button "Copy --portal-directory-column-gap": "--portal-directory-column-gap"
+    - paragraph: "Two-column directory grids (Agents, Connections › Apps, Connections › Messaging) scale their column gap with their wrapper's available content width: 24px at 640px, 40px at 800px, and 64px from 1040px up (HADESK-605)."
+    - code: clamp(1.5rem, calc(10cqw - 2.5rem), 4rem)
+    - button "Copy --portal-scrollbar-size": "--portal-scrollbar-size"
+    - paragraph: "The app's scrollbar (styles.css draws every native scroller's at this width): what a scrolling page stage reserves on both sides and gives back from its gutters."
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-page-end-space": "--portal-page-end-space"
+    - paragraph: The space a page scroller keeps below its last row, under its bottom fade.
+    - code: 2rem
+    - button "Copy --portal-page-top": "--portal-page-top"
+    - paragraph: "The page header (PageHeader, app/redesign/page-header.tsx), one geometry for every routed page so its H1 sits at the same y on all of them: 48 from the top of the content area (HADESK-387), a title block that always reserves the agent header's 68 (877:4166: 56 tile, or H1 44 + 6 + one 13px line), 24 to the tabs and from the tabs to the content (877:4166 gap 24), 32h tabs (877:4200) and the page rhythm of 24 between sections and after a heading with no tabs. A detail page's breadcrumb (12/16 + 8 above the H1) sits inside that 48 band: its container starts at --portal-page-top-breadcrumb so the H1 never moves."
+    - code: "@media (max-width: 639.98px): 1.5rem"
+    - code: 3rem
+    - button "Copy --portal-page-title-block": "--portal-page-title-block"
+    - code: 4.25rem
+    - button "Copy --portal-page-header-gap": "--portal-page-header-gap"
+    - code: 1.5rem
+    - button "Copy --portal-page-rhythm": "--portal-page-rhythm"
+    - code: 1.5rem
+    - button "Copy --portal-page-tab-height": "--portal-page-tab-height"
+    - code: "[data-portal-density='compact']: var(--portal-row-chrome)"
+    - code: "@media (hover: none), (pointer: coarse) html[data-hermes-desktop-host='browser'][data-shell='portal']: var(--portal-touch-target)"
+    - code: 2rem
+    - button "Copy --portal-breadcrumb-line": "--portal-breadcrumb-line"
+    - paragraph: "The breadcrumb's line and the gap under it: together the band a detail page's trail takes out of the page top, so the H1 below it stays at --portal-page-top (0 on compact, where the page top is the same 24 the trail needs)."
+    - code: 1rem
+    - button "Copy --portal-breadcrumb-gap": "--portal-breadcrumb-gap"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-page-top-breadcrumb": "--portal-page-top-breadcrumb"
+    - code: calc( var(--portal-page-top) - var(--portal-breadcrumb-line) - var(--portal-breadcrumb-gap) )
+    - code: calc(3rem - 1rem - .5rem)
+    - button "Copy --portal-panel-title-top": "--portal-panel-title-top"
+    - paragraph: "A page's list panel (Agents, Routines) shares the chat sidebar's and the Settings column's header (Top 16292:15498, 16292:16360): its title 30px in and 30px down on a 36px line, its first control 122px under the panel's top, where New chat and the Settings rows start."
+    - code: 1.875rem
+    - button "Copy --portal-panel-title-inset": "--portal-panel-title-inset"
+    - code: 1.875rem
+    - button "Copy --portal-panel-title-line": "--portal-panel-title-line"
+    - code: 2.25rem
+    - button "Copy --portal-panel-first-row": "--portal-panel-first-row"
+    - code: 7.625rem
+    - button "Copy --portal-settings-column": "--portal-settings-column"
+    - paragraph: "Global Settings (\"Prod - Desktop\" 06 · Settings/Account, Panel/flexible 16292:16447) and shared page cards (HADESK-379): a 640px column centred in the stage, its header 48px under the stage's top (HADESK-387: the same top as every page), or the page top less the breadcrumb band when a subpage shows one; every card bleeds 24px (16px under 640px) past the text edge with 8px block padding, and rows pad 12px top and bottom with no side padding so every page shares one text edge."
+    - code: "@media (min-width: 1440px): 52rem"
+    - code: "@media (min-width: 1760px): 58rem"
+    - code: 40rem
+    - button "Copy --portal-settings-top": "--portal-settings-top"
+    - code: "@media (max-width: 1023.98px): var(--portal-page-top)"
+    - code: 3rem
+    - button "Copy --portal-settings-inset": "--portal-settings-inset"
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.5rem
+    - button "Copy --portal-sheet-bleed": "--portal-sheet-bleed"
+    - paragraph: "The Messaging platform sheet's card and banner bleed past its text edge (HADESK-528, Foundations 02/06): 24px at the 640 sheet, 16px under 640, matching the page's cards."
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.5rem
+    - button "Copy --portal-card-pad-block": "--portal-card-pad-block"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-settings-card-pad": "--portal-settings-card-pad"
+    - code: 1rem
+    - button "Copy --portal-settings-row-pad": "--portal-settings-row-pad"
+    - code: 0.75rem
+    - code: "[data-portal-density='compact']: 0.5rem"
+    - code: .75rem
+    - button "Copy --portal-settings-nav-inset": "--portal-settings-nav-inset"
+    - paragraph: "The column's panel (Panel 16292:16359): the title on a 30px inset, 30px down, 20px over 40px rows 4px apart; the Agent settings card 20px under them (16292:16428)."
+    - code: 1.875rem
+    - button "Copy --portal-settings-nav-gap": "--portal-settings-nav-gap"
+    - code: 0.25rem
+    - code: .25rem
+    - button "Copy --portal-settings-related-gap": "--portal-settings-related-gap"
+    - code: 1.25rem
+    - button "Copy --portal-settings-link-width": "--portal-settings-link-width"
+    - code: 17.125rem
+    - button "Copy --portal-settings-nav-title-line": "--portal-settings-nav-title-line"
+    - paragraph: "Its title is Nous/Identity: 30px on a 36px line (16292:16363). The rows start 122px down: Figma's \"// META INFO\" caption under the title is placeholder copy and not built, its room is kept."
+    - code: 2.25rem
+    - button "Copy --portal-settings-nav-head-gap": "--portal-settings-nav-head-gap"
+    - code: 3.5rem
+    - button "Copy --portal-dialog-action-height": "--portal-dialog-action-height"
+    - paragraph: "The actions of a dialog or drawer footer (1038:7792): taller than the page's 36px buttons."
+    - code: 2.75rem
+    - button "Copy --portal-session-tab-inset": "--portal-session-tab-inset"
+    - paragraph: The band's title pill starts 25px past the stage's leading edge (tab 16292:15297 at x 425, the stage at 400), after the Back/Forward group.
+    - code: 1.5625rem
+    - button "Copy --portal-band-trail-inset": "--portal-band-trail-inset"
+    - paragraph: "The band's trailing Agent settings (settings-2 16292:15303) steps 13px in from the trailing cluster's end, which stands 12px off the window or beside the native caption buttons: 25px from the window's end, 10px inside a frame that ends 15px from it."
+    - code: 0.8125rem
+    - code: "@media (min-width: 640px) [data-developer-rail] [data-band-end='window']: 0rem"
+    - code: .8125rem
+    - button "Copy --portal-row-chrome": "--portal-row-chrome"
+    - paragraph: "Row heights: 30 chrome buttons (906:19469), 40 panel list rows (1038:7408)."
+    - code: "@media (hover: none), (pointer: coarse) html[data-hermes-desktop-host='browser'][data-shell='portal']: var(--portal-touch-target)"
+    - code: 1.875rem
+    - button "Copy --portal-row-panel": "--portal-row-panel"
+    - code: "[data-portal-density='compact']: 2rem"
+    - code: "@media (hover: none), (pointer: coarse) html[data-hermes-desktop-host='browser'][data-shell='portal']: var(--portal-touch-target)"
+    - code: 2.5rem
+    - button "Copy --portal-row-trim": "--portal-row-trim"
+    - paragraph: "What Compact spacing takes off each side of a list row whose height is its padding or its own fixed floor (menus, page panel rows, side panel rows, Agents rows): nothing at the default, so such a row subtracts it twice from its comfortable size and keeps that size exactly."
+    - code: "[data-portal-density='compact']: 0.25rem"
+    - code: 0px
+    - button "Copy --portal-icon-size": "--portal-icon-size"
+    - paragraph: Shared icon glyph box and chat stage/composer/transcript spacing tokens.
+    - code: 1rem
+    - button "Copy --portal-composer-dock-floor": "--portal-composer-dock-floor"
+    - code: 1.875rem
+    - button "Copy --portal-composer-dock-fade": "--portal-composer-dock-fade"
+    - code: 1rem
+    - button "Copy --portal-stage-header-height": "--portal-stage-header-height"
+    - paragraph: "Zero: the chat bar (Engineer mode) is an in-flow row at the top of the chat column, so the transcript reserves no header band. The conversation therefore starts at the column's own top edge, and nothing fades beneath a label row that no longer exists."
+    - code: 0px
+    - button "Copy --portal-chat-bar-height": "--portal-chat-bar-height"
+    - paragraph: "The Engineer-mode chat bar at the top of the chat column (48px): chat tabs, the status pill, the side-panel toggle and the View menu share one row."
+    - code: 3rem
+    - button "Copy --portal-composer-row": "--portal-composer-row"
+    - code: 1.125rem
+    - button "Copy --portal-composer-gap": "--portal-composer-gap"
+    - code: 1rem
+    - button "Copy --portal-conversation-turn-gap": "--portal-conversation-turn-gap"
+    - code: 1.875rem
+    - button "Copy --portal-conversation-prompt-clearance": "--portal-conversation-prompt-clearance"
+    - code: 0.75rem
+    - code: .75rem
+  - region "Shape":
+    - heading "Shape" [level=3]
+    - text: 26 tokens
+    - code: src/app/redesign/tokens/shape.css
+    - paragraph: "Shape (LANGUAGE §4): the radius says what a thing is. Explicit px: the root's --radius-scalar would otherwise land Tailwind's rounded-* between Figma's steps. Elevation is flat: only floating things cast a shadow."
+    - button "Copy --portal-radius-chip": "--portal-radius-chip"
+    - paragraph: Chips, counts, segments, tags (877:4186).
+    - code: 2px
+    - button "Copy --portal-radius-control": "--portal-radius-control"
+    - paragraph: Buttons, inputs, selects, checkboxes, keycaps, chrome buttons, page-panel rows (1036:7409).
+    - code: 3px
+    - button "Copy --portal-radius-card": "--portal-radius-card"
+    - paragraph: Cards, tables, banners, menus (1036:7576, 878:6044).
+    - code: 4px
+    - button "Copy --portal-radius-tile": "--portal-radius-tile"
+    - paragraph: "Media cards and the collections they sit beside (Library 1163:18113: 12px; its table draws 15, held to the card's step)."
+    - code: 12px
+    - button "Copy --portal-radius-sheet-card": "--portal-radius-sheet-card"
+    - paragraph: "Messaging platform drawer cards and banners (HADESK-528, Foundations 06: 10px)."
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-radius-surface": "--portal-radius-surface"
+    - paragraph: Chat content (bubble, tool row, code card) and chat-sidebar rows (491:40655, 147:7470).
+    - code: 6px
+    - button "Copy --portal-radius-floating": "--portal-radius-floating"
+    - paragraph: Popovers, dialogs, choice tiles (616:1685).
+    - code: 8px
+    - button "Copy --portal-radius-panel": "--portal-radius-panel"
+    - paragraph: The outer top corner of panels, the stage and the composer (906:19804).
+    - code: 9px
+    - button "Copy --portal-radius-composer": "--portal-radius-composer"
+    - paragraph: The redesigned composer's one rounded rectangle (HADESK-378).
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-radius-composer-control": "--portal-radius-composer-control"
+    - paragraph: The composer's 36px icon buttons — plus, mic, ×, ■, Mute, … (HADESK-378, Yuna's 10px).
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-radius-frame": "--portal-radius-frame"
+    - paragraph: "The workspace frame: the one card the chat sidebar and the stage (or a page's nav and body) sit in, inset from the window (Content 16292:14463). Global Settings' cards round the same (Card 16292:16456)."
+    - code: 15px
+    - button "Copy --portal-radius-settings-card": "--portal-radius-settings-card"
+    - code: var(--portal-radius-frame)
+    - code: 15px
+    - button "Copy --portal-radius-settings-link": "--portal-radius-settings-link"
+    - paragraph: The Settings column's Agent settings card (16292:16428).
+    - code: 9px
+    - button "Copy --portal-radius-settings-nav-row": "--portal-radius-settings-nav-row"
+    - paragraph: The Settings column's rows and its search tile (18563:12472, 18563:12431).
+    - code: 9px
+    - button "Copy --portal-radius-settings-search": "--portal-radius-settings-search"
+    - code: var(--portal-radius-surface)
+    - code: 6px
+    - button "Copy --portal-shadow-settings-link": "--portal-shadow-settings-link"
+    - code: 0 1px 4px var(--portal-raw-shadow-20)
+    - code: "0 1px 4px #0003"
+    - button "Copy --portal-radius-round": "--portal-radius-round"
+    - paragraph: Switch tracks, swatches, dots.
+    - code: 999px
+    - button "Copy --portal-focus-ring-width": "--portal-focus-ring-width"
+    - paragraph: "The one focus ring: 2px of brand ink as an outline, so it never replaces a control's own stroke shadow. Outset by default; a context whose scroller or overflow would clip an outset ring (sidebar, page nav) sets --portal-focus-ring-offset to the inset value on its container and every control inside follows."
+    - code: 2px
+    - button "Copy --portal-focus-ring-outset": "--portal-focus-ring-outset"
+    - code: 1px
+    - button "Copy --portal-focus-ring-inset": "--portal-focus-ring-inset"
+    - code: calc(-1 * var(--portal-focus-ring-width))
+    - code: calc(-1 * 2px)
+    - button "Copy --portal-focus-ring-offset": "--portal-focus-ring-offset"
+    - code: var(--portal-focus-ring-outset)
+    - code: 1px
+    - button "Copy --portal-opacity-disabled": "--portal-opacity-disabled"
+    - paragraph: Disabled controls and muted inactive chrome (DESIGN.md, "States are derived").
+    - code: "0.4"
+    - code: ".4"
+    - button "Copy --portal-shadow-floating": "--portal-shadow-floating"
+    - paragraph: "Menus, popovers, dialogs (878:6044): one soft drop shadow."
+    - code: "Dark: 0 8px 24px var(--portal-raw-shadow-50)"
+    - code: "Light: 0 1px 2px var(--portal-raw-shadow-4), 0 8px 24px var(--portal-raw-shadow-8)"
+    - code: "0 1px 2px #0000000a, 0 8px 24px #00000014"
+    - button "Copy --portal-shadow-composer": "--portal-shadow-composer"
+    - paragraph: The composer card casts none (msg 16292:15670).
+    - code: none
+    - button "Copy --portal-shadow-workspace": "--portal-shadow-workspace"
+    - paragraph: "The workspace frame lifted off the artwork (16292:14463): a soft shadow up and around it."
+    - code: "Dark: 0 -4px 30px var(--portal-raw-shadow-20)"
+    - code: "Light: 0 8px 12px var(--portal-raw-shadow-navy-10)"
+    - code: "0 8px 12px #1214261a"
+    - button "Copy --portal-shadow-workspace-highlight": "--portal-shadow-workspace-highlight"
+    - paragraph: "...and its inner highlight along the top (inner shadow, 16292:14463): white .05, 1px down, 2px soft."
+    - code: "Dark: inset 0 1px 2px var(--portal-raw-highlight-5)"
+    - code: "Light: none"
+    - code: none
+  - region "Motion":
+    - heading "Motion" [level=3]
+    - text: 25 tokens
+    - code: src/app/redesign/tokens/motion.css
+    - paragraph: "Motion (LANGUAGE §4): fast for hover returns and small state flips, base for disclosures, popovers and reveals, slow for drawers and decorative fades; one easing (a quick settle). Navigation, selection, panel folds and resizes never animate, hover enters instantly, and every transition stands down under prefers-reduced-motion."
+    - button "Copy --portal-motion-fast": "--portal-motion-fast"
+    - code: 120ms
+    - code: .12s
+    - button "Copy --portal-motion-tab": "--portal-motion-tab"
+    - code: 150ms
+    - code: .15s
+    - button "Copy --portal-motion-base": "--portal-motion-base"
+    - code: 180ms
+    - code: .18s
+    - button "Copy --portal-motion-slow": "--portal-motion-slow"
+    - code: 240ms
+    - code: .24s
+    - button "Copy --portal-motion-spin": "--portal-motion-spin"
+    - code: 1.2s
+    - button "Copy --portal-motion-orbit": "--portal-motion-orbit"
+    - code: 2.2s
+    - button "Copy --portal-motion-type-erase-step": "--portal-motion-type-erase-step"
+    - code: 14ms
+    - button "Copy --portal-motion-type-out": "--portal-motion-type-out"
+    - code: 70ms
+    - button "Copy --portal-motion-type-in-step": "--portal-motion-type-in-step"
+    - code: 32ms
+    - button "Copy --portal-motion-type-in": "--portal-motion-type-in"
+    - code: 260ms
+    - code: .26s
+    - button "Copy --portal-motion-title-reveal": "--portal-motion-title-reveal"
+    - code: 650ms
+    - code: .65s
+    - button "Copy --portal-motion-dictation-bar": "--portal-motion-dictation-bar"
+    - paragraph: "The simplified composer (HADESK-378): its 50px row, the dictation strip's 120ms bar cadence and 260ms bar settle, the 3.2s placeholder hold with its 300ms exit, 45ms word stagger and 260ms first-word delay, and the Talk to Hermes avatar's breathing (5.5s listening, 2.6s talking)."
+    - code: 260ms
+    - code: .26s
+    - button "Copy --portal-motion-placeholder-exit": "--portal-motion-placeholder-exit"
+    - code: 300ms
+    - code: .3s
+    - button "Copy --portal-motion-placeholder-in": "--portal-motion-placeholder-in"
+    - code: 300ms
+    - code: .3s
+    - button "Copy --portal-motion-placeholder-stagger": "--portal-motion-placeholder-stagger"
+    - code: 45ms
+    - button "Copy --portal-motion-placeholder-delay": "--portal-motion-placeholder-delay"
+    - code: 260ms
+    - code: .26s
+    - button "Copy --portal-motion-breath": "--portal-motion-breath"
+    - code: 5.5s
+    - button "Copy --portal-motion-breath-talking": "--portal-motion-breath-talking"
+    - code: 2.6s
+    - button "Copy --portal-motion-morph": "--portal-motion-morph"
+    - paragraph: The avatar's organic border-radius morph (rest / while it talks) and the artwork's drift.
+    - code: 9s
+    - button "Copy --portal-motion-morph-talking": "--portal-motion-morph-talking"
+    - code: 6s
+    - button "Copy --portal-motion-drift": "--portal-motion-drift"
+    - code: 14s
+    - button "Copy --portal-ease": "--portal-ease"
+    - code: cubic-bezier(0.2, 0.8, 0.2, 1)
+    - code: cubic-bezier(.2, .8, .2, 1)
+    - button "Copy --portal-ease-type-in": "--portal-ease-type-in"
+    - code: cubic-bezier(0.2, 0.7, 0.2, 1)
+    - code: cubic-bezier(.2, .7, .2, 1)
+    - button "Copy --portal-ease-type-fade": "--portal-ease-type-fade"
+    - code: cubic-bezier(0.3, 0.6, 0.4, 1)
+    - code: cubic-bezier(.3, .6, .4, 1)
+    - button "Copy --portal-ease-reveal": "--portal-ease-reveal"
+    - code: cubic-bezier(0.25, 0.8, 0.25, 1)
+    - code: cubic-bezier(.25, .8, .25, 1)
+  - region "Layers":
+    - heading "Layers" [level=3]
+    - text: 10 tokens
+    - code: src/app/redesign/tokens/layers.css
+    - paragraph: "Layers (LANGUAGE §4), portal-local: stacking inside the stage and the composer. The app's overlay stack (styles.css --z-*) stays authoritative for menus, dialogs and toasts."
+    - button "Copy --portal-layer-dock": "--portal-layer-dock"
+    - paragraph: The docked composer's own top layer (its spectrum edge over the card).
+    - code: "5"
+    - button "Copy --portal-layer-stage-overlay": "--portal-layer-stage-overlay"
+    - paragraph: What floats over the transcript inside the stage (the conversation header row).
+    - code: "20"
+    - button "Copy --portal-layer-sheet-scrim": "--portal-layer-sheet-scrim"
+    - paragraph: "Sheets below wide (the chat sidebar, a page panel) and their scrim: over the stage and the band, under menus and popovers (z-50), so a row's menu opens over its sheet. The rail joins a compact sheet from outside the page layer, so it alone sits just over route pages and z-50 surfaces."
+    - code: "44"
+    - button "Copy --portal-layer-sheet": "--portal-layer-sheet"
+    - code: "45"
+    - button "Copy --portal-layer-sheet-rail": "--portal-layer-sheet-rail"
+    - code: "51"
+    - button "Copy --portal-layer-page": "--portal-layer-page"
+    - paragraph: "Full-page route overlays (Settings, Agents, Routines, …): over the layout frame and root sheet scrim, under the global nav resize handle and z-50 sheets, menus, popovers and status bar."
+    - code: "46"
+    - button "Copy --portal-layer-nav-resize": "--portal-layer-nav-resize"
+    - paragraph: "Global nav trailing-edge resize handle: straddles the rail seam over full-page route overlays while staying under z-50 modal sheets, menus, popovers and dialogs."
+    - code: "47"
+    - button "Copy --portal-layer-status-bar": "--portal-layer-status-bar"
+    - paragraph: The status bar stands in the canvas on route pages too, and under the menus and popovers opened after it.
+    - code: "50"
+    - button "Copy --portal-layer-spotlight": "--portal-layer-spotlight"
+    - paragraph: "A splash row's spotlight on the nav (app/discovery/nav-spotlight.tsx): over the rail, the chat sidebar and their sheets, which it points into; it is never hit."
+    - code: "52"
+    - button "Copy --portal-layer-popover": "--portal-layer-popover"
+    - paragraph: "Hover/focus popovers floating beside the sidebar: above sheets and the rail."
+    - code: "55"
+  - region "Bridge":
+    - heading "Bridge" [level=3]
+    - text: 35 tokens
+    - code: src/app/redesign/tokens/bridge.css
+    - paragraph: "Bridge: the portal's roles under the names shared (classic) components already read. Components in components/ui and the chat stay single-sourced; under the gate these names resolve to portal roles."
+    - button "Copy --theme-fill-primary-accent-mix": "--theme-fill-primary-accent-mix"
+    - paragraph: "Brand marks belong to the shell, not the skin: neutral fills and rows take no accent tint."
+    - code: 0%
+    - button "Copy --theme-fill-secondary-accent-mix": "--theme-fill-secondary-accent-mix"
+    - code: 0%
+    - button "Copy --theme-fill-tertiary-accent-mix": "--theme-fill-tertiary-accent-mix"
+    - code: 0%
+    - button "Copy --theme-fill-quaternary-accent-mix": "--theme-fill-quaternary-accent-mix"
+    - code: 0%
+    - button "Copy --theme-fill-quinary-accent-mix": "--theme-fill-quinary-accent-mix"
+    - code: 0%
+    - button "Copy --theme-row-hover-accent-mix": "--theme-row-hover-accent-mix"
+    - code: 0%
+    - button "Copy --theme-row-active-accent-mix": "--theme-row-active-accent-mix"
+    - code: 0%
+    - button "Copy --theme-control-hover-accent-mix": "--theme-control-hover-accent-mix"
+    - code: 0%
+    - button "Copy --theme-control-active-accent-mix": "--theme-control-active-accent-mix"
+    - code: 0%
+    - button "Copy --ui-text-primary": "--ui-text-primary"
+    - code: var(--portal-text-primary)
+    - code: "#171719"
+    - button "Copy --ui-text-secondary": "--ui-text-secondary"
+    - code: var(--portal-text-secondary)
+    - code: "#171719cc"
+    - button "Copy --ui-text-tertiary": "--ui-text-tertiary"
+    - code: var(--portal-text-tertiary)
+    - code: "#171719b8"
+    - button "Copy --ui-text-quaternary": "--ui-text-quaternary"
+    - code: var(--portal-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --ui-bg-card": "--ui-bg-card"
+    - code: var(--portal-surface-card)
+    - code: "#0000000d"
+    - button "Copy --ui-stroke-primary": "--ui-stroke-primary"
+    - code: var(--portal-stroke-strong)
+    - code: "#17171947"
+    - button "Copy --ui-stroke-secondary": "--ui-stroke-secondary"
+    - paragraph: Ink 14 in both modes; the field role is 14 / 18 (Phase B).
+    - code: var(--portal-raw-ink-14)
+    - code: "#17171924"
+    - button "Copy --ui-stroke-tertiary": "--ui-stroke-tertiary"
+    - code: var(--portal-stroke-hairline)
+    - code: "#1717191a"
+    - button "Copy --ui-stroke-quaternary": "--ui-stroke-quaternary"
+    - code: var(--portal-stroke-hairline)
+    - code: "#1717191a"
+    - button "Copy --sidebar-edge-border": "--sidebar-edge-border"
+    - code: var(--portal-stroke-edge)
+    - code: "#1717191a"
+    - button "Copy --ui-sidebar-surface-background": "--ui-sidebar-surface-background"
+    - code: var(--portal-sidebar-background)
+    - code: ":is([data-overlay-surface][data-page-surface], [data-tree-group][data-zone-page]): var(--portal-page-sidebar-background)"
+    - code: "#ffffff"
+    - button "Copy --ui-chat-surface-background": "--ui-chat-surface-background"
+    - code: var(--portal-surface-stage)
+    - code: ":is([data-overlay-surface][data-page-surface], [data-tree-group][data-zone-page]): var(--portal-page-background)"
+    - code: "#fcfcfc"
+    - button "Copy --ui-editor-surface-background": "--ui-editor-surface-background"
+    - code: var(--portal-surface-stage)
+    - code: ":is([data-overlay-surface][data-page-surface], [data-tree-group][data-zone-page]): var(--portal-page-background)"
+    - code: "#fcfcfc"
+    - button "Copy --radius-scalar": "--radius-scalar"
+    - paragraph: "Tailwind rounded-* in shared components: the redesign's squarer scale."
+    - code: "0.6"
+    - code: ".6"
+    - button "Copy --terminal-panel-min-width": "--terminal-panel-min-width"
+    - code: min(22rem, 40vw)
+    - button "Copy --global-nav-width": "--global-nav-width"
+    - code: var(--portal-rail-reserve)
+    - code: max(200px, 0px)
+    - button "Copy --page-nav-row-height": "--page-nav-row-height"
+    - code: var(--portal-row-panel)
+    - code: 2.5rem
+    - button "Copy --composer-width": "--composer-width"
+    - code: var(--portal-column-conversation)
+    - code: 60rem
+    - button "Copy --dialog-body-padding": "--dialog-body-padding"
+    - code: 1.5rem
+    - button "Copy --dialog-body-gap": "--dialog-body-gap"
+    - code: 1.5rem
+    - button "Copy --titlebar-control-size": "--titlebar-control-size"
+    - paragraph: "Figma's 30×30 chrome buttons (r3, 16px glyphs): titlebar, rails, pane headers; breadcrumb spacing 906:19467."
+    - code: var(--portal-row-chrome)
+    - code: 1.875rem
+    - button "Copy --titlebar-control-height": "--titlebar-control-height"
+    - code: var(--portal-row-chrome)
+    - code: 1.875rem
+    - button "Copy --titlebar-icon-size": "--titlebar-icon-size"
+    - code: 1rem
+    - button "Copy --titlebar-control-gap": "--titlebar-control-gap"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --ui-green": "--ui-green"
+    - paragraph: "One status family: shared components' success inks read the redesign's online green."
+    - code: var(--portal-status-online)
+    - code: "#0f6d4a"
+    - button "Copy --ui-success": "--ui-success"
+    - code
+    - code: "body: var(--portal-status-online)"
+    - code: "#0f6d4a"
+  - region "Chat sidebar":
+    - heading "Chat sidebar" [level=3]
+    - text: 117 tokens
+    - code: src/app/redesign/tokens/sidebar.css
+    - paragraph: The chat sidebar (app/chat/sidebar/portal/**), matched to "Prod - Desktop" (Panel 16292:15497, 04 · Workspace/Agent; light 16292:25093). Where the sidebar draws a state differently from the pages (row hover, the open chat, captions, the count pill, keycaps, agent cards) it keeps its own named roles here instead of the page roles (DESIGN.md › The chat sidebar is a variant). Change these to change the sidebar alone.
+    - button "Copy --sessions-pane-width": "--sessions-pane-width"
+    - code: 21.25rem
+    - button "Copy --sessions-pane-min-width": "--sessions-pane-min-width"
+    - paragraph: Below this the New-chat split and the agent cards start to truncate (sash drags); the sash reaches 40px past the default.
+    - code: 17.5rem
+    - button "Copy --sessions-pane-max-width": "--sessions-pane-max-width"
+    - code: 23.75rem
+    - button "Copy --sessions-pane-collapse-width": "--sessions-pane-collapse-width"
+    - paragraph: Dragging the sash this far under the minimum folds the sidebar away (1054:22350), as ⌘B does; a drag that stops short of it rests at the minimum. Classic has no such width, so it never folds.
+    - code: calc(var(--sessions-pane-min-width) - 4.5rem)
+    - code: calc(17.5rem - 4.5rem)
+    - button "Copy --portal-sidebar-head-top": "--portal-sidebar-head-top"
+    - paragraph: "The header (Top 16292:15498): the wordmark and its caption on a 30px inset, 30px under the panel's top edge, the search button 28px from its end edge; 24px over New chat (its own 12 plus the list's 12px top pad)."
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.875rem
+    - button "Copy --portal-sidebar-head-bottom": "--portal-sidebar-head-bottom"
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.5rem
+    - button "Copy --portal-sidebar-head-start": "--portal-sidebar-head-start"
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 1.875rem
+    - button "Copy --portal-sidebar-head-end": "--portal-sidebar-head-end"
+    - code: "@media (max-width: 639.98px): 0.75rem"
+    - code: 1.75rem
+    - button "Copy --portal-sidebar-wordmark-size": "--portal-sidebar-wordmark-size"
+    - paragraph: "Chats column title (Figma 2659:20401: Oswald Light 32/36, -1px)."
+    - code: "@media (max-width: 639.98px): 1.5rem"
+    - code: 2rem
+    - button "Copy --portal-sidebar-wordmark-line": "--portal-sidebar-wordmark-line"
+    - code: "@media (max-width: 639.98px): 1.75rem"
+    - code: 2.25rem
+    - button "Copy --portal-sidebar-wordmark-tracking": "--portal-sidebar-wordmark-tracking"
+    - code: "-1px"
+    - button "Copy --portal-sidebar-wordmark-gap": "--portal-sidebar-wordmark-gap"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-sidebar-inset": "--portal-sidebar-inset"
+    - paragraph: "The list (Centre 16292:15509): section captions and row text on a 32px inset; New chat and row fills bleed 12px past it (the 300px New chat in a 340px panel); 12px between the actions and the first section."
+    - code: "@media (max-width: 639.98px): 1rem"
+    - code: 2rem
+    - button "Copy --portal-sidebar-bleed": "--portal-sidebar-bleed"
+    - code: 0.75rem
+    - code: "@media (max-width: 639.98px): 0.375rem"
+    - code: .75rem
+    - button "Copy --portal-sidebar-gutter": "--portal-sidebar-gutter"
+    - code: calc(var(--portal-sidebar-inset) - var(--portal-sidebar-bleed))
+    - code: calc(2rem - .75rem)
+    - button "Copy --portal-sidebar-actions-gap": "--portal-sidebar-actions-gap"
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-sidebar-row": "--portal-sidebar-row"
+    - paragraph: A caption sits 10px under what precedes it and 16px over its first row's text; rows are 20px of text 16px apart (36 pitch, 04 · Workspace/Agent); an agent's chats are 40px (16292:15602).
+    - code: 2rem
+    - button "Copy --portal-sidebar-pin-row": "--portal-sidebar-pin-row"
+    - code: "[data-portal-density='compact']: 1.875rem"
+    - code: 2.25rem
+    - button "Copy --portal-sidebar-chat-row": "--portal-sidebar-chat-row"
+    - code: "[data-portal-density='compact']: 2rem"
+    - code: "[data-portal-sidebar='rows']: 2rem"
+    - code: 2.5rem
+    - button "Copy --portal-sidebar-row-gap": "--portal-sidebar-row-gap"
+    - code: 0px
+    - button "Copy --portal-sidebar-chat-fill-gap": "--portal-sidebar-chat-fill-gap"
+    - paragraph: "HADESK-467: 4px of background between two lit chat fills. The fills inset by half of it on each edge; the rows keep their pitch, so the hit areas stay edge to edge."
+    - code: 0.25rem
+    - code: .25rem
+    - button "Copy --portal-sidebar-section-gap": "--portal-sidebar-section-gap"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-sidebar-label-top": "--portal-sidebar-label-top"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-sidebar-label-bottom": "--portal-sidebar-label-bottom"
+    - code: 0.5rem
+    - code: .5rem
+    - button "Copy --portal-sidebar-dot": "--portal-sidebar-dot"
+    - paragraph: The 5px leading dot, 12px before the title (16px past its box in Figma's item).
+    - code: 0.3125rem
+    - code: .3125rem
+    - button "Copy --portal-sidebar-dot-gap": "--portal-sidebar-dot-gap"
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-sidebar-caption": "--portal-sidebar-caption"
+    - paragraph: "Tags, ages and statuses: Figma's Nous/Uppercase at 0.6px tracking, on the shared 12px meta step (LB-08, HADESK-322: no redesign label under the 11px floor; Figma draws 10)."
+    - code: var(--portal-type-meta-size)
+    - code: .75rem
+    - button "Copy --portal-sidebar-caption-tracking": "--portal-sidebar-caption-tracking"
+    - code: 0.06em
+    - code: .06em
+    - button "Copy --portal-sidebar-meta-font": "--portal-sidebar-meta-font"
+    - code: var(--portal-font-signal)
+    - code: "\"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji, \"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-sidebar-label-font": "--portal-sidebar-label-font"
+    - paragraph: "Section captions: Nous/Metadata, the mono signal font in sentence case (16292:15526); 14px where Figma draws 13, as every 13px UI step (type.css › --portal-type-ui-size)."
+    - code: var(--portal-font-signal)
+    - code: "\"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji, \"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-sidebar-label-size": "--portal-sidebar-label-size"
+    - code: var(--portal-type-ui-size)
+    - code: .875rem
+    - button "Copy --portal-sidebar-label-line": "--portal-sidebar-label-line"
+    - code: 1rem
+    - button "Copy --portal-sidebar-label-glyph": "--portal-sidebar-label-glyph"
+    - code: 1rem
+    - button "Copy --portal-sidebar-row-weight": "--portal-sidebar-row-weight"
+    - paragraph: "Row titles: Nous/Compact at 20px line (16292:15538) — Medium 500 at rest, SemiBold 600 when open (HADESK-332)."
+    - code: "500"
+    - button "Copy --portal-sidebar-row-line": "--portal-sidebar-row-line"
+    - code: 1.25rem
+    - button "Copy --portal-sidebar-hover": "--portal-sidebar-hover"
+    - code: var(--portal-raw-ink-4)
+    - code: "#1717190a"
+    - button "Copy --portal-sidebar-press": "--portal-sidebar-press"
+    - code: color-mix(in srgb, var(--ui-base) 7%, transparent)
+    - code: "#17171912"
+    - button "Copy --portal-sidebar-row-radius": "--portal-sidebar-row-radius"
+    - paragraph: "Chat rows (1252:38769): the open chat takes light/5, a row under the pointer a 1.5px light/20 rule; ink is full for those, unread chats and the flat rows, the floor for an agent's other chats (Figma's .4 fails AA)."
+    - code: var(--portal-radius-control)
+    - code: 3px
+    - button "Copy --portal-sidebar-row-ink": "--portal-sidebar-row-ink"
+    - code: var(--ui-text-primary)
+    - code: "#171719"
+    - button "Copy --portal-sidebar-chat-ink": "--portal-sidebar-chat-ink"
+    - code: var(--ui-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-row-selected-ink": "--portal-sidebar-row-selected-ink"
+    - code: var(--ui-text-primary)
+    - code: "#171719"
+    - button "Copy --portal-sidebar-chat-radius": "--portal-sidebar-chat-radius"
+    - code: var(--portal-radius-surface)
+    - code: 6px
+    - button "Copy --portal-sidebar-row-selected": "--portal-sidebar-row-selected"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-sidebar-row-hover-rule": "--portal-sidebar-row-hover-rule"
+    - code: var(--portal-raw-ink-20)
+    - code: "#17171933"
+    - button "Copy --portal-sidebar-row-hover-rule-width": "--portal-sidebar-row-hover-rule-width"
+    - code: 1.5px
+    - button "Copy --portal-sidebar-card": "--portal-sidebar-card"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-sidebar-action": "--portal-sidebar-action"
+    - paragraph: "New chat (16292:15511): 40px, radius 3, light/5 (dark/2 on light), 12px sides, 10px gap, a 16px glyph; rimless light/5 keycaps (16292:15520) in the mono font at 11px, 60% ink. The search button (16292:15507) is a 30px square on the same fill."
+    - code: var(--portal-raw-ink-5)
+    - code: "#17171905"
+    - button "Copy --portal-sidebar-action-key": "--portal-sidebar-action-key"
+    - code: var(--portal-raw-ink-5)
+    - code: "#1717190d"
+    - button "Copy --portal-sidebar-action-rim": "--portal-sidebar-action-rim"
+    - code: var(--portal-raw-ink-10)
+    - code: "#1717191a"
+    - button "Copy --portal-sidebar-action-pad": "--portal-sidebar-action-pad"
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-sidebar-action-gap": "--portal-sidebar-action-gap"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-sidebar-action-weight": "--portal-sidebar-action-weight"
+    - code: "500"
+    - button "Copy --portal-sidebar-key-font": "--portal-sidebar-key-font"
+    - code: var(--portal-font-signal)
+    - code: "\"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji, \"JetBrains Mono\", \"Cascadia Code\", \"Cascadia Mono\", \"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Noto Mono\", \"SF Mono\", ui-monospace, Menlo, Monaco, Consolas, monospace, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\", emoji"
+    - button "Copy --portal-sidebar-key-ink": "--portal-sidebar-key-ink"
+    - code: var(--ui-text-tertiary)
+    - code: "#171719b8"
+    - button "Copy --portal-sidebar-search-button": "--portal-sidebar-search-button"
+    - code: var(--portal-row-chrome)
+    - code: 1.875rem
+    - button "Copy --portal-sidebar-machine-fill": "--portal-sidebar-machine-fill"
+    - paragraph: "An open machine is one card (set 16292:15581): radius 12, light/2, 5px in from the rows on each side, its header 16px over and under its name; its agents 6px inside it."
+    - code: var(--portal-raw-ink-2)
+    - code: "#17171905"
+    - button "Copy --portal-sidebar-machine-radius": "--portal-sidebar-machine-radius"
+    - code: 12px
+    - button "Copy --portal-sidebar-machine-pad": "--portal-sidebar-machine-pad"
+    - code: 0.3125rem
+    - code: .3125rem
+    - button "Copy --portal-sidebar-machine-head": "--portal-sidebar-machine-head"
+    - code: "[data-portal-sidebar='slim']: 2rem"
+    - code: "[data-portal-sidebar='rows']: 1.75rem"
+    - code: 2.5rem
+    - button "Copy --portal-sidebar-agent-inset": "--portal-sidebar-agent-inset"
+    - paragraph: "Agent cards (16292:15592): radius 9, 6px leading pad (12 to the name past the 32px tile), 16px trailing, 12px over and under, a soft drop shadow. The open agent is the brand slab, white .10 / black .40 / blue (#2E2EA8); the others white .10 / black .60 / blue .30 (16292:15630). Both carry the CRT texture at 5% colour-dodge. Light draws both as blue .10 on white .80 under a 1px brand rule, the open one solid brand, the others brand .10 (16292:25188, 16292:25226), the texture at 90%."
+    - code: 0.25rem
+    - code: .25rem
+    - button "Copy --portal-sidebar-agent-radius": "--portal-sidebar-agent-radius"
+    - code: 9px
+    - button "Copy --portal-sidebar-agent-pad-block": "--portal-sidebar-agent-pad-block"
+    - code: 0.75rem
+    - code: "[data-portal-sidebar='slim']: 0.375rem"
+    - code: "[data-portal-sidebar='rows']: 0.25rem"
+    - code: .75rem
+    - button "Copy --portal-sidebar-agent-pad-start": "--portal-sidebar-agent-pad-start"
+    - code: 0.375rem
+    - code: "@media (max-width: 639.98px): 0.5rem"
+    - code: .375rem
+    - button "Copy --portal-sidebar-agent-pad-end": "--portal-sidebar-agent-pad-end"
+    - code: "@media (max-width: 639.98px): 0.25rem"
+    - code: 1rem
+    - button "Copy --portal-sidebar-agent-gap": "--portal-sidebar-agent-gap"
+    - code: 0.75rem
+    - code: "@media (max-width: 639.98px): 0.5rem"
+    - code: "[data-portal-sidebar='slim']: 0.625rem"
+    - code: "[data-portal-sidebar='rows']: 0.5rem"
+    - code: .75rem
+    - button "Copy --portal-sidebar-agent-action-gap": "--portal-sidebar-agent-action-gap"
+    - code: 0.25rem
+    - code: "@media (max-width: 639.98px): 0"
+    - code: .25rem
+    - button "Copy --portal-sidebar-agent-avatar": "--portal-sidebar-agent-avatar"
+    - code: "@media (max-width: 639.98px): 1.75rem"
+    - code: "[data-portal-sidebar='slim']: 1.5rem"
+    - code: "[data-portal-sidebar='rows']: 1.25rem"
+    - code: 2rem
+    - button "Copy --portal-sidebar-agent-avatar-radius": "--portal-sidebar-agent-avatar-radius"
+    - code: var(--portal-radius-round)
+    - code: 999px
+    - button "Copy --portal-sidebar-agent-shadow": "--portal-sidebar-agent-shadow"
+    - code: "Dark: 0 1px 4px var(--portal-raw-shadow-20)"
+    - code: "Light: 0 0 transparent"
+    - code: 0 0 transparent
+    - button "Copy --portal-sidebar-agent-fill": "--portal-sidebar-agent-fill"
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-raw-blue) 30%, transparent)) )"
+    - code: "Light: color-mix( in srgb, var(--portal-raw-blue) 10%, color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent) )"
+    - code: "[data-custom-skin]: var(--ui-bg-card)"
+    - code: "#e0e0fdd1"
+    - button "Copy --portal-sidebar-agent-fill-open": "--portal-sidebar-agent-fill-open"
+    - code: "Dark: color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 40%, var(--portal-raw-blue)) )"
+    - code: "Light: var(--portal-sidebar-agent-fill)"
+    - code: "[data-custom-skin]: color-mix(in srgb, var(--ui-base) 8%, var(--ui-bg-card))"
+    - code: "#e0e0fdd1"
+    - button "Copy --portal-sidebar-agent-rule": "--portal-sidebar-agent-rule"
+    - code: "Dark: transparent"
+    - code: "Light: color-mix(in srgb, var(--portal-raw-blue) 10%, transparent)"
+    - code: "[data-custom-skin]: var(--portal-stroke-hairline)"
+    - code: "#0000f21a"
+    - button "Copy --portal-sidebar-agent-rule-open": "--portal-sidebar-agent-rule-open"
+    - code: "Dark: transparent"
+    - code: "Light: var(--portal-raw-blue)"
+    - code: "[data-custom-skin]: var(--portal-stroke-control)"
+    - code: "#0000f2"
+    - button "Copy --portal-sidebar-agent-hover": "--portal-sidebar-agent-hover"
+    - code: var(--portal-raw-ink-4)
+    - code: "#1717190a"
+    - button "Copy --portal-sidebar-agent-texture-opacity": "--portal-sidebar-agent-texture-opacity"
+    - code: "Dark: 0.05"
+    - code: "Light: 0.9"
+    - code: ".9"
+    - button "Copy --portal-sidebar-agent-subtitle": "--portal-sidebar-agent-subtitle"
+    - code: var(--ui-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-agent-subtitle-open": "--portal-sidebar-agent-subtitle-open"
+    - paragraph: On the open agent's brand slab the floor needs .7 to hold 4.5:1.
+    - code: "Dark: var(--ui-text-secondary)"
+    - code: "Light: var(--ui-text-quaternary)"
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-chats-pad": "--portal-sidebar-chats-pad"
+    - paragraph: "An agent's chats (list 1250:37633): 6px over and under, rows as wide as the agent's card, the dot 24px into the row, the title 22px after it, the age 14px from the row's end."
+    - code: 0.375rem
+    - code: .375rem
+    - button "Copy --portal-sidebar-chat-start": "--portal-sidebar-chat-start"
+    - code: 0.75rem
+    - code: "@media (max-width: 639.98px): 0.5rem"
+    - code: .75rem
+    - button "Copy --portal-sidebar-chat-end": "--portal-sidebar-chat-end"
+    - code: 0.625rem
+    - code: "@media (max-width: 639.98px): 0.5rem"
+    - code: .625rem
+    - button "Copy --portal-sidebar-chat-dot-gap": "--portal-sidebar-chat-dot-gap"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-sidebar-chat-title": "--portal-sidebar-chat-title"
+    - code: calc( var(--portal-sidebar-chat-start) + var(--portal-sidebar-dot) + var(--portal-sidebar-chat-dot-gap) )
+    - code: calc(.75rem + .3125rem + .625rem)
+    - button "Copy --portal-sidebar-branch-indent": "--portal-sidebar-branch-indent"
+    - paragraph: "Branched chat rows (Figma 3159:10891 / 3159:10935): indented 24px from the parent's leading edge with zero connector lines/elbows; 32px pill on a 36px pitch (4px gap) and 10px inner horizontal padding."
+    - code: 1.5rem
+    - button "Copy --portal-sidebar-branch-row": "--portal-sidebar-branch-row"
+    - code: 2rem
+    - button "Copy --portal-sidebar-branch-gap": "--portal-sidebar-branch-gap"
+    - code: 0.25rem
+    - code: .25rem
+    - button "Copy --portal-sidebar-branch-pad": "--portal-sidebar-branch-pad"
+    - code: 0.625rem
+    - code: .625rem
+    - button "Copy --portal-sidebar-branch-arrow-slot": "--portal-sidebar-branch-arrow-slot"
+    - paragraph: "The corner arrow before a nested chat's title (3159:10935): a 10x11 glyph in a 16px slot, tertiary ink quieted to Figma's .42 so the marker reads without competing with the title."
+    - code: 1rem
+    - button "Copy --portal-sidebar-branch-arrow-ink": "--portal-sidebar-branch-arrow-ink"
+    - code: color-mix(in srgb, var(--ui-text-tertiary) 42%, transparent)
+    - code: "#1717194d"
+    - button "Copy --portal-sidebar-dot-ink": "--portal-sidebar-dot-ink"
+    - paragraph: A draft row's ring and the project draft chat's dot; a read session row draws no dot.
+    - code: var(--ui-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-label": "--portal-sidebar-label"
+    - paragraph: Captions, tags, subtitles and ages take the ladder's floor where Figma's .3-.4 fail AA.
+    - code: var(--ui-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-meta": "--portal-sidebar-meta"
+    - code: var(--ui-text-quaternary)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-green": "--portal-sidebar-green"
+    - code: var(--portal-status-online)
+    - code: "#0f6d4a"
+    - button "Copy --portal-sidebar-orange": "--portal-sidebar-orange"
+    - code: var(--portal-status-pending)
+    - code: "#a95500"
+    - button "Copy --portal-device-dot": "--portal-device-dot"
+    - paragraph: "Device row (HADESK-435): a 6px dot, the name, the folded count, a reserved 88px status slot, New agent, and the disclosure at the far right. The dropdown is 300 wide with 16px insets and 36px detail/action rows; it borrows the sidebar's popover radius and the floating shadow."
+    - code: 0.375rem
+    - code: .375rem
+    - button "Copy --portal-device-heading-gap": "--portal-device-heading-gap"
+    - code: 0.25rem
+    - code: "@media (max-width: 639.98px): 0.125rem"
+    - code: .25rem
+    - button "Copy --portal-device-status-slot": "--portal-device-status-slot"
+    - code: "@media (hover: none), (pointer: coarse): 1.75rem"
+    - code: 5.5rem
+    - button "Copy --portal-device-menu-width": "--portal-device-menu-width"
+    - code: 18.75rem
+    - button "Copy --portal-device-menu-radius": "--portal-device-menu-radius"
+    - code: var(--portal-sidebar-popover-radius)
+    - code: 10px
+    - button "Copy --portal-device-row": "--portal-device-row"
+    - code: 2.25rem
+    - button "Copy --portal-sidebar-amber": "--portal-sidebar-amber"
+    - code: var(--portal-status-attention)
+    - code: "#8a4b00"
+    - button "Copy --portal-sidebar-popover-radius": "--portal-sidebar-popover-radius"
+    - code: 10px
+    - button "Copy --portal-sidebar-count-fill": "--portal-sidebar-count-fill"
+    - code: "Dark: var(--portal-raw-brand-25)"
+    - code: "Light: var(--portal-raw-brand-10)"
+    - code: "#0000f21a"
+    - button "Copy --portal-sidebar-count-radius": "--portal-sidebar-count-radius"
+    - code: 10px
+    - button "Copy --portal-sidebar-offer-fill": "--portal-sidebar-offer-fill"
+    - paragraph: "The usage-stats offer (1370:34567): the agent card's light/5, radius and drop on the sidebar's opaque fill, so rows never show through; 16px pads, the text on the list's 32px inset past the lattice art, which lightens in at Figma's .8 (light multiplies it in, inverted, so the streak reads dark on white)."
+    - code: var(--portal-sidebar-card)
+    - code: "#1717190d"
+    - button "Copy --portal-sidebar-offer-ground": "--portal-sidebar-offer-ground"
+    - code: var(--portal-sidebar-background)
+    - code: "#ffffff"
+    - button "Copy --portal-sidebar-offer-radius": "--portal-sidebar-offer-radius"
+    - code: var(--portal-sidebar-agent-radius)
+    - code: 9px
+    - button "Copy --portal-sidebar-offer-shadow": "--portal-sidebar-offer-shadow"
+    - code: var(--portal-sidebar-agent-shadow)
+    - code: 0 0 transparent
+    - button "Copy --portal-sidebar-offer-pad": "--portal-sidebar-offer-pad"
+    - code: 1rem
+    - button "Copy --portal-sidebar-offer-gap": "--portal-sidebar-offer-gap"
+    - code: 0.75rem
+    - code: .75rem
+    - button "Copy --portal-sidebar-offer-text-gap": "--portal-sidebar-offer-text-gap"
+    - code: 0.375rem
+    - code: .375rem
+    - button "Copy --portal-sidebar-offer-title-ink": "--portal-sidebar-offer-title-ink"
+    - code: var(--ui-text-primary)
+    - code: "#171719"
+    - button "Copy --portal-sidebar-offer-body-ink": "--portal-sidebar-offer-body-ink"
+    - code: var(--portal-sidebar-meta)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-offer-share-ink": "--portal-sidebar-offer-share-ink"
+    - code: var(--ui-text-primary)
+    - code: "#171719"
+    - button "Copy --portal-sidebar-offer-decline-ink": "--portal-sidebar-offer-decline-ink"
+    - code: var(--portal-sidebar-meta)
+    - code: "#171719a3"
+    - button "Copy --portal-sidebar-offer-art-blend": "--portal-sidebar-offer-art-blend"
+    - code: "Dark: lighten"
+    - code: "Light: multiply"
+    - code: multiply
+    - button "Copy --portal-sidebar-offer-art-filter": "--portal-sidebar-offer-art-filter"
+    - code: "Dark: none"
+    - code: "Light: invert(1) hue-rotate(180deg)"
+    - code: invert(1) hue-rotate(180deg)
+    - button "Copy --portal-sidebar-offer-art-opacity": "--portal-sidebar-offer-art-opacity"
+    - code: "0.8"
+    - code: ".8"
+  - region "Utilities":
+    - heading "Utilities" [level=3]
+    - text: 53 tokens
+    - code: src/app/redesign/tokens/tailwind.css
+    - paragraph: "Tailwind utilities for the redesign's roles, under a `ds-` namespace (`text-ds-caption`, `rounded-ds-card`, `bg-ds-card`, `text-ds-text-3`). Imported by styles.css, the Tailwind entry, so the utilities compile with the rest; it holds no values of its own, only reads of the role tokens, which exist only under <html data-shell=\"portal\">. Use them in redesign-only markup; mixed markup keeps Tailwind's own scale on its classic branch. Tailwind's rounded-* and text-* are not remapped: classic primitives rendered inside the redesign depend on them."
+    - button "Copy --text-ds-caption": "--text-ds-caption"
+    - code: var(--portal-type-caption-size)
+    - code: .75rem
+    - button "Copy --text-ds-caption--line-height": "--text-ds-caption--line-height"
+    - code: "1.4"
+    - button "Copy --text-ds-caption--letter-spacing": "--text-ds-caption--letter-spacing"
+    - code: var(--portal-tracking-caption)
+    - code
+    - button "Copy --text-ds-chip": "--text-ds-chip"
+    - code: var(--portal-type-chip-size)
+    - code
+    - button "Copy --text-ds-chip--line-height": "--text-ds-chip--line-height"
+    - code: "1.4"
+    - code
+    - button "Copy --text-ds-chip--letter-spacing": "--text-ds-chip--letter-spacing"
+    - code: var(--portal-tracking-chip)
+    - code
+    - button "Copy --text-ds-micro": "--text-ds-micro"
+    - code: var(--portal-type-micro-size)
+    - code
+    - button "Copy --text-ds-micro--line-height": "--text-ds-micro--line-height"
+    - code: "1.4"
+    - code
+    - button "Copy --text-ds-micro--letter-spacing": "--text-ds-micro--letter-spacing"
+    - code: var(--portal-tracking-ui)
+    - code
+    - button "Copy --text-ds-meta": "--text-ds-meta"
+    - code: var(--portal-type-meta-size)
+    - code
+    - button "Copy --text-ds-meta--line-height": "--text-ds-meta--line-height"
+    - code: "1.4"
+    - code
+    - button "Copy --text-ds-meta--letter-spacing": "--text-ds-meta--letter-spacing"
+    - code: var(--portal-tracking-ui)
+    - code
+    - button "Copy --text-ds-ui": "--text-ds-ui"
+    - code: var(--portal-type-ui-size)
+    - code: .875rem
+    - button "Copy --text-ds-ui--line-height": "--text-ds-ui--line-height"
+    - code: "1.4"
+    - code
+    - button "Copy --text-ds-ui--letter-spacing": "--text-ds-ui--letter-spacing"
+    - code: var(--portal-tracking-ui)
+    - code
+    - button "Copy --text-ds-body": "--text-ds-body"
+    - code: var(--portal-type-body-size)
+    - code
+    - button "Copy --text-ds-body--line-height": "--text-ds-body--line-height"
+    - code: "1.4"
+    - code
+    - button "Copy --text-ds-section": "--text-ds-section"
+    - code: var(--portal-type-section-size)
+    - code
+    - button "Copy --text-ds-section--line-height": "--text-ds-section--line-height"
+    - code: "1.1"
+    - code
+    - button "Copy --text-ds-display-lg": "--text-ds-display-lg"
+    - code: var(--portal-type-display-lg-size)
+    - code
+    - button "Copy --text-ds-display-lg--line-height": "--text-ds-display-lg--line-height"
+    - code: "1.1"
+    - code
+    - button "Copy --text-ds-display-lg--letter-spacing": "--text-ds-display-lg--letter-spacing"
+    - code: var(--portal-tracking-display)
+    - code
+    - button "Copy --text-ds-display-xl": "--text-ds-display-xl"
+    - code: var(--portal-type-display-xl-size)
+    - code
+    - button "Copy --text-ds-display-xl--line-height": "--text-ds-display-xl--line-height"
+    - code: "1.1"
+    - code
+    - button "Copy --text-ds-display-xl--letter-spacing": "--text-ds-display-xl--letter-spacing"
+    - code: var(--portal-tracking-display)
+    - code
+    - button "Copy --radius-ds-chip": "--radius-ds-chip"
+    - code: var(--portal-radius-chip)
+    - code
+    - button "Copy --radius-ds-control": "--radius-ds-control"
+    - code: var(--portal-radius-control)
+    - code
+    - button "Copy --radius-ds-card": "--radius-ds-card"
+    - code: var(--portal-radius-card)
+    - code
+    - button "Copy --radius-ds-surface": "--radius-ds-surface"
+    - code: var(--portal-radius-surface)
+    - code
+    - button "Copy --radius-ds-floating": "--radius-ds-floating"
+    - code: var(--portal-radius-floating)
+    - code
+    - button "Copy --radius-ds-panel": "--radius-ds-panel"
+    - code: var(--portal-radius-panel)
+    - code
+    - button "Copy --color-ds-card": "--color-ds-card"
+    - code: var(--portal-surface-card)
+    - code
+    - button "Copy --color-ds-row-hover": "--color-ds-row-hover"
+    - code: var(--portal-surface-row-hover)
+    - code
+    - button "Copy --color-ds-selected": "--color-ds-selected"
+    - code: var(--portal-surface-selected)
+    - code
+    - button "Copy --color-ds-control": "--color-ds-control"
+    - code: var(--portal-surface-control)
+    - code
+    - button "Copy --color-ds-field": "--color-ds-field"
+    - code: var(--portal-surface-field)
+    - code
+    - button "Copy --color-ds-chrome": "--color-ds-chrome"
+    - code: var(--portal-surface-chrome)
+    - code
+    - button "Copy --color-ds-elevated": "--color-ds-elevated"
+    - code: var(--portal-surface-elevated)
+    - code
+    - button "Copy --color-ds-brand": "--color-ds-brand"
+    - code: var(--portal-surface-brand)
+    - code
+    - button "Copy --color-ds-brand-selected": "--color-ds-brand-selected"
+    - code: var(--portal-surface-brand-selected)
+    - code
+    - button "Copy --color-ds-hairline": "--color-ds-hairline"
+    - code: var(--portal-stroke-hairline)
+    - code
+    - button "Copy --color-ds-divider": "--color-ds-divider"
+    - code: var(--portal-stroke-divider)
+    - code
+    - button "Copy --color-ds-stroke-control": "--color-ds-stroke-control"
+    - code: var(--portal-stroke-control)
+    - code
+    - button "Copy --color-ds-stroke-field": "--color-ds-stroke-field"
+    - code: var(--portal-stroke-field)
+    - code
+    - button "Copy --color-ds-text": "--color-ds-text"
+    - code: var(--portal-text-primary)
+    - code
+    - button "Copy --color-ds-text-2": "--color-ds-text-2"
+    - code: var(--portal-text-secondary)
+    - code
+    - button "Copy --color-ds-text-3": "--color-ds-text-3"
+    - code: var(--portal-text-tertiary)
+    - code
+    - button "Copy --color-ds-text-4": "--color-ds-text-4"
+    - code: var(--portal-text-quaternary)
+    - code
+    - button "Copy --color-ds-brand-ink": "--color-ds-brand-ink"
+    - code: var(--portal-text-brand)
+    - code
+    - button "Copy --color-ds-on-brand": "--color-ds-on-brand"
+    - code: var(--portal-text-on-brand)
+    - code
+    - button "Copy --color-ds-success": "--color-ds-success"
+    - paragraph: "Status roles (`text-ds-success`, `bg-ds-warning/10`, `border-ds-danger/40`). Unlike the roles above they are meant for mixed markup too: shared components wear them in both shells, so each falls back, outside the redesign where the portal role is undefined, to classic's own semantic ink (`--ui-green`, `--ui-status-warning` and the skin's `--dt-destructive`, from styles.css)."
+    - code: var(--portal-status-online, var(--ui-green))
+    - code
+    - button "Copy --color-ds-warning": "--color-ds-warning"
+    - code: var(--portal-status-attention, var(--ui-status-warning))
+    - code
+    - button "Copy --color-ds-danger": "--color-ds-danger"
+    - code: var(--portal-text-danger, var(--dt-destructive))
+    - code
+  - heading "Components" [level=2]
+  - paragraph: The primitives in src/components/ui and the page frame, rendered live in their variants and states.
+  - region "Actions":
+    - heading "Actions" [level=3]
+    - article "Button":
+      - heading "Button" [level=4]
+      - code: src/components/ui/button.tsx
+      - paragraph: Every action. Pick a variant and a size; never restyle one with className.
+      - figure "default":
+        - button "Save changes"
+        - text: default
+      - figure "secondary":
+        - button "Save changes"
+        - text: secondary
+      - figure "outline":
+        - button "Save changes"
+        - text: outline
+      - figure "ghost":
+        - button "Save changes"
+        - text: ghost
+      - figure "chip":
+        - button "Save changes"
+        - text: chip
+      - figure "floating":
+        - button "Save changes"
+        - text: floating
+      - figure "destructive":
+        - button "Save changes"
+        - text: destructive
+      - figure "destructiveOutline":
+        - button "Save changes"
+        - text: destructiveOutline
+      - figure "link":
+        - button "Save changes"
+        - text: link
+      - figure "text":
+        - button "Save changes"
+        - text: text
+      - figure "textStrong":
+        - button "Save changes"
+        - text: textStrong
+      - figure "grip":
+        - button
+        - text: grip
+      - figure "size xs":
+        - button "Save"
+        - text: size xs
+      - figure "size sm":
+        - button "Save"
+        - text: size sm
+      - figure "size default":
+        - button "Save"
+        - text: size default
+      - figure "size lg":
+        - button "Save"
+        - text: size lg
+      - figure "size touch":
+        - button "Save"
+        - text: size touch
+      - figure "size inline":
+        - button "Save"
+        - text: size inline
+      - figure "size micro":
+        - button "Save"
+        - text: size micro
+      - figure "size icon-xs":
+        - button "Add"
+        - text: size icon-xs
+      - figure "size icon-compact":
+        - button "Add"
+        - text: size icon-compact
+      - figure "size icon-sm":
+        - button "Add"
+        - text: size icon-sm
+      - figure "size icon":
+        - button "Add"
+        - text: size icon
+      - figure "size icon-lg":
+        - button "Add"
+        - text: size icon-lg
+      - figure "size icon-titlebar":
+        - button "Add"
+        - text: size icon-titlebar
+      - figure "disabled":
+        - button "Save changes" [disabled]
+        - text: disabled
+      - figure "loading":
+        - button [disabled]
+        - text: loading
+    - article "CopyButton":
+      - heading "CopyButton" [level=4]
+      - code: src/components/ui/copy-button.tsx
+      - paragraph: Copy a value to the clipboard with its own copied / failed feedback.
+      - figure "button":
+        - button "Copy"
+        - text: button
+      - figure "icon":
+        - button "Copy"
+        - text: icon
+      - figure "inline":
+        - button "Copy"
+        - text: inline
+    - article "SplitButton":
+      - heading "SplitButton" [level=4]
+      - code: src/components/ui/split-button.tsx
+      - paragraph: A primary action with alternates behind a caret; picking one makes it the default.
+      - figure "default":
+        - button "Commit"
+        - button "More actions"
+        - text: default
+    - article "GenerateButton":
+      - heading "GenerateButton" [level=4]
+      - code: src/components/ui/generate-button.tsx
+      - paragraph: Start a generation and cancel it from the same place.
+      - figure "idle, then generating":
+        - button "Generate"
+        - text: idle, then generating
+    - article "TitleMenuTrigger":
+      - heading "TitleMenuTrigger" [level=4]
+      - code: src/components/ui/title-menu-trigger.tsx
+      - paragraph: A compact "Label ▾" trigger for a menu that belongs to a title.
+      - figure "default":
+        - button "All agents"
+        - text: default
+  - region "Inputs":
+    - heading "Inputs" [level=3]
+    - article "Input":
+      - heading "Input" [level=4]
+      - code: src/components/ui/input.tsx
+      - paragraph: One line of text; the control chrome every field shares (components/ui/control.ts).
+      - figure "size xs":
+        - textbox "Input xs":
+          - /placeholder: Agent name
+        - text: size xs
+      - figure "size sm":
+        - textbox "Input sm":
+          - /placeholder: Agent name
+        - text: size sm
+      - figure "size default":
+        - textbox "Input default":
+          - /placeholder: Agent name
+        - text: size default
+      - figure "size lg":
+        - textbox "Input lg":
+          - /placeholder: Agent name
+        - text: size lg
+      - figure "prefix, suffix":
+        - text: $
+        - textbox "Budget": "20"
+        - text: / month prefix, suffix
+      - figure "invalid":
+        - textbox "Invalid" [invalid]: not a url
+        - text: invalid
+      - figure "disabled":
+        - textbox "Disabled" [disabled]: Read only
+        - text: disabled
+    - article "SanitizedInput":
+      - heading "SanitizedInput" [level=4]
+      - code: src/components/ui/sanitized-input.tsx
+      - paragraph: An Input that rewrites what is typed as it is typed (names, slugs).
+      - figure "default":
+        - textbox "Agent name":
+          - /placeholder: lowercase-only
+        - text: default
+    - article "Textarea":
+      - heading "Textarea" [level=4]
+      - code: src/components/ui/textarea.tsx
+      - paragraph: Several lines of text, with the Input chrome.
+      - figure "default":
+        - textbox "Instructions":
+          - /placeholder: What should this agent do?
+        - text: default
+      - figure "invalid":
+        - textbox "Invalid instructions" [invalid]: "{{ unclosed"
+        - text: invalid
+    - article "Field":
+      - heading "Field" [level=4]
+      - code: src/components/ui/field.tsx
+      - paragraph: A label over a control, with an optional hint or error under it.
+      - figure "with hint":
+        - text: Name
+        - textbox "Name": research
+        - paragraph: Shown in the sidebar.
+        - text: with hint
+      - figure "optional, error":
+        - text: Website Optional
+        - textbox "Website Optional" [invalid]: example
+        - paragraph: Enter a full address.
+        - text: optional, error
+    - article "SetupFieldList":
+      - heading "SetupFieldList" [level=4]
+      - code: src/components/ui/setup-field-list.tsx
+      - paragraph: The fields a connector or channel asks for, from its own schema.
+      - figure "required and secret":
+        - text: Workspace
+        - textbox "Workspace"
+        - paragraph: Required
+        - text: Access token
+        - textbox "Access token"
+        - text: required and secret
+    - article "Select":
+      - heading "Select" [level=4]
+      - code: src/components/ui/select.tsx
+      - paragraph: One choice from a list too long for a segmented control.
+      - figure "grouped":
+        - combobox "How often": Every day
+        - text: grouped
+      - figure "size xs":
+        - combobox "How often": Every day
+        - text: size xs
+      - figure "size sm":
+        - combobox "How often": Every day
+        - text: size sm
+      - figure "size default":
+        - combobox "How often": Every day
+        - text: size default
+      - figure "size lg":
+        - combobox "How often": Every day
+        - text: size lg
+      - figure "invalid":
+        - combobox "How often" [invalid]: Every day
+        - text: invalid
+    - article "SegmentedControl":
+      - heading "SegmentedControl" [level=4]
+      - code: src/components/ui/segmented-control.tsx
+      - paragraph: Two to four mutually exclusive choices that switch a view or a mode.
+      - figure "default":
+        - button "All" [pressed]
+        - button "Images"
+        - button "Files"
+        - text: default
+      - figure "disabled":
+        - button "On" [disabled] [pressed]
+        - button "Off" [disabled]
+        - text: disabled
+    - article "Checkbox":
+      - heading "Checkbox" [level=4]
+      - code: src/components/ui/checkbox.tsx
+      - paragraph: An independent yes / no in a list; CheckboxMark when the whole row is the toggle.
+      - figure "unchecked":
+        - checkbox "Unchecked"
+        - text: unchecked
+      - figure "checked":
+        - checkbox "Checked" [checked]
+        - text: checked
+      - figure "indeterminate":
+        - checkbox "Indeterminate" [checked=mixed]
+        - text: indeterminate
+      - figure "disabled":
+        - checkbox "Disabled" [disabled]
+        - text: disabled
+      - figure "CheckboxMark"
+    - article "Switch":
+      - heading "Switch" [level=4]
+      - code: src/components/ui/switch.tsx
+      - paragraph: A setting that takes effect at once.
+      - figure "off":
+        - switch "Off"
+        - text: "off"
+      - figure "on":
+        - switch "On" [checked]
+        - text: "on"
+      - figure "size xs":
+        - switch "Small" [checked]
+        - text: size xs
+      - figure "disabled":
+        - switch "Disabled" [disabled]
+        - text: disabled
+    - article "Slider":
+      - heading "Slider" [level=4]
+      - code: src/components/ui/slider.tsx
+      - paragraph: A value on a continuous range (intensity, size).
+      - figure "default":
+        - slider "Intensity": "40"
+        - text: default
+    - article "SearchField":
+      - heading "SearchField" [level=4]
+      - code: src/components/ui/search-field.tsx
+      - paragraph: "The one search box: filter a list or a page, Escape clears it."
+      - figure "box":
+        - textbox "Search library"
+        - text: box
+      - figure "underline":
+        - textbox "Search library"
+        - text: underline
+    - article "Chip":
+      - heading "Chip" [level=4]
+      - code: src/components/ui/chip.tsx
+      - paragraph: A pressable choice among several that can be on together.
+      - figure "card":
+        - button "Research Reads the web"
+        - text: card
+      - figure "pill":
+        - button "Research" [pressed]
+        - text: pill
+    - article "ColorSwatches":
+      - heading "ColorSwatches" [level=4]
+      - code: src/components/ui/color-swatches.tsx
+      - paragraph: Pick a colour for an agent or a project, or clear it.
+      - figure "default":
+        - button "hsl(0 68% 58%)"
+        - button "hsl(30 68% 58%)"
+        - button "hsl(60 68% 58%)"
+        - button "hsl(90 68% 58%)"
+        - button "hsl(120 68% 58%)"
+        - button "hsl(150 68% 58%)"
+        - button "hsl(180 68% 58%)"
+        - button "hsl(210 68% 58%)"
+        - button "hsl(240 68% 58%)"
+        - button "hsl(270 68% 58%)"
+        - button "hsl(300 68% 58%)"
+        - button "hsl(330 68% 58%)"
+        - button "No colour"
+        - text: default
+    - article "AccentSwatch":
+      - heading "AccentSwatch" [level=4]
+      - code: src/components/ui/accent-swatch.tsx
+      - paragraph: One accent colour as a round swatch, or the custom-colour well.
+      - figure "active":
+        - button "First swatch" [pressed]
+        - text: active
+      - figure "rest":
+        - button "Second swatch"
+        - text: rest
+  - region "Overlays":
+    - heading "Overlays" [level=3]
+    - article "Dialog":
+      - heading "Dialog" [level=4]
+      - code: src/components/ui/dialog.tsx
+      - paragraph: "A short task that needs the whole attention: a title, a body and footer actions."
+      - figure "with a field":
+        - button "Rename agent"
+        - text: with a field
+    - article "ConfirmDialog":
+      - heading "ConfirmDialog" [level=4]
+      - code: src/components/ui/confirm-dialog.tsx
+      - paragraph: Ask before something that cannot be undone; destructive focuses the safe choice.
+      - figure "destructive":
+        - button "Delete routine"
+        - text: destructive
+    - article "Sheet":
+      - heading "Sheet" [level=4]
+      - code: src/components/ui/sheet.tsx
+      - paragraph: A panel from a window edge for a secondary task.
+      - figure "side right":
+        - button "Open sheet"
+        - text: side right
+    - article "Popover":
+      - heading "Popover" [level=4]
+      - code: src/components/ui/popover.tsx
+      - paragraph: "Something small anchored to its trigger: a picker, a preview, a short form."
+      - figure "default":
+        - button "Open popover"
+        - text: default
+    - article "Tip":
+      - heading "Tip" [level=4]
+      - code: src/components/ui/tooltip.tsx
+      - paragraph: Name an unlabelled control on hover or keyboard focus; never a native title.
+      - figure "on an icon button":
+        - button "New chat"
+        - text: on an icon button
+    - article "DropdownMenu":
+      - heading "DropdownMenu" [level=4]
+      - code: src/components/ui/dropdown-menu.tsx
+      - paragraph: "Actions and options behind a trigger: labels, checks, shortcuts, separators."
+      - figure "items, check, shortcut, destructive":
+        - button "Open menu"
+        - text: items, check, shortcut, destructive
+    - article "ActionsMenu":
+      - heading "ActionsMenu" [level=4]
+      - code: src/components/ui/actions-menu.tsx
+      - paragraph: A row's ⋯ menu and its right-click menu from one item list, so they never drift.
+      - figure "kebab":
+        - button "Agent actions"
+        - text: kebab
+      - figure "right-click (context-menu.tsx)": Right-click here right-click (context-menu.tsx)
+  - region "Feedback":
+    - heading "Feedback" [level=3]
+    - article "Badge":
+      - heading "Badge" [level=4]
+      - code: src/components/ui/badge.tsx
+      - paragraph: A short status or count beside a label.
+      - figure "default": Running default
+      - figure "muted": Running muted
+      - figure "success": Running success
+      - figure "warn": Running warn
+      - figure "destructive": Running destructive
+      - figure "outline": Running outline
+      - figure "solid": Running solid
+      - figure "size default": New size default
+      - figure "size xs": New size xs
+      - figure "size overlay": 3 size overlay
+    - article "StatusLabel":
+      - heading "StatusLabel" [level=4]
+      - code: src/app/redesign/status-label.tsx
+      - paragraph: The one uppercase status pill; its tone carries the meaning and every pair is AA in both modes.
+      - figure "all four": Connected Failed Waiting Off all four
+      - figure "ok": Connected ok
+      - figure "error": Failed error
+      - figure "warn": Waiting warn
+      - figure "neutral": Off neutral
+    - article "Alert":
+      - heading "Alert" [level=4]
+      - code: src/components/ui/alert.tsx
+      - paragraph: A notice inside a page about the page itself.
+      - figure "default":
+        - alert: Machine offline Routines on it wait until it is back.
+        - text: default
+      - figure "warning":
+        - alert: Machine offline Routines on it wait until it is back.
+        - text: warning
+      - figure "success":
+        - alert: Machine offline Routines on it wait until it is back.
+        - text: success
+      - figure "destructive":
+        - alert: Machine offline Routines on it wait until it is back.
+        - text: destructive
+    - article "EmptyState":
+      - heading "EmptyState" [level=4]
+      - code: src/components/ui/empty-state.tsx
+      - paragraph: A list or page with nothing in it yet, and the one action that starts it.
+      - figure "with action":
+        - text: No routines yet Routines run tasks on a schedule.
+        - button "New routine"
+        - text: with action
+    - article "ErrorState":
+      - heading "ErrorState" [level=4]
+      - code: src/components/ui/error-state.tsx
+      - paragraph: "Something failed: say what, and offer the way forward. ErrorBanner for a line inside content."
+      - figure "ErrorState":
+        - heading "The library could not load" [level=2]
+        - paragraph: Check the connection, then try again.
+        - button "Try again"
+        - text: ErrorState
+      - figure "ErrorBanner": The upload stopped at 40%. ErrorBanner
+    - article "Skeleton":
+      - heading "Skeleton" [level=4]
+      - code: src/components/ui/skeleton.tsx
+      - paragraph: A placeholder shaped like the content that replaces it.
+      - figure "Skeleton"
+      - figure "CountSkeleton"
+    - article "Progress":
+      - heading "Progress" [level=4]
+      - code: src/components/ui/progress.tsx
+      - paragraph: How far a known amount of work has got, or that it is underway.
+      - figure "size sm":
+        - progressbar
+        - text: size sm
+      - figure "size default":
+        - progressbar
+        - text: size default
+      - figure "size lg":
+        - progressbar
+        - text: size lg
+      - figure "indeterminate":
+        - progressbar
+        - text: indeterminate
+      - figure "animated":
+        - progressbar
+        - text: animated
+      - figure "destructive":
+        - progressbar
+        - text: destructive
+    - article "Loader":
+      - heading "Loader" [level=4]
+      - code: src/components/ui/loader.tsx
+      - paragraph: A page or panel waiting on something long; each curve is a named type.
+      - figure "original-thinking":
+        - status "original-thinking"
+        - text: original-thinking
+      - figure "thinking-five":
+        - status "thinking-five"
+        - text: thinking-five
+      - figure "thinking-nine":
+        - status "thinking-nine"
+        - text: thinking-nine
+      - figure "rose-orbit":
+        - status "rose-orbit"
+        - text: rose-orbit
+      - figure "rose-curve":
+        - status "rose-curve"
+        - text: rose-curve
+      - figure "rose-two":
+        - status "rose-two"
+        - text: rose-two
+      - figure "rose-three":
+        - status "rose-three"
+        - text: rose-three
+      - figure "rose-four":
+        - status "rose-four"
+        - text: rose-four
+      - figure "lissajous-drift":
+        - status "lissajous-drift"
+        - text: lissajous-drift
+      - figure "lemniscate-bloom":
+        - status "lemniscate-bloom"
+        - text: lemniscate-bloom
+      - figure "hypotrochoid-loop":
+        - status "hypotrochoid-loop"
+        - text: hypotrochoid-loop
+      - figure "three-petal-spiral":
+        - status "three-petal-spiral"
+        - text: three-petal-spiral
+      - figure "four-petal-spiral":
+        - status "four-petal-spiral"
+        - text: four-petal-spiral
+      - figure "five-petal-spiral":
+        - status "five-petal-spiral"
+        - text: five-petal-spiral
+      - figure "six-petal-spiral":
+        - status "six-petal-spiral"
+        - text: six-petal-spiral
+      - figure "butterfly-phase":
+        - status "butterfly-phase"
+        - text: butterfly-phase
+      - figure "cardioid-glow":
+        - status "cardioid-glow"
+        - text: cardioid-glow
+      - figure "cardioid-heart":
+        - status "cardioid-heart"
+        - text: cardioid-heart
+      - figure "heart-wave":
+        - status "heart-wave"
+        - text: heart-wave
+      - figure "spiral-search":
+        - status "spiral-search"
+        - text: spiral-search
+      - figure "fourier-flow":
+        - status "fourier-flow"
+        - text: fourier-flow
+    - article "GlyphSpinner":
+      - heading "GlyphSpinner" [level=4]
+      - code: src/components/ui/glyph-spinner.tsx
+      - paragraph: Work in progress inside a line of text, matching the terminal spinner.
+      - figure "default":
+        - status "Working"
+        - text: default
+    - article "StatusPulse":
+      - heading "StatusPulse" [level=4]
+      - code: src/components/ui/status-pulse.tsx
+      - paragraph: A live status dot that pulses with a rest between plays, so an idle window can sleep.
+      - figure "opacity"
+      - figure "ping"
+    - article "ActionStatus":
+      - heading "ActionStatus" [level=4]
+      - code: src/components/ui/action-status.tsx
+      - paragraph: A button's label through idle, working and done.
+      - figure "idle":
+        - button "Save"
+        - text: idle
+      - figure "saving":
+        - button "Saving"
+        - text: saving
+      - figure "done":
+        - button "Saved"
+        - text: done
+  - region "Layout":
+    - heading "Layout" [level=3]
+    - article "PageHeader":
+      - heading "PageHeader" [level=4]
+      - code: src/app/redesign/page-header.tsx
+      - paragraph: Every routed page's H1, description, actions and tab bar, at one place on all of them.
+      - figure "with tabs and an action":
+        - heading "Research" [level=1]
+        - text: Reads the news each morning and sends a summary.
+        - button "Open chat"
+        - tablist "Agent":
+          - tab "Overview" [selected]
+          - tab "History, 12": History
+          - tab "Settings"
+        - text: with tabs and an action
+    - article "SettingsCard":
+      - heading "SettingsCard" [level=4]
+      - code: src/app/settings/settings-card.tsx
+      - paragraph: Grouped rows on one card under a section heading; a link row opens, an add row starts.
+      - figure "group, link rows, add row":
+        - heading "Channels" [level=3]
+        - paragraph: Where this agent can be reached.
+        - button "Telegram Connected 2 chats"
+        - button "Slack Not connected"
+        - button "Add a channel"
+        - text: group, link rows, add row
+    - article "Tabs":
+      - heading "Tabs" [level=4]
+      - code: src/components/ui/tabs.tsx
+      - paragraph: Switch between views of the same thing inside a panel.
+      - figure "default":
+        - tablist:
+          - tab "Preview" [selected]
+          - tab "Source"
+        - text: default
+    - article "TextTab":
+      - heading "TextTab" [level=4]
+      - code: src/components/ui/text-tab.tsx
+      - paragraph: A quiet text tab in a header row, with an optional count.
+      - figure "active, rest, meta":
+        - button "all 24"
+        - button "images"
+        - button "files"
+        - text: active, rest, meta
+    - article "ResponsiveTabs":
+      - heading "ResponsiveTabs" [level=4]
+      - code: src/components/ui/tab-dropdown.tsx
+      - paragraph: Text tabs on a wide header that fold into one dropdown when they no longer fit.
+      - figure "default":
+        - button "Overview"
+        - button "History 12"
+        - button "Settings"
+        - text: default
+    - article "Pagination":
+      - heading "Pagination" [level=4]
+      - code: src/components/ui/pagination.tsx
+      - paragraph: Move through pages of a long table.
+      - figure "default":
+        - navigation "pagination":
+          - list:
+            - listitem:
+              - button "Go to previous page": Prev
+            - listitem:
+              - button "1"
+            - listitem:
+              - button "2"
+            - listitem
+            - listitem:
+              - button "Go to next page": Next
+        - text: default
+    - article "Separator":
+      - heading "Separator" [level=4]
+      - code: src/components/ui/separator.tsx
+      - paragraph: One hairline between groups that space alone cannot separate.
+      - figure "horizontal"
+    - article "ScrollArea":
+      - heading "ScrollArea" [level=4]
+      - code: src/components/ui/scroll-area.tsx
+      - paragraph: A bounded region with the app scrollbar.
+      - figure "default":
+        - paragraph: Started the morning digest
+        - paragraph: Read 14 new messages
+        - paragraph: Wrote a summary
+        - paragraph: Sent it to your chat
+        - paragraph: Done
+        - paragraph: Started the morning digest
+        - paragraph: Read 14 new messages
+        - paragraph: Wrote a summary
+        - paragraph: Sent it to your chat
+        - paragraph: Done
+        - text: default
+    - article "FadeScroll":
+      - heading "FadeScroll" [level=4]
+      - code: src/components/ui/fade-scroll.tsx
+      - paragraph: A short scroller whose edges fade only while content is clipped behind them.
+      - figure "default":
+        - paragraph: Started the morning digest
+        - paragraph: Read 14 new messages
+        - paragraph: Wrote a summary
+        - paragraph: Sent it to your chat
+        - paragraph: Done
+        - paragraph: Started the morning digest
+        - paragraph: Read 14 new messages
+        - paragraph: Wrote a summary
+        - paragraph: Sent it to your chat
+        - paragraph: Done
+        - text: default
+    - article "LogView":
+      - heading "LogView" [level=4]
+      - code: src/components/ui/log-view.tsx
+      - paragraph: Selectable, wrapping monospace output (logs, a command result).
+      - figure "default": Started the morning digest Read 14 new messages Wrote a summary Sent it to your chat Done default
+    - article "Reel":
+      - heading "Reel" [level=4]
+      - code: src/components/ui/reel.tsx
+      - paragraph: A sideways row of cards that snaps as it scrolls.
+      - figure "default"
+    - article "Masonry":
+      - heading "Masonry" [level=4]
+      - code: src/components/ui/masonry.tsx
+      - paragraph: Cards of uneven height in balanced columns, in source order.
+      - figure "default"
+  - region "Text":
+    - heading "Text" [level=3]
+    - article "Kbd":
+      - heading "Kbd" [level=4]
+      - code: src/components/ui/kbd.tsx
+      - paragraph: A key or a shortcut, as a keycap; KbdCombo spells a keybind from its combo string.
+      - figure "default": K default
+      - figure "ghost": K ghost
+      - figure "capturing": K capturing
+      - figure "inverted": K inverted
+      - figure "size sm": Esc size sm
+      - figure "size md": Esc size md
+      - figure "KbdGroup": ⌘ ⇧ N KbdGroup
+      - figure "KbdCombo": Ctrl K KbdCombo
+    - article "PathText":
+      - heading "PathText" [level=4]
+      - code: src/components/ui/path-text.tsx
+      - paragraph: "A filesystem path on one line: home-relative, the middle elided, the full path in a tip."
+      - figure "default": ~/projects/notes /reading-list.md default
+    - article "HighlightMatches":
+      - heading "HighlightMatches" [level=4]
+      - code: src/components/ui/highlight-matches.tsx
+      - paragraph: Mark where a search query matched inside a result.
+      - figure "query \"dig\"":
+        - text: Morning
+        - mark: dig
+        - text: est query "dig"
+    - article "FadeText":
+      - heading "FadeText" [level=4]
+      - code: src/components/ui/fade-text.tsx
+      - paragraph: One line that fades out at its end instead of an ellipsis, only while it overflows.
+      - figure "overflowing": A chat title long enough to run past the end of its row overflowing
+    - article "DecodeText":
+      - heading "DecodeText" [level=4]
+      - code: src/components/ui/decode-text.tsx
+      - paragraph: Text that resolves from scrambled glyphs, for a value that just arrived.
+      - figure "on mount": Thinking on mount
+    - article "DiffCount":
+      - heading "DiffCount" [level=4]
+      - code: src/components/ui/diff-count.tsx
+      - paragraph: A change's added and removed line counts.
+      - figure "default": +42 −7 default
+  - region "Icons":
+    - heading "Icons" [level=3]
+    - article "PixelIcon":
+      - heading "PixelIcon" [level=4]
+      - code: src/components/ui/pixel-icon.tsx
+      - paragraph: The redesign's icon set; every name in lib/pixel-icon-registry.ts.
+      - figure "a-arrow-up"
+      - figure "algorithm"
+      - figure "app-windows"
+      - figure "archive"
+      - figure "arrow-bar-down"
+      - figure "arrow-bar-left"
+      - figure "arrow-bar-right"
+      - figure "arrow-bar-up"
+      - figure "arrow-down"
+      - figure "arrow-left"
+      - figure "arrow-right"
+      - figure "arrow-right-box"
+      - figure "arrow-up"
+      - figure "arrow-up-box"
+      - figure "arrows-horizontal"
+      - figure "article"
+      - figure "at-sign"
+      - figure "attachment"
+      - figure "audio-waveform"
+      - figure "bell"
+      - figure "bell-off"
+      - figure "bell-ring"
+      - figure "blocks"
+      - figure "book-open"
+      - figure "bookmark"
+      - figure "bookmark-filled"
+      - figure "box"
+      - figure "braces"
+      - figure "bug"
+      - figure "bulletlist"
+      - figure "calendar"
+      - figure "camera"
+      - figure "cancel"
+      - figure "chart-line"
+      - figure "check"
+      - figure "check-double"
+      - figure "checkbox-on"
+      - figure "chevron-down"
+      - figure "chevron-left"
+      - figure "chevron-right"
+      - figure "chevron-up"
+      - figure "circle"
+      - figure "circle-info"
+      - figure "circle-question"
+      - figure "circle-square"
+      - figure "clipboard"
+      - figure "clock"
+      - figure "close"
+      - figure "cloud"
+      - figure "cloud-server"
+      - figure "code"
+      - figure "coins"
+      - figure "collapse"
+      - figure "colors-swatch"
+      - figure "comment"
+      - figure "comment-text"
+      - figure "compass"
+      - figure "computer"
+      - figure "copy"
+      - figure "copy-x"
+      - figure "corner-down-left"
+      - figure "corner-down-right"
+      - figure "corner-up-left"
+      - figure "cpu"
+      - figure "credit-card"
+      - figure "database"
+      - figure "date-time"
+      - figure "debug"
+      - figure "delete"
+      - figure "dock"
+      - figure "dog"
+      - figure "download"
+      - figure "external-link"
+      - figure "eye"
+      - figure "eye-off"
+      - figure "file"
+      - figure "file-text"
+      - figure "filter"
+      - figure "fire"
+      - figure "flag"
+      - figure "folder"
+      - figure "folder-plus"
+      - figure "forward"
+      - figure "gear"
+      - figure "gift"
+      - figure "git-branch"
+      - figure "git-commit"
+      - figure "git-merge"
+      - figure "git-pull-request"
+      - figure "github"
+      - figure "globe"
+      - figure "grid-2x2-2"
+      - figure "grid-3x3"
+      - figure "hash"
+      - figure "headphone"
+      - figure "heart"
+      - figure "home"
+      - figure "icon-category"
+      - figure "image"
+      - figure "inbox"
+      - figure "invert"
+      - figure "joystick"
+      - figure "key"
+      - figure "keyboard"
+      - figure "layout"
+      - figure "letter-a-circle"
+      - figure "library"
+      - figure "lightbulb"
+      - figure "link"
+      - figure "list-box"
+      - figure "loader"
+      - figure "lock"
+      - figure "login"
+      - figure "mail"
+      - figure "mail-open"
+      - figure "map-pin"
+      - figure "menu"
+      - figure "message"
+      - figure "message-plus"
+      - figure "message-text"
+      - figure "mic"
+      - figure "mic-off"
+      - figure "minus"
+      - figure "minus-box"
+      - figure "modem"
+      - figure "monitor"
+      - figure "moon"
+      - figure "more-horizontal"
+      - figure "more-vertical"
+      - figure "move"
+      - figure "note"
+      - figure "notebook"
+      - figure "package"
+      - figure "pause"
+      - figure "pen-square"
+      - figure "pencil"
+      - figure "play"
+      - figure "plug"
+      - figure "plus"
+      - figure "plus-box"
+      - figure "power"
+      - figure "proportions"
+      - figure "qr-code"
+      - figure "radio"
+      - figure "redo"
+      - figure "refresh"
+      - figure "robot"
+      - figure "save"
+      - figure "scale"
+      - figure "script"
+      - figure "search"
+      - figure "section"
+      - figure "section-copy"
+      - figure "send"
+      - figure "server"
+      - figure "settings-2"
+      - figure "settings-cog"
+      - figure "share"
+      - figure "shield"
+      - figure "sidebar-right"
+      - figure "sliders-horizontal"
+      - figure "smartphone"
+      - figure "smile"
+      - figure "sort-horizontal"
+      - figure "sparkle"
+      - figure "square"
+      - figure "square-alert"
+      - figure "square-cursor"
+      - figure "star"
+      - figure "star-filled"
+      - figure "stop"
+      - figure "stop-solid"
+      - figure "sun"
+      - figure "target"
+      - figure "terminal"
+      - figure "test-tube"
+      - figure "text-colums"
+      - figure "tools"
+      - figure "trash"
+      - figure "tv"
+      - figure "undo"
+      - figure "unlink"
+      - figure "unlock"
+      - figure "upload"
+      - figure "user"
+      - figure "user-minus"
+      - figure "user-plus"
+      - figure "users"
+      - figure "volume-2"
+      - figure "volume-x"
+      - figure "warning-diamond"
+      - figure "window-frame"
+      - figure "zap"
+      - figure "zap-filled"
+      - figure "zoom-in"
+      - figure "zoom-out"
+    - article "Codicon":
+      - heading "Codicon" [level=4]
+      - code: src/components/ui/codicon.tsx
+      - paragraph: An icon by its codicon name; in the redesign it draws the pixel icon mapped to that name.
+      - figure "add"
+      - figure "search"
+      - figure "settings-gear"
+      - figure "ellipsis"
+      - figure "loading"
+    - article "DisclosureCaret":
+      - heading "DisclosureCaret" [level=4]
+      - code: src/components/ui/disclosure-caret.tsx
+      - paragraph: The caret of a section that opens and closes.
+      - figure "closed"
+      - figure "open"
+    - article "FileTypeIcon":
+      - heading "FileTypeIcon" [level=4]
+      - code: src/components/ui/file-type-icon.tsx
+      - paragraph: A file by its name or language.
+      - figure "notes.md"
+      - figure "main.py"
+      - figure "index.tsx"
+      - figure "data.json"
+    - article "ToolIcon":
+      - heading "ToolIcon" [level=4]
+      - code: src/components/ui/tool-icon.tsx
+      - paragraph: The glyph of a tool call in the transcript.
+      - figure "edit"
+      - figure "eye"
+      - figure "file"
+      - figure "diff"
+    - article "AgentMark":
+      - heading "AgentMark" [level=4]
+      - code: src/components/ui/agent-mark.tsx
+      - paragraph: An agent's circular cyanotype artwork orb tinted with one of Figma's 8 theme color masks (normal or inverted).
+      - figure "default (blue)"
+      - figure "Blue"
+      - figure "Violet"
+      - figure "Pink"
+      - figure "Red"
+      - figure "Orange"
+      - figure "Yellow"
+      - figure "Green"
+      - figure "Cyan"
+      - figure "inverted"
+      - figure "FigmaAgentIcon outline"
+    - article "ProfileGlyph":
+      - heading "ProfileGlyph" [level=4]
+      - code: src/components/ui/profile-glyph.tsx
+      - paragraph: A profile's initial on a tint of its colour; the default profile is home.
+      - figure "named": r named
+      - figure "default"
+    - article "AvatarChip":
+      - heading "AvatarChip" [level=4]
+      - code: src/components/ui/avatar-chip.tsx
+      - paragraph: A small square mark for a person, a provider or a service, with a monogram when it has no logo.
+      - figure "monogram": R monogram
+  - region "Not shown":
+    - heading "Not shown" [level=3]
+    - paragraph: Files in src/components/ui this page does not render, and why.
+    - term:
+      - code: card-stack
+    - definition: Stacks, swipes and promotes a live queue of pending approvals; it needs that queue.
+    - term:
+      - code: command
+    - definition: The list behind ⌘K and the searchable pickers. It scrolls its selected row into view as it mounts, which would move this page; press ⌘K to see it.
+    - term:
+      - code: connector-card
+    - definition: Renders a live connector record (status, accounts, actions); see Capabilities › Connectors.
+    - term:
+      - code: connector-logo
+    - definition: Loads a service's icon from its website; this page makes no network requests.
+    - term:
+      - code: dialog-portal-context
+    - definition: "Internal: tells popovers which container an open dialog portals into."
+    - term:
+      - code: drop-affordance
+    - definition: Class names for the file-drop sheet, painted only while a file is dragged over a drop target.
+    - term:
+      - code: fan-menu
+    - definition: Opens from the composer's attach button with its own gesture; see it there.
+    - term:
+      - code: favicon
+    - definition: Loads a site's favicon over the network; this page makes no network requests.
+    - term:
+      - code: keyboard-first
+    - definition: Hooks that tell keyboard focus from pointer focus; no UI of its own.
+    - term:
+      - code: pane-tab
+    - definition: The pane tree's tab chrome; selection, drag and close need a live zone.
+    - term:
+      - code: pane-tab-keyboard
+    - definition: "Hook: arrow-key movement across pane tabs; no UI of its own."
+    - term:
+      - code: preview-document-frame
+    - definition: Hosts a previewed document in a sandboxed frame; it needs a real document.
+    - term:
+      - code: row-button
+    - definition: "An unstyled full-row click target: its look is the row that uses it (PageSidebarRow, SettingsLinkRow)."
+    - term:
+      - code: sandboxed-frame
+    - definition: Hosts untrusted content in a sandboxed iframe; it needs content to host.
+    - term:
+      - code: setup-form-dialog
+    - definition: The setup dialog for a connector or channel, driven by its live schema and save path; its fields are SetupFieldList.
+    - term:
+      - code: sidebar
+    - definition: The classic shell's sidebar frame; it needs the shell's provider and layout.
+    - term:
+      - code: tooltip-placement
+    - definition: The placement table Tip reads; no UI of its own.
+    - term:
+      - code: use-zoom-pan
+    - definition: The hook behind Zoomable; no UI of its own.
+    - term:
+      - code: zoomable
+    - definition: Zoom and pan over live media (an image, a diagram) in a preview pane.
+  - region "Content system":
+    - heading "Content system" [level=2]
+    - paragraph: How a section, its rows, a notice and a usage row share one text edge, one family and two sizes.
+    - heading "Plan & credits" [level=3]
+    - text: Current plan Renews on 12 December Pro Balance Credits added to your balance $10.00
+    - note: Auto-refill is off Add credits before your balance runs out.
+    - heading "Usage" [level=3]
+    - text: Subscription credits Included with your plan $10.00 Top-up credits Never expire while your plan is active $5.00
+  - region "Still to unify":
+    - heading "Still to unify" [level=2]
+    - paragraph: Where the implementation still differs from the language, from DESIGN.md, which owns the list.
+    - paragraph:
+      - text: "Phase B unified cards (U1: 2% fill, 5% hairline, r4), page rhythm (U2: 32), page tabs (U3), in-card dividers (U4: ink 3, light ink 5), row hover outside the sidebar (U5), danger (U10), display-lg (U11), the text ladder outside the sidebar (U12), dialogs and drawers (U13: 24 padding and gap, 44px footer actions), page focus rings (U16), brand selection (U17: 25% / light 12%), control and floating states (U18) and units (U19: the guard finds no px or rem font size, line height or radius and its baseline is empty; the agent pages,"
+      - code: agent-settings.css
+      - text: and
+      - code: settings-editor.css
+      - text: ", state every length in rem or a token, with only strokes in px). Keycaps (U9: ink 4 under a 1px ink 14 rim, r3, 11px, on pages and the New agent row), badges (U21: status tones in"
+      - code: "--portal-status-online"
+      - text: /
+      - code: "--portal-status-pending"
+      - text: ", brand tones in the brand roles), alerts (U22: the ink 2 / ink 5 / r4 card on pages and in dialogs, one status ink per variant on its icon) and field sizes (U23: 24 / 28 / 36 / 40px for xs / sm / default / lg, a danger stroke on an invalid field) are unified through their data slots in"
+      - code: portal-controls.css
+      - text: ". What remains, one reviewable change per row:"
+    - table:
+      - rowgroup:
+        - 'row "# Role Today: value · where Winner"':
+          - columnheader "#"
+          - columnheader "Role"
+          - 'columnheader "Today: value · where"'
+          - columnheader "Winner"
+      - rowgroup:
+        - row "U6 Neutral selection the pane tab-strip's active tab (ink 5, no stroke) ink 5 + 0.5px ink 5 stroke (1036:7409)":
+          - cell "U6"
+          - cell "Neutral selection"
+          - cell "the pane tab-strip's active tab (ink 5, no stroke)"
+          - cell "ink 5 + 0.5px ink 5 stroke (1036:7409)"
+        - row "U7 Caption new-session picker label 0.08em/500/brand ink; gateway menu tracking-[0.08em] 10/1.4, --portal-tracking-caption 0.06em, 400, tertiary (1036:7408)":
+          - cell "U7"
+          - cell "Caption"
+          - cell "new-session picker label 0.08em/500/brand ink; gateway menu tracking-[0.08em]":
+            - text: new-session picker label 0.08em/500/brand ink; gateway menu
+            - code: tracking-[0.08em]
+          - cell "10/1.4, --portal-tracking-caption 0.06em, 400, tertiary (1036:7408)":
+            - text: 10/1.4,
+            - code: "--portal-tracking-caption"
+            - text: 0.06em, 400, tertiary (1036:7408)
+        - row "U8 Chip and Count new-session tag 0.06em/500/r3; RUNNING/EMPTY chip line boxes Chip h14 9/0.04em r2, Count h14 10/500 r2 (1036:7318, 856:3474)":
+          - cell "U8"
+          - cell "Chip and Count"
+          - cell "new-session tag 0.06em/500/r3; RUNNING/EMPTY chip line boxes"
+          - cell "Chip h14 9/0.04em r2, Count h14 10/500 r2 (1036:7318, 856:3474)"
+        - row "U14 Small text in mixed TSX 14 sizes between 0.6 and 0.82rem and 0.07–0.2em tracking in the classic/portal branches caption / micro / meta / ui sizes":
+          - cell "U14"
+          - cell "Small text in mixed TSX"
+          - cell "14 sizes between 0.6 and 0.82rem and 0.07–0.2em tracking in the classic/portal branches"
+          - cell "caption / micro / meta / ui sizes"
+        - row "U15 Radius by role 0.5rem / 0.375rem (agent overview menu and items), Tailwind rounded-* in redesign TSX (G2 warnings) the seven --portal-radius-* roles":
+          - cell "U15"
+          - cell "Radius by role"
+          - cell "0.5rem / 0.375rem (agent overview menu and items), Tailwind rounded-* in redesign TSX (G2 warnings)":
+            - code: 0.5rem
+            - text: /
+            - code: 0.375rem
+            - text: (agent overview menu and items), Tailwind
+            - code: rounded-*
+            - text: in redesign TSX (G2 warnings)
+          - cell "the seven --portal-radius-* roles":
+            - text: the seven
+            - code: "--portal-radius-*"
+            - text: roles
+        - 'row "U20 Spacing drift off-grid insets: the catalog filter row''s 15px gap (catalog-discovery.css); the agent sheet''s 5px window inset and the agent directory''s 35px section gap (agent-settings.css, kept exact in rem) the 4px scale; Figma optical offsets keep /* token-exempt */"':
+          - cell "U20"
+          - cell "Spacing drift"
+          - 'cell "off-grid insets: the catalog filter row''s 15px gap (catalog-discovery.css); the agent sheet''s 5px window inset and the agent directory''s 35px section gap (agent-settings.css, kept exact in rem)"':
+            - text: "off-grid insets: the catalog filter row's 15px gap ("
+            - code: catalog-discovery.css
+            - text: ); the agent sheet's 5px window inset and the agent directory's 35px section gap (
+            - code: agent-settings.css
+            - text: ", kept exact in rem)"
+          - cell "the 4px scale; Figma optical offsets keep /* token-exempt */":
+            - text: the 4px scale; Figma optical offsets keep
+            - code: /* token-exempt */
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

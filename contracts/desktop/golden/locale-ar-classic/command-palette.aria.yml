@@ -1,0 +1,73 @@
+- status
+- group "الملفات الشخصية":
+  - status
+- dialog "لوحة الأوامر":
+  - heading "لوحة الأوامر" [level=2]
+  - button "رجوع / الإعدادات":
+    - img
+    - text: رجوع / الإعدادات
+  - img
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "الإعدادات":
+      - option "النموذج" [selected]:
+        - img
+        - text: النموذج
+      - option "المحادثة":
+        - img
+        - text: المحادثة
+      - option "المظهر":
+        - img
+        - text: المظهر
+      - option "مساحة العمل":
+        - img
+        - text: مساحة العمل
+      - option "الأمان":
+        - img
+        - text: الأمان
+      - option "Browser":
+        - img
+        - text: Browser
+      - option "الذاكرة والسياق":
+        - img
+        - text: الذاكرة والسياق
+      - option "الصوت":
+        - img
+        - text: الصوت
+      - option "متقدم":
+        - img
+        - text: متقدم
+      - option "Billing":
+        - img
+        - text: Billing
+      - option "الحسابات":
+        - img
+        - text: الحسابات
+      - option "مفاتيح API":
+        - img
+        - text: مفاتيح API
+      - option "البوابة":
+        - img
+        - text: البوابة
+      - option "الأدوات":
+        - img
+        - text: الأدوات
+      - option "الإعدادات":
+        - img
+        - text: الإعدادات
+      - option "مخصص":
+        - img
+        - text: مخصص
+      - option "المحادثات المؤرشفة":
+        - img
+        - text: المحادثات المؤرشفة
+      - option "الإضافات"
+      - option "حول":
+        - img
+        - text: حول
+      - option "Back up this agent":
+        - img
+        - text: Back up this agent
+      - option "Transfer to Hermes Cloud":
+        - img
+        - text: Transfer to Hermes Cloud

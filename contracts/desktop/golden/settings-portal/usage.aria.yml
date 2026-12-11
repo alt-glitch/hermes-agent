@@ -1,0 +1,38 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Usage
+  - heading "Usage" [level=1]
+  - paragraph: Token, cost, and skill activity
+  - button "7d"
+  - button "30d" [pressed]
+  - button "90d"
+  - combobox "Agent": All agents
+  - text: Chats 6 API calls 0 Tokens in/out 0 / 0 Daily tokens input output No daily activity. Top models No model usage yet. Top skills No skill activity yet.
+  - button "Billing and credits are managed in Portal"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

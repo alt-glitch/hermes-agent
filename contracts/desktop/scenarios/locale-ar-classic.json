@@ -1,0 +1,57 @@
+{
+  "name": "locale-ar-classic",
+  "description": "Main screens in Arabic (right to left), classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "ar",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route in Arabic (right to left)."
+    },
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "session",
+      "description": "A chat in Arabic (right to left)."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings"
+    },
+    {
+      "do": "capture",
+      "name": "settings",
+      "description": "Settings home in Arabic (right to left)."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "capture",
+      "name": "appearance",
+      "description": "Appearance settings in Arabic (right to left)."
+    },
+    {
+      "do": "press",
+      "key": "Control+k"
+    },
+    {
+      "do": "capture",
+      "name": "command-palette",
+      "description": "Command palette in Arabic (right to left)."
+    }
+  ]
+}

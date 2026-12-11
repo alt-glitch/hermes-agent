@@ -1,0 +1,39 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Keyboard Shortcuts
+  - heading "Keyboard Shortcuts" [level=1]
+  - paragraph: Key bindings for this computer. Click a shortcut to change it.
+  - textbox "Search shortcuts…"
+  - heading "Key bindings" [level=3]
+  - text: Saved on this computer Open command palette
+  - button "Rebind": Ctrl K Ctrl P
+  - button "Clear"
+  - group: All shortcuts The full, editable list of key bindings. 93
+  - button "Reset shortcuts to defaults"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

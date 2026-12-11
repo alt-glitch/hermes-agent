@@ -1,0 +1,444 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Collapse: Keyboard Shortcuts" [expanded]'
+  - button "Key bindings":
+    - img
+    - text: Key bindings
+  - button "HUD gesture":
+    - img
+    - text: HUD gesture
+  - button "Screen capture":
+    - img
+    - text: Screen capture
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Keyboard Shortcuts":
+    - button "Settings"
+    - text: Keyboard Shortcuts Key bindings
+  - paragraph: Click a shortcut to rebind it · Ctrl+/ reopens this panel.
+  - button "Reset all"
+  - img
+  - textbox "Search shortcuts…"
+  - button "Composer"
+  - text: Focus composer
+  - button "Rebind": / ↵
+  - button "Clear"
+  - text: Open model picker
+  - button "Rebind": Ctrl Shift M
+  - button "Clear"
+  - text: Start / stop voice conversation
+  - button "Rebind": Ctrl Alt V
+  - button "Clear"
+  - text: Start / stop dictation
+  - button "Rebind": Ctrl Shift D
+  - button "Clear"
+  - text: Reasoning level up
+  - button "Rebind": set
+  - text: Reasoning level down
+  - button "Rebind": set
+  - text: Send message ↵ Insert newline Shift ↵ Steer the running turn ↵ Queue message Ctrl ↵ Send next queued turn Ctrl Shift K Reference files, folders, URLs @ Slash command palette / Quick help ? Cycle popover / history ↑ ↓ Close popover · cancel run Esc Focus composer Ctrl L
+  - button "Profiles"
+  - text: Switch to default profile
+  - button "Rebind": Ctrl D
+  - button "Clear"
+  - text: Switch to profile 1
+  - button "Rebind": Ctrl 1
+  - button "Clear"
+  - text: Switch to profile 2
+  - button "Rebind": Ctrl 2
+  - button "Clear"
+  - text: Switch to profile 3
+  - button "Rebind": Ctrl 3
+  - button "Clear"
+  - text: Switch to profile 4
+  - button "Rebind": Ctrl 4
+  - button "Clear"
+  - text: Switch to profile 5
+  - button "Rebind": Ctrl 5
+  - button "Clear"
+  - text: Switch to profile 6
+  - button "Rebind": Ctrl 6
+  - button "Clear"
+  - text: Switch to profile 7
+  - button "Rebind": Ctrl 7
+  - button "Clear"
+  - text: Switch to profile 8
+  - button "Rebind": Ctrl 8
+  - button "Clear"
+  - text: Switch to profile 9
+  - button "Rebind": Ctrl 9
+  - button "Clear"
+  - text: Switch to profile 10
+  - button "Rebind": Ctrl Alt 1
+  - button "Clear"
+  - text: Switch to profile 11
+  - button "Rebind": Ctrl Alt 2
+  - button "Clear"
+  - text: Switch to profile 12
+  - button "Rebind": Ctrl Alt 3
+  - button "Clear"
+  - text: Switch to profile 13
+  - button "Rebind": Ctrl Alt 4
+  - button "Clear"
+  - text: Switch to profile 14
+  - button "Rebind": Ctrl Alt 5
+  - button "Clear"
+  - text: Switch to profile 15
+  - button "Rebind": Ctrl Alt 6
+  - button "Clear"
+  - text: Switch to profile 16
+  - button "Rebind": Ctrl Alt 7
+  - button "Clear"
+  - text: Switch to profile 17
+  - button "Rebind": Ctrl Alt 8
+  - button "Clear"
+  - text: Switch to profile 18
+  - button "Rebind": Ctrl Alt 9
+  - button "Clear"
+  - text: Next profile
+  - button "Rebind": Ctrl Shift ]
+  - button "Clear"
+  - text: Previous profile
+  - button "Rebind": Ctrl Shift [
+  - button "Clear"
+  - text: Toggle all-profiles view
+  - button "Rebind": Ctrl Shift 0
+  - button "Clear"
+  - text: Create profile
+  - button "Rebind": set
+  - button "Session"
+  - text: New session
+  - button "Rebind": Ctrl N
+  - button "Clear"
+  - text: New session tab
+  - button "Rebind": Ctrl T
+  - button "Clear"
+  - text: New window
+  - button "Rebind": Ctrl Shift N
+  - button "Clear"
+  - text: Next session
+  - button "Rebind": Ctrl ⇥ Ctrl PgDn
+  - button "Clear"
+  - text: Previous session
+  - button "Rebind": Ctrl Shift ⇥ Ctrl PgUp
+  - button "Clear"
+  - text: Switch to recent session 1
+  - button "Rebind": Ctrl 1
+  - button "Clear"
+  - text: Switch to recent session 2
+  - button "Rebind": Ctrl 2
+  - button "Clear"
+  - text: Switch to recent session 3
+  - button "Rebind": Ctrl 3
+  - button "Clear"
+  - text: Switch to recent session 4
+  - button "Rebind": Ctrl 4
+  - button "Clear"
+  - text: Switch to recent session 5
+  - button "Rebind": Ctrl 5
+  - button "Clear"
+  - text: Switch to recent session 6
+  - button "Rebind": Ctrl 6
+  - button "Clear"
+  - text: Switch to recent session 7
+  - button "Rebind": Ctrl 7
+  - button "Clear"
+  - text: Switch to recent session 8
+  - button "Rebind": Ctrl 8
+  - button "Clear"
+  - text: Switch to recent session 9
+  - button "Rebind": Ctrl 9
+  - button "Clear"
+  - text: Search sessions
+  - button "Rebind": Ctrl Shift F
+  - button "Clear"
+  - text: Pin / unpin current session
+  - button "Rebind": set
+  - text: Scroll conversation up one page
+  - button "Rebind": PgUp
+  - button "Clear"
+  - text: Scroll conversation down one page
+  - button "Rebind": PgDn
+  - button "Clear"
+  - text: Archive current session
+  - button "Rebind": set
+  - text: New worktree
+  - button "Rebind": Ctrl Shift B
+  - button "Clear"
+  - text: Open folder as project
+  - button "Rebind": Ctrl O
+  - button "Clear"
+  - button "Navigation"
+  - text: Open command palette
+  - button "Rebind": Ctrl K Ctrl P
+  - button "Clear"
+  - text: Open command center
+  - button "Rebind": Ctrl .
+  - button "Clear"
+  - text: Open settings
+  - button "Rebind": Ctrl ,
+  - button "Clear"
+  - text: Open profiles
+  - button "Rebind": set
+  - text: Open skills
+  - button "Rebind": set
+  - text: Open messaging
+  - button "Rebind": set
+  - text: Open artifacts
+  - button "Rebind": set
+  - text: Open scheduled jobs
+  - button "Rebind": set
+  - text: Open agents
+  - button "Rebind": set
+  - button "View"
+  - text: Switch to tab 1
+  - button "Rebind": Ctrl 1
+  - button "Clear"
+  - text: Switch to tab 2
+  - button "Rebind": Ctrl 2
+  - button "Clear"
+  - text: Switch to tab 3
+  - button "Rebind": Ctrl 3
+  - button "Clear"
+  - text: Switch to tab 4
+  - button "Rebind": Ctrl 4
+  - button "Clear"
+  - text: Switch to tab 5
+  - button "Rebind": Ctrl 5
+  - button "Clear"
+  - text: Switch to tab 6
+  - button "Rebind": Ctrl 6
+  - button "Clear"
+  - text: Switch to tab 7
+  - button "Rebind": Ctrl 7
+  - button "Clear"
+  - text: Switch to tab 8
+  - button "Rebind": Ctrl 8
+  - button "Clear"
+  - text: Switch to tab 9
+  - button "Rebind": Ctrl 9
+  - button "Clear"
+  - text: Toggle sessions sidebar
+  - button "Rebind": Ctrl B
+  - button "Clear"
+  - text: Cycle session grouping
+  - button "Rebind": set
+  - text: Toggle file browser
+  - button "Rebind": Ctrl J
+  - button "Clear"
+  - text: Toggle status bar
+  - button "Rebind": Ctrl Shift S
+  - button "Clear"
+  - text: Toggle tabs
+  - button "Rebind": Ctrl Alt T
+  - button "Clear"
+  - text: Toggle profile rail
+  - button "Rebind": set
+  - text: Toggle Simple mode
+  - button "Rebind": set
+  - text: Toggle review pane
+  - button "Rebind": Ctrl G
+  - button "Clear"
+  - text: Show file browser
+  - button "Rebind": set
+  - text: Toggle browser
+  - button "Rebind": Ctrl Shift L
+  - button "Clear"
+  - text: Toggle HUD mode
+  - button "Rebind": Ctrl Shift H
+  - button "Clear"
+  - text: Toggle terminal
+  - button "Rebind": "Ctrl `"
+  - button "Clear"
+  - text: New terminal
+  - button "Rebind": "Ctrl Shift `"
+  - button "Clear"
+  - text: Next terminal
+  - button "Rebind": Ctrl Shift ↓
+  - button "Clear"
+  - text: Previous terminal
+  - button "Rebind": Ctrl Shift ↑
+  - button "Clear"
+  - text: Close terminal
+  - button "Rebind": Ctrl Shift W
+  - button "Clear"
+  - text: Swap sidebar sides
+  - button "Rebind": Ctrl \
+  - button "Clear"
+  - text: Close tab
+  - button "Rebind": Ctrl W
+  - button "Clear"
+  - text: Reopen closed tab
+  - button "Rebind": Ctrl Shift T
+  - button "Clear"
+  - text: Find in page
+  - button "Rebind": Ctrl F
+  - button "Clear"
+  - text: Find next match
+  - button "Rebind": set
+  - text: Find previous match
+  - button "Rebind": set
+  - text: Toggle light / dark
+  - button "Rebind": Shift X
+  - button "Clear"
+  - text: Toggle layout edit mode
+  - button "Rebind": Ctrl Shift \
+  - button "Clear"
+  - text: Send selection to composer Ctrl L Copy terminal selection Ctrl Shift C Paste into terminal Ctrl Shift V Move HUD to pointer (global, while HUD is open) Ctrl Shift G
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

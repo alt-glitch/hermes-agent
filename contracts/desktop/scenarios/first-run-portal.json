@@ -1,0 +1,22 @@
+{
+  "name": "first-run-portal",
+  "description": "First launch: discovery splashes not yet seen, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "firstRun": true
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "first-launch",
+      "description": "First launch on the chat route."
+    }
+  ]
+}

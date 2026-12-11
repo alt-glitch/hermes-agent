@@ -1,0 +1,202 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Réduire"
+- list:
+  - listitem:
+    - button "Nouvelle session Ctrl N"
+  - listitem:
+    - button "Capacités"
+  - listitem:
+    - button "Messagerie"
+  - listitem:
+    - button "Boîte de réception"
+  - listitem:
+    - button "Artefacts"
+  - listitem:
+    - button "Tâches planifiées"
+- img
+- textbox "Rechercher des sessions":
+  - /placeholder: Rechercher des sessions…
+- button "Épinglées" [expanded]
+- button "Fix the flaky upload test"
+- time: 6j
+- button "Actions de session"
+- button "Sessions" [expanded]
+- button "Nouvelle session"
+- button "Filtres"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Actions de session"
+- button "Masquer les sessions de Plus tôt cette semaine" [expanded]: Plus tôt cette semaine
+- button "Nouvelle session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1j
+- button "Actions de session"
+- status
+- group "Profils":
+  - button "Afficher tous les profils" [pressed]
+  - button "Research": R
+  - status
+  - button "Nouveau profil"
+  - button "Importer un profil…"
+  - button "Gérer les profils…"
+  - button "Connecter un autre gateway Hermes…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Fermer"
+  - button "Nouvel onglet de session"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend prêt":
+    - img
+    - text: Backend prêt
+  - button "Accueil"
+  - button "Intelligent":
+    - img
+    - text: Intelligent
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Fermer les paramètres"
+- complementary:
+  - button "Modèle":
+    - img
+    - text: Modèle
+  - 'button "Développer: Modèle"'
+  - button "Conversation":
+    - img
+    - text: Conversation
+  - 'button "Développer: Conversation"'
+  - button "Apparence":
+    - img
+    - text: Apparence
+  - 'button "Réduire: Apparence" [expanded]'
+  - button "Général":
+    - img
+    - text: Général
+  - button "Thème":
+    - img
+    - text: Thème
+  - button "Typographie":
+    - img
+    - text: Typographie
+  - button "Fenêtre et disposition":
+    - img
+    - text: Fenêtre et disposition
+  - button "Affichage des conversations":
+    - img
+    - text: Affichage des conversations
+  - button "Compagnon":
+    - img
+    - text: Compagnon
+  - button "Espace de travail":
+    - img
+    - text: Espace de travail
+  - 'button "Développer: Espace de travail"'
+  - button "Sécurité":
+    - img
+    - text: Sécurité
+  - 'button "Développer: Sécurité"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Développer: Browser"'
+  - button "Mots de passe et identifiants":
+    - img
+    - text: Mots de passe et identifiants
+  - 'button "Développer: Mots de passe et identifiants"'
+  - button "Mémoire et contexte":
+    - img
+    - text: Mémoire et contexte
+  - 'button "Développer: Mémoire et contexte"'
+  - button "Voix":
+    - img
+    - text: Voix
+  - 'button "Développer: Voix"'
+  - button "Avancé":
+    - img
+    - text: Avancé
+  - 'button "Développer: Avancé"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Développer: Notifications"'
+  - button "Facturation":
+    - img
+    - text: Facturation
+  - 'button "Développer: Facturation"'
+  - button "Fournisseurs":
+    - img
+    - text: Fournisseurs
+  - 'button "Développer: Fournisseurs"'
+  - button "Gateway":
+    - img
+    - text: Gateway
+  - 'button "Développer: Gateway"'
+  - button "Accès web":
+    - img
+    - text: Accès web
+  - button "Raccourcis clavier":
+    - img
+    - text: Raccourcis clavier
+  - 'button "Développer: Raccourcis clavier"'
+  - button "Outils et clés":
+    - img
+    - text: Outils et clés
+  - 'button "Développer: Outils et clés"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Développer: Sessions"'
+  - button "Sauvegarde et transfert":
+    - img
+    - text: Sauvegarde et transfert
+  - button "Plugins"
+  - button "À propos":
+    - img
+    - text: À propos
+  - 'button "Développer: À propos"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Apparence":
+    - button "Paramètres"
+    - text: Apparence Général
+  - img
+  - textbox "Rechercher dans l'apparence…"
+  - text: Interface repensée Utiliser la nouvelle navigation, la barre latérale et la disposition des discussions. Désactiver pour retrouver l’interface classique.
+  - switch "Interface repensée"
+  - text: Langue Choisissez la langue de l'interface du desktop.
+  - button "Changer de langue":
+    - img
+    - text: Français
+    - img
+  - text: Écran d'accueil Le logo et l'invite affichés dans une conversation vide.
+  - switch "Écran d'accueil" [checked]
+  - text: Tarifs des modèles Affiche les prix d'entrée, de sortie et de lecture du cache par million de jetons dans le sélecteur de modèle.
+  - switch "Tarifs des modèles"
+  - text: Rouvrir la dernière conversation au lancement Lorsque cette option est activée, l'application rouvre votre conversation la plus récente après un démarrage à froid. Désactivez-la pour toujours commencer par une nouvelle conversation.
+  - switch "Rouvrir la dernière conversation au lancement" [checked]
+  - text: Astuces dans l'application Une petite bulle désigne occasionnellement une partie de l'application lorsque vous êtes inactif ou lorsque Hermes peut vous aider. Fermer une astuce la masque définitivement.
+  - switch "Astuces dans l'application" [checked]
+  - text: Visites guidées Laissez Hermes vous guider dans l'application en assombrissant l'écran et en mettant chaque étape en évidence.
+  - switch "Visites guidées" [checked]
+- button "Rechercher Ctrl K":
+  - img
+  - text: Rechercher Ctrl K
+- region "Notifications"
+- region "Notifications"

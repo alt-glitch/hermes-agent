@@ -1,0 +1,29 @@
+- status
+- group "Profiles":
+  - status
+- 'menu "Model · Anthropic Account: claude-sonnet-5"':
+  - textbox "Search models"
+  - separator
+  - group:
+    - menuitem "Anthropic"
+    - menuitem "Add to favorites Sonnet 5 Med":
+      - button "Add to favorites"
+      - text: Sonnet 5 Med
+    - menuitem "Add to favorites Opus 5":
+      - button "Add to favorites"
+      - text: Opus 5
+    - menuitem "Add to favorites Haiku 5":
+      - button "Add to favorites"
+      - text: Haiku 5
+  - group:
+    - menuitem "OpenRouter"
+    - menuitem "Add to favorites GPT-6":
+      - button "Add to favorites"
+      - text: GPT-6
+    - menuitem "Add to favorites Gemini 4 Pro":
+      - button "Add to favorites"
+      - text: Gemini 4 Pro
+  - separator
+  - menuitem "Refresh models"
+  - menuitem "Add custom model…"
+  - menuitem "Edit models…"

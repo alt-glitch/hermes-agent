@@ -1,0 +1,65 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Advanced
+  - heading "Advanced" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Advanced":
+    - tab "Desktop & startup" [selected]
+    - tab "Agent limits"
+    - tab "Tool access"
+    - tab "Terminal backend"
+    - tab "Output limits"
+  - textbox "Search advanced…"
+  - text: Always open links in external browser Open every link you click in your system browser instead of the in-app browser. "Open in in-app browser" in the right-click menu still works.
+  - switch "Always open links in external browser"
+  - text: Quick Entry Summon a small composer from anywhere with a global shortcut and fire a prompt without opening Hermes.
+  - switch "Quick Entry" [checked]
+  - text: Quick Entry shortcut Needs at least one modifier, e.g. CommandOrControl+Shift+Space. Shortcut is active.
+  - textbox "Quick Entry shortcut":
+    - /placeholder: CommandOrControl+Shift+Space
+    - text: CommandOrControl+Shift+Space
+  - text: Run onboarding again A few optional preferences, then your normal chat. Setup never creates a conversation.
+  - button "Run again"
+  - heading "Configuration" [level=3]
+  - text: Export config Download this agent's settings as a JSON file.
+  - button "Export"
+  - text: Import config Replace settings with a previously exported JSON file.
+  - button "Import"
+  - text: Reset to defaults Return every setting to Hermes defaults. This cannot be undone.
+  - button "Reset…"
+  - heading "More settings" [level=3]
+  - paragraph: Additional workspace-wide tools and plugin configuration.
+  - button "Backup & Transfer Back up or transfer your Hermes setup and agents"
+  - button "Tools & Keys Tool credentials, provider keys, and custom environment variables"
+  - button "Plugins Configure installed desktop and agent plugins"
+  - text: In-App Update Local Changes When Hermes updates itself from the app (no terminal prompt), keep local source edits (stash) or throw them away (discard). Terminal updates always ask.
+  - combobox: Stash
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

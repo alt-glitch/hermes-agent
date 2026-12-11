@@ -1,0 +1,46 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Workspace
+  - heading "Workspace" [level=1]
+  - text: Where your agents work on this computer, and which folders Hermes checks for projects. Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Workspace":
+    - tab "Projects & discovery" [selected]
+    - tab "Shell environment"
+    - tab "Files & execution"
+  - text: Working Directory Default project folder for tool and terminal work.
+  - textbox "Not set": .
+  - text: Automatic Repository Discovery Scan local folders for Git repositories to show in Projects.
+  - switch "Automatic Repository Discovery" [checked]
+  - text: Repository Discovery Roots Folders to scan. Leave empty to scan your home directory.
+  - textbox "comma-separated values"
+  - text: Excluded Repository Paths Folders and their descendants to skip during repository discovery.
+  - textbox "comma-separated values"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

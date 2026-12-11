@@ -1,0 +1,139 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- button "Plugins"
+- button "Skills 0"
+- button "Connectors"
+- button "Tools 23"
+- img
+- text: Plugins
+- textbox "Search plugins"
+- text: Auto-update Off
+- switch "Auto-update"
+- button "Update all":
+  - img
+  - text: Update all
+- button "Install from Git"
+- button "Open Desktop plugins folder":
+  - img
+- button "Rescan":
+  - img
+- button "List view"
+- button "Category" [pressed]:
+  - img
+  - text: Category
+- button "Tier":
+  - img
+  - text: Tier
+- button "All" [pressed]
+- button "Desktop"
+- button "General"
+- button "Filters":
+  - img
+  - text: Filters
+- alert:
+  - text: Could not load the catalog
+  - button "Close"
+  - text: Failed to fetch
+  - button "Try again"
+- heading "Discover Plugins" [level=2]
+- article:
+  - button "disk-cleanup": Disk Cleanup
+  - text: Auto-track and clean up ephemeral files (test scripts, temp outputs, cron logs) created during Hermes sessions. Runs via plugin hooks — no agent action required. Bundled v2.0.0 Off
+  - switch "disk-cleanup"
+- heading "Official Plugins" [level=2]
+- paragraph: Built and maintained by Nous Research.
+- article:
+  - text: "On"
+  - switch "Bots" [checked]
+  - button "Bots"
+  - text: Bot Mode — a one-chat-per-agent roster with avatars, routines, group chats, and bot-to-bot messaging. Ships with the app; disable here if unwanted. Bundled
+- article:
+  - text: "Off"
+  - switch "Kanban"
+  - button "Kanban"
+  - text: Multi-agent task board — board page, sidebar entry, and a live in-flight count in the status bar. Bundled
+- article:
+  - text: "Off"
+  - switch "Radio"
+  - button "Radio"
+  - text: Free live radio with pinned stations, search, and an audio-reactive waveform. Bundled
+- article:
+  - text: "Off"
+  - switch "security-guidance"
+  - button "security-guidance": Security Guidance
+  - text: Append security warnings to file-write tool results when the new content contains known-dangerous patterns (pickle.load, yaml.load, eval(, os.system, dangerouslySetInnerHTML, verify=False, ECB, XXE, GitHub Actions injection, ...). 25 regex/substring rules forked from Anthropic's claude-plugins-official under Apache-2.0. Non-blocking — the file is written and the warning rides back to the model in the next turn so it can self-correct. Bundled v0.1.0
+- heading "Developer Mode" [level=2]
+- heading "Build for Hermes" [level=3]
+- paragraph: Built a tool, connector, plugin, or Mod? Want to but don’t know how?
+- button "Submit Mod"
+- button "Developer Docs"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

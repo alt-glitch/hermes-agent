@@ -1,0 +1,196 @@
+{
+  "name": "dialogs-portal",
+  "description": "Menus and dialogs reachable from the shell, portal shell. Each opens from the chat route and closes with Escape.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "press",
+      "key": "Control+k"
+    },
+    {
+      "do": "capture",
+      "name": "command-palette",
+      "description": "Command palette (Ctrl+K)."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Model ·"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "model-menu",
+      "description": "Model menu from the composer."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Effort:"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "effort-menu",
+      "description": "Reasoning effort menu from the composer."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "combobox",
+        "name": "New chat in:"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "profile-switcher",
+      "description": "Agent (profile) picker for new chats."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Chat actions: Release checklist"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "session-row-menu",
+      "description": "A chat row's actions menu in the sidebar."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Agent actions: Hermes"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "agent-row-menu",
+      "description": "An agent's actions menu in the sidebar."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Notifications",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "notifications",
+      "description": "Notifications tray."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "New chat",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "new-chat",
+      "description": "New chat from the sidebar."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "hover",
+      "target": {
+        "role": "button",
+        "name": "Release checklist",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "session-row-hover",
+      "description": "Pointer resting on a chat row in the sidebar."
+    },
+    {
+      "do": "press",
+      "key": "Escape"
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    }
+  ]
+}

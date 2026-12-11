@@ -1,0 +1,443 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- button "Plugins"
+- button "Skills 0"
+- button "Connectors"
+- button "Tools 23"
+- text: "Configuring:"
+- combobox: Hermes (default)
+- img
+- text: Connectors
+- textbox "Search 60 apps"
+- button "Add your own"
+- heading "Available60" [level=2]
+- button "Adobe Marketing Agent — Open Adobe Marketing Agent"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Adobe Marketing Agent through Hermes
+- text: Available
+- button "Connect"
+- button "Ahrefs — Open Ahrefs"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Ahrefs through Hermes
+- text: Available
+- button "Connect"
+- button "Airtable — Open Airtable"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and edit bases, tables, and records
+- text: Available
+- button "Connect"
+- button "Amplitude — Open Amplitude"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Amplitude through Hermes
+- text: Available
+- button "Connect"
+- button "Apollo — Open Apollo"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Find contacts and manage outreach
+- text: Available
+- button "Connect"
+- button "Asana — Open Asana"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and manage tasks and projects
+- text: Available
+- button "Connect"
+- button "Ashby — Open Ashby"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and manage candidates, jobs, and interviews
+- text: Available
+- button "Connect"
+- button "Better Stack — Open Better Stack"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Investigate monitors, incidents, and logs
+- text: Available
+- button "Connect"
+- button "Box — Open Box"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Find, read, and manage files and folders
+- text: Available
+- button "Connect"
+- button "Calendly — Open Calendly"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read bookings and manage scheduling links
+- text: Available
+- button "Connect"
+- button "Canva — Open Canva"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Find, create, and edit designs
+- text: Available
+- button "Connect"
+- button "Cashfree Payments — Open Cashfree Payments"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Cashfree Payments through Hermes
+- text: Available
+- button "Connect"
+- button "Circleback — Open Circleback"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Circleback through Hermes
+- text: Available
+- button "Connect"
+- button "ClickHouse — Open ClickHouse"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Query ClickHouse Cloud data
+- text: Available
+- button "Connect"
+- button "Clickup — Open Clickup"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Clickup through Hermes
+- text: Available
+- button "Connect"
+- button "Cloudflare — Open Cloudflare"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage zones, DNS, Workers, and storage
+- text: Available
+- button "Connect"
+- button "Coinbase Agents — Open Coinbase Agents"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Coinbase Agents through Hermes
+- text: Available
+- button "Connect"
+- button "Coinbase Wallet — Open Coinbase Wallet"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Coinbase Wallet through Hermes
+- text: Available
+- button "Connect"
+- button "Confluence — Open Confluence"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search, read, and write wiki pages
+- text: Available
+- button "Connect"
+- button "Customer.io — Open Customer.io"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage people, campaigns, and broadcasts
+- text: Available
+- button "Connect"
+- button "Datadog — Open Datadog"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Investigate metrics, logs, incidents, and dashboards
+- text: Available
+- button "Connect"
+- button "Discord Bot — Open Discord Bot"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Post and moderate in a server as a bot
+- text: Available
+- button "Connect"
+- button "Gmail — Open Gmail"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read, search, draft, and send email
+- text: Available
+- button "Connect"
+- button "Google Calendar — Open Google Calendar"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read your schedule and create or change events
+- text: Available
+- button "Connect"
+- button "Google Docs — Open Google Docs"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read, write, and edit documents
+- text: Available
+- button "Connect"
+- button "Google Drive — Open Google Drive"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Find, read, and organise files
+- text: Available
+- button "Connect"
+- button "Google Slides — Open Google Slides"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Create, read, and edit presentations
+- text: Available
+- button "Connect"
+- button "Google Tasks — Open Google Tasks"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and manage to-do lists
+- text: Available
+- button "Connect"
+- button "Granola — Open Granola"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search meeting notes and transcripts
+- text: Available
+- button "Connect"
+- button "Greptile — Open Greptile"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Greptile through Hermes
+- text: Available
+- button "Connect"
+- button "Higgsfield — Open Higgsfield"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Higgsfield through Hermes
+- text: Available
+- button "Connect"
+- button "Intercom — Open Intercom"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read conversations, contacts, and help articles
+- text: Available
+- button "Connect"
+- button "Jira — Open Jira"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search, create, and update issues
+- text: Available
+- button "Connect"
+- button "Linear — Open Linear"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search, create, and update issues and projects
+- text: Available
+- button "Connect"
+- button "Memelord — Open Memelord"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Memelord through Hermes
+- text: Available
+- button "Connect"
+- button "Metabase — Open Metabase"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Run questions and read dashboards
+- text: Available
+- button "Connect"
+- button "Mintlify — Open Mintlify"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search and read product documentation
+- text: Available
+- button "Connect"
+- button "Neon — Open Neon"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage Postgres projects and branches, and run SQL
+- text: Available
+- button "Connect"
+- button "Notion — Open Notion"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Search, read, and edit pages and databases
+- text: Available
+- button "Connect"
+- button "PandaDoc — Open PandaDoc"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Create, send, and track documents
+- text: Available
+- button "Connect"
+- button "People Data Labs — Open People Data Labs"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Look up people and company records
+- text: Available
+- button "Connect"
+- button "Plaid — Open Plaid"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Plaid through Hermes
+- text: Available
+- button "Connect"
+- button "Plain — Open Plain"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and answer customer support threads
+- text: Available
+- button "Connect"
+- button "PostHog — Open PostHog"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Query product analytics and feature flags
+- text: Available
+- button "Connect"
+- button "Pylon — Open Pylon"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Pylon through Hermes
+- text: Available
+- button "Connect"
+- button "Railway — Open Railway"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage projects, services, and deployments
+- text: Available
+- button "Connect"
+- button "Ramp — Open Ramp"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Ramp through Hermes
+- text: Available
+- button "Connect"
+- button "Resend — Open Resend"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Send and manage transactional email
+- text: Available
+- button "Connect"
+- button "Semrush — Open Semrush"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Research keywords, domains, and competitors
+- text: Available
+- button "Connect"
+- button "SendGrid — Open SendGrid"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Send email and manage lists and templates
+- text: Available
+- button "Connect"
+- button "Sentry — Open Sentry"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Investigate issues, events, and releases
+- text: Available
+- button "Connect"
+- button "Shopify — Open Shopify"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage products, orders, and customers
+- text: Available
+- button "Connect"
+- button "Slack — Open Slack"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and post messages, and search channels
+- text: Available
+- button "Connect"
+- button "Statsig — Open Statsig"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Statsig through Hermes
+- text: Available
+- button "Connect"
+- button "Stripe — Open Stripe"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Read and manage customers, products, and payments
+- text: Available
+- button "Connect"
+- button "Supabase — Open Supabase"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage projects, databases, and functions
+- text: Available
+- button "Connect"
+- button "Todoist — Open Todoist"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Todoist through Hermes
+- text: Available
+- button "Connect"
+- button "Turso — Open Turso"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage SQLite databases and groups
+- text: Available
+- button "Connect"
+- button "Vercel — Open Vercel"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Manage projects and deployments, and read logs
+- text: Available
+- button "Connect"
+- button "Wispr Flow — Open Wispr Flow"
+- text: Managed
+- img "In the Hermes catalog"
+- paragraph: Use Wispr Flow through Hermes
+- text: Available
+- button "Connect"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

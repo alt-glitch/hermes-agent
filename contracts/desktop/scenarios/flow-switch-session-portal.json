@@ -1,0 +1,42 @@
+{
+  "name": "flow-switch-session-portal",
+  "description": "Switch between two chats from the sidebar, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Release checklist",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "first",
+      "description": "Opened \"Release checklist\" from the sidebar."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Weekend trip ideas",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "second",
+      "description": "Switched to \"Weekend trip ideas\" from the sidebar."
+    }
+  ]
+}

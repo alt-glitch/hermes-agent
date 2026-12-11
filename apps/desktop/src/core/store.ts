@@ -1,0 +1,49 @@
+/**
+ * The one state primitive. A store holds an immutable value; `set` replaces it and notifies
+ * subscribers when it changed. Feature stores are built from it in the composition root
+ * and handed down; nothing here is module-level state.
+ */
+
+export type Listener = () => void
+export type Unsubscribe = () => void
+
+export interface ReadStore<T> {
+  get(): T
+  subscribe(listener: Listener): Unsubscribe
+}
+
+export interface Store<T> extends ReadStore<T> {
+  set(next: T): void
+  update(edit: (current: T) => T): void
+}
+
+export const createStore = <T>(initial: T): Store<T> => {
+  let value = initial
+  const listeners = new Set<Listener>()
+  const set = (next: T): void => {
+    if (Object.is(next, value)) return
+    value = next
+    // A listener may unsubscribe others while we notify: notify the set as it was.
+    for (const listener of Array.from(listeners)) listener()
+  }
+  return {
+    get: () => value,
+    set,
+    update: edit => set(edit(value)),
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+/** A read-only view of a store through a selector, recomputed only when the source changes. */
+export const derive = <S, T>(source: ReadStore<S>, select: (value: S) => T): ReadStore<T> => {
+  let last: { from: S; value: T } | null = null
+  const get = (): T => {
+    const from = source.get()
+    if (last === null || !Object.is(last.from, from)) last = { from, value: select(from) }
+    return last.value
+  }
+  return { get, subscribe: source.subscribe }
+}

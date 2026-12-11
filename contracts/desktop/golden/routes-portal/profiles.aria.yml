@@ -1,0 +1,39 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- banner:
+  - heading "Agents" [level=1]
+  - text: Every agent on this device and the machines you connect. Open one to see and change its settings.
+  - button "Add section"
+  - button "Import agent from file…"
+  - button "Create agent"
+- heading "Your agents" [level=2]
+- text: "2"
+- button "Hermes · Hermes machine": Hermes Default · Hermes machine
+- button "Research · Hermes machine": Research Hermes machine
+- heading "All agents" [level=2]
+- text: AI accounts & keys Shared by all your agents. Managed in Settings.
+- button "Open in Settings"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

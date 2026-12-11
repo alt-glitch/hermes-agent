@@ -1,0 +1,36 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Account & Plan
+  - heading "Account & Plan" [level=1]
+  - paragraph: "Your Nous account: plan, credits and payment. The same on every device you sign in to."
+  - text: Connect your Nous account Sign in with your Nous account to see your balance, plan and usage here.
+  - button "Sign in"
+  - heading "Plan & credits" [level=3]
+  - text: Balance — Plan — Auto-refill —
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

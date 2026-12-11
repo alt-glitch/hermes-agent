@@ -1,0 +1,59 @@
+{
+  "name": "flow-locale-portal",
+  "description": "Switch the interface language to French in settings, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Switch language"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "language-picker",
+      "description": "The language picker."
+    },
+    {
+      "do": "type",
+      "text": "Fran"
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "capture",
+      "name": "settings-fr",
+      "description": "Appearance settings in French."
+    },
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat-fr",
+      "description": "Chat route in French."
+    },
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "session-fr",
+      "description": "A chat in French."
+    }
+  ]
+}
