@@ -12,7 +12,6 @@ summary lists every FAILED and ERROR line, the totals, and why tests were skippe
 compare against the original and skip silently without it, so a run without --main says so loudly.
 Exit status is 0 only when every shard passed.
 """
-from __future__ import annotations
 
 import argparse
 import re

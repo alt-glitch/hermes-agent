@@ -17,7 +17,6 @@ Cases:
   does not (the turn loop's difference, not delegation's: reported to the agent lead). In that case
   the line, and the child's input-token count it moves, are masked.
 """
-from __future__ import annotations
 
 import contextlib
 import json

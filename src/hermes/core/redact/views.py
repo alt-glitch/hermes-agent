@@ -10,8 +10,6 @@ view in which those spellings are decoded, and each match is masked over the raw
   stay: a token wrapped across lines is the wrap join's call (``shapes.vendor_tokens``).
 """
 
-from __future__ import annotations
-
 import bisect
 from typing import NamedTuple
 

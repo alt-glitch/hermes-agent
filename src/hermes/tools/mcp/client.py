@@ -6,7 +6,7 @@ opener), a `ClientSession` with this client's callbacks, the version negotiation
 (`server/discover`, then the legacy `initialize`), and the first tool list. One task holds the session
 open until `Live.close()` or the end of the transport; `Plan.ended` hears about the second.
 
-Failures leave here in this package's own words, which say what `_calls` needs to decide a retry:
+Failures leave here in this package's own words, which say what `calls` needs to decide a retry:
 `Closed(in_flight=...)` (the transport ended; whether the request had left), `Refused(status)` (the
 HTTP status the SDK folds into a JSON-RPC error: 401/403 are credentials, 404 a forgotten session),
 `RpcError` (the server answered with an error), `TimeoutError`, `MissingCommand`.
@@ -462,7 +462,7 @@ async def _stdio(plan: Plan) -> AsyncIterator[tuple[Any, Any]]:
     import anyio
     from mcp import StdioServerParameters, stdio_client
 
-    from hermes.tools.exec._spawn import TAG_VAR
+    from hermes.tools.exec.spawn import TAG_VAR
 
     tag = uuid.uuid4().hex
     params = StdioServerParameters(command=plan.argv[0], args=list(plan.argv[1:]), env={**plan.env, TAG_VAR: tag},
@@ -503,7 +503,7 @@ def _leader(tag: str) -> Any:
     """Our child that carries *tag*: the stdio server the SDK just started (Linux; None elsewhere)."""
     from hermes.core.proc import ProcessId
 
-    from hermes.tools.exec._spawn import TAG_VAR
+    from hermes.tools.exec.spawn import TAG_VAR
 
     needle = f"\0{TAG_VAR}={tag}\0".encode()
     try:
@@ -530,7 +530,7 @@ def _reap(leader: Any, tag: str, grace: float = 1.0) -> None:
     """End every process of the server's tree the SDK's close left behind (TS13)."""
     import signal
 
-    from hermes.tools.exec._spawn import _members, _signal
+    from hermes.tools.exec.spawn import _members, _signal
 
     if leader is None:
         return

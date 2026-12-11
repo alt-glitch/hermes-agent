@@ -4,8 +4,6 @@ Each takes what it needs already parsed (`MemorySettings`, the provider plugins 
 `ConfigStore`) and prints through *say*.
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Callable
 from dataclasses import dataclass

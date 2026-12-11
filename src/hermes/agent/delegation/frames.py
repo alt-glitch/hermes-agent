@@ -1,13 +1,12 @@
 """The notice a finished background unit re-enters the conversation as (`main`'s frame inside the
 `delegation-complete` envelope), and the `unknown` result recorded for a unit whose owner died."""
-from __future__ import annotations
 
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.notices import Kind, Notice, notice_ref
 from hermes.store.delegations import Running
 

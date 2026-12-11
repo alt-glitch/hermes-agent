@@ -5,12 +5,10 @@ its core (Gemini left for a plugin in 009e20cfc1; `custom` is a pool family, not
 OpenRouter is a pool and an OAuth (PKCE) target but not an auth-store provider, as in `main`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from hermes.model._catalog import Provider, catalog
+from hermes.model.provider_table import Provider, catalog
 
 NOT_AUTH = frozenset({"custom", "gemini", "openrouter"})
 # Names `main`'s auth table spells differently from the provider table.

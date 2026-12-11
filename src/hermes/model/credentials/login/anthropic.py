@@ -8,8 +8,6 @@ the new pair back in the file's own shape so Claude Code keeps working. Hermes' 
 the first says the grant is dead.
 """
 
-from __future__ import annotations
-
 import base64
 import math
 import secrets
@@ -19,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.json import as_int, as_strings
-from hermes.model.credentials.login._flow import Console, Prompt, json_body, query_url, reply_json
+from hermes.model.credentials.login.flow import Console, Prompt, json_body, query_url, reply_json
 from hermes.model.credentials.oauth import (
     FileSite,
     OtherCopy,
@@ -66,7 +64,7 @@ def expires_at_ms(expires_in: Any, now: float) -> int:
 
 def sign_in(console: Console, post: Post) -> dict[str, Any] | None:
     """The paste-code PKCE login; None (after saying why) when it did not end in tokens."""
-    from hermes.model.credentials.login._flow import pkce_challenge
+    from hermes.model.credentials.login.flow import pkce_challenge
 
     verifier, state = _verifier(), secrets.token_urlsafe(32)
     url = query_url(

@@ -5,7 +5,6 @@ session can reach (the listed ones plus the deferred ones behind tool_search), s
 
 `test_agent_prompt_surface.py` (the agent lead's) compares each listed schema; this adds what a
 sorted comparison cannot see: the order the model reads, and the catalog behind the bridge."""
-from __future__ import annotations
 
 import json
 from pathlib import Path

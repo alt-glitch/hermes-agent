@@ -4,7 +4,6 @@ Sections never read the process environment, the clock or config files themselve
 environment is `inputs.environ`, the clock is `inputs.started` (or the rebuild moment),
 host facts come from `hermes.core.platform`.
 """
-from __future__ import annotations
 
 import platform as _host
 import sys

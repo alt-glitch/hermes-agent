@@ -12,8 +12,6 @@ lines are printed again), or, from a section's first menu, re-runs the previous 
 menu. Esc (`Cancel`) at a menu ends the run with the run's cancel words; what was saved stays saved.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path

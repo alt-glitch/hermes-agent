@@ -5,7 +5,6 @@
   the server's memory with made-up session ids);
 - a plugin event's payload is at most 64 KiB of JSON (the replay log is bounded by frames, not bytes).
 """
-from __future__ import annotations
 
 import json
 import threading
@@ -13,7 +12,7 @@ import time
 from typing import Any
 
 from hermes.rpc import methods as m
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.handlers.plugins import PAYLOAD_LIMIT, emitter
 from hermes.rpc.methods import Lane
 from hermes.rpc.server import POOL_SIZES, Connection, Dispatcher, Handlers

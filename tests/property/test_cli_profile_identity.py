@@ -16,8 +16,6 @@ identity migration of that file rolls back: `⚠ Profile was renamed, but identi
 longer exists (`@example` below).
 """
 
-from __future__ import annotations
-
 import contextlib
 import io
 import json

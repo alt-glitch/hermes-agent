@@ -5,8 +5,6 @@ error codes, and gives `expired_in` either as a lifetime in seconds or as an abs
 milliseconds (a value above half of now in milliseconds is the latter).
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import json
@@ -17,7 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from hermes.model.credentials.login._flow import Console, LoginFailed, device_instructions, form, reply_json
+from hermes.model.credentials.login.flow import Console, LoginFailed, device_instructions, form, reply_json
 from hermes.model.credentials.oauth import Post, RefreshSpec, Refused, TokenReply, TokenRequest, Tokens
 
 PORTAL = "https://api.minimax.io"

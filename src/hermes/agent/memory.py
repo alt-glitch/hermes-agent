@@ -18,7 +18,6 @@ secrets redacted from what a provider is given, and a reply's echoed recall scru
 The class shape is this build's own (the plugin API is not a contract); loading a provider by name
 (`memory.provider`) is the plugin host's job, which hands the instance to `SessionOptions.memory`.
 """
-from __future__ import annotations
 
 import logging
 import re

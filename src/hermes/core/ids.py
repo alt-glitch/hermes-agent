@@ -13,8 +13,6 @@ becomes part of a file name or a log line: empty text, whitespace, control chara
 separators, more than 256 characters.
 """
 
-from __future__ import annotations
-
 import os
 import re
 from datetime import datetime

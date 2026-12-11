@@ -10,11 +10,11 @@ handler table (`hermes.cli.slash.HANDLERS`).
 - `reply`: what a handler answers (`Reply`: toned lines, one `Effect`, a `Confirm`) and the `Host`
   a surface implements.
 - `dispatch`: a typed line to its reply (`dispatch`), a confirmation's answer (`answer`), `HANDLERS`.
-- `info`, `session`, `queue`, `settings`: the shared handlers. `_skills`: skill and bundle commands.
-  `_config`: the choices saved to config.yaml (`save`).
+- `info`, `session`, `queue`, `settings`: the shared handlers. `skills`: skill and bundle commands.
+  `config`: the choices saved to config.yaml (`save`).
 """
 
-from hermes.slash._config import save
+from hermes.slash.config import save
 from hermes.slash.dispatch import HANDLERS, Handlers, answer, confirm_choice, dispatch, not_built, split
 from hermes.slash.registry import Busy, Registry, SlashCommand, Surface, normalize, registry
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Queued, Reply, Span, Tone, indent
@@ -25,3 +25,6 @@ __all__ = [
     "Reply", "SlashCommand", "Span", "Surface", "Tone", "answer", "confirm_choice", "dispatch", "indent", "normalize",
     "not_built", "registry", "relative_time", "save", "split",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["info", "queue", "reply", "reports", "session", "settings"]

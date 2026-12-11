@@ -8,7 +8,6 @@ from the code under test. `main`'s browser router disagreed with its SSRF guard 
 counterexamples below (`::ffff:0:127.0.0.1`, `64:ff9b::7f00:1`, `224.0.0.1`, `fec0::1`, `5f00::1`
 routed as public); broken variant evidence: `_refs/tmp/tools3/media/broken/ts18.txt`.
 """
-from __future__ import annotations
 
 import ipaddress
 import socket

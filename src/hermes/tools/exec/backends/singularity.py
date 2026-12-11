@@ -1,7 +1,6 @@
 """singularity: an Apptainer (or Singularity) instance started once (`--containall --no-home
 --writable-tmpfs`), commands through `<cli> exec instance://<name>`. The profile's skills are
 bound read-only, as `main`'s catalog plugin binds them."""
-from __future__ import annotations
 
 import contextlib
 import time
@@ -9,11 +8,11 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -29,13 +28,13 @@ class Singularity:
         self._cli, self.instance, self._env = cli, instance, dict(env)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
-        done = _spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c",
-                           _shell.under_deadline(script, timeout)], cwd="/", env=self._env, timeout=timeout + 5,
+        done = spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c",
+                           shell.under_deadline(script, timeout)], cwd="/", env=self._env, timeout=timeout + 5,
                           stop=stop, stdin=stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
-            return _spawn.Finished(done.output, done.stderr, 124, timed_out=True)
+            return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
@@ -43,7 +42,7 @@ class Singularity:
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
-            _spawn.run([self._cli, "instance", "stop", self.instance], cwd="/", env=self._env, timeout=60)
+            spawn.run([self._cli, "instance", "stop", self.instance], cwd="/", env=self._env, timeout=60)
 
 
 def create(policy: TerminalPolicy, setup: Setup) -> Singularity:
@@ -60,7 +59,7 @@ def create(policy: TerminalPolicy, setup: Setup) -> Singularity:
         argv += ["--memory", f"{policy.container_memory}M"]
     if policy.container_cpu > 0:
         argv += ["--cpus", str(policy.container_cpu)]
-    done = _spawn.run([*argv, policy.singularity_image, name], cwd="/", env=setup.environ, timeout=900)
+    done = spawn.run([*argv, policy.singularity_image, name], cwd="/", env=setup.environ, timeout=900)
     if done.returncode != 0:
         raise BackendError(f"{cli.rsplit('/', 1)[-1]} instance start failed: "
                            f"{done.output.decode('utf-8', 'replace').strip()[-800:]}")

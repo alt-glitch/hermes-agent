@@ -13,8 +13,6 @@ Old-contract plugins are read statically (their manifest and a scan of their Pyt
 `ctx.register_*` calls), never imported.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import json
@@ -177,7 +175,7 @@ def platforms_named(config: dict[str, Any]) -> set[str]:
 
 def rewrite_state(path: Path) -> str:
     """What this build does with the directory today."""
-    from hermes.plugins._discover import Origin, port_of, read
+    from hermes.plugins.runtime.discover import Origin, port_of, read
 
     found = read(path, Origin.USER)
     if found is None:

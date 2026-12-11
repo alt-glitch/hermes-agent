@@ -9,8 +9,6 @@ writes, so a change to the table is followed by running this.
     .venv/bin/python scripts/core/config_views.py --check  # exit 1 when views.py is stale
 """
 
-from __future__ import annotations
-
 import keyword
 import sys
 from pathlib import Path

@@ -7,7 +7,6 @@ prompt becomes `instructions`, messages and tool calls become `input` items, too
 tools. Encrypted reasoning a previous reply minted is replayed only to the endpoint and model that
 can open it (blobs are sealed to both; a foreign one is a 400).
 """
-from __future__ import annotations
 
 import hashlib
 import json
@@ -19,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model import _reasoning as rules
+from hermes.model import reasoning as rules
 from hermes.model.types import (
     ChatRequest,
     HttpRequest,

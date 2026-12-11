@@ -5,8 +5,6 @@
 This build's plugin host has no memory backend yet, so every one found is reported, not loaded.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 

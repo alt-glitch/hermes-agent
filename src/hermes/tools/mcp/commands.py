@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.mcp._screen import problems
+from hermes.tools.mcp.screening import problems
 from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
 
 
@@ -27,7 +27,7 @@ class NotConfigured(LookupError):
 
 
 class Refused(ValueError):
-    """The entry is shaped like an attack (`_screen`); it was not saved."""
+    """The entry is shaped like an attack (`screening`); it was not saved."""
 
 
 def servers(home: Home) -> dict[str, dict[str, Any]]:
@@ -190,8 +190,8 @@ def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
           timeout: float | None = None) -> Probe:
     """Connect once, list the tools, close."""
     from hermes.tools.mcp import oauth
-    from hermes.tools.mcp._connection import Connection, Hooks
-    from hermes.tools.mcp._lifecycle import State
+    from hermes.tools.mcp.client.connection import Connection, Hooks
+    from hermes.tools.mcp.client.lifecycle import State
 
     tokens = oauth.Tokens(home.path, cfg.name, cfg.url or "")
     hooks = Hooks(auth=lambda c: oauth.provider(tokens, c.oauth_options) if c.oauth else None)

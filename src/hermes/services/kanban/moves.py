@@ -4,8 +4,6 @@ own gates (a card goes `done` only as `kanban complete` would let it, `blocked` 
 `archived` as `kanban archive`; `todo`/`ready` are decided by the parents).
 """
 
-from __future__ import annotations
-
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -14,7 +12,7 @@ from typing import Literal, assert_never
 
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
-from hermes.services.kanban._boards import BoardError, Boards, slug_of
+from hermes.services.kanban.boards import BoardError, Boards, slug_of
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import can_move
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict

@@ -6,7 +6,6 @@ directory) and through ours, with the same `code_execution.*` config. Results ar
 files each side leaves in its work directory are compared. Steps where the rewrite differs on
 purpose are listed in `INTENDED` with the reason, and the rewrite's promise is checked instead.
 """
-from __future__ import annotations
 
 import dataclasses
 import json
@@ -24,8 +23,8 @@ from main_tree import launcher, requires_main
 import hermes.tools
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.code.execute import execute_code
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.exec.code.handler import execute_code
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

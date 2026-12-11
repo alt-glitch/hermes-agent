@@ -22,7 +22,6 @@ The overlay is kept as test data (`data/lineage_overlay.sql`, frozen from rw/cor
 A broken variant (the rule ignoring `_reset_from`) fails this property: evidence in
 `_refs/tmp/core4/broken/lineage-*.txt`.
 """
-from __future__ import annotations
 
 import json
 import sqlite3

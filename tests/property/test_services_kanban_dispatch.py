@@ -13,8 +13,6 @@ variants (a claim without the status check, no expiry check, no cycle check, pro
 fail it: `_refs/tmp/services-kanban/broken/`.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import shutil

@@ -10,7 +10,6 @@ in the thread; a throttled reply is waited out and arrives once; buttons are an 
 press acts; pictures are fetched and files go out as attachments; a rejected client secret keeps
 Teams down and says why.
 """
-from __future__ import annotations
 
 import base64
 import json

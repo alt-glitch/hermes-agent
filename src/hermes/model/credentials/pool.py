@@ -12,7 +12,6 @@ store holds at that moment, so the last acknowledged change to a row is what the
 process made it (POOL-STATE-MERGE). Use counts are kept in memory and flushed as `Use(n)` deltas:
 on every `flush_every`-th pick, together with any status change this view makes, and on `close`.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -25,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Provider
+from hermes.model.provider_table import Provider
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowStatus, fingerprint, pool_rows
 
 # Seconds a benched row rests when the provider names no reset time (`main`: agent/credential_pool.py).

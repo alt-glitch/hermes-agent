@@ -9,8 +9,6 @@ once in Python: a child continues its parent when the parent ended for compressi
 reset marker names that parent and the child is not a delegate run.
 """
 
-from __future__ import annotations
-
 import json
 import sqlite3
 import tempfile

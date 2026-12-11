@@ -5,7 +5,6 @@ starts the gateway at logon, restarting on failure. Both run the gateway with
 `--park-on-config-error`, which turns exit 78 into 0 for managers that cannot be told not to
 restart a configuration error; that mapping runs for real here.
 """
-from __future__ import annotations
 
 import os
 import plistlib
@@ -15,7 +14,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from hermes.core.home import Home
-from hermes.gateway import _service_other as other
+from hermes.gateway.service import launchd_and_tasks as other
 
 
 def test_launchd_plist_is_mains_shape(tmp_path: Path) -> None:
