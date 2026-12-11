@@ -144,8 +144,8 @@ def _in_flight(rows: Sequence[Row]) -> str | None:
     earlier compaction moved onto its summary row (restated, or merged after the end marker) counts:
     that row is then its only copy."""
     for i in range(len(rows) - 1, -1, -1):
-        task = _carried_request(rows[i]) if is_carrier(rows[i]) else text_of(rows[i]) if _is_request(rows[i]) \
-            else None
+        task = _carried_request(rows[i]) if is_carrier(rows[i]) else _unframed(text_of(rows[i])) \
+            if _is_request(rows[i]) else None
         if task is not None:
             break
     else:
@@ -156,6 +156,12 @@ def _in_flight(rows: Sequence[Row]) -> str | None:
         if text_of(row).strip():
             return None
     return task if task.strip() else None
+
+
+def _unframed(text: str) -> str:
+    """A request as typed, without the frame an earlier restatement put ahead of it."""
+    marker = texts()["frame"]["in_progress"]
+    return text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
 
 
 def _is_request(row: Row) -> bool:
@@ -175,7 +181,7 @@ def _carried_request(row: Row) -> str | None:
         return None
     after = text.rsplit(frame["end"], 1)[1]
     if frame["in_progress"] in after:
-        return after.rsplit(frame["in_progress"], 1)[1].removeprefix("\n")
+        return _unframed(after)
     return after.removeprefix("\n\n") if after.strip() and not _is_steer(after) else None
 
 
@@ -204,9 +210,12 @@ def _restate(built: Assembled, task: str | None) -> Assembled:
             carrier["role"] = "user"
             last_visible = next((r for r in map(visible_role, reversed(kept)) if r is not None), None)
     restated = f"{frame['in_progress']}\n{task}"
-    if last_visible == "user":
+    if last_visible == "user" and visible_role(carrier) == "user":
         summary, end, steer = text.rpartition(frame["end"])
         carrier["content"] = f"{summary}{end}\n\n{restated}{steer}"
+    elif last_visible == "user":  # an assistant summary, a steer after it: the request goes ahead of the steer
+        at = next(i for i in range(kept.index(carrier) + 1, len(kept)) if kept[i].get("role") == "user")
+        kept[at] = {**kept[at], "content": f"{restated}\n\n{text_of(kept[at])}"}
     else:
         kept.append({"role": "user", "content": restated})
     return Assembled(tuple(kept), next(i for i, row in enumerate(kept) if row is carrier))

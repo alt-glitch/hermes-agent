@@ -89,6 +89,9 @@ THRICE = [[DONE], [reads("2500-0"), DONE],
            DONE]]
 # a steer delivered after the round the overflow's compaction summarises (the steer is not the request; both stay),
 STEERED = [[DONE], [reads("2500-0"), DONE], [reads("9000-0", "9000-1", steer=True), OVERFLOW, reads("40-0"), DONE]]
+# Found by the widened generator: a turn fails at an overflow, the next one is summarised onto an assistant
+# summary row with a steer after its round: the request was restated onto that assistant row (no request).
+STEERED_LATE = [[DONE], [reads("2500-0"), OVERFLOW, reads("40-0"), reads("40-0", steer=True), OVERFLOW, DONE], [DONE]]
 # An overflow on a turn's first call that fails it (compaction refused): its unanswered request is later
 # merged onto a summary that the next turn's request follows (found by the widened generator against an
 # oracle that took that summary for a row compaction made next to a row of its own role).
@@ -186,6 +189,7 @@ def made(row: dict) -> bool:
 @example(turns=TWICE)
 @example(turns=THRICE)
 @example(turns=STEERED)
+@example(turns=STEERED_LATE)
 @example(turns=FAILED_FIRST)
 def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, turns: list[list[dict]]) -> None:
     bodies, _events, texts = converse(scratch(tmp_path_factory), turns)
