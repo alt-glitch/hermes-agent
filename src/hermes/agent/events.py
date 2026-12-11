@@ -40,6 +40,9 @@ class TurnResult:
     api_calls: int = 0
     unsent_steers: tuple[str, ...] = ()   # steers the turn ended before delivering, oldest first
     failure: Classified | None = None  # MODEL_ERROR: the provider's classified error
+    # `main`'s `turn_exit_reason` ("text_response(finish_reason=stop)", "max_iterations_reached(3/3)",
+    # "interrupted_by_user", ...; "" for a failed call): the `-z --usage-file` report and the explainer.
+    exit_reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)

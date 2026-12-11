@@ -260,6 +260,9 @@ class Session:
             start = len(self.transcript.messages)
             message = self._images.message(text, images, emit, cancel) if images else _images.UserMessage(text)
             result = run_turn(turn, message.content, uid, message.shown)
+            if self._explains():
+                explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
+                result = replace(result, text=explained)
             self._close_failed(result, start)
             self.surface = turn.surface
             self._route = self._caller.route
@@ -274,6 +277,14 @@ class Session:
         result = replace(result, unsent_steers=(*returned, *result_steers))
         emit(TurnEnded(result))
         return result
+
+    def _explains(self) -> bool:
+        """`display.turn_completion_explainer` (default on); `HERMES_TURN_COMPLETION_EXPLAINER` wins."""
+        env = self._setup.environ.get("HERMES_TURN_COMPLETION_EXPLAINER")
+        if env is not None:
+            return env.strip().lower() not in {"0", "false", "no", "off"}
+        display = self._setup.config.get("display")
+        return bool(display.get("turn_completion_explainer", True)) if isinstance(display, Mapping) else True
 
     def _lease(self) -> Lease | None:
         """The one running turn of this conversation across every process on the profile: a

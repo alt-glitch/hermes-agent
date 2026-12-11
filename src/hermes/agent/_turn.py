@@ -196,7 +196,8 @@ def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | Non
 
 
 def _interrupted(turn: Turn, state: _State) -> TurnResult:
-    return TurnResult(EndReason.INTERRUPTED, error=turn.cancel.reason or "interrupted", api_calls=state.api_calls)
+    return TurnResult(EndReason.INTERRUPTED, error=turn.cancel.reason or "interrupted", api_calls=state.api_calls,
+                      exit_reason="interrupted_by_user")
 
 
 def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
@@ -208,7 +209,7 @@ def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
 def _request(turn: Turn, state: _State) -> Outcome:
     limit = turn.limits.max_iterations
     if limit is not None and state.api_calls >= limit:
-        return _budget_summary(turn, limit)
+        return replace(_budget_summary(turn, limit), exit_reason=f"max_iterations_reached({state.api_calls}/{limit})")
     request = _request_for(turn, state)
     uid = uuid.uuid4().hex
     turn.emit(MessageStarted(uid))
@@ -272,7 +273,8 @@ def _redirected(turn: Turn, state: _State, correction: Correction) -> Outcome:
     if state.redirects > turn.limits.max_retries:
         if turn.live is not None:
             turn.live.give_back(correction)
-        return TurnResult(EndReason.INTERRUPTED, error="redirect_restart_limit_exceeded")
+        return TurnResult(EndReason.INTERRUPTED, error="redirect_restart_limit_exceeded",
+                          exit_reason="redirect_restart_limit_exceeded")
     _deliver_steers(turn)
     messages = turn.transcript.messages
     if not messages or messages[-1].get("role") != "assistant":
@@ -360,7 +362,7 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
-    return TurnResult(EndReason.ANSWER, text=reply.text)
+    return TurnResult(EndReason.ANSWER, text=reply.text, exit_reason=f"text_response(finish_reason={reply.finish})")
 
 
 def _tools(turn: Turn, state: _State) -> Outcome:
