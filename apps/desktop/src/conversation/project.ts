@@ -39,6 +39,8 @@ export interface ResponseBlock {
   readonly at: number | null
   /** The text a Copy takes: the answer, or every text. */
   readonly copy: string
+  /** This window saw its turn run (not read back from history): main shows how long it took. */
+  readonly timed: boolean
 }
 
 export type Block = PromptBlock | ResponseBlock | Extract<Row, { kind: 'turn-end' | 'notice' | 'gap' }>
@@ -73,14 +75,18 @@ interface Open {
   prompt: PromptBlock | null
 }
 
-export const project = (rows: readonly Row[], status: Status): readonly Block[] => {
+export const project = (
+  rows: readonly Row[],
+  status: Status,
+  live: ReadonlyMap<string, unknown> = new Map(),
+): readonly Block[] => {
   const blocks: Block[] = []
   let open: Open | null = null
   let prompt: PromptBlock | null = null
   const close = (): void => {
     if (open === null) return
     const items = open.rows.flatMap(itemsOf)
-    const live =
+    const live_ =
       status.running &&
       (open.prompt?.key === status.request || (open.prompt === null && blocks.at(-1) === undefined))
     const ats = open.rows.flatMap(row => (row.at === null ? [] : [row.at]))
@@ -90,12 +96,13 @@ export const project = (rows: readonly Row[], status: Status): readonly Block[] 
     blocks.push({
       kind: 'response',
       key: open.key,
-      live,
+      live: live_,
       items,
-      fold: live ? null : foldOf(items),
+      fold: live_ ? null : foldOf(items),
       seconds: at !== null && from !== null ? Math.max(0, Math.round(at - from)) : null,
       at,
       copy: texts.at(-1) ?? '',
+      timed: live_ || open.rows.some(row => live.has(row.key)),
     })
     open = null
   }

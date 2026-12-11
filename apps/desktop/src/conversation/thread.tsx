@@ -21,8 +21,13 @@ import { project, workDuration, type Block, type Item, type PromptBlock, type Re
 import { toolTitle } from './tool-title'
 import './thread.css'
 
-const clockTime = (seconds: number | null, locale: string): string =>
-  new Date((seconds ?? 0) * 1000).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+/** "11:38 AM" today, "Nov 29, 4:00 PM" on another day (main's message timestamps). */
+const clockTime = (seconds: number | null, locale: string, now: number): string => {
+  const at = new Date((seconds ?? 0) * 1000)
+  const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  if (at.toDateString() === new Date(now).toDateString()) return time
+  return `${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
+}
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -205,13 +210,13 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
   return (
     <div className="response-footer">
       <div className="response-footer-row">
-        {!live && block.seconds !== null && (
+        {!live && block.timed && block.seconds !== null && (
           <span className="response-took">{`⏱ ${workDuration(block.seconds)}`}</span>
         )}
         <div className="response-actions">
           <div className="response-actions-row">
             <time className="response-time">
-              {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale)}
+              {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
             {action(t.t('assistant.thread.branchNewChat'), 'git-branch')}
             {action(t.t('assistant.thread.copy'), 'copy', () => {
@@ -273,7 +278,7 @@ const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; reado
 }
 
 const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly onStop: () => void }) => {
-  const { t } = useServices()
+  const { t, clock } = useServices()
   return (
     <div className="prompt-row" data-pending={block.pending}>
       <div className="prompt-line">
@@ -295,7 +300,7 @@ const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly on
           )}
         </div>
         <div className="prompt-meta">
-          <time className="prompt-time">{clockTime(block.at, t.locale)}</time>
+          <time className="prompt-time">{clockTime(block.at, t.locale, clock())}</time>
           {block.running ? (
             <button
               aria-label={t.t('composer.stop')}
@@ -405,7 +410,8 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
   const rows = useStore(rowsStore)
   const status = useStore(statusStore)
   const questions = useStore(live.transcript, openPrompts)
-  const blocks = useMemo(() => project(rows, status), [rows, status])
+  const timed = useStore(live.transcript, t => t.turnOf)
+  const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   const timings = useTimings(live, rows)
   const stop = (): void => void live.interrupt().catch(() => undefined)
   const scroller = useRef<HTMLDivElement>(null)
@@ -448,14 +454,11 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
       <nav aria-label="Conversation timeline" className="thread-timeline">
         <div>
           <div>
-            {promptBlocks.flatMap(block => [
-              <button aria-label={block.text} className="timeline-tick" key={`${block.key}:a`} type="button">
+            {promptBlocks.map(block => (
+              <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
                 <span />
-              </button>,
-              <button aria-label={block.text} className="timeline-tick" key={`${block.key}:b`} type="button">
-                <span />
-              </button>,
-            ])}
+              </button>
+            ))}
           </div>
         </div>
       </nav>

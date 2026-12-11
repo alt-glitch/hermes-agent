@@ -62,7 +62,20 @@ const MdNode = ({ node, open }: { readonly node: Nodes; readonly open: Open }): 
       )
     }
     case 'listItem':
-      return <li>{children(node, open)}</li>
+      // A tight list's items hold their text directly (no paragraph), as main renders them.
+      return (
+        <li>
+          {node.spread === true
+            ? children(node, open)
+            : node.children.map((child, i) =>
+                child.type === 'paragraph' ? (
+                  <span key={i}>{children(child, open)}</span>
+                ) : (
+                  <MdNode key={i} node={child} open={open} />
+                ),
+              )}
+        </li>
+      )
     case 'blockquote':
       return <blockquote className="md-quote">{children(node, open)}</blockquote>
     case 'thematicBreak':

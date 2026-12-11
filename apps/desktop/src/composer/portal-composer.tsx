@@ -51,7 +51,11 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
   const [text, setText] = useState('')
   const attachments = useAttachments(null)
   const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => box.current?.focus(), [])
+  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
+  useEffect(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) box.current?.focus()
+  }, [])
   const agent = agentName(backends.home())
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)

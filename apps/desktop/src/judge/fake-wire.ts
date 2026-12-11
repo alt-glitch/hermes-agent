@@ -308,8 +308,11 @@ export class FakeBackend {
     set.add(key)
     this.follows.set(connection, set)
     const seq = this.seqs.get(key) ?? 0
+    const stored = this.sessions.get(key)
+    const rows = stored === undefined ? [] : stored.messages.flatMap((_, i) => storedRows(stored, i))
+    const last = rows.at(-1)?.id ?? null
     const state =
-      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: null }
+      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
     const frame = {
       session: key === SERVER_STREAM ? null : key,
       epoch: EPOCH,

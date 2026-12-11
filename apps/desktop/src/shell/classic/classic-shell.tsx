@@ -106,7 +106,11 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
     return typeof value === 'string' && value !== '' ? value : 'medium'
   })
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => box.current?.focus(), [])
+  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
+  useEffect(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) box.current?.focus()
+  }, [])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
     return pool[Math.floor(Math.random() * pool.length)] ?? ''
