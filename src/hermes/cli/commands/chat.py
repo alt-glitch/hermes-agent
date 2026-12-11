@@ -20,7 +20,8 @@ def main(ctx: Context) -> int:
     from hermes.cli.repl.launch import Mode, parse
 
     launch = parse(ctx)
-    if not ctx.ignores_user_config and (code := _first_run(ctx)) is not None:
+    if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
+            and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
         return code
     if launch.create_if_missing and isinstance(launch.continue_name, str):
         raise NotBuilt("hermes chat --continue NAME --create-if-missing")
