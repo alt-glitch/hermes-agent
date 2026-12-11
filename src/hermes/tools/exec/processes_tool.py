@@ -20,6 +20,7 @@ from hermes.core.background import (
 )
 from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
+from hermes.core.units import epoch_seconds
 from hermes.tools.exec import environment
 from hermes.tools.exec.policy import PolicyError, policy
 from hermes.tools.exec.processes import COMPLETION_CHARS, Proc, Processes, tail_of
@@ -100,7 +101,7 @@ def _receipt(procs: Processes, ref: str) -> _Receipt | None:
     if data is None:
         return None
     state = from_receipt(int(data.get("exit_code") or 0), str(data.get("completion_reason") or "exited"),
-                         str(data.get("termination_source") or ""), float(data.get("started_at") or 0))
+                         str(data.get("termination_source") or ""), epoch_seconds(float(data.get("started_at") or 0)))
     return _Receipt(str(data.get("id")), str(data.get("command") or ""), str(data.get("cwd") or ""),
                     float(data.get("started_at") or 0), state, str(data.get("output") or ""),
                     bool(data.get("notify_on_complete")))

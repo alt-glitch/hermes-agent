@@ -476,19 +476,33 @@ type SearchRole = Literal["user", "assistant", "tool"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class SearchMatch:
-    """Where a query's text matched in a conversation: one of its messages, or its title (`message` null)."""
+class MessageMatch:
+    """The query's text matched messages of the conversation; this is the newest of them."""
 
+    kind: Literal["message"] = "message"
     snippet: str
-    """One line around the match (the title itself for a title match)."""
+    """One line around the match."""
     ranges: tuple[Span, ...]
     """The matched characters of `snippet` as [start, end) offsets: draw these highlighted."""
-    message: MessageId | None = None
-    """The newest matching message: open the transcript there."""
-    role: SearchRole | None = None
-    at: float | None = None
-    hits: int = 0
+    message: MessageId | None
+    """Open the transcript here; null for a row stored before messages had ids."""
+    role: SearchRole
+    at: float
+    hits: int
     """How many messages of the conversation matched."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TitleMatch:
+    """Only the conversation's title matched."""
+
+    kind: Literal["title"] = "title"
+    snippet: str
+    """The title."""
+    ranges: tuple[Span, ...]
+
+
+type SearchMatch = MessageMatch | TitleMatch
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

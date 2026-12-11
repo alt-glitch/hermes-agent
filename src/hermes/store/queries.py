@@ -133,17 +133,32 @@ class Span:
 
 
 @dataclass(frozen=True, slots=True)
-class Match:
-    """Where the text matched: a message (`message` set) or the title (`message` None, `snippet` the title)."""
+class MessageMatch:
+    """The text matched messages of the conversation; this is the newest of them."""
 
     snippet: str
+    """One line around the match."""
     ranges: tuple[Span, ...]
-    message: MessageUid | None = None
-    """The message's stable id (what a client opens the transcript at)."""
-    role: str | None = None
-    at: EpochSeconds | None = None
-    hits: int = 0
+    message: MessageUid | None
+    """The message's stable id (what a client opens the transcript at); None for a row stored before uids."""
+    role: str
+    at: EpochSeconds
+    hits: int
     """Messages of the conversation that matched."""
+    kind: Literal["message"] = "message"
+
+
+@dataclass(frozen=True, slots=True)
+class TitleMatch:
+    """Only the title matched."""
+
+    snippet: str
+    """The title."""
+    ranges: tuple[Span, ...]
+    kind: Literal["title"] = "title"
+
+
+type Match = MessageMatch | TitleMatch
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,9 +381,9 @@ def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | 
         if row is not None:
             snippet, ranges = _snippet(str(row[2] or ""), words, prefix=table == "messages_fts")
             uid = None if row[3] is None else MessageUid(str(row[3]))
-            return Match(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits)
+            return MessageMatch(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits)
     shown = title or ""
-    return Match(shown, _spans(shown, words, prefix=False))
+    return TitleMatch(shown, _spans(shown, words, prefix=False))
 
 
 SNIPPET_CHARS: Final = 160
