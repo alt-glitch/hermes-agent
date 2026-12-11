@@ -76,6 +76,37 @@ def list_routes(ctx: Context) -> int:
     return 0
 
 
+def remove_route(ctx: Context) -> int:
+    """`hermes webhook remove NAME`: drop one dynamic route under the subscriptions lock (`main`'s words)."""
+    from hermes.services import webhooks
+
+    if (code := _off(ctx, "hermes webhook remove")) is not None:
+        return code
+    name = str(ctx.args.name).strip().lower()
+    if not webhooks.remove(ctx.home.path, name):
+        print(f"  No subscription named '{name}'.")
+        print("  Note: Static routes from config.yaml cannot be removed here.")
+        return 0
+    print(f"  Removed webhook subscription: {name}")
+    return 0
+
+
+def _off(ctx: Context, command: str) -> int | None:
+    """The setup hint and exit 1 while the gateway would not serve the webhook platform."""
+    from hermes.cli.commands import _effective
+    from hermes.cli.entry import placeholders
+    from hermes.gateway.config import platform_settings
+    from hermes.gateway.platforms import BY_NAME
+
+    seen = _effective.secrets(ctx)
+    config = _effective.config(ctx, command, seen)
+    spec = BY_NAME["webhook"]
+    if platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix) is None:
+        print(SETUP_HINT.format(home=placeholders(ctx.home, ctx.environ)["home"]))
+        return 1
+    return None
+
+
 def _read(path: Path) -> dict[str, Any]:
     """The file's routes; an unreadable or malformed file reads as none."""
     try:
