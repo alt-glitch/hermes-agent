@@ -57,6 +57,11 @@ def _call(surface: ToolSurface, ctx: ToolContext, name: str, nonce: int) -> str:
     return dispatch.run(ToolCall("c", "tool_call", wrapped), surface, ctx).content
 
 
+# Waits only for something that will happen; generous so a loaded host cannot make one run of a
+# step differ from its replay (Hypothesis then reports the strategy as flaky).
+WAIT = 10.0
+
+
 class SurfacePin(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
@@ -78,18 +83,23 @@ class SurfacePin(RuleBasedStateMachine):
         self.worlds.by_name.setdefault(server, World()).mode = "up"
         conn = self.hub.connection(server)
         if conn is not None:
-            conn.ensure(2.0)
+            conn.ensure(WAIT)
 
     @rule(server=st.sampled_from(["a", "b"]))
     def server_dies(self, server: str) -> None:
         self.worlds.by_name.setdefault(server, World()).kill()
+        # "live" in the invariant means the hub has seen the server; wait until it has seen the death
+        conn = self.hub.connection(server)
+        deadline = time.monotonic() + WAIT
+        while conn is not None and conn.state is State.LIVE and time.monotonic() < deadline:
+            time.sleep(0.01)
 
     @rule(server=st.sampled_from(["a", "b"]))
     def server_adds_a_tool(self, server: str) -> None:
         conn = self.hub.connection(server)
         before = conn.generation if conn is not None else 0
         self.worlds.by_name.setdefault(server, World()).add_tool(tool(f"new{next(self.extra)}"))
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + WAIT
         while conn is not None and conn.state is State.LIVE and conn.generation == before \
                 and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -100,7 +110,7 @@ class SurfacePin(RuleBasedStateMachine):
         self.names.append(f"c{len(self.names)}")
         self.hub.refresh(Config(_tree(self.names)))
         conn = self.hub.connection(self.names[-1])
-        assert conn is not None and conn.ensure(2.0)
+        assert conn is not None and conn.ensure(WAIT)
 
     @rule()
     def resume_from_the_pin(self) -> None:
@@ -140,7 +150,7 @@ def test_a_late_server_leaves_tools_alone(tmp_path: Path) -> None:
         assert not any(n.startswith("mcp__") for n in (*surface.names, *surface.deferred))
         worlds.by_name["late"].mode = "up"
         conn = hub.connection("late")
-        assert conn is not None and conn.ensure(2.0)
+        assert conn is not None and conn.ensure(WAIT)
         ctx = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={}, config=Config({}), session_id="s",
                           platform="cli", state=ConversationState())
         assert json.loads(_call(surface, ctx, "mcp__late__write", 7)) == {"result": "ran write 7"}
