@@ -8,6 +8,7 @@
 
 import type { KeyValue } from '../core/kv'
 import type { Draft } from '../composer/draft'
+import { parseDraft } from '../composer/drafts'
 
 const PREFIX = 'hermes.desktop.outbox.v1:'
 
@@ -40,12 +41,18 @@ export interface Outbox {
 
 const parseEntry = (raw: string | null): OutboxEntry | null => {
   if (raw === null) return null
+  let value: unknown
   try {
-    const value = JSON.parse(raw) as OutboxEntry
-    return typeof value.submissionId === 'string' && typeof value.draftKey === 'string' ? value : null
+    value = JSON.parse(raw)
   } catch {
     return null
   }
+  if (typeof value !== 'object' || value === null) return null
+  const { submissionId, draftKey, target, draft, enteredAt } = value as Record<string, unknown>
+  const parsed = parseDraft((draft as { segments?: unknown } | null)?.segments)
+  if (typeof submissionId !== 'string' || typeof draftKey !== 'string' || typeof target !== 'string') return null
+  if (typeof enteredAt !== 'number' || parsed === null) return null
+  return { submissionId, draftKey, target, draft: parsed, enteredAt }
 }
 
 export const createOutbox = ({ kv, submit, restore }: OutboxDeps): Outbox => {
