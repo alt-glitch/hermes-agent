@@ -16,6 +16,7 @@ import { Overlays } from './overlays.ts'
 import { PetOverlay } from './pet.ts'
 import { QuickEntry } from './quick-entry.ts'
 import { WakeCue } from './wake.ts'
+import type { Translucency } from '@hermes/desktop-ipc'
 
 export interface WindowFeatureDeps {
   readonly windows: Windows
@@ -23,6 +24,8 @@ export interface WindowFeatureDeps {
   readonly log: Logger
   readonly platform: NodeJS.Platform
   readonly globalShortcut: GlobalShortcutApi
+  /** The translucency state the HUD's frost follows. */
+  readonly translucency: () => Translucency
 }
 
 export interface WindowFeatureSet {
@@ -57,7 +60,7 @@ export function windowFeatures(deps: WindowFeatureDeps): WindowFeatureSet {
     quickEntry,
     pet: new PetOverlay(windows),
     wake: new WakeCue(windows, platform),
-    overlays: new Overlays(platform, () => windows.main),
+    overlays: new Overlays(platform, () => windows.main, deps.translucency),
   })
   return { chords, quickEntry, handlers }
 }

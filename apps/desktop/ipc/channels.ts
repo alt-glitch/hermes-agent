@@ -34,6 +34,7 @@ import { connectionsChannels } from './features/connections.ts'
 import { runtimeChannels } from './features/runtime.ts'
 import { terminalChannels } from './features/terminal.ts'
 import { windowChannels } from './features/windows.ts'
+import { appearanceChannels } from './features/appearance.ts'
 
 const fileFilters = s.optional(
   s.array(
@@ -166,6 +167,7 @@ export const channels = {
   ...terminalChannels,
   ...gitChannels,
   ...fsChannels,
+  ...appearanceChannels,
 } as const
 
 export type Channels = typeof channels

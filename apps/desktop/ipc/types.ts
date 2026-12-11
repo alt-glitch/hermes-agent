@@ -4,6 +4,7 @@
  * Main is the trusted side, so these are types only; what the renderer sends is parsed with the
  * schemas in `channels.ts`.
  */
+import type { Translucency, TranslucencySupport } from './features/appearance.ts'
 
 /** A Hermes profile name, the grammar the Python side enforces for `--profile`. */
 export type ProfileId = string & { readonly __brand: 'ProfileId' }
@@ -24,6 +25,11 @@ export interface BootFacts {
   readonly titleBar: 'native' | 'custom'
   /** `--local`: skip saved remote connections; `--fresh-install`: show first-run onboarding. */
   readonly flags: { readonly local: boolean; readonly freshInstall: boolean }
+  /**
+   * What this machine can do with translucency, and the state main created the window under.
+   * Main always sends it; optional so a stand-in bridge without it reads as unsupported.
+   */
+  readonly translucency?: TranslucencySupport & { readonly state: Translucency }
 }
 
 /** Which window a renderer is, and what it shows; each kind is opened by main only. */

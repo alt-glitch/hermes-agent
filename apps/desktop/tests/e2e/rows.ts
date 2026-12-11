@@ -5,6 +5,7 @@
 
 import type { ChannelName } from '@hermes/desktop-ipc'
 import type { Driver } from './harness.ts'
+import { appearanceRows } from './rows/appearance.ts'
 import { editRows } from './rows/edit.ts'
 import { powerRows } from './rows/power.ts'
 import { preferencesRows } from './rows/preferences.ts'
@@ -25,5 +26,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...powerRows(driver),
     ...connectionsRows(driver),
     ...workspaceRows(driver),
+    ...appearanceRows(driver),
   }
 }

@@ -16,7 +16,7 @@ import {
   session,
 } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
 import { DEFAULT_PROFILE } from './backend.ts'
@@ -57,6 +57,7 @@ import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
 import { workspaceFeatures } from './workspace/index.ts'
+import { supportOf, WindowLook } from './translucency.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -108,6 +109,15 @@ export async function start(
     startup.devServer !== null
       ? { kind: 'url', url: startup.devServer }
       : { kind: 'file', path: join(appRoot, 'dist', 'renderer', 'index.html') }
+  const look: WindowLook = new WindowLook({
+    userData: app.getPath('userData'),
+    platform,
+    support: supportOf(platform, release()),
+    dark: () => nativeTheme.shouldUseDarkColors,
+    appWindows: () => windows.appWindows(),
+  })
+  // The theme the user pinned, before the first window takes its backing from it.
+  nativeTheme.themeSource = look.themeSource
   const facts = (role: WindowRole): BootFacts => ({
     window: role,
     platform,
@@ -118,6 +128,7 @@ export async function start(
     dark: nativeTheme.shouldUseDarkColors,
     titleBar: platform === 'darwin' ? 'native' : 'custom',
     flags: { local: startup.args.local, freshInstall: startup.args.freshInstall },
+    translucency: { ...look.support, state: look.translucency },
   })
   const windows: Windows = new Windows({
     platform,
@@ -126,6 +137,7 @@ export async function start(
     settings,
     log,
     facts,
+    look,
     mainClose: () =>
       lifecycle.phase === 'quitting'
         ? 'close'
@@ -143,7 +155,14 @@ export async function start(
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
   })
-  const features = windowFeatures({ windows, settings, log, platform, globalShortcut })
+  const features = windowFeatures({
+    windows,
+    settings,
+    log,
+    platform,
+    globalShortcut,
+    translucency: () => look.translucency,
+  })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
@@ -293,6 +312,7 @@ export async function start(
   }
 
   lifecycle.onTeardown('windows', () => windows.destroyAll())
+  lifecycle.onTeardown('look', () => look.flush())
   lifecycle.onTeardown(
     'ipc',
     registerHandlers(
@@ -314,6 +334,7 @@ export async function start(
             lifecycle.requestQuit(true)
           },
           settingsChanged: applySettings,
+          pinTheme: source => void look.pinTheme(source),
           workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
         {
@@ -324,6 +345,7 @@ export async function start(
           ...features.handlers,
           ...connections.handlers(),
           ...workspace.handlers,
+          'appearance.translucency': state => look.set(state),
         },
       ),
       event => windows.trust(event),

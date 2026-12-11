@@ -40,6 +40,8 @@ export interface HandlerContext {
   readonly updater: Updater
   readonly relaunch: () => void
   readonly settingsChanged: () => void
+  /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
+  readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
 }
 
@@ -95,6 +97,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
     'window.setAppearance': ({ theme, titleBarColor }, caller) => {
       nativeTheme.themeSource = theme
+      ctx.pinTheme(theme)
       if (titleBarColor !== undefined) windowOf(caller).setBackgroundColor(titleBarColor)
     },
     'window.find': ({ text, forward, next }, caller) => {
