@@ -9,7 +9,6 @@ case is skipped with its reason.
 """
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -33,8 +32,9 @@ FORMS = [["status"], ["status", "--full"], ["status", "--deep"], ["tools", "list
          ["tools", "list", "--platform", "telegram"], ["tools"], ["tools", "--summary"]]
 
 
-def run(argv: list[str], root: Path, new: bool) -> tuple[str, str, int]:
+def run(argv: list[str], root: Path, new: bool, environ: dict[str, str] | None = None) -> tuple[str, str, int]:
     env = dict(CAPTURE, HOME=str(root / "u"), HERMES_HOME=str(root / "h"))
+    env.update(environ or {})
     if new:
         command, cwd = [str(NEW), *argv], Path(__file__).resolve().parents[2]
     else:
@@ -59,9 +59,7 @@ def tree(root: Path) -> dict[str, bytes | None]:
     for dirpath, dirs, files in os.walk(root):
         found.update({os.path.join(dirpath, d): None for d in dirs})
         found.update({os.path.join(dirpath, f): Path(dirpath, f).read_bytes() for f in files})
-    # The kernel keeps a copy of the last config.yaml that parsed (`main` de2d6a1b93): not the command writing.
-    return {path: data for path, data in found.items()
-            if not re.search(r"/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
+    return found
 
 
 @pytest.mark.parametrize("argv", FORMS, ids=" ".join)
@@ -106,16 +104,16 @@ def test_doctor_matches_main_on_the_home(name: str, tmp_path: Path) -> None:
         (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
     path = {"PATH": str(tmp_path / "bin")}
     seeded = prepare(tmp_path / "seeded", HOMES[name])
-    run_with(["doctor"], seeded, False, path)
+    run(["doctor"], seeded, False, path)
     ours, theirs = tmp_path / "new", tmp_path / "old"
     shutil.copytree(seeded, ours, symlinks=True)
     shutil.copytree(seeded, theirs, symlinks=True)
     before = tree(ours)
-    new = run_with(["doctor"], ours, True, path)
+    new = run(["doctor"], ours, True, path)
     assert tree(ours) == before, "new code changed the home"
     if new[2] == 69:
         pytest.skip(new[1].strip())
-    old = run_with(["doctor"], theirs, False, path)
+    old = run(["doctor"], theirs, False, path)
     mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
     assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
 
@@ -204,21 +202,33 @@ def test_status_matches_main(name: str, tmp_path: Path) -> None:
     ours = prepare(tmp_path / "new", {})
     prepare_files(ours, files)
     before = tree(ours)
-    new = run_with(["status"], ours, True, environ)
+    new = run(["status"], ours, True, environ)
     assert tree(ours) == before, "new code changed the home"
     if new[2] == 69:
         pytest.skip(new[1].strip())
     theirs = tmp_path / "old"
     shutil.copytree(ours, theirs)
-    old = run_with(["status"], theirs, False, environ)
+    old = run(["status"], theirs, False, environ)
     assert (new[0], new[2]) == (old[0], old[2])
 
 
-def run_with(argv: list[str], root: Path, new: bool, environ: dict[str, str]) -> tuple[str, str, int]:
-    saved = dict(CAPTURE)
-    CAPTURE.update(environ)
-    try:
-        return run(argv, root, new)
-    finally:
-        CAPTURE.clear()
-        CAPTURE.update(saved)
+@pytest.mark.parametrize("location", ["default", "override", "missing"])
+def test_status_with_a_codex_home(location: str, tmp_path: Path) -> None:
+    """A CLI home alone does not mean this profile has connected its Codex provider."""
+    def status(root: Path, new: bool) -> tuple[str, str, int]:
+        prepare(root, {})
+        folder = root / "u" / (".codex" if location == "default" else "other")
+        if location != "missing":
+            folder.mkdir()
+            (folder / "auth.json").write_text('{"tokens":{"access_token":"synthetic","refresh_token":"sample"}}')
+        env = {} if location == "default" else {"CODEX_HOME": str(folder)}
+        before = tree(root)
+        result = run(["status"], root, new, env)
+        if new:
+            assert tree(root) == before
+        return result
+
+    new = status(tmp_path / "new", True)
+    old = status(tmp_path / "old", False)
+    assert new[2] == old[2] == 0
+    assert new[0] == old[0]

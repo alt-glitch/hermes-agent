@@ -20,10 +20,9 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 # Logins main borrows from other tools' files and lists as connected providers.
-_BORROWED = ((".codex", "auth.json"), (".aws", "credentials"), (".aws", "config"),
+_BORROWED = ((".aws", "credentials"), (".aws", "config"),
              (".config", "gcloud", "application_default_credentials.json"))
-_CLOUD_ENV = ("AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS",
-              "CODEX_HOME")
+_CLOUD_ENV = ("AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS")
 # What `main`'s platforms without a token need before they count as connected (their `is_connected`);
 # any other platform needs a token or an API key.
 _NEEDS = {"email": ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST")}
@@ -71,7 +70,7 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
 
 
 def refuse_cloud(environ: Mapping[str, str]) -> None:
-    """Cloud credentials in the environment, or the AWS, gcloud or Codex CLI files under the account
+    """Cloud credentials in the environment, or the AWS or gcloud files under the account
     home: main counts what they sign in to, which the model package does not read yet."""
     from hermes.core import paths
 
