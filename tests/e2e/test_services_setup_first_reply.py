@@ -73,3 +73,40 @@ def test_first_hermes_to_first_reply(tmp_path: Path) -> None:
     config = (home / "config.yaml").read_text()
     assert "provider: deepseek" in config and url in config and KEY not in config
     assert f"DEEPSEEK_API_KEY={KEY}" in (home / ".env").read_text().splitlines()
+
+
+def test_a_custom_endpoint_to_first_reply(tmp_path: Path) -> None:
+    """`hermes model`, "Custom endpoint": the probe finds the server's one model, the key goes to the
+    endpoint's own `.env` variable, and `hermes -z` answers through it with that key on the wire."""
+    home, user, log = tmp_path / "home", tmp_path / "user", tmp_path / "requests.jsonl"
+    home.mkdir()
+    user.mkdir()
+    server = fake_provider.serve([{"text": "hello from a local server"}], log)
+    url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+    try:
+        with Terminal.spawn([str(HERMES), "model"], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
+            term.wait_text("Select provider")
+            term.press("up", "up", "up", "up", "enter")
+            for prompt, text in (("API base URL", url), ("API key", "sk-local-e2e-0123"), ("Choice [1-4", ""),
+                                 ("Use this model?", ""), ("Context length", ""), ("Display name", "")):
+                term.wait_text(prompt)
+                if text:
+                    term.type(text)
+                term.press("enter")
+            term.wait_text("Select reasoning effort")
+            term.press("enter")
+            assert term.wait_exit(30) == 0
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env.update(HERMES_HOME=str(home), HOME=str(user), TZ="UTC", NO_COLOR="1")
+        proc = subprocess.run([str(HERMES), "-z", "Hi"], cwd=user, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=120, check=False)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "hello from a local server\n"
+    posts = [json.loads(line) for line in log.read_text().splitlines() if line and '"body": {}' not in line]
+    assert any(r["headers"].get("authorization") == "Bearer sk-local-e2e-0123" for r in posts)
+    config = (home / "config.yaml").read_text()
+    assert "provider: custom" in config and "default: fake-model" in config and "sk-local-e2e-0123" not in config
+    assert "custom_providers:" in config
