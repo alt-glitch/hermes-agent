@@ -80,14 +80,13 @@ def setup(
 
 
 def off(store: ConfigStore, say: Say) -> int:
-    """No external provider: `memory.provider` goes (its default, '', is what `main`'s save leaves: it
-    drops a value equal to its default), under the file's lock, every other byte kept."""
+    """No external provider: `memory.provider: ''` where the file names one, under the file's lock, every
+    other byte kept. A file that names none is left alone: `main`'s save writes a value equal to its default
+    ('') only at a path the file already has."""
 
     def edit(doc: Document) -> None:
         if doc.get(("memory", "provider")) is not None:
-            doc.delete(("memory", "provider"))
-            if doc.get(("memory",)) == {}:
-                doc.delete(("memory",))
+            doc.set(("memory", "provider"), "")
 
     store.update(edit)
     say("\n  ✓ Memory provider: built-in only")
