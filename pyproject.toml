@@ -12,6 +12,9 @@ license-files = ["LICENSE"]
 # exact pins a new version arrives only when this file and uv.lock change.
 # A dependency is added here when the code that needs it lands, not before.
 dependencies = [
+  # The gateway's HTTP server (API server, webhooks), as main serves them with aiohttp.web; catalog
+  # plugins (weixin, qqbot, nextcloud-talk, ...) count on it being in the base environment.
+  "aiohttp==3.14.5",  # main's pin: prior CVEs + the GHSA-9xw5-w5jj-pvcg / GHSA-2g87-pp6c-29x5 / GHSA-5wr8-gcqf-gqf3 family
   # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
@@ -22,12 +25,20 @@ dependencies = [
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.1.0",
   "jsonschema==4.26.0",
+  # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
+  "Markdown==3.11.2",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
   "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
   "snowballstemmer==3.1.1",
+  # TLS trust from the OS certificate store (hermes.core.tls), so a corporate or internal root installed on
+  # the machine verifies. Exact: core.tls reaches truststore's private original SSLContext for an endpoint's
+  # own CA bundle, as main's ssl_verify does.
+  "truststore==0.10.5",
+  # Windows ships no IANA zone data; zoneinfo raises for every non-UTC zone without it (main's pin).
+  "tzdata==2025.3; sys_platform == 'win32'",
   "websockets==15.0.1",  # the WebSocket transport of hermes.rpc (desktop, dashboard); stdlib has none
 ]
 

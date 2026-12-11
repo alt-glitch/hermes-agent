@@ -2,9 +2,8 @@
 errors out. A request to Bedrock is signed here, over the exact bytes it sends.
 
 The stdlib client on purpose: a one-shot pays for every import before its first byte, and
-`httpx` alone costs ~80 ms to import against ~10 ms here. TLS trusts the machine's store (certifi's
-bundle only where the interpreter finds none); proxies come from the caller's environment, never
-for loopback.
+`httpx` alone costs ~80 ms to import against ~10 ms here. TLS trusts the machine's store (`core.tls`);
+proxies come from the caller's environment, never for loopback.
 """
 
 import contextlib
@@ -17,7 +16,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
-from hermes.core import units
+from hermes.core import tls, units
 from hermes.core.endpoint import Endpoint
 from hermes.core.units import Seconds
 from hermes.model import wire
@@ -255,7 +254,7 @@ def _connect(endpoint: Endpoint, timeout: Seconds, environ: Mapping[str, str]) -
     if endpoint.scheme == "https":
         connection: http.client.HTTPConnection = http.client.HTTPSConnection(
             proxy.host if proxy else endpoint.host, proxy.port if proxy else endpoint.port,
-            timeout=timeout, context=_tls())
+            timeout=timeout, context=tls.context(environ))
         if proxy:
             connection.set_tunnel(endpoint.host, endpoint.port)
         return connection
@@ -283,22 +282,3 @@ def _proxy_for(endpoint: Endpoint, environ: Mapping[str, str]) -> Endpoint | Non
         return Endpoint.parse(raw if "://" in raw else f"http://{raw}")
     except ValueError:
         return None
-
-
-def _tls():
-    """The machine's own trust store, as `main` trusts (`agent/ssl_verify.py`: the platform verifier,
-    which on Linux is OpenSSL's store), so a root only the OS trusts (a corporate proxy's) verifies.
-    certifi's bundle only where the interpreter finds no store at all."""
-    import os
-    import ssl
-
-    context = ssl.create_default_context()
-    paths = ssl.get_default_verify_paths()
-    if os.name == "nt" or any(p and os.path.exists(p) for p in (paths.cafile, paths.capath)):
-        return context
-    try:
-        import certifi
-    except ImportError:
-        return context
-    context.load_verify_locations(cafile=certifi.where())
-    return context

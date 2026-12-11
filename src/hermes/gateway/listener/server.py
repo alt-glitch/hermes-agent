@@ -1,30 +1,28 @@
-"""A small HTTP/1.1 server on the gateway's loop, for the OpenAI-compatible API.
+"""The gateway's HTTP serving, on aiohttp's server (`main` served its API and webhooks with `aiohttp.web`).
 
-Requests are parsed once into a frozen `Request` (method, path, query, lowercased headers, body);
-a handler answers with a `Response` (a body) or a `Stream` (status, headers and an async iterator
-of chunks, sent with chunked transfer: server-sent events). Keep-alive is honored; a body is read
-by `Content-Length` (at most `MAX_BODY`), chunked request bodies are refused with 411.
+A request is read once into a frozen `Request` (method, path, query, lowercased headers, body, peer);
+a handler answers with a `Response` (a body) or a `Stream` (status, headers and an async iterator of
+chunks, sent with chunked transfer: server-sent events). aiohttp owns the protocol: parsing, keep-alive,
+chunked request bodies, and the `MAX_BODY` cap (413). It is imported when a server starts, so the
+adapters that only name these types load none of it.
 """
 
 import asyncio
 import contextlib
-import email.utils
 import json
 import logging
-import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from aiohttp import web
+
     from hermes.gateway.adapter import Bound, Listener
 
 log = logging.getLogger("hermes.gateway.platforms.api_server")
 
 MAX_BODY = 64 * 1024 * 1024
-_REASONS = {200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found",
-            405: "Method Not Allowed", 409: "Conflict", 411: "Length Required", 413: "Payload Too Large",
-            429: "Too Many Requests", 500: "Internal Server Error", 503: "Service Unavailable"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +61,30 @@ class Stream:
 
 type Handler = Callable[[Request], Awaitable[Response | Stream]]
 
+_FAILED = Response.json(500, {"error": {"message": "internal error", "type": "server_error", "param": None,
+                                        "code": None}})
+
+
+class Served:
+    """A handler served on its own port. `close` stops accepting; `wait_closed` waits for the shutdown."""
+
+    def __init__(self, runner: web.AppRunner) -> None:
+        self._runner = runner
+        self._stopping: asyncio.Task[None] | None = None
+
+    @property
+    def port(self) -> int:
+        address = self._runner.addresses[0]
+        return int(address[1])
+
+    def close(self) -> None:
+        if self._stopping is None:
+            self._stopping = asyncio.get_running_loop().create_task(self._runner.cleanup())
+
+    async def wait_closed(self) -> None:
+        if self._stopping is not None:
+            await self._stopping
+
 
 async def serve_on(via: Listener | None, handler: Handler, host: str, port: int) -> Bound:
     """Serve *handler* where the gateway's `Listener` says (None: on `host:port`)."""
@@ -71,85 +93,53 @@ async def serve_on(via: Listener | None, handler: Handler, host: str, port: int)
     return await serve(handler, host, port)
 
 
-async def serve(handler: Handler, host: str, port: int) -> asyncio.Server:
-    async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        peer = str((writer.get_extra_info("peername") or ("",))[0])
+async def serve(handler: Handler, host: str, port: int) -> Served:
+    """Serve *handler* on `host:port` (0: a free port, read back from `Served.port`). Raises OSError when the
+    address is taken."""
+    from aiohttp import web
+
+    async def answer(raw: web.Request) -> web.StreamResponse:
+        request = Request(raw.method.upper(), raw.path, dict(raw.query),
+                          {name.lower(): value for name, value in raw.headers.items()}, await raw.read(),
+                          raw.remote or "")
         try:
-            while (request := await _read(reader, writer, peer)) is not None:
-                try:
-                    answer = await handler(request)
-                except Exception:
-                    log.exception("%s %s failed", request.method, request.path)
-                    answer = Response.json(500, {"error": {"message": "internal error", "type": "server_error",
-                                                           "param": None, "code": None}})
-                keep = request.headers.get("connection", "").lower() != "close"
-                if isinstance(answer, Stream):
-                    await _stream(writer, answer)
-                    keep = False
-                else:
-                    writer.write(_head(answer.status, answer.headers, len(answer.body)) + answer.body)
-                    await writer.drain()
-                if not keep:
-                    break
-        except (ConnectionError, asyncio.IncompleteReadError):
-            pass
-        finally:
-            with contextlib.suppress(Exception):
-                writer.close()
+            reply = await handler(request)
+        except Exception:
+            log.exception("%s %s failed", request.method, request.path)
+            reply = _FAILED
+        if isinstance(reply, Stream):
+            return await _stream(raw, reply)
+        return web.Response(status=reply.status, body=reply.body, headers=reply.headers)
 
-    return await asyncio.start_server(connection, host, port)
-
-
-async def _read(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str) -> Request | None:
+    app = web.Application(client_max_size=MAX_BODY)
+    app.router.add_route("*", "/{tail:.*}", answer)
+    runner = web.AppRunner(app, access_log=None, handle_signals=False)
+    await runner.setup()
     try:
-        head = await reader.readuntil(b"\r\n\r\n")
-    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError):
-        return None
-    lines = head.decode("latin-1").split("\r\n")
-    try:
-        method, target, _version = lines[0].split(" ", 2)
-    except ValueError:
-        return None
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
-        name, sep, value = line.partition(":")
-        if sep:
-            headers[name.strip().lower()] = value.strip()
-    if "chunked" in headers.get("transfer-encoding", "").lower():
-        writer.write(_head(411, (), 0))
-        return None
-    length = int(headers.get("content-length", "0") or 0)
-    if length > MAX_BODY:
-        writer.write(_head(413, (), 0))
-        return None
-    body = await reader.readexactly(length) if length else b""
-    url = urllib.parse.urlsplit(target)
-    query = dict(urllib.parse.parse_qsl(url.query))
-    return Request(method.upper(), urllib.parse.unquote(url.path), query, headers, body, peer)
+        await web.TCPSite(runner, host, port).start()
+    except BaseException:
+        await runner.cleanup()
+        raise
+    return Served(runner)
 
 
-def _head(status: int, headers: tuple[tuple[str, str], ...], length: int | None) -> bytes:
-    lines = [f"HTTP/1.1 {status} {_REASONS.get(status, 'Status')}"]
-    lines += [f"{name}: {value}" for name, value in headers]
-    lines.append("Content-Length: " + str(length) if length is not None else "Transfer-Encoding: chunked")
-    lines.append("Date: " + email.utils.formatdate(usegmt=True))
-    return ("\r\n".join(lines) + "\r\n\r\n").encode()
+async def _stream(raw: web.Request, stream: Stream) -> web.StreamResponse:
+    from aiohttp import web
 
-
-async def _stream(writer: asyncio.StreamWriter, stream: Stream) -> None:
-    writer.write(_head(stream.status, stream.headers, None))
+    response = web.StreamResponse(status=stream.status, headers=stream.headers)
     finished = False
     try:
-        await writer.drain()
+        await response.prepare(raw)
         async for chunk in stream.chunks:
             if chunk:
-                writer.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
-                await writer.drain()
-        writer.write(b"0\r\n\r\n")
-        await writer.drain()
+                await response.write(chunk)
+        await response.write_eof()
         finished = True
+    except ConnectionError:
+        pass
     finally:
         if not finished:
             stream.closed()
             with contextlib.suppress(Exception):
                 await stream.chunks.aclose()
+    return response

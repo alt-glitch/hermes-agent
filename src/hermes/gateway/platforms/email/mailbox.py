@@ -9,6 +9,7 @@ before its own shutdown, which leaked one descriptor per failed poll).
 import contextlib
 import imaplib
 import logging
+import os
 import smtplib
 import socket
 import ssl
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from email.message import Message
 from typing import Any
 
+from hermes.core import tls
 from hermes.core.secret import Secret
 
 log = logging.getLogger("hermes.gateway.platforms.email")
@@ -34,14 +36,9 @@ class Server:
     verify: bool = True
 
     def context(self) -> ssl.SSLContext:
-        if self.verify:
-            return ssl.create_default_context()
-        if self.host not in LOOPBACK:
+        if not self.verify and self.host not in LOOPBACK:
             log.warning("TLS verification disabled for non-loopback host %s", self.host)
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        return context
+        return tls.context(os.environ, verify=self.verify)
 
 
 @dataclass(frozen=True, slots=True)
