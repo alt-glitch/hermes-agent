@@ -350,9 +350,21 @@ def _v33(conn: sqlite3.Connection) -> None:
                      "'subagent' AND p.end_reason = 'compression')")
 
 
+@contextlib.contextmanager
+def _unless_missing() -> Generator[None]:
+    """`main` 10403e9e52: only a missing JSON function or column skips the step; a busy or locked file raises, so
+    the next open runs it again instead of recording it unapplied."""
+    try:
+        yield
+    except sqlite3.OperationalError as error:
+        if "no such" not in str(error):
+            raise
+
+
 def _v34(conn: sqlite3.Connection) -> None:
-    # A chat handed off onto a markerless subagent row is adopted by that row.
-    with _best_effort():
+    # A chat handed off onto a markerless subagent row is adopted by that row; a row compression closed is not
+    # (recovery would reopen it and clear the `end_reason` that links it to its continuation).
+    with _unless_missing():
         conn.execute("UPDATE sessions SET model_config = json_set(COALESCE(model_config, '{}'), '$._chat_adopted', "
                      "json('true')) WHERE handoff_state IN ('pending', 'running', 'completed', 'failed') AND "
                      "created_source = 'subagent' AND NOT (COALESCE(end_reason, '') = 'compression' AND EXISTS "
