@@ -10,18 +10,23 @@ contents; they read as 35 plus the overlay.
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
-from hermes.store import _lineage
-from hermes.store.migrate import Ledger, Plan, Step
+from hermes.store import _lineage, _state_main
+from hermes.store.migrate import Ledger, Plan, Step, UpgradeRefused
 
-MAIN_VERSION = 35          # `main`'s last schema version: what this store stamps
+MAIN_VERSION = _state_main.MAIN_VERSION  # `main`'s last schema version: what this store stamps
 OVERLAY_ALIAS = 36         # what earlier builds of this store stamped for 35 plus the overlay
 LEDGER = Ledger("state_meta", "hermes.upgrade.")
 
 
 def version(conn: sqlite3.Connection) -> int | None:
-    row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
-    return None if row is None else int(row[0])
+    """The file's version; a file with neither a version nor a sessions table is not a `state.db`."""
+    found = _state_main.version(conn)
+    if found is None and conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'"
+                                      ).fetchone() is None:
+        raise UpgradeRefused("this file is not a Hermes state.db (it has no sessions table); nothing was changed")
+    return found
 
 
 def _restamp_due(conn: sqlite3.Connection) -> bool:
@@ -38,11 +43,13 @@ def _install_and_backfill(conn: sqlite3.Connection) -> None:
     _lineage.backfill(conn)
 
 
-STEPS: tuple[Step, ...] = (
+OVERLAY: tuple[Step, ...] = (
     Step("lineage.columns", lambda c: bool(_lineage.columns_missing(c)), _lineage.add_columns),
     Step("lineage.objects", lambda c: bool(_lineage.objects_due(c)), _install_and_backfill),
     Step("lineage.backfill", _lineage.backfill_due, _lineage.backfill),
     Step("stamp.36-is-35", _restamp_due, _restamp),
 )
 
-PLAN = Plan(STEPS, version, OVERLAY_ALIAS, LEDGER)
+def plan(db_path: Path) -> Plan:
+    """The upgrade of the `state.db` at *db_path*: `main`'s steps, then this store's overlay."""
+    return Plan((*_state_main.steps(db_path), *OVERLAY), version, OVERLAY_ALIAS, LEDGER)

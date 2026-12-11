@@ -1,7 +1,7 @@
-"""Sessions and their messages in `state.db`, on schema v36.
+"""Sessions and their messages in `state.db`, on `main`'s schema 35 plus the lineage overlay.
 
 Users' files must keep opening in every Hermes that reads them, so a fresh file starts with what
-any reader of v36 expects (schema text, version row, provenance and "already done" markers), and
+any reader of it expects (schema text, version row, provenance and "already done" markers), and
 rows carry what listing and resuming need. Triggers in the schema fill the derived
 columns (message uids, display order, lineage, full-text index).
 """
@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hermes.store._state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store._state_upgrade import PLAN
+from hermes.store._state_upgrade import plan as upgrade_plan
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
@@ -32,7 +32,8 @@ FTS_STORAGE_VERSION = 3
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
     brought up to date first (`_state_upgrade`), with a copy kept in `<home>/backups/state/`."""
-    return Database.open(home_path / "state.db", "state.sql", _init_state, PLAN, SCHEMA_VERSION,
+    path = home_path / "state.db"
+    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
                          backup_dir=home_path / "backups" / "state")
 
 
@@ -396,7 +397,7 @@ def _upgrade_in_place(path: Path, home_path: Path) -> None:
     conn = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
     try:
         conn.execute("PRAGMA busy_timeout=5000")
-        upgrade_existing(path, conn, PLAN, home_path / "backups" / "state")
+        upgrade_existing(path, conn, upgrade_plan(path), home_path / "backups" / "state")
     except sqlite3.OperationalError as error:
         if "no such table" not in str(error):
             raise

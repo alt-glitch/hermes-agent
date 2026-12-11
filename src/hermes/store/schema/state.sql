@@ -1,4 +1,4 @@
--- state.db schema version 36, byte for byte as users' files hold it (sqlite_master is a contract).
+-- state.db: main's schema 35 plus the lineage overlay, byte for byte as users' files hold it (sqlite_master is a contract).
 CREATE TABLE schema_version (
     version INTEGER NOT NULL
 );

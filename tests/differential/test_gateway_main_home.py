@@ -442,9 +442,6 @@ def _boot(home: Path) -> str:
             proc.wait(30)
 
 
-@pytest.mark.xfail(strict=True, reason="the rewrite cannot open a state.db main wrote: schema v35 -> v36 migration "
-                   "is not built (hermes.store, plans/core.md 'Grows: migration of v35 files'); strict, so it "
-                   "fails loudly once the migration lands and this mark must go")
 def test_booting_twice_moves_no_route(world: World) -> None:
     _strip_platforms(world.home)
     original = routing(world.home)

@@ -47,6 +47,9 @@ class Step:
     name: str                                       # stable: it is the ledger key
     needed: Callable[[sqlite3.Connection], bool]    # reads only
     apply: Callable[[sqlite3.Connection], None]     # runs inside the step's transaction
+    # A chunked step does a bounded part of its work per transaction and runs again while it is
+    # still needed, so a large file never holds the write lock for one long rewrite.
+    chunked: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +69,7 @@ class UpgradeReport:
     backup: Path | None              # the copy taken before the first change
     from_version: int | None
     to_version: int | None
+    no_room: bool = False            # a copy was due but the disk had no room for it
 
     @property
     def changed(self) -> bool:
@@ -75,6 +79,8 @@ class UpgradeReport:
         """One line for the user."""
         versions = f"schema {self.from_version} -> {self.to_version}, " if self.from_version != self.to_version else ""
         saved = f"; the file as it was is saved at {self.backup}" if self.backup else ""
+        if self.no_room:
+            saved = "; no copy was kept: the disk has no room for one"
         return f"Upgraded {self.path.name} ({versions}{len(self.applied)} steps){saved}"
 
 
@@ -87,8 +93,10 @@ class Plan:
     ledger: Ledger
 
 
-def pending(conn: sqlite3.Connection, steps: Sequence[Step]) -> list[Step]:
-    return [step for step in steps if step.needed(conn)]
+def due(conn: sqlite3.Connection, steps: Sequence[Step]) -> bool:
+    """Whether any step is due. Asked in order and stopping at the first: a later probe may read a
+    column an earlier step adds."""
+    return any(step.needed(conn) for step in steps)
 
 
 def _connect(path: Path) -> sqlite3.Connection:
@@ -105,13 +113,14 @@ def _check_version(path: Path, conn: sqlite3.Connection, plan: Plan) -> int | No
     return version
 
 
-def backup(path: Path, conn: sqlite3.Connection, backup_dir: Path, label: str) -> Path:
-    """A consistent copy of the whole database (WAL included) taken through *conn*."""
+def backup(path: Path, conn: sqlite3.Connection, backup_dir: Path, label: str) -> Path | None:
+    """A consistent copy of the whole database (WAL included) taken through *conn*, or None when
+    the disk has no room for it. Every step is its own transaction, so going on without the copy
+    risks no half-changed file; refusing would lock a user with a full disk out of their history."""
     size = path.stat().st_size + (Path(f"{path}-wal").stat().st_size if Path(f"{path}-wal").exists() else 0)
     backup_dir.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(backup_dir).free < size + _BACKUP_HEADROOM:
-        raise UpgradeRefused(f"{path} needs upgrading, and the copy taken first needs {size // 2**20 + 64} MB free "
-                             f"in {backup_dir}. Free some space and start Hermes again; nothing was changed.")
+        return None
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     target = backup_dir / f"{path.name}.before-{label}.{stamp}"
     partial = target.with_name(target.name + ".partial")
@@ -132,7 +141,7 @@ def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Co
     conn = conn or _connect(path)
     try:
         start = _check_version(path, conn, plan)
-        if not pending(conn, plan.steps):
+        if not due(conn, plan.steps):
             return UpgradeReport(path, (), None, start, start)
         with FileLock(f"{path}.upgrade.lock", timeout=None):
             return _upgrade_locked(path, conn, plan, backup_dir)
@@ -143,23 +152,39 @@ def upgrade(path: Path, plan: Plan, *, backup_dir: Path | None, conn: sqlite3.Co
 
 def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir: Path | None) -> UpgradeReport:
     start = _check_version(path, conn, plan)  # again: another process may have upgraded while we waited
-    if not pending(conn, plan.steps):
+    if not due(conn, plan.steps):
         return UpgradeReport(path, (), None, start, start)
     copy = backup(path, conn, backup_dir, f"upgrade-from-{start}") if backup_dir is not None else None
     applied: list[str] = []
-    for step in plan.steps:  # every step is asked in order: an earlier change can make a later one due
-        if not step.needed(conn):
-            continue
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            if step.needed(conn):
-                step.apply(conn)
-                at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-                saved = f" backup={copy}" if copy else ""
-                plan.ledger.record(conn, step.name, f"{at} from schema {start}{saved}")
-                applied.append(step.name)
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
-        conn.execute("COMMIT")
-    return UpgradeReport(path, tuple(applied), copy, start, plan.version(conn))
+    # Rows are carried over as the file holds them: an orphan row an older Hermes left must not
+    # make a table rebuild fail (foreign keys cannot be switched inside a transaction).
+    enforced = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        for step in plan.steps:  # every step is asked in order: an earlier change can make a later one due
+            while step.needed(conn) and _run_step(conn, plan, step, start, copy):
+                if step.name not in applied:
+                    applied.append(step.name)
+                if not step.chunked:
+                    break
+    finally:
+        conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
+    no_room = backup_dir is not None and copy is None
+    return UpgradeReport(path, tuple(applied), copy, start, plan.version(conn), no_room)
+
+
+def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:
+    """One transaction of *step*; False when the second look inside it finds nothing to do."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        due = step.needed(conn)
+        if due:
+            step.apply(conn)
+            at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+            saved = f" backup={copy}" if copy else ""
+            plan.ledger.record(conn, step.name, f"{at} from schema {start}{saved}")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return due

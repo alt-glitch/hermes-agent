@@ -76,10 +76,24 @@ def histories(draw: st.DrawFn) -> tuple[list[dict], list[dict]]:
             "started_at": draw(st.sampled_from([100.0 + i, 200.0 - i, -5.0, 9e12])),
             "last_activity_at": draw(st.sampled_from([None, 150.0 + i, 1e13])),
         })
+    _break_cycles(sessions)
     messages = [{"session_id": f"s{draw(st.integers(0, n - 1))}", "role": draw(st.sampled_from(["user", "assistant", "tool"])),
                  "content": draw(st.text(max_size=12)), "timestamp": draw(st.sampled_from([101.0 + j, 50.0, -1.0, 5e12]))}
                 for j in range(draw(st.integers(0, 12)))]
     return sessions, messages
+
+
+def _break_cycles(sessions: list[dict]) -> None:
+    """A ring of parents (a damaged file) has no lineage independent of the order its rows were
+    written in, so the triggers and the backfill cannot be compared on it: the ring is cut."""
+    parent_of = {row["id"]: row for row in sessions}
+    for row in sessions:
+        seen, at = set(), row
+        while at is not None and at["parent_session_id"] is not None and at["id"] not in seen:
+            seen.add(at["id"])
+            at = parent_of.get(at["parent_session_id"])
+        if at is not None and at["id"] in seen:
+            at["parent_session_id"] = None
 
 
 def fill(path: Path, sessions: list[dict], messages: list[dict]) -> None:
@@ -189,13 +203,13 @@ def interrupted(plan: Plan, after: int, within: bool) -> Plan:
                 raise Stop
             step.apply(conn)
             done["n"] += 1
-        return Step(step.name, step.needed, apply)
+        return Step(step.name, step.needed, apply, step.chunked)
 
     return Plan([cut(s) for s in plan.steps], plan.version, plan.newest, plan.ledger)
 
 
 @SETTINGS
-@given(histories(), st.integers(0, len(_state_upgrade.STEPS)), st.booleans())
+@given(histories(), st.integers(0, len(_state_upgrade.plan(Path('state.db')).steps)), st.booleans())
 @example(([{"id": "s0", "source": "cli", "created_source": None, "parent_session_id": None,
             "end_reason": "compression", "model_config": None, "started_at": 100.0, "last_activity_at": None},
            {"id": "s1", "source": "cli", "created_source": None, "parent_session_id": "s0", "end_reason": None,
@@ -210,7 +224,7 @@ def test_an_interrupted_upgrade_converges(history: tuple[list[dict], list[dict]]
             fill(path, *history)
         open_state(reference.parent).close()
         try:
-            upgrade(broken, interrupted(_state_upgrade.PLAN, after, within), backup_dir=None)
+            upgrade(broken, interrupted(_state_upgrade.plan(broken), after, within), backup_dir=None)
         except Stop:
             pass
         # Between the cut and the next open, `main` writes a session of its own (no overlay triggers run).
@@ -225,7 +239,7 @@ def test_an_interrupted_upgrade_converges(history: tuple[list[dict], list[dict]]
         shutil.rmtree(case, ignore_errors=True)
 
 
-def _open_in_child(home: str, ready, go) -> None:  # noqa: ANN001
+def _open_in_child(home: str, ready, go) -> None:
     ready.set()
     go.wait()
     open_state(Path(home)).close()

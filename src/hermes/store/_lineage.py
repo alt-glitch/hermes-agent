@@ -57,7 +57,7 @@ def _form(sql: str) -> str:
     return re.sub(r"\s*([(),])\s*", r"\1", " ".join(sql.split()))
 
 
-def _same(stored: str | None, wanted: str) -> bool:
+def same(stored: str | None, wanted: str) -> bool:
     return stored is not None and _form(stored) == _form(wanted)
 
 
@@ -72,7 +72,7 @@ def add_columns(conn: sqlite3.Connection) -> None:
 
 
 def trigram_current(conn: sqlite3.Connection) -> bool:
-    return _same(_stored(conn, "table", "messages_fts_trigram"), definitions()["messages_fts_trigram"])
+    return same(_stored(conn, "table", "messages_fts_trigram"), definitions()["messages_fts_trigram"])
 
 
 def objects_due(conn: sqlite3.Connection) -> list[tuple[str, str]]:
@@ -80,7 +80,7 @@ def objects_due(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     wanted = [("index", name) for name in INDEXES] + [("trigger", name) for name in TRIGGERS]
     if trigram_current(conn):
         wanted += [("trigger", name) for name in TRIGRAM_TRIGGERS]
-    return [(kind, name) for kind, name in wanted if not _same(_stored(conn, kind, name), definitions()[name])]
+    return [(kind, name) for kind, name in wanted if not same(_stored(conn, kind, name), definitions()[name])]
 
 
 def install_objects(conn: sqlite3.Connection) -> None:
