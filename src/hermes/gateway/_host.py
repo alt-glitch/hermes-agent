@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -364,6 +365,15 @@ class Host:
         mounted = await self.mounts.handle(name, request, path)
         if mounted is not None:
             return mounted
+        if path.startswith("/api/platforms/") and path.endswith("/events") and request.method == "POST":
+            # An adapter's push endpoint (`main` api_server.py:1458): not the API key's; a platform that
+            # is not connected (nothing mounted) is unavailable, a malformed name is refused.
+            platform = path.removeprefix("/api/platforms/").removesuffix("/events").strip().lower().replace("-", "_")
+            bad = not re.fullmatch(r"[a-z0-9_]+", platform)
+            message, status, code = (("Invalid platform name", 400, "invalid_platform") if bad else
+                                     ("Platform adapter is not connected", 503, "platform_unavailable"))
+            return _json(status, {"error": {"message": message, "type": "invalid_request_error", "param": None,
+                                            "code": code}})
         scope = self.scopes.get(name)
         api = scope.running.api if scope is not None else None
         if api is None:

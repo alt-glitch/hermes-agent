@@ -176,11 +176,10 @@ class Router:
         if not self.routes.move(self.scope, legacy, key, moved, datetime.datetime.now().timestamp()):
             return None
         log.info("slack: route %r adopted as %r (keys now carry the workspace)", legacy, key)
-        source = moved["origin"]
-        self.routes.stamp(moved["session_id"], Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
-                                                    chat_type=chat.chat_type.value, thread_id=chat.thread_id,
-                                                    user_id=sender.id, display_name=chat.name,
-                                                    origin_json=json.dumps(source)))
+        peer = Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
+                    chat_type=chat.chat_type.value, thread_id=chat.thread_id, user_id=sender.id,
+                    display_name=chat.name, origin_json=json.dumps(moved["origin"]))
+        self.routes.stamp(str(stored["session_id"]), peer)
         self._write_mirror()
         return moved
 
