@@ -304,12 +304,11 @@ def _auth(exc: Refused, target: Target, route: Route, args: Mapping[str, Any], c
     sign-in made meanwhile (another process) is on disk: reconnect with it and retry once, else the
     sign-in message."""
     server, cfg = target.server, route.config
-    if cfg.oauth:
-        if Tokens(route.home, server, cfg.url or "").present():
-            conn.reconnect()
-            again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
-            if isinstance(again, str):
-                return again
+    if cfg.oauth and Tokens(route.home, server, cfg.url or "").present():
+        conn.reconnect()
+        again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
+        if isinstance(again, str):
+            return again
     route.breaker.strike()
     text = NEEDS_REAUTH if cfg.oauth else BAD_TOKEN if cfg.headers else NEEDS_SIGNIN
     detail = f" ({exc})" if cfg.oauth else ""

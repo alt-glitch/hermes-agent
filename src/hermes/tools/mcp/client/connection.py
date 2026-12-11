@@ -47,11 +47,11 @@ MAX_PAGES = 50
 __all__ = ["Connection", "Discovered", "Hooks", "MissingCommand", "describe"]
 
 
-def _declined(_conn: "Connection", _params: Mapping[str, Any]) -> Mapping[str, Any]:
+def _declined(_conn: Connection, _params: Mapping[str, Any]) -> Mapping[str, Any]:
     return {"action": "decline"}
 
 
-def _refused(_conn: "Connection", _params: Mapping[str, Any]) -> Mapping[str, Any]:
+def _refused(_conn: Connection, _params: Mapping[str, Any]) -> Mapping[str, Any]:
     raise RpcError(-1, "Sampling is not available in this session")
 
 
@@ -59,10 +59,10 @@ def _refused(_conn: "Connection", _params: Mapping[str, Any]) -> Mapping[str, An
 class Hooks:
     """What a connection asks of its owner."""
 
-    elicit: Callable[["Connection", Mapping[str, Any]], Mapping[str, Any]] = _declined
-    sample: Callable[["Connection", Mapping[str, Any]], Mapping[str, Any]] = _refused
-    changed: Callable[["Connection"], None] = lambda _c: None        # the tool list changed
-    connected: Callable[["Connection"], None] = lambda _c: None      # a session went live
+    elicit: Callable[[Connection, Mapping[str, Any]], Mapping[str, Any]] = _declined
+    sample: Callable[[Connection, Mapping[str, Any]], Mapping[str, Any]] = _refused
+    changed: Callable[[Connection], None] = lambda _c: None        # the tool list changed
+    connected: Callable[[Connection], None] = lambda _c: None      # a session went live
     auth: Callable[[ServerConfig], Any] = lambda _s: None             # the OAuth provider of an attempt
 
 
@@ -81,6 +81,7 @@ class Connection:
         self._cond = threading.Condition()
         self._session: Live | None = None
         self._opening = False                # an attempt is connecting (close() waits for it to finish)
+        self._attempting: Live | None = None # ... and its session, once it runs (close() stops it)
         self._sse = config.transport is Kind.SSE
         self._woken = False
         self._in_flight = 0
@@ -163,9 +164,11 @@ class Connection:
                 return
             self.life.fire(Event.CLOSE)
             session, self._session = self._session, None
+            attempting = self._attempting if self._opening else None
             self._cond.notify_all()
-        if session is not None:
-            session.close()
+        for open_ in (session, attempting):
+            if open_ is not None:
+                open_.close()
         if self._opening:            # an attempt is connecting: it closes its session once it has one
             deadline = time.monotonic() + max(1.0, self.config.connect_timeout) * 2 + 8.0
             with self._cond:
@@ -292,7 +295,7 @@ class Connection:
             live = self._open()
         finally:
             with self._cond:
-                self._opening = False
+                self._opening, self._attempting = False, None
                 self._cond.notify_all()
         if live:
             self.hooks.connected(self)
@@ -366,7 +369,7 @@ class Connection:
         common: dict[str, Any] = {"elicit": elicit, "sample": sample, "stderr_log": self.stderr_log,
                                   "changed": self._list_changed, "ended": self._on_closed}
         if cfg.transport is not Kind.STDIO:
-            return Plan(cfg, sse=self._sse, auth=self.hooks.auth(cfg), **common)
+            return Plan(cfg, env=self.environ, sse=self._sse, auth=self.hooks.auth(cfg), **common)
 
         env = stdio_env(self.environ, cfg.env)
         cwd = cfg.cwd or self.cwd
@@ -381,7 +384,11 @@ class Connection:
 
     def _handshake(self, plan: Plan) -> Live:
         wait = max(1.0, self.config.connect_timeout) * 2
-        return sdk().connect(plan, self._runtime, self._transports, wait=wait)
+        return sdk().connect(plan, self._runtime, self._transports, wait=wait, started=self._started)
+
+    def _started(self, live: Live) -> None:
+        with self._cond:
+            self._attempting = live
 
     def _list_changed(self) -> None:
         threading.Thread(target=self._relist, daemon=True, name=f"mcp-relist-{self.name}").start()

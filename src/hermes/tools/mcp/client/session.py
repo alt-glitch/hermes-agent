@@ -102,8 +102,11 @@ class Live:
             raise self._dead(Closed(f"MCP server '{self.plan.config.name}' is not connected"))
         began = time.monotonic()
         future = self.runtime.submit(_send(session, method, params, timeout, progress, self))
+        def stop() -> None:
+            future.cancel()
+
         try:
-            with (cancel or Cancel()).on_cancel(lambda: None if future.cancel() else None):
+            with (cancel or Cancel()).on_cancel(stop):
                 return future.result(timeout + 5.0)
         except concurrent.futures.CancelledError:
             raise Cancelled("interrupted") from None
@@ -137,9 +140,9 @@ class Live:
     def close(self, wait: float = 6.0) -> None:
         """End the session and its transport (a stdio server and everything it started)."""
         task = self._task
-        if self._done is not None:
+        if self._done is not None and self.session is not None:
             self.runtime.call_soon(self._done.set)
-        elif task is not None:
+        elif task is not None:       # still connecting: stop the handshake where it waits
             task.cancel()
         if task is not None:
             with contextlib.suppress(Exception):
@@ -156,11 +159,14 @@ def _timed_out(began: float, timeout: float) -> str:
     return f"MCP call timed out after {time.monotonic() - began:.1f}s (configured timeout: {float(timeout):.1f}s)"
 
 
-def connect(plan: Plan, runtime: Runtime, opener: Opener | None = None, *, wait: float) -> Live:
-    """A live session within *wait* seconds, or the reason there is none."""
+def connect(plan: Plan, runtime: Runtime, opener: Opener | None = None, *, wait: float,
+            started: Callable[[Live], None] = lambda _l: None) -> Live:
+    """A live session within *wait* seconds, or the reason there is none. *started* gets the attempt
+    as soon as it runs, so its owner can close it before it is live."""
     live = Live(plan, runtime)
     ready = concurrent.futures.Future[None]()
     live._task = runtime.submit(_serve(live, opener or open_transport, ready))
+    started(live)
     try:
         ready.result(wait)
     except concurrent.futures.TimeoutError:
@@ -189,7 +195,7 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
             cause = live.closed or Closed(f"MCP server '{plan.config.name}': the connection ended", in_flight=True)
             live.closed, told = cause, True
             plan.ended(live, cause)  # before the transport unwinds: the owner stops offering this session now
-    except BaseException as exc:  # noqa: BLE001 -- every way out is reported, then cancellation goes on
+    except BaseException as exc:
         cause = explain(exc, live)
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
@@ -209,7 +215,7 @@ class _Watched:
     """The transport's read stream, telling the session's owner when it ends (a stdio child exited,
     the SSE stream closed): the SDK fails the requests in flight, this also ends an idle session."""
 
-    def __init__(self, inner: Any, done: "anyio.Event") -> None:
+    def __init__(self, inner: Any, done: anyio.Event) -> None:
         self._inner, self._done = inner, done
 
     @property
@@ -223,7 +229,7 @@ class _Watched:
             self._done.set()
             raise
 
-    def __aiter__(self) -> "_Watched":
+    def __aiter__(self) -> _Watched:
         return self
 
     async def __anext__(self) -> Any:
@@ -235,15 +241,15 @@ class _Watched:
     async def aclose(self) -> None:
         await self._inner.aclose()
 
-    async def __aenter__(self) -> "_Watched":
+    async def __aenter__(self) -> _Watched:
         return self
 
     async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None,
-                        exc_tb: "TracebackType | None") -> None:
+                        exc_tb: TracebackType | None) -> None:
         await self.aclose()
 
 
-async def _negotiate(session: "ClientSession", live: Live) -> None:
+async def _negotiate(session: ClientSession, live: Live) -> None:
     """main's order: `server/discover` (protocol 2026-07-28), then the legacy `initialize` when the
     server does not take it, unless the entry says `protocol: legacy`."""
     if live.plan.config.protocol in ("legacy", "handshake"):
@@ -260,7 +266,7 @@ async def _negotiate(session: "ClientSession", live: Live) -> None:
         await session.initialize()
 
 
-async def _discover(session: "ClientSession") -> Discovered:
+async def _discover(session: ClientSession) -> Discovered:
     caps = session.server_capabilities
     capabilities = caps.model_dump(by_alias=True, mode="json", exclude_unset=True) if caps is not None else {}
     tools: list[Mapping[str, Any]] = []
@@ -312,7 +318,7 @@ def _callbacks(live: Live) -> dict[str, Any]:
     return out
 
 
-async def _send(session: "ClientSession", method: str, params: Mapping[str, Any] | None, timeout: float,
+async def _send(session: ClientSession, method: str, params: Mapping[str, Any] | None, timeout: float,
                 progress: Callable[[str], None] | None, live: Live) -> Any:
     if live._done is not None and live._done.is_set():
         # The transport ended before this request left (the loop saw the end first): it cannot have run.
@@ -502,7 +508,8 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
 
     def client(headers: dict[str, str] | None = None, timeout: Any = timeout, auth: Any = None) -> Any:
         return httpx2.AsyncClient(headers={"User-Agent": "hermes-agent", **dict(cfg.headers), **(headers or {})},
-                                  timeout=timeout, auth=auth, verify=_tls(cfg), event_hooks={"response": [record]})
+                                  timeout=timeout, auth=auth, verify=_tls(cfg, plan.env),
+                                  event_hooks={"response": [record]})
 
     auth = oauth.provider(plan.auth, cfg.oauth_options) if isinstance(plan.auth, Tokens) else plan.auth
     if plan.sse:
@@ -514,14 +521,14 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
         yield streams
 
 
-def _tls(cfg: ServerConfig) -> Any:
+def _tls(cfg: ServerConfig, environ: Mapping[str, str]) -> Any:
     """`ssl_verify` as `main` reads it for an MCP server: False turns checks off, a path is that server's CA."""
     if not (cfg.url or "").startswith("https"):
         return True
     verify = cfg.ssl_verify
     if verify is False:
         tls.insecure_warning(f"MCP server {cfg.url}")
-    return tls.context(os.environ, verify=verify is not False, ca_bundle=verify if isinstance(verify, str) else None,
+    return tls.context(environ, verify=verify is not False, ca_bundle=verify if isinstance(verify, str) else None,
                        client_cert=cfg.client_cert)
 
 

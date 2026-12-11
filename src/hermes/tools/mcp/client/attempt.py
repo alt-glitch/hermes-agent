@@ -75,15 +75,15 @@ class Plan:
 
     config: ServerConfig
     argv: tuple[str, ...] = ()                 # stdio: the resolved command and its arguments
-    env: Mapping[str, str] = field(default_factory=dict)
+    env: Mapping[str, str] = field(default_factory=dict)   # stdio: the child's; HTTP: the profile's (TLS)
     cwd: str = "/"
     stderr_log: Path | None = None
     sse: bool = False                          # the legacy HTTP+SSE pair instead of Streamable HTTP
-    auth: "Tokens | Any" = None                # the token files (a hub: refresh only), or an httpx2 `Auth`
+    auth: Tokens | Any = None                # the token files (a hub: refresh only), or an httpx2 `Auth`
     elicit: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
     sample: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
     changed: Callable[[], None] = lambda: None                                 # tools/list_changed
-    ended: Callable[["Live", BaseException], None] = lambda _l, _e: None      # a live session ended
+    ended: Callable[[Live, BaseException], None] = lambda _l, _e: None      # a live session ended
 
 
 Opener = Callable[[Plan, "Live"], AbstractAsyncContextManager[tuple[Any, Any]]]
@@ -104,8 +104,8 @@ def missing(command: str) -> MissingCommand:
 class Sdk:
     """The SDK side of the client, as the rest of the package calls it."""
 
-    connect: "Callable[..., Live]"           # session.connect(plan, runtime, opener=None, *, wait)
-    authorize: "Callable[..., Started]"      # signin.authorize(home, server, url, options=None, *, wait=600.0)
+    connect: Callable[..., Live]           # session.connect(plan, runtime, opener=None, *, wait)
+    authorize: Callable[..., Started]      # signin.authorize(home, server, url, options=None, *, wait=600.0)
 
 
 def sdk() -> Sdk:
