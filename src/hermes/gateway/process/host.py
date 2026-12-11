@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from hermes.gateway.listener.server import Request, Response, Stream
     from hermes.gateway.process.assembly import Running
     from hermes.gateway.process.runtime import Platform, Runtime
+    from hermes.gateway.process.serve import Upgrade
     from hermes.gateway.process.supervisor import PlatformState
     from hermes.gateway.types import Inbound
     from hermes.rpc.host import App
@@ -93,7 +94,7 @@ class Host:
 
     def __init__(self, launch: Home, environ: Mapping[str, str], *, multiplex: bool, port: int,
                  publish: Callable[[Host], None], reason: str | None = None,
-                 restart: Callable[[str, Any], None] | None = None) -> None:
+                 restart: Callable[[str, Any], None] | None = None, upgrade: Upgrade | None = None) -> None:
         self.launch = launch
         self.environ = environ
         self.multiplex = multiplex
@@ -104,6 +105,7 @@ class Host:
         self.claimed: dict[tuple[str, str], str] = {}
         self.reason = reason              # why this process serves one profile only (None: it serves all)
         self.restart = restart
+        self.upgrade = upgrade            # a served (not launch) profile's config.yaml brought up to date first
         self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
         self.routes: tuple[ProfileRoute, ...] = ()   # the launch profile's `gateway.profile_routes`
         self._watch: asyncio.Task[None] | None = None
@@ -257,6 +259,8 @@ class Host:
                 return
             lease = held
         environ = profile_environ(home, self.environ)
+        if not launch and self.upgrade is not None:   # the launch profile's was upgraded by the command line
+            await asyncio.to_thread(self.upgrade, home, environ)
         tree, user = load_config(home, environ, quiet=not launch)
         states: dict[str, PlatformState] = {}
         sign, restart_seen = signature(home), _mtime(home.path / RESTART)
