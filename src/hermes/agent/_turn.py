@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from hermes.agent import failures
 from hermes.agent._live import PLACEHOLDER, Correction, Live
+from hermes.agent._mutations import MutationLedger
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -137,6 +138,7 @@ class Turn:
     session_id: str | None = None      # sticky routing and cache keys on the provider's side
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
     live: Live | None = None           # what other threads may do to the turn (redirect)
+    verify_mutations: bool = False     # name failed edits under the reply (`display.file_mutation_verifier`)
 
     def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
         return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
@@ -167,12 +169,15 @@ class _State:
     redirects: int = 0                 # requests a redirect cut since the last reply
     calls: tuple[ToolCall, ...] = ()
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
+    mutations: MutationLedger | None = None
 
 
 def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
              shown: str | None = None) -> TurnResult:
     """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
+    if turn.verify_mutations:
+        state.mutations = MutationLedger(turn.tools.cwd)
     turn.transcript.append_user(text, uid=uid, shown=shown)
     result: TurnResult | None = None
     try:
@@ -192,7 +197,15 @@ def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | Non
         reason = result.reason.value if result else "error"
         for call, outcome in turn.transcript.close_open(reason):
             turn.emit(ToolFinished(call, outcome.status, outcome.content))
-    return replace(result, api_calls=state.api_calls)
+    return replace(_verified(result, state), api_calls=state.api_calls)
+
+
+def _verified(result: TurnResult, state: _State) -> TurnResult:
+    """A reply (or the cap's summary) gets `main`'s footer naming this turn's failed edits."""
+    if state.mutations is None or not result.text or result.reason not in (EndReason.ANSWER, EndReason.BUDGET):
+        return result
+    footer = state.mutations.footer()
+    return replace(result, text=f"{result.text.rstrip()}\n\n{footer}") if footer else result
 
 
 def _interrupted(turn: Turn, state: _State) -> TurnResult:
@@ -382,14 +395,14 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
             outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
         for call, outcome in zip(calls, outcomes, strict=True):
-            _answer(turn, call, outcome)
+            _answer(turn, state, call, outcome)
     else:
         for call in calls:
             if turn.cancel.is_set:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, call, _run(turn, state, call))
+            _answer(turn, state, call, _run(turn, state, call))
     state.calls = ()
     return Continue(Phase.REQUEST)
 
@@ -405,6 +418,8 @@ def _context(turn: Turn, call: ToolCall) -> ToolContext:
     return replace(turn.tools, ask=asker, progress=lambda text: turn.emit(ToolProgress(call, text)))
 
 
-def _answer(turn: Turn, call: ToolCall, outcome: ToolOutcome) -> None:
+def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> None:
     if turn.transcript.add_result(call.id, outcome):
+        if state.mutations is not None:
+            state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
         turn.emit(ToolFinished(call, outcome.status, outcome.content))

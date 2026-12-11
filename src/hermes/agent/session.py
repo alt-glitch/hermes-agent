@@ -254,13 +254,14 @@ class Session:
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
-                        system_prefix=self._system_prefix, live=live)
+                        system_prefix=self._system_prefix, live=live,
+                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"))
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
             message = self._images.message(text, images, emit, cancel) if images else _images.UserMessage(text)
             result = run_turn(turn, message.content, uid, message.shown)
-            if self._explains():
+            if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
             self._close_failed(result, start)
@@ -278,13 +279,13 @@ class Session:
         emit(TurnEnded(result))
         return result
 
-    def _explains(self) -> bool:
-        """`display.turn_completion_explainer` (default on); `HERMES_TURN_COMPLETION_EXPLAINER` wins."""
-        env = self._setup.environ.get("HERMES_TURN_COMPLETION_EXPLAINER")
+    def _display_flag(self, key: str, variable: str) -> bool:
+        """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""
+        env = self._setup.environ.get(variable)
         if env is not None:
             return env.strip().lower() not in {"0", "false", "no", "off"}
         display = self._setup.config.get("display")
-        return bool(display.get("turn_completion_explainer", True)) if isinstance(display, Mapping) else True
+        return bool(display.get(key, True)) if isinstance(display, Mapping) else True
 
     def _lease(self) -> Lease | None:
         """The one running turn of this conversation across every process on the profile: a

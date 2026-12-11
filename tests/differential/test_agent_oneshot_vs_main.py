@@ -2,7 +2,8 @@
 prints the same text, exits with the same code, and writes the same `--usage-file` report (the
 session id masked: `main` names a one-shot session `local-<sha256>`); `--checkpoints` snapshots the
 working directory before the first write, as `main` does. The iteration cap's short reply carries
-`main`'s turn-completion explainer and exits 2 (the turn did not complete)."""
+`main`'s turn-completion explainer and exits 2 (the turn did not complete). An edit that failed for
+good is named under the reply (`main`'s file-mutation verifier)."""
 from __future__ import annotations
 
 import json
@@ -18,6 +19,10 @@ from hermes.core.home import Home
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
 READ = {"tool_calls": [{"name": "read_file", "arguments": {"path": "a.txt"}}]}
+STALE = {"tool_calls": [{"name": "write_file", "arguments": {"path": "a.txt", "content": "y\n"}}]}
+MISS = {"tool_calls": [{"name": "patch", "arguments": {"path": "b.txt", "old_string": "zzz", "new_string": "q"}}]}
+HIT = {"tool_calls": [{"name": "patch", "arguments": {"path": "b.txt", "old_string": "bee", "new_string": "q"}}]}
+BOTH = {"tool_calls": [MISS["tool_calls"][0], STALE["tool_calls"][0]]}
 CASES = {
     "answer": ([{"text": "hello there"}], ""),
     "tool": ([READ, {"text": "read it"}], ""),
@@ -26,11 +31,17 @@ CASES = {
     "cap_sentence": ([READ, {"text": "I read a.txt and it holds x."}], "agent:\n  max_turns: 1\n"),
     "cap_explainer_off": ([READ, {"text": "summary"}],
                           "agent:\n  max_turns: 1\ndisplay:\n  turn_completion_explainer: false\n"),
+    "edit_refused": ([STALE, {"text": "I updated a.txt as asked."}], ""),
+    "edit_missed": ([MISS, {"text": "Patched b.txt."}], ""),
+    "edit_fixed_later": ([MISS, HIT, {"text": "Patched b.txt."}], ""),
+    "edits_both_failed": ([BOTH, {"text": "ok"}], ""),
+    "edit_verifier_off": ([MISS, {"text": "Patched b.txt."}], "display:\n  file_mutation_verifier: false\n"),
 }
 
 
 def prepare(work: Path) -> None:
     (work / "a.txt").write_text("x\n")
+    (work / "b.txt").write_text("bee\n")
 
 
 def report(root: Path, side: str) -> dict:
@@ -54,7 +65,7 @@ def test_a_one_shot_prints_exits_and_reports_usage_as_main(tmp_path: Path, case:
 
 
 def test_checkpoints_snapshot_before_the_first_write_as_main(tmp_path: Path) -> None:
-    steps = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "b.txt", "content": "bee\n"}}]},
+    steps = [{"tool_calls": [{"name": "write_file", "arguments": {"path": "n.txt", "content": "en\n"}}]},
              {"tool_calls": [{"name": "write_file", "arguments": {"path": "c/d.txt", "content": "dee\n"}}]},
              {"text": "done"}]
     taken = {}
