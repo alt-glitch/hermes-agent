@@ -26,7 +26,6 @@ from hermes.services.setup.changes import SetEnv, SetKey, SetRoute, SetValue
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import (
     Choice,
-    Confirmed,
     Keyed,
     Masked,
     Note,
@@ -334,12 +333,19 @@ def _model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:
 
 
 def effort(ctx: Ctx, files: Files) -> Flow[None]:
+    """`main`'s effort menu: the ladder (the current level marked), "Disable reasoning", "Skip"."""
     efforts = list(picker()["efforts"])
-    present = current.read(files.store, ctx.environ).effort or "medium"
-    labels = (*efforts, "Disable reasoning", "Skip (keep current)")
-    selected = efforts.index(present) if present in efforts else (len(efforts) if present == "none" else 2)
+    present = current.read(files.store, ctx.environ).effort
+    labels = (*(f"{e}{_CURRENT}" if e == present else e for e in efforts), "Disable reasoning", "Skip (keep current)")
+    if present == "none":
+        selected = len(efforts)
+    else:
+        selected = efforts.index(present) if present in efforts else efforts.index("medium")
     answer = yield from ask(Choice("Select reasoning effort:", labels, selected), "model.effort")
-    if isinstance(answer, Confirmed) or not isinstance(answer, Picked) or answer.index == len(labels) - 1:
+    if not isinstance(answer, Picked):
+        return
+    ctx.say()
+    if answer.index == len(labels) - 1:
         return
     value = "none" if answer.index == len(efforts) else efforts[answer.index]
     files.apply(SetValue(("agent", "reasoning_effort"), value))

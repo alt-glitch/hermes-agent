@@ -43,9 +43,11 @@ class Files:
         self.store = ConfigStore(home)
         self.created = False
 
-    def apply(self, *changes: Change) -> None:
+    def apply(self, *changes: Change, tail: bool = True) -> None:
         """Write *changes* in order: the `config.yaml` ones of one call in one locked update (one save, as
-        `main` saves once after setting several keys), each `.env` one as it comes."""
+        `main` saves once after setting several keys), each `.env` one as it comes. `tail=False`: a write
+        that creates the file without `main`'s commented tail (its one-key writers, as the shared-metrics
+        answer, do not add it; its whole-config save does)."""
         edits: list[Callable[[Document], None]] = []
         stamp = routed = False
         for change in changes:
@@ -74,23 +76,28 @@ class Files:
                 case _:
                     assert_never(change)
         if edits or stamp:
-            self._config(edits, stamp=stamp)
+            self._config(edits, stamp=stamp, version_first=not routed, tail=tail)
         if routed:
             self._deactivate()
 
-    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool) -> None:
+    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, version_first: bool,
+                tail: bool) -> None:
+        """One locked update. A file this creates holds `_config_version` first, except when a route
+        creates it (`main` saves the model block, then stamps)."""
         fresh = not self.store.config_path.exists()
         if fresh and not stamp:
             return  # nothing to remove from a file that is not there
 
         def edit(doc: Document) -> None:
+            if fresh and version_first:
+                doc.set(("_config_version",), CONFIG_VERSION)
             for one in edits:
                 one(doc)
             if stamp and "_config_version" not in doc.data:  # main stamps every file it saves
                 doc.set(("_config_version",), CONFIG_VERSION)
 
         self.store.update(edit)
-        self.created = self.created or (fresh and self.store.config_path.exists())
+        self.created = self.created or (tail and fresh and self.store.config_path.exists())
 
     def _route(self, route: SetRoute) -> Callable[[Document], None]:
         """`main`'s order: default, provider, base_url, api_mode (dropped when the runtime should detect it)."""

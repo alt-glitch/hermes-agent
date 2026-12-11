@@ -21,7 +21,7 @@ class Current:
     base_url: str
     effort: str  # agent.reasoning_effort as a tier word ("none" when disabled), "" when unset
     terminal: str  # terminal.backend, "local" when unset
-    max_turns: str  # agent.max_turns as shown, "90" when unset
+    max_turns: str  # agent.max_turns as `main` shows it: "None" when unset (unlimited, main's c32119b12c)
     tool_progress: str  # display.tool_progress, "" when unset
     compression: float  # compression.threshold, 0.5 when unset
     sharing: bool  # telemetry.shared_metrics.enabled and .send both true
@@ -68,7 +68,7 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
     model = _section(tree, "model")
     agent = _section(tree, "agent")
     shared = _section(_section(tree, "telemetry"), "shared_metrics")
-    max_turns = agent.get("max_turns", tree.get("max_turns", 90))
+    max_turns = agent.get("max_turns", tree.get("max_turns"))
     return Current(
         exists=store.config_path.exists(),
         model=_text(model.get("default")) if model else _text(raw_model),

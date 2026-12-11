@@ -142,7 +142,7 @@ def _masked(label: str) -> Answer:
                 break
             if ch in ("\x03", "\x04") and (ch == "\x03" or not typed):
                 termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-                sys.stdout.write("\r\n")
+                sys.stdout.write("\n\n" if ch == "\x03" else "\n")  # main: the interrupt adds a blank line
                 return Skip()
             if ch in ("\x7f", "\x08"):
                 if typed:
@@ -156,7 +156,7 @@ def _masked(label: str) -> Answer:
             sys.stdout.flush()
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-    sys.stdout.write("\r\n")
+    sys.stdout.write("\n")
     sys.stdout.flush()
     return Keyed(Secret(_PASTE.sub("", "".join(typed)).strip()))
 

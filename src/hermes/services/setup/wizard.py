@@ -515,7 +515,7 @@ _OFFER = "\n".join((
 def _save_sharing(files: Files, share: bool) -> None:
     files.apply(SetValue(("telemetry", "shared_metrics", "enabled"), share, always=True),
                 SetValue(("telemetry", "shared_metrics", "send"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True))
+                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True), tail=False)
 
 
 def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
@@ -583,10 +583,10 @@ def blank_slate(ctx: Ctx, files: Files) -> Flow[None]:
     files.apply(Stamp())
     ctx.header("Step 2 — Terminal Backend")
     yield from terminal_section(ctx, files)
-    files.apply(SetValue(("platform_toolsets", "cli"), _MINIMAL),
-                SetValue(("agent", "disabled_toolsets"), _disabled_toolsets()),
-                SetValue(("agent", "max_turns"), 90), SetValue(("compression", "enabled"), False),
+    files.apply(SetValue(("agent", "max_turns"), 90), SetValue(("agent", "disabled_toolsets"), _disabled_toolsets()),
+                SetValue(("compression", "enabled"), False),
                 SetValue(("memory", "memory_enabled"), False), SetValue(("memory", "user_profile_enabled"), False),
+                SetValue(("platform_toolsets", "cli"), _MINIMAL),
                 SetValue(("checkpoints", "enabled"), False), SetValue(("smart_model_routing", "enabled"), False))
     ctx.say()
     ctx.success("Minimal baseline applied:")
@@ -657,11 +657,23 @@ def _no_bundled_skills(files: Files) -> None:
 
 
 def _disabled_toolsets() -> tuple[str, ...]:
-    """Every toolset a user can switch on, less the minimal four (`main`'s Blank Slate list)."""
-    from hermes.services.setup._model import picker
+    """Every toolset a user could have on, less the minimal four (`main`'s Blank Slate list): the checklist
+    rows and plugin toolsets, and each plain toolset that is not a platform bundle, a grouping, a posture,
+    or a subset of a checklist row (that row already covers it)."""
+    from hermes.tools.toolsets import Table
 
-    names = picker().get("blank_slate_disabled") or ()
-    return tuple(str(name) for name in names)
+    table = Table.load()
+    keys = set(table.configurable_keys) | set(table.plugin_keys)
+    rows = [table.resolve(key) for key in table.configurable_keys]
+    for name, row in table.toolsets.items():
+        if name.startswith("hermes-") or row.includes or row.posture:
+            continue
+        if name not in keys:
+            tools = table.resolve(name)
+            if tools and any(tools <= covered for covered in rows):
+                continue
+        keys.add(name)
+    return tuple(sorted(keys - set(_MINIMAL)))
 
 
 def quick(ctx: Ctx, files: Files) -> Flow[None]:
