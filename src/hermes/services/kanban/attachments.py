@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.ids import TaskId
-from hermes.core.units import epoch_seconds
+from hermes.core.units import byte_count, epoch_seconds
 from hermes.services.kanban import Invocation, _request
 from hermes.services.kanban._boards import DEFAULT, Boards, slug_of
 from hermes.services.kanban._read import Request
@@ -76,9 +76,9 @@ def store_file(
             board.store.db,
             task,
             epoch_seconds(time.time()),
-            filename=path.name,
-            stored_path=str(path.resolve()),
-            size=len(data),
+            name=path.name,
+            blob=path.resolve(),
+            length=byte_count(len(data)),
             content_type=content_type,
             uploaded_by=uploaded_by,
         )

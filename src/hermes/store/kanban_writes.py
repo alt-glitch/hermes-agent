@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
-from hermes.core.units import EpochSeconds, Seconds
+from hermes.core.units import ByteCount, EpochSeconds, Seconds
 from hermes.store.db import Database
 from hermes.store.kanban import BUSY_MS, TaskStatus
 from hermes.store.kanban_details import Attachment, Recipient, Scalar, attachment_of, delivery_metadata
@@ -1116,17 +1116,17 @@ def add_attachment(
     task: TaskId,
     now: EpochSeconds,
     *,
-    filename: str,
-    stored_path: str,
+    name: str,
+    blob: Path,
+    length: ByteCount,
     content_type: str | None = None,
-    size: int = 0,
     uploaded_by: str | None = None,
 ) -> int:
     """Record a blob the caller already wrote under the task's attachments directory (+ an `attached` event);
     an unknown task is refused (`UnknownTask`), so the caller removes its blob. Returns the attachment's id."""
-    if not filename.strip():
+    if not name.strip():
         raise KanbanRefused("attachment filename is required")
-    if not stored_path.strip():
+    if not str(blob).strip():
         raise KanbanRefused("attachment stored_path is required")
 
     def change(tx: Transaction) -> int:
@@ -1134,9 +1134,9 @@ def add_attachment(
         cursor = tx.conn.execute(
             "INSERT INTO task_attachments (task_id, filename, stored_path, content_type, size, uploaded_by, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (task, filename.strip(), stored_path, content_type, size, uploaded_by, tx.now),
+            (task, name.strip(), str(blob), content_type, int(length), uploaded_by, tx.now),
         )
-        tx.event(task, "attached", {"filename": filename.strip(), "size": size, "by": uploaded_by})
+        tx.event(task, "attached", {"filename": name.strip(), "size": int(length), "by": uploaded_by})
         return int(cursor.lastrowid or 0)
 
     return write(db, now, change)
@@ -1193,10 +1193,11 @@ def prune_events(db: Database, cutoff: EpochSeconds, now: EpochSeconds) -> int:
     return write(db, now, change)
 
 
-def note_cleanup_deferred(db: Database, task: TaskId, path: str, reason: str, now: EpochSeconds) -> None:
+def note_cleanup_deferred(db: Database, task: TaskId, workspace: Path, reason: str, now: EpochSeconds) -> None:
     """Record that a workspace was kept because another live task may still use it (`shared`) or that could
     not be told (`unknown`)."""
-    write(db, now, lambda tx: tx.event(task, "workspace_cleanup_deferred_shared", {"path": path, "reason": reason}))
+    payload: dict[str, object] = {"path": str(workspace), "reason": reason}
+    write(db, now, lambda tx: tx.event(task, "workspace_cleanup_deferred_shared", payload))
 
 
 @dataclass(frozen=True, slots=True)

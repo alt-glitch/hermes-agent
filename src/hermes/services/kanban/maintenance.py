@@ -168,7 +168,7 @@ def _workspaces(board: Board, request: Request, scratch_root: Path) -> int:
             if place is None or not place.is_dir():
                 continue
             if linked_worktree(place) and (why := in_use(board, request.boards, task.id, task.workspace_path or "")):
-                note_cleanup_deferred(board.store.db, ident, task.workspace_path or "", why, now)
+                note_cleanup_deferred(board.store.db, ident, Path(task.workspace_path or ""), why, now)
                 continue
             remove_worktree(task.id, place, task.branch_name)
             removed += 0 if place.is_dir() else 1
@@ -179,7 +179,7 @@ def _workspaces(board: Board, request: Request, scratch_root: Path) -> int:
         if not path.is_dir() or path.is_symlink() or not managed_scratch(request.boards, path):
             continue
         if why := in_use(board, request.boards, task.id, path):
-            note_cleanup_deferred(board.store.db, ident, str(path), why, now)
+            note_cleanup_deferred(board.store.db, ident, path, why, now)
             continue
         shutil.rmtree(path, ignore_errors=True)
         removed += 0 if path.exists() else 1
