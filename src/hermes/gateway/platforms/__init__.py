@@ -17,7 +17,7 @@ SPECS: tuple[PlatformSpec, ...] = (
                  reactions=("👀", "✅", "❌"),
                  display={"tool_progress": "off", "long_running_notifications": False, "busy_ack_detail": False}),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",
-                 env_prefix="LOOPBACK"),
+                 env_prefix="LOOPBACK", reactions=("👀", "✅", "❌")),
     PlatformSpec(name="email", label="Email", factory="hermes.gateway.platforms.email:create", env_prefix="EMAIL",
                  env=("EMAIL_ADDRESS",), tier="minimal", home_env="EMAIL_HOME_ADDRESS",
                  allowlist_silences_pairing=True, stranger="ignore", fold_ids=True),

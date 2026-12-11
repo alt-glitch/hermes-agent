@@ -213,6 +213,8 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)
         report(name, "fatal")
+        with contextlib.suppress(Exception):   # a bot refused after connecting (its identity is held) lets go
+            await asyncio.wait_for(served.adapter.close(), 5)
 
 
 async def _rpc(runtime: Runtime, home: Home, port: int) -> None:

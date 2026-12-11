@@ -70,6 +70,7 @@ class Chat:
 
     messages: dict[str, Shown] = field(default_factory=dict)
     typing: int = 0
+    reactions: list[tuple[str, str | None]] = field(default_factory=list)   # (message, emoji or None: cleared)
 
     def texts(self, chat: str) -> list[str]:
         return [m.text for m in self.messages.values() if m.chat == chat]
@@ -169,7 +170,7 @@ class LoopbackAdapter:
         self._emit({"op": "typing", "chat": chat.chat_id})
 
     async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
-        return None
+        self.chat.reactions.append((message_id, emoji))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         data = self.blobs.get(media.ref)

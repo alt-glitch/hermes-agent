@@ -19,7 +19,6 @@ nothing (a webhook listens on a port, which the OS already gives one holder).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import logging
 import time
@@ -94,8 +93,6 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 wait = min(wait * 2, MAX_WAIT)
     except Fatal as fatal:
         log.error("%s stays down: %s", name, fatal)
-        with contextlib.suppress(Exception):
-            await adapter.close()
         return str(fatal)
     finally:
         if lease is not None:
