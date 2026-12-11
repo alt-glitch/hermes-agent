@@ -19,7 +19,7 @@ from typing import Any
 
 from hermes.core.units import EpochSeconds, Seconds, seconds
 from hermes.model.credentials.login import nous
-from hermes.model.credentials.login._flow import Console, Tls, device_instructions, poll_device, reply_json, retry_after
+from hermes.model.credentials.login.flow import Console, Tls, device_instructions, poll_device, reply_json, retry_after
 from hermes.model.credentials.oauth import Places, Post, TokenReply, TokenRequest, jwt_claims
 from hermes.model.credentials.store import AuthStore
 

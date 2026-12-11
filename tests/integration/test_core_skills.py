@@ -1,7 +1,6 @@
 """Skills on the new tree: bundled sync into a real temp home, the catalog, the prompt index and the
 skills_list / skill_view handlers, judged against the goldens captured from `main`
 (`main` itself on the same home: tests/differential/test_core_skills_sync.py)."""
-from __future__ import annotations
 
 import json
 import os
@@ -12,10 +11,10 @@ from pathlib import Path
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 
-from hermes.tools.skills.index import render_index
-from hermes.tools.skills.sync import bundled_skills_dir, ensure_bundled
-from hermes.tools.skills.tools import skill_view, skills_list
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.skills.index import render_index
+from hermes.tools.knowledge.skills.sync import bundled_skills_dir, ensure_bundled
+from hermes.tools.knowledge.skills.tools import skill_view, skills_list
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))

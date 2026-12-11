@@ -1,6 +1,5 @@
 """The credential store, pool, refresh and query on real files, real locks, real child processes
 and a local stand-in for the Codex token endpoint."""
-from __future__ import annotations
 
 import json
 import os

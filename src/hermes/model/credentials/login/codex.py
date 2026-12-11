@@ -7,15 +7,13 @@ is taken it falls back to the device login. Either way Hermes holds its own sess
 Codex CLI's.
 """
 
-from __future__ import annotations
-
 import hmac
 import secrets
 from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.units import Seconds, seconds
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     Console,
     DeviceCode,
     LoginFailed,

@@ -11,7 +11,6 @@ generated document, whatever unknown providers, fields and key orders it holds.
 `@example`s: the services lead's finding (a new store got `version` after `providers` and a final
 newline) and the order a file without `version` gets after a change (`version` last, as `main`).
 """
-from __future__ import annotations
 
 import json
 import tempfile

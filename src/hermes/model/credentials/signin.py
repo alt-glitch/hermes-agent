@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, assert_never
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.model.credentials.login import _flow
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login import flow as _flow
+from hermes.model.credentials.login.flow import (
     Console,
     DeviceCode,
     LoginFailed,

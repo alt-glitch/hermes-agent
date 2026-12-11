@@ -3,7 +3,6 @@
 The request side (`responses.build`) decides tool aliases and the reasoning issuer stamp; this side
 maps replies back through the same aliases and stamps the encrypted items it keeps for replay.
 """
-from __future__ import annotations
 
 import json
 from collections.abc import Mapping

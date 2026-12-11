@@ -13,8 +13,6 @@ The types are named tuples: a table module builds dozens of rows when it is impo
 named tuple is the cheapest immutable record Python has.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final, NamedTuple

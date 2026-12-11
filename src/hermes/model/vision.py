@@ -3,7 +3,6 @@
 `supports_vision` answers True, False (only the user says no) or None (nobody knows). No network: `main`
 also asks a managed local runtime, the Nous Portal catalog and a local Ollama server, which this does not.
 """
-from __future__ import annotations
 
 import functools
 import re

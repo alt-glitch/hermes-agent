@@ -6,7 +6,6 @@ Codex login held only by an expired pool row read as "no login" (never checked a
 are prepared here as synthetic homes of the same shape and run through both programs in a network
 namespace with only loopback, so a refresh either program attempts fails the same way.
 """
-from __future__ import annotations
 
 import base64
 import json

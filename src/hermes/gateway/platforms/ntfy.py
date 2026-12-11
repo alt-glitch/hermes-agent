@@ -12,7 +12,6 @@ events we published (tagged `hermes-agent`) are skipped. A 401 or 404 on the str
 `POST <server>/<publish topic>` with the text as the body, tagged `hermes-agent`, `X-Markdown`
 when markdown is on; 4,096 characters per message.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -24,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, Reply, Web, write
+from hermes.gateway.platforms.http_client import Lost, Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

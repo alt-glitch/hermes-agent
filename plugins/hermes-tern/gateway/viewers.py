@@ -14,8 +14,6 @@ process died counts for nothing (its pid is checked on every read), as the marke
 ``tern_env.py`` reads this state.
 """
 
-from __future__ import annotations
-
 import threading
 from dataclasses import dataclass, field
 from typing import Any

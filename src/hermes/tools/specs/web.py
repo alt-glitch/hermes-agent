@@ -1,11 +1,10 @@
 """web_search, web_extract."""
-from __future__ import annotations
 
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import _host
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import availability
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.web"
 _KEYED = {
@@ -20,10 +19,10 @@ _BACKEND_KEYS = ("backend", "search_backend", "extract_backend")
 
 def _backend_available(ctx: SurfaceContext, name: str, web: dict[str, Any]) -> bool:
     if name == "ddgs":
-        return _host.extra_available(ctx, "ddgs")
+        return availability.extra_available(ctx, "ddgs")
     if name == "tavily" and any(str(web.get(k) or "").strip().lower() == "tavily" for k in _BACKEND_KEYS):
         return True
-    return any(_host.env(ctx, key) for key in _KEYED.get(name, ()))
+    return any(availability.env(ctx, key) for key in _KEYED.get(name, ()))
 
 
 def _keyless_ready(ctx: SurfaceContext, web: dict[str, Any]) -> bool:
@@ -38,7 +37,7 @@ def web_available(ctx: SurfaceContext) -> bool:
     """Any web backend can serve: a configured or keyed built-in backend, the ddgs package, else the
     keyless free tier (on unless `web.keyless_fallback: false`). The managed Nous gateway and
     plugin-registered providers are not modelled: they need an OAuth token or a plugin load."""
-    web = _host.section(ctx, "web")
+    web = availability.section(ctx, "web")
     names = [*_KEYED, "ddgs"]
     configured = str(web.get("backend") or "").strip().lower()
     if configured and configured not in names:

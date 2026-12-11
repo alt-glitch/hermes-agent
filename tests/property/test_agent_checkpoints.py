@@ -13,7 +13,6 @@ Counterexample in `main` (`_refs/tmp/agent2/ckpt/ts04_main_repro.txt`): the agen
 the user edits it, the ledger is torn; `main` reads the torn ledger as no ledger and the "safe"
 restore overwrites the user's edit.
 """
-from __future__ import annotations
 
 import hashlib
 import os

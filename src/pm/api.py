@@ -1,0 +1,143 @@
+"""What the rest of Hermes asks pm for: extras, tools and side environments."""
+
+import importlib.util
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from pm.errors import InstallError
+from pm.environments.generation import Family
+from pm.environments.install import Session, Tool, selected_tools, tool_env_of
+from pm.layout import Layout
+from pm.artifacts.packages import get
+from pm.environments.project import Project
+from pm.disk.receipt import Receipt
+from pm.environments.state import normalize
+from pm.environments.venv import site_packages
+
+
+def find_tool(layout: Layout, name: str) -> Tool | None:
+    """The tool this install has for *name* at the locked pin, or None. Reads records only."""
+    found = selected_tools(layout, [name])
+    return found[0] if found else None
+
+
+def ensure_tool(layout: Layout, name: str) -> Tool:
+    """The tool for *name*, installed first when this install does not have it."""
+    found = find_tool(layout, name)
+    if found is not None:
+        return found
+    session = Session(layout, say=lambda line: print(line, file=sys.stderr))
+    with session.lock_install() as lease:
+        for dep in (*get(name).deps, name):
+            if find_tool(layout, dep) is None:
+                session.install_tool(lease, dep, None)
+    found = find_tool(layout, name)
+    if found is None:
+        raise InstallError(name, "installed but not found in the store")
+    return found
+
+
+def tool_env(layout: Layout, names: Sequence[str] = (), base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment pm's installed tools contribute (PATH first entries, PLAYWRIGHT_BROWSERS_PATH)."""
+    return tool_env_of(list(reversed(selected_tools(layout, names))), base)
+
+
+def lazy_installs_allowed(layout: Layout) -> bool:
+    """`security.allow_lazy_installs` (default true) and `HERMES_DISABLE_LAZY_INSTALLS`."""
+    if layout.environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    try:
+        text = (layout.home / "config.yaml").read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False  # an unreadable config fails closed
+    import re
+
+    block = re.search(r"^security:\s*\n((?:[ \t]+.*\n?|\s*\n)*)", text, re.MULTILINE)
+    value = re.search(r"^[ \t]+allow_lazy_installs:\s*(\S+)", block[1], re.MULTILINE) if block else None
+    return value is None or value[1].strip("'\"").lower() not in ("false", "no", "off", "0")
+
+
+class Extras:
+    """The checkout's declared extras, for tools that need an optional dependency."""
+
+    def __init__(self, layout: Layout, project: Project) -> None:
+        self.layout = layout
+        self.project = project
+
+    @classmethod
+    def load(cls, layout: Layout) -> Extras:
+        return cls(layout, Project.load(layout.checkout))
+
+    @property
+    def declared(self) -> tuple[str, ...]:
+        return tuple(sorted(self.project.extras))
+
+    def supported(self, name: str) -> bool:
+        return self.project.supported(name)
+
+    def available(self, name: str) -> bool:
+        """Every anchor module of the extra imports in this process (no import is executed)."""
+        if not self.supported(name):
+            return False
+        for anchor in self.project.anchors_of(name):
+            if anchor in sys.modules:
+                continue
+            try:
+                if importlib.util.find_spec(anchor) is None:
+                    return False
+            except (ImportError, ValueError):
+                return False
+        return True
+
+    def ensure(self, name: str) -> None:
+        """Install the extra into a new generation and make it importable here. The new
+        generation is built from the same lock, so every package this process already imported
+        has the same version there; its site-packages joins `sys.path` after the current ones.
+        Raises `InstallError` when refused or when this process cannot take it on."""
+        extra = normalize(name)
+        if self.available(extra):
+            return
+        if extra not in self.project.extras:
+            raise InstallError("venv", f"{name!r} is not an extra this Hermes declares")
+        if not self.supported(extra):
+            gate = self.project.gates.get(extra, "")
+            raise InstallError("venv", f"extra {name!r} is not supported on this platform "
+                                       f"(gate: {gate!r}); the feature degrades without it")
+        if not lazy_installs_allowed(self.layout):
+            raise InstallError("venv", f"extra {name!r} is not installed and lazy installs are disabled",
+                               f"hermes pm install --extra {name}")
+        session = Session(self.layout, say=lambda line: print(line, file=sys.stderr))
+        receipt = Receipt("sync")
+        code = 1
+        try:
+            with session.lock_install() as lease:
+                state = session.state_dir.read()
+                if extra in state.extras_removed:
+                    raise InstallError("venv", f"extra {name!r} was left out with --without",
+                                       f"hermes pm install --extra {name}")
+                session.state_dir.write(lease, state.add_extras([extra]))
+                generation = session.sync_venv(lease, receipt)
+                code = 0
+        finally:
+            receipt.finish(self.layout.receipts, code)
+        self._adopt(generation.venv, Family(self.layout.venv_family), generation.id)
+
+    def _adopt(self, venv: Path, family: Family, gen_id: str) -> None:
+        found = site_packages(venv)
+        if found is None:
+            raise InstallError("venv", "the new generation has no site-packages")
+        if str(found) not in sys.path:
+            hold = family.lease(gen_id)  # held for the life of this process
+            os.set_inheritable(hold.fd, False)
+            sys.path.append(str(found))
+            importlib.invalidate_caches()
+
+
+def environment_python(layout: Layout, name: str, requirements: Sequence[str]) -> Path:
+    from pm.commands import environment_python as build
+
+    return build(layout, name, requirements=list(requirements))

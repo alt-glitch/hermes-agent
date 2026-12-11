@@ -1,8 +1,6 @@
 """`/version` and `/skin`: answers that need the terminal's own facts (the install stamp, the REPL's
 skins). `/skin <name>` switches now and saves `display.skin`."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
@@ -24,7 +22,7 @@ def version(call: Call) -> Reply:
 def _skins(call: Call) -> list[tuple[str, str, bool]]:
     """(name, description, from the profile's skins/) for every skin: built-ins first, in main's
     order, then the profile's own whose name no built-in has."""
-    from hermes.cli.repl import skins
+    from hermes.cli.repl.display import skins
 
     found = [(name, skins.load(name).description, False) for name in skins.builtin_order()]
     folder = call.host.home.path / "skins"

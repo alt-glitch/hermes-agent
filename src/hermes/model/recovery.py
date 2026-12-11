@@ -23,7 +23,6 @@ back, then (transient outages only) waits out the recovery cycles.
 The active route is one frozen `Route` replaced whole on every rotation, refresh and switch
 (AC12): no request can carry one route's key to another route's endpoint.
 """
-from __future__ import annotations
 
 import dataclasses
 import math
@@ -37,7 +36,7 @@ from typing import Any, Protocol
 from hermes.core import units
 from hermes.core.units import Seconds
 from hermes.model import client, wire
-from hermes.model._catalog import Catalog
+from hermes.model.provider_table import Catalog
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
     SPECS,

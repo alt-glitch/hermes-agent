@@ -26,7 +26,7 @@ import pytest
 
 from hermes.core.units import seconds
 from hermes.model.credentials import AuthStore, GrantRef, SignInRequired, refresh
-from hermes.model.credentials.login._flow import transport
+from hermes.model.credentials.login.flow import transport
 from hermes.model.credentials.oauth import Places, TokenRequest
 from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.signin import SignInOptions, State, begin
@@ -248,7 +248,7 @@ REFRESHER = """
 import json, sys
 from pathlib import Path
 from hermes.model.credentials import AuthStore, GrantRef, RefreshError, refresh
-from hermes.model.credentials.login._flow import transport
+from hermes.model.credentials.login.flow import transport
 from hermes.model.credentials.oauth import Places
 home, account = Path(sys.argv[1]), Path(sys.argv[2])
 try:

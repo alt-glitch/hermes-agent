@@ -4,8 +4,6 @@ A server the security screen refuses (`hermes.tools.mcp.config.parse` puts it in
 listed as disabled: the runtime never starts it, and main switches it off in config.yaml on load.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from collections.abc import Callable, Mapping
@@ -19,13 +17,13 @@ CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\
 
 
 def list_servers(ctx: Context) -> int:
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.core.redact import Redactor
     from hermes.tools.mcp.config import Context as McpContext
     from hermes.tools.mcp.config import parse, server_enabled
 
-    seen = _effective.secrets(ctx)
-    tree = _effective.config(ctx, "hermes mcp list", seen).data
+    seen = effective.secrets(ctx)
+    tree = effective.config(ctx, "hermes mcp list", seen).data
     raw = tree.get("mcp_servers")
     servers = {str(k): v for k, v in raw.items() if isinstance(v, Mapping)} if isinstance(raw, Mapping) else {}
     refused = parse(tree, McpContext(seen, ".", seen.get("HOME", ""), str(ctx.home.path))).rejected

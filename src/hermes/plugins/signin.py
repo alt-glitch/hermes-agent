@@ -11,8 +11,6 @@ A plugin never reads or writes `auth.json`: it sees only the credential of its o
 refresh hands it.
 """
 
-from __future__ import annotations
-
 import contextlib
 import getpass
 import sys
@@ -27,7 +25,7 @@ if TYPE_CHECKING:
 
     from hermes.core.home import Home
     from hermes.model import SignInFlow
-    from hermes.plugins._host import Plugins
+    from hermes.plugins.runtime.host import Plugins
 
 REFRESH_DEADLINE = 30.0
 
@@ -47,11 +45,11 @@ class Found:
 
 def provider(home: Home, environ: Mapping[str, str], provider_id: str) -> Found | None:
     """The enabled plugin of the profile that declares *provider_id*, or None."""
-    from hermes.plugins._discover import has_any
+    from hermes.plugins.runtime.discover import has_any
 
     if not provider_id or not has_any(home):
         return None
-    from hermes.plugins._host import Plugins
+    from hermes.plugins.runtime.host import Plugins
 
     plugins = Plugins.open(home, environ)
     for entry, declared in plugins.each_enabled(lambda m: m.providers):
@@ -87,7 +85,7 @@ def sign_in(found: Found, ui: Any) -> Credential:
     `SystemExit` with words is the plugin telling the person why) or KeyboardInterrupt."""
     from hermes_plugin.provider import Credential
 
-    from hermes.plugins._call import Failed
+    from hermes.plugins.runtime.call import Failed
 
     if found.declared.sign_in is None:
         raise SignInError(f"{found.declared.label} has no sign-in of its own; set it up as its plugin's README says.")
@@ -108,7 +106,7 @@ def refreshed(found: Found, credential: Credential) -> Credential:
     (the stored one is then left as it is: the next request finds it expired and the person signs in again)."""
     from hermes_plugin.provider import Credential
 
-    from hermes.plugins._call import Failed
+    from hermes.plugins.runtime.call import Failed
 
     if found.declared.refresh is None:
         raise SignInError(f"{found.declared.label} cannot refresh a sign-in; sign in again")

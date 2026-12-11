@@ -1,7 +1,6 @@
 """The tool surface and the call path on the new tree, built in a real temp home and judged against the
 goldens captured from the old code (`contracts/turns/*`): the wire `tools[]` bytes, the refusal texts,
 the bridge, and what building a surface may import."""
-from __future__ import annotations
 
 import json
 import os
@@ -13,9 +12,9 @@ from types import MappingProxyType
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import dispatch
-from hermes.tools.surface import ToolSurface, build
-from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolContext, ToolSpec
+from hermes.tools.registry import dispatch
+from hermes.tools.registry.surface import ToolSurface, build
+from hermes.tools.registry.types import ConversationState, Status, SurfaceContext, ToolContext, ToolSpec
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:1/v1\n"
@@ -73,8 +72,8 @@ def test_building_imports_no_handler(tmp_path: Path) -> None:
         "import json, os, sys\n"
         "from pathlib import Path\n"
         "from hermes.core.config.store import ConfigStore\n"
-        "from hermes.tools.types import SurfaceContext\n"
-        "from hermes.tools.surface import build\n"
+        "from hermes.tools.registry.types import SurfaceContext\n"
+        "from hermes.tools.registry.surface import build\n"
         "env = dict(os.environ)\n"
         f"cfg = ConfigStore(Path({str(home)!r})).load(lookup=env.get)\n"
         "s = build(SurfaceContext('cli', 'fake-model', 'custom', True, cfg, env))\n"
@@ -82,9 +81,9 @@ def test_building_imports_no_handler(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, "-c", code], env=_environ(home), capture_output=True, text=True,
                          check=True, cwd=tmp_path)
     loaded = json.loads(out.stdout.splitlines()[-1])
-    handlers = ("hermes.tools.files", "hermes.tools.exec.terminal", "hermes.tools.exec.process_manage",
-                "hermes.tools.exec._environment", "hermes.tools.exec.backends", "hermes.tools.skills.tools",
-                "hermes.tools.skills.view")
+    handlers = ("hermes.tools.files", "hermes.tools.exec.terminal", "hermes.tools.exec.processes_tool",
+                "hermes.tools.exec.environment", "hermes.tools.exec.backends", "hermes.tools.knowledge.skills.tools",
+                "hermes.tools.knowledge.skills.view")
     assert [m for m in loaded if m.startswith(handlers)] == []
 
 

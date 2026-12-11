@@ -7,8 +7,6 @@ home whose migration needs a part not built (an older config version, MCP server
 declare settings, a `.env` main would normalize) exits 69 untouched and the case is skipped.
 """
 
-from __future__ import annotations
-
 import random
 from pathlib import Path
 
@@ -36,7 +34,7 @@ HOMES = {
 
 
 def every_setting(value: str) -> str:
-    from hermes.cli.commands._config_keys import env_settings
+    from hermes.cli.commands.config.keys import env_settings
 
     return "".join(f"{setting.name}={value}\n" for setting in env_settings())
 

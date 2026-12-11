@@ -8,7 +8,6 @@ did not declare, logged and shipped in production (`tui_gateway/contracts/regist
 a result that does not match its row cannot be encoded by a handler (see `test_rpc_server.py`)
 and a field the client sends that the row does not declare is refused (`@example` below).
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -24,8 +23,8 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.rpc import _tsgen, methods
-from hermes.rpc._codec import Json, WireError, decode, encode, field_types, required, union_members
+from hermes.rpc import typescript, methods
+from hermes.rpc.transport.codec import Json, WireError, decode, encode, field_types, required, union_members
 from hermes.rpc.events import EventFrame
 
 REPO = Path(__file__).resolve().parents[2]
@@ -103,7 +102,7 @@ def test_names_are_unique_and_every_row_declares_object_types() -> None:
 
 
 def test_generated_typescript_is_current() -> None:
-    assert _tsgen.main(["--check", "--root", str(REPO)]) == 0, "run `python -m hermes.rpc._tsgen`"
+    assert typescript.main(["--check", "--root", str(REPO)]) == 0, "run `python -m hermes.rpc.typescript`"
 
 
 TSC = Path("/home/dev/.cache/hermes-code-health/typescript-6.0.3/node_modules/typescript/bin/tsc")

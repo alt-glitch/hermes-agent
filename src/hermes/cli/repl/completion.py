@@ -1,8 +1,6 @@
 """Completion of slash commands in the composer: `/ex` offers `/exit` with its description, an
 alias says which command it stands for. Only the command word completes; arguments do not yet."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 

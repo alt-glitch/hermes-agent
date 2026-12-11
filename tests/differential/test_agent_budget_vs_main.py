@@ -3,7 +3,6 @@ answer in words, with its tools still on the request; the one-shot prints that a
 scripted conversation through `main` and through this tree sends the same requests and prints the
 same text. The opt-in budget warning (`agent.budget_warning_ratio`) is judged the same way, plus the
 tool rows each side stored."""
-from __future__ import annotations
 
 import sqlite3
 from pathlib import Path

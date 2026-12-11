@@ -7,8 +7,6 @@ shared-metrics offer. Then `hermes -z` answers through the route setup wrote, wi
 the wire, and the key is in `.env` only.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

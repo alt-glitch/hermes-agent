@@ -3,7 +3,6 @@ entries and subagents alike. Each caller states what it asks for as a `RouteRequ
 (`RouteRequest.from_section` reads a config section of the usual shape); the provider table does
 the rest. Nothing here touches the network.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -14,10 +13,10 @@ from typing import Any
 
 from hermes.core import units
 from hermes.core.endpoint import Endpoint, ProviderId
-from hermes.model._catalog import Catalog, Provider, catalog
-from hermes.model._named import NamedEndpoint
-from hermes.model._named import find as find_named
-from hermes.model._reasoning import Reasoning, parse_reasoning
+from hermes.model.provider_table import Catalog, Provider, catalog
+from hermes.model.custom_endpoints import NamedEndpoint
+from hermes.model.custom_endpoints import find as find_named
+from hermes.model.reasoning import Reasoning, parse_reasoning
 from hermes.model.credentials import AuthSnapshot, RowStatus, credential_for
 from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
 

@@ -12,7 +12,6 @@ seq 1 is written to the dead socket, and the replay from cursor 2 returns nothin
 below is that schedule: a burst on one session from two threads with the socket dropped after the
 first delivered frame, then a resume.
 """
-from __future__ import annotations
 
 import json
 import threading
@@ -23,7 +22,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
 
 from hermes.rpc import events as ev
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.types import Epoch, NoticeId, SessionId
 
 SESSIONS = (SessionId("a"), SessionId("b"), None)

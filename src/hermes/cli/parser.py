@@ -9,8 +9,6 @@ are the ones users already know. One error is Hermes' own: an unknown subcommand
 lines with the closest names instead of argparse's dump of every choice.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib
 

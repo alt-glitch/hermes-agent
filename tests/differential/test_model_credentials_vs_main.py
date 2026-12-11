@@ -4,7 +4,6 @@ same rows, statuses, keys and Codex login; a store `main` wrote opens in the rew
 `main` runs its own `load_pool` (which seeds, reconciles and may rewrite the file), its pool
 `select`, `mark_exhausted_and_rotate` and `add_entry`, and its Codex reader `_read_codex_tokens`.
 """
-from __future__ import annotations
 
 import base64
 import json

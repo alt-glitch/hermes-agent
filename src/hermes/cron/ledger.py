@@ -19,7 +19,6 @@ with no scheduled instant: an extra fire that never takes the schedule's place (
 `Ledger` is the interface cron codes against; `hermes.store.cron.ExecutionLedger` implements it on
 the real file (`open_executions`), and the records live there, below cron, re-exported here.
 """
-from __future__ import annotations
 
 from typing import Protocol
 

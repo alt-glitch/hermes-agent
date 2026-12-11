@@ -6,7 +6,6 @@ provider) through generated turns of zero to three tool rounds ending in text, w
 from the host's event sink at generated moments: when a tool starts, when one finishes, while
 the final reply streams, and after the turn ended (refused: nothing to steer).
 """
-from __future__ import annotations
 
 import json
 import os

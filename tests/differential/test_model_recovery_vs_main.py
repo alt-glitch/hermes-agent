@@ -19,7 +19,6 @@ Not covered here: OAuth refresh on 401 (main's token endpoints are fixed URLs; t
 test `test_model_recovery.py` drives the rewrite's refresh against a stand-in token endpoint), and
 the recovery cycles past the first (main waits 15/30/60/60/60 s; one cycle is compared).
 """
-from __future__ import annotations
 
 import base64
 import itertools

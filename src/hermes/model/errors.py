@@ -13,7 +13,6 @@ window first (`resets_at`/`reset_at`, Codex's `resets_in_seconds`, an aggregator
 plan window and per-bucket resets, OpenAI's durations), then the provider's words ("resets in 4
 hours", "try again at 3:00 PM").
 """
-from __future__ import annotations
 
 import datetime
 import enum

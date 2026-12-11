@@ -17,8 +17,6 @@ the next default change. Steps copy a top-level section before changing it (``_o
 document before a step stays intact for that comparison and the caller's input is never mutated.
 """
 
-from __future__ import annotations
-
 import ast
 import copy
 import json

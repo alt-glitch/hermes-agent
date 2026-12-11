@@ -19,7 +19,6 @@ intent does not name.
 Providers plug in as a `RefreshSpec` (`hermes.model.credentials.specs`): where the pair is kept, how
 expiry is read, the requests to send, and one function that reads the endpoint's reply.
 """
-from __future__ import annotations
 
 import base64
 import binascii

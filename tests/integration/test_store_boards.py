@@ -7,7 +7,6 @@
   rebuilt, kinds are renamed, the park's deadline is armed; a second open writes nothing.
 - The park marker grammar: a stated time is never cut down to its date.
 """
-from __future__ import annotations
 
 import datetime
 import sqlite3

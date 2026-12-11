@@ -9,7 +9,6 @@ its own transaction (`migrate`), so an interrupted upgrade converges and a curre
 no write. The records read what any of `main`'s shapes holds (a renamed counter, a text id on a
 board from before the rebuild, a stamp an outside writer stored as text).
 """
-from __future__ import annotations
 
 import datetime
 import enum

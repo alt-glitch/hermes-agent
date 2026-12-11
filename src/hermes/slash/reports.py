@@ -5,8 +5,6 @@ when the chat started, the context the last request used); the stored row says t
 created and last activity, the tokens and calls summed over the conversation's lineage).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime

@@ -6,7 +6,6 @@ nudge). Each side must send the same requests (the last two messages of each) an
 with the same exit code. The stand-in is `tests/e2e/failing_provider.py`; waits are the model layer's
 and are judged in `test_model_recovery_vs_main.py`.
 """
-from __future__ import annotations
 
 import json
 from pathlib import Path

@@ -7,8 +7,6 @@ Not covered beyond what the REPL harness leaves out: values that differ between 
 purpose (the version label), and rate-limit headers (the fake provider sends none).
 """
 
-from __future__ import annotations
-
 import difflib
 import os
 import shutil

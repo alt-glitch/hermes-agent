@@ -8,7 +8,6 @@ its provider's endpoint, the override in the provider's `base_url_env`, or a hos
 Nothing here refreshes: an OAuth credential whose token is due says so (`refresh_due`), and the
 caller runs `oauth.refresh` and asks again (READ-SURFACE-DIVERGENCE: a read never writes).
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -17,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Catalog, Provider, catalog
+from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.credentials.oauth import GrantRef, GrantState, Places, read_file, read_grant, site_of, specs
 from hermes.model.credentials.pool import Binding, env_names, hydrate, usable
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId

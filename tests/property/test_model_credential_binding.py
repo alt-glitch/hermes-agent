@@ -6,7 +6,6 @@ endpoint (the provider's, the override, a foreign host, a loopback port), the ke
 picks, and every key a `Caller` rotates to, must have been entered for that origin: a row's own
 `base_url` origin, or (a row without one, an environment key) one of the provider's own origins.
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -16,7 +15,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import catalog
+from hermes.model.provider_table import catalog
 from hermes.model.credentials import AuthStore, Binding, Pool, credential_for
 
 PROVIDER = "deepseek"

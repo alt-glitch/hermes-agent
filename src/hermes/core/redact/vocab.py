@@ -3,8 +3,6 @@
 Pure predicates over strings. Regexes compile on first use through ``rx``.
 """
 
-from __future__ import annotations
-
 import functools
 import re
 

@@ -7,8 +7,6 @@ installs every extra the user added that the checkout still declares and this pl
 and never one the user removed.
 """
 
-from __future__ import annotations
-
 import random
 import re
 
@@ -16,8 +14,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
 
-from pm._project import Project, evaluate_marker
-from pm._state import InstallState, normalize
+from pm.environments.project import Project, evaluate_marker
+from pm.environments.state import InstallState, normalize
 
 base_names = st.from_regex(r"[a-z][a-z0-9]{0,4}(-[a-z0-9]{1,4})?", fullmatch=True)
 

@@ -2,7 +2,6 @@
 config.yaml, real `bash` children, and a person played by an `ask` callable that records each
 question and answers from a script. What is compared is what the model reads (main's wording) and
 what lands in config.yaml."""
-from __future__ import annotations
 
 import json
 import os
@@ -221,8 +220,8 @@ def test_the_person_sees_every_character_that_would_run(tmp_path: Path) -> None:
 def test_clarify_shows_a_safe_copy_and_answers_with_the_raw_choice(tmp_path: Path) -> None:
     """`main`'s clarify display: a secret in a choice is masked and a bidi override spelled out for
     the person; a pick of the masked copy comes back to the model as the raw choice."""
-    from hermes.tools.ask import Clarify, ClarifyReply
-    from hermes.tools.clarify import clarify
+    from hermes.tools.questions.types import Clarify, ClarifyReply
+    from hermes.tools.questions.clarify import clarify
 
     secret = "sk-proj-" + "a1B2c3D4e5F6g7H8i9J0" * 2
     asked: list[Clarify] = []

@@ -5,7 +5,6 @@
 - A session resumed with a pinned prompt that names `main`'s steer marker keeps getting steers in
   it (the pinned prompt cannot change); a new session gets the envelope.
 """
-from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
@@ -63,9 +62,9 @@ def test_the_store_and_session_search_read_new_carriers_as_compaction() -> None:
     """The store and `session_search` sit below the agent and keep their own copy of the carrier's
     shape (`hermes.store.sessions.COMPACTION_OPEN` ...): held here to the agent's frame. A unit-level
     check because the store's preview takes a carrier only from a real compaction (slow to script)."""
-    from hermes.agent.compaction._policy import texts
+    from hermes.agent.compaction.policy import texts
     from hermes.store import sessions
-    from hermes.tools.sessions._shape import is_compaction
+    from hermes.tools.knowledge.session_search.shaping import is_compaction
 
     frame = texts()["frame"]
     standalone = f"{frame['prefix']}\nsummary\n\n{frame['end']}\n\nwhat I typed"

@@ -5,15 +5,13 @@ goes elsewhere. Access tokens last hours; a refresh is due an hour before expiry
 before for a token issued for under 45 minutes (so a short token does not refresh on every use).
 """
 
-from __future__ import annotations
-
 import time
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
 from hermes.core.units import Seconds, seconds
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
     DevicePoll,

@@ -3,7 +3,6 @@ value shaped like one (`sk-or-`) is OpenRouter's (picked by "auto", sent to open
 OpenAI key never is (`main` b085de8e3c, a87d314e44). Both programs run the route probes the real-home judge
 uses, offline; provider, URL, wire, model and the credential's name are compared.
 """
-from __future__ import annotations
 
 import json
 import os

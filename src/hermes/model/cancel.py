@@ -4,7 +4,6 @@ Whatever blocks on the work's behalf (a model stream, a child process, a backoff
 how to stop itself with `on_cancel`; `set` runs those hooks once, so a stop reaches a blocked
 read at once instead of at its next timeout.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Generator

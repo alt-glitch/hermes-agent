@@ -7,7 +7,6 @@ subagent, a one-shot, an API caller) stays on five minutes. `marker_ttl` clamps 
 route keeps. The keep-alive plan re-sends the last request, capped to one token, at 5/6 of the
 window, at most three times per user message while idle, until misses say the route does not keep it.
 """
-from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
