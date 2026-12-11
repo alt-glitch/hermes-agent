@@ -37,6 +37,7 @@ from hermes.model import (
     ChatRequest,
     RetryPolicy,
     Route,
+    RouteError,
     RouteRequest,
     Usage,
     auxiliary_request,
@@ -103,8 +104,11 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = ConfigStore(home.path).load(lookup=environ.get)
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
-    route = (options.child.route if options.child is not None and options.child.route is not None
-             else _route(config, options, environ, AuthStore.at(home.path).read(), table))
+    try:
+        route = (options.child.route if options.child is not None and options.child.route is not None
+                 else _route(config, options, environ, AuthStore.at(home.path).read(), table))
+    except RouteError as error:
+        raise _explained(home, error) from error
     memory = None
     if options.memory is not None and options.child is None and options.memory.is_available():
         memory = Memory(options.memory, "")
@@ -112,12 +116,21 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
                  plugins, table)
 
 
+def _explained(home: Home, error: RouteError) -> RouteError:
+    """*error* naming the unloaded previous-API plugin its provider comes from, when one does: every surface
+    (one-shot, REPL, gateway, desktop and terminal UI) shows the route error, so the reason reaches them all."""
+    from hermes.plugins import unloaded
+
+    note = unloaded(home, error.provider) if error.provider else None
+    return RouteError(error.problem, f"{error} ({note})", provider=error.provider) if note else error
+
+
 def _providers(plugins: Plugins | None) -> Catalog | None:
     """The provider table with the plugins' providers, when a plugin declares one (manifests only)."""
     if plugins is None or not any(entry.manifest is not None and entry.manifest.providers
                                   for entry in plugins.enabled):
         return None
-    from hermes.plugins._bind_model import catalog
+    from hermes.plugins.providers import catalog
 
     table, clashes = catalog(plugins)
     for clash in clashes:

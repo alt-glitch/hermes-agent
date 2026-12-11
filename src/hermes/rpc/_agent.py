@@ -120,6 +120,8 @@ class AgentEngine:
             self._running.add(job.session)
         try:
             opened, created = self._session(job.session, job.create)
+            if created:
+                _previous_api_notice(self.home, host)
             relay = _Relay(self.catalog, job, host, opened.session, created)
 
             def stop() -> None:
@@ -253,6 +255,14 @@ def surface_of(source: str) -> str:
     """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
     their own (`main` tells the model which one it is in); any other client gets the CLI's."""
     return source if source in ("tui", "desktop") else "cli"
+
+
+def _previous_api_notice(home: Home, host: Host) -> None:
+    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load."""
+    from hermes.plugins import previous_api_notice
+
+    if note := previous_api_notice(home):
+        host.notice("warning", note)
 
 
 class _Relay:

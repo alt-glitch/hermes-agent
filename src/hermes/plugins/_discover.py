@@ -87,18 +87,61 @@ def has_any(home: Home) -> bool:
 
 
 UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
+WHAT_TO_DO = ("this Hermes cannot load plugins written for the previous plugin API and has no port of it yet; "
+              "its features are off here (the previous Hermes still loads it from the same folder). Remove it "
+              "with `hermes plugins remove {id}` to stop this notice.")
 
 
-def unloaded(home: Home, plugin_id: str) -> str | None:
-    """`UNLOADED_NOTE` when the profile has a plugin *plugin_id* written for `main`'s plugin API (which
-    this build finds and does not load), else None. For a surface that meets the id elsewhere (a model
-    provider, a toolset) and must say why nothing answers to it. One stat per manifest name, no parse."""
-    if not plugin_id or not _candidate(plugin_id) or "/" in plugin_id:
+def unloaded(home: Home, name: str) -> str | None:
+    """Why nothing answers to *name* (a plugin id, or a model provider or toolset a plugin registered) when the
+    profile has a plugin written for `main`'s plugin API that this build finds and does not load, else None.
+    A plugin of that id costs one stat per manifest name; finding the plugin that registered a provider of
+    another name reads those plugins' Python as text (only on this error path, never imported)."""
+    if not name or not _candidate(name) or "/" in name or "\\" in name:
         return None
-    folder = plugins_root(home) / plugin_id
-    if (folder / "plugin.toml").is_file() or not any((folder / old).is_file() for old in PREVIOUS_MANIFESTS):
-        return None
-    return None if port_of(plugin_id) is not None else UNLOADED_NOTE
+    if _previous(plugins_root(home) / name):
+        return None if port_of(name) is not None else f"{UNLOADED_NOTE} ({name})"
+    for plugin_id in previous_api(home):
+        if _registers(plugins_root(home) / plugin_id, name):
+            return f"{UNLOADED_NOTE} ({plugin_id})"
+    return None
+
+
+def previous_api(home: Home) -> tuple[str, ...]:
+    """The profile's plugins written for `main`'s plugin API that this build does not load (no shipped port)."""
+    try:
+        with os.scandir(plugins_root(home)) as entries:
+            names = sorted(e.name for e in entries if _candidate(e.name) and e.is_dir())
+    except OSError:
+        return ()
+    return tuple(n for n in names if _previous(plugins_root(home) / n) and port_of(n) is None)
+
+
+def previous_api_notice(home: Home) -> str:
+    """One line naming the plugins `previous_api` finds and what to do, or "" when there are none."""
+    found = previous_api(home)
+    if not found:
+        return ""
+    names = ", ".join(found)
+    what = WHAT_TO_DO.format(id=found[0] if len(found) == 1 else "<name>")
+    return (f"Not loaded: {len(found)} plugin{'s' if len(found) != 1 else ''} written for the previous plugin API "
+            f"({names}): {what}")
+
+
+def _previous(folder: Path) -> bool:
+    return not (folder / "plugin.toml").is_file() and any((folder / old).is_file() for old in PREVIOUS_MANIFESTS)
+
+
+def _registers(folder: Path, name: str) -> bool:
+    """Whether the plugin's Python names a provider *name* (`name="<name>"` beside its profile's fields)."""
+    import re
+
+    pattern = re.compile(r"\bname\s*=\s*['\"]" + re.escape(name) + r"['\"]\s*,\s*(?:aliases|display_name|api_mode)\b")
+    try:
+        sources = [p for p in folder.rglob("*.py") if "tests" not in p.relative_to(folder).parts][:200]
+        return any(pattern.search(p.read_text(errors="replace")) for p in sources)
+    except OSError:
+        return False
 
 
 def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tuple[Found, ...]:
