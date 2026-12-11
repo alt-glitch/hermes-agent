@@ -18,8 +18,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Final, Literal, assert_never
+from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
@@ -28,20 +27,40 @@ from hermes.store.kanban import Task, TaskStatus
 from hermes.store.kanban_workflow import (
     MANUAL,
     PARENT_DONE,
+    SCRATCH,
     ClaimLock,
+    Goal,
     Landing,
+    ModelPin,
     Move,
     RunId,
+    Start,
+    Workspace,
     can_move,
     landing,
     rule,
     waiting,
+    workspace_columns,
 )
 
 S = TaskStatus
 DEFAULT_CLAIM_TTL: Final = Seconds(15 * 60)  # `main`'s DEFAULT_CLAIM_TTL_SECONDS
 DEFAULT_FAILURE_LIMIT: Final = 2
 UNVERIFIED_WORKER: Final = "unverified"  # `main`'s fingerprint for a worker whose start time was unreadable
+BLOCK_KINDS: Final = frozenset({"dependency", "needs_input", "capability", "transient"})
+BLOCK_RECURRENCE_LIMIT: Final = 2  # the same block after an unblock this often goes to triage
+REVIEW_APPROVED: Final = "Review approved without additional evidence."
+_MANUAL_APPROVAL: Final[dict[str, object]] = {"source_status": "review", "approval": "manual"}
+
+
+class Verdict(enum.Enum):
+    """What a person's completion came to."""
+
+    DONE = "done"
+    REFUSED = "refused"  # unknown, or not in a status a person may complete from
+    PARENTS_OPEN = "parents_open"
+    EMPTY = "empty"  # no result or summary to show for it
+    LIVE = "live"  # a live worker runs it and `force` was not given
 
 
 class KanbanRefused(Exception):
@@ -83,68 +102,6 @@ def claim_of(task: Task) -> Claim | None:
     )
 
 
-class Start(enum.Enum):
-    """Where a new task starts."""
-
-    LAND = "land"  # `ready`, or `todo` while a parent is not done
-    TRIAGE = "triage"  # `--triage`: a specifier fleshes it out first
-    BLOCKED = "blocked"  # `--initial-status blocked`: parked for a person
-
-
-@dataclass(frozen=True, slots=True)
-class Scratch:
-    """A fresh scratch directory per run (`main`'s default)."""
-
-    kind: Literal["scratch"] = "scratch"
-
-
-@dataclass(frozen=True, slots=True)
-class Directory:
-    """An existing directory the worker runs in."""
-
-    path: Path
-    kind: Literal["dir"] = "dir"
-
-
-@dataclass(frozen=True, slots=True)
-class Worktree:
-    """A git worktree; path and branch are derived by the dispatcher when not given."""
-
-    path: Path | None = None
-    branch: str | None = None
-    kind: Literal["worktree"] = "worktree"
-
-
-type Workspace = Scratch | Directory | Worktree
-
-
-@dataclass(frozen=True, slots=True)
-class ModelPin:
-    """The model a worker runs with instead of its profile's (a provider only ever comes with a model)."""
-
-    model: str
-    provider: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Goal:
-    """Goal mode: the worker keeps going until its goal is judged met, within `max_turns`."""
-
-    max_turns: int | None = None
-
-
-def _workspace_columns(workspace: Workspace) -> tuple[str, str | None, str | None]:
-    match workspace:
-        case Scratch():
-            return "scratch", None, None
-        case Directory(path=path):
-            return "dir", str(path), None
-        case Worktree(path=path, branch=branch):
-            return "worktree", str(path) if path is not None else None, branch
-        case _:
-            assert_never(workspace)
-
-
 @dataclass(slots=True)
 class _Tx:
     """One write transaction: the connection, the time it runs at, and the tasks it changed."""
@@ -154,12 +111,15 @@ class _Tx:
     changed: list[TaskId] = field(default_factory=list)
 
     def row(self, task: TaskId) -> sqlite3.Row:
+        found = self.find(task)
+        if found is None:
+            raise UnknownTask(f"unknown task {task}")
+        return found
+
+    def find(self, task: TaskId) -> sqlite3.Row | None:
         cursor = self.conn.cursor()
         cursor.row_factory = sqlite3.Row
-        found = cursor.execute("SELECT * FROM tasks WHERE id = ?", (task,)).fetchone()
-        if found is None:
-            raise UnknownTask(f"unknown task: {task}")
-        return found
+        return cursor.execute("SELECT * FROM tasks WHERE id = ?", (task,)).fetchone()
 
     def status(self, task: TaskId) -> str:
         return str(self.row(task)["status"])
@@ -246,6 +206,68 @@ def _land(tx: _Tx, task: TaskId, how: Landing, target: TaskStatus | None) -> str
             if not _claimed_from_review(tx, task):
                 return landing(not tx.open_parents(task))
             return S.REVIEW if not tx.open_parents(task) else S.TODO
+        case Landing.RESUME:
+            if tx.open_parents(task):
+                return S.TODO
+            return S.REVIEW if _resumes_review(tx, task) else S.READY
+        case _:
+            assert_never(how)
+
+
+# The events that say where a task left off (`main`'s `_resume_status_from_events`).
+_LIFECYCLE = (
+    "blocked",
+    "block_loop_detected",
+    "dependency_wait",
+    "gave_up",
+    "unblocked",
+    "changes_requested",
+    "review_reopened",
+    "status",
+    "reclaimed",
+    "stale",
+    "timed_out",
+    "crashed",
+    "spawn_failed",
+    "rate_limited",
+)
+
+
+def _payload(text: object) -> dict[str, object]:
+    try:
+        found = json.loads(text) if isinstance(text, str) and text else None
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _resumes_review(tx: _Tx, task: TaskId) -> bool:
+    """The newest lifecycle event says the task was in review (`resume_status`, `retry_status` or
+    `source_status`), so it goes back there rather than to `ready`."""
+    row = tx.conn.execute(
+        f"SELECT payload FROM task_events WHERE task_id = ? AND kind IN ({_marks(_LIFECYCLE)})"
+        " ORDER BY id DESC LIMIT 1",
+        (task, *_LIFECYCLE),
+    ).fetchone()
+    payload = _payload(row[0]) if row else {}
+    return any(payload.get(key) == "review" for key in ("resume_status", "retry_status", "source_status"))
+
+
+def _sticky(tx: _Tx, task: TaskId) -> bool:
+    """A block only a person may lift: the newest block event is an explicit `blocked`, or the breaker
+    tripped with `sticky` after the last unblock (`main`'s `_has_sticky_block`)."""
+    row = tx.conn.execute(
+        "SELECT kind FROM task_events WHERE task_id = ? AND kind IN ('blocked', 'unblocked') ORDER BY id DESC LIMIT 1",
+        (task,),
+    ).fetchone()
+    if row and row[0] == "blocked":
+        return True
+    trip = tx.conn.execute(
+        "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'gave_up' AND id > COALESCE("
+        " (SELECT MAX(id) FROM task_events WHERE task_id = ? AND kind = 'unblocked'), 0) ORDER BY id DESC LIMIT 1",
+        (task, task),
+    ).fetchone()
+    return bool(trip) and bool(_payload(trip[0]).get("sticky"))
 
 
 def _claimed_from_review(tx: _Tx, task: TaskId) -> bool:
@@ -275,8 +297,8 @@ def _settle_children(tx: _Tx, parents: Sequence[TaskId]) -> None:
 def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
     status, open_parents = tx.status(task), tx.open_parents(task)
     if status == S.TODO and not open_parents:
-        tx.move(task, Move.PROMOTE)
-        tx.event(task, "promoted")
+        to = tx.move(task, Move.PROMOTE)
+        tx.event(task, "promoted", {"status": to} if to != S.READY else None)
     elif status == S.READY and open_parents:
         tx.move(task, Move.DEMOTE)
         tx.event(
@@ -319,7 +341,7 @@ class BoardWriter:
         max_runtime: Seconds | None = None,
         max_retries: int | None = None,
         skills: Sequence[str] | None = None,
-        workspace: Workspace = Scratch(),
+        workspace: Workspace = SCRATCH,
         pin: ModelPin | None = None,
         goal: Goal | None = None,
         session: SessionId | None = None,
@@ -329,7 +351,7 @@ class BoardWriter:
         returned instead of a duplicate)."""
         if not title.strip():
             raise KanbanRefused("title is required")
-        kind, path, branch = _workspace_columns(workspace)
+        kind, path, branch = workspace_columns(workspace)
         columns: dict[str, object] = {
             "title": title.strip(),
             "body": body,
@@ -406,62 +428,218 @@ class BoardWriter:
         return self._write(now, change)
 
     def comment(self, task: TaskId, author: str, body: str, now: EpochSeconds) -> int:
+        if not body.strip():
+            raise KanbanRefused("comment body is required")
+        if not author.strip():
+            raise KanbanRefused("comment author is required")
+
         def change(tx: _Tx) -> int:
             tx.row(task)
             cursor = tx.conn.execute(
                 "INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?, ?, ?, ?)",
-                (task, author, body, tx.now),
+                (task, author.strip(), body.strip(), tx.now),
             )
             tx.event(task, "commented", {"author": author, "len": len(body)})
             return int(cursor.lastrowid or 0)
 
         return self._write(now, change)
 
-    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> None:
-        def change(tx: _Tx) -> None:
-            if tx.status(task) == S.RUNNING:
-                raise MoveRefused(f"cannot reassign {task}: currently running (claim active)")
-            tx.conn.execute("UPDATE tasks SET assignee = ? WHERE id = ?", (profile, task))
-            tx.event(task, "assigned", {"assignee": profile})
+    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> bool:
+        """Assign or unassign; False for an unknown task. A new profile starts a fresh failure streak."""
 
-        self._write(now, change)
-
-    def approve(self, task: TaskId, result: str | None, summary: str | None, now: EpochSeconds) -> None:
-        """A person completes a task by hand (`kanban complete` without a claim; review approval)."""
-
-        def change(tx: _Tx) -> None:
-            if tx.open_parents(task):
-                raise MoveRefused(f"cannot complete {task}: a parent is not done")
-            tx.move(
-                task,
-                Move.APPROVE,
-                sets=", result = ?, completed_at = ?, claim_lock = NULL, claim_expires = NULL,"
-                " worker_pid = NULL, block_kind = NULL, block_recurrences = 0, consecutive_failures = 0",
-                args=(result, tx.now),
-            )
-            run = tx.end_run(task, "completed", status="done", summary=summary if summary is not None else result)
-            tx.event(task, "completed", _completed(result, summary), run)
-
-        self._write(now, change)
-
-    def unblock(self, task: TaskId, now: EpochSeconds) -> str:
-        def change(tx: _Tx) -> str:
-            to = tx.move(
-                task, Move.UNBLOCK, sets=", consecutive_failures = 0, block_kind = NULL, block_recurrences = 0"
-            )
-            tx.event(task, "unblocked", None if to == S.READY else {"status": to})
-            return to
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None:
+                return False
+            if row["claim_lock"] is not None and row["status"] == S.RUNNING:
+                raise MoveRefused(
+                    f"cannot reassign {task}: currently running (claimed). "
+                    "Wait for completion or reclaim the stale lock first."
+                )
+            fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
+            tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
+            tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
+            return True
 
         return self._write(now, change)
 
-    def archive(self, task: TaskId, now: EpochSeconds) -> None:
-        def change(tx: _Tx) -> None:
-            if tx.status(task) == S.RUNNING:
-                tx.end_run(task, "reclaimed", error="archived")
-            tx.move(task, Move.ARCHIVE, sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL")
-            tx.event(task, "archived")
+    def complete_by_hand(
+        self,
+        task: TaskId,
+        now: EpochSeconds,
+        *,
+        result: str | None = None,
+        summary: str | None = None,
+        metadata: dict[str, object] | None = None,
+        worker_alive: Callable[[int, str | None], bool] = lambda pid, fingerprint: False,
+        force: bool = False,
+    ) -> Verdict:
+        """A person completes a task (`kanban complete`, a review approval): `running`, `ready`,
+        `blocked` or `review` -> `done`. Refused while a parent is open, without evidence (a result or
+        summary, or one already stored; a review approval needs none), or while a live worker runs it
+        unless `force` (closing its run under it would orphan the process: `main`'s `LiveClaimError`)."""
 
-        self._write(now, change)
+        def change(tx: _Tx) -> Verdict:
+            if tx.open_parents(task):
+                return Verdict.PARENTS_OPEN
+            row = tx.find(task)
+            if row is None or row["status"] not in rule(Move.APPROVE).sources:
+                return Verdict.REFUSED
+            prior = row["status"]
+            if prior != S.REVIEW and not any(_said(x) for x in (result, summary, row["result"])):
+                preview: dict[str, object] = {
+                    "result_preview": _first_line(result, 200),
+                    "summary_preview": _first_line(summary, 200),
+                }
+                tx.event(task, "completion_blocked_empty_result", preview)
+                return Verdict.EMPTY
+            live = prior == S.RUNNING and row["claim_lock"] is not None and bool(row["worker_pid"])
+            if live and not force and worker_alive(int(row["worker_pid"]), row["worker_started_at"]):
+                return Verdict.LIVE
+            tx.move(
+                task,
+                Move.APPROVE,
+                sets=", result = ?, completed_at = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL,"
+                " block_kind = NULL, block_recurrences = 0, consecutive_failures = 0, last_failure_error = NULL",
+                args=(result, tx.now),
+            )
+            handoff = summary if summary is not None else result
+            run = tx.end_run(task, "completed", status="done", summary=handoff, metadata=metadata)
+            if run is None and (summary or metadata or result or prior == S.REVIEW):
+                note: str | None = handoff
+                extra: dict[str, object] | None = metadata
+                if prior == S.REVIEW and not note and not extra:
+                    note, extra = REVIEW_APPROVED, _MANUAL_APPROVAL
+                run = _synthesize_run(tx, task, "completed", note, extra)
+            shown = REVIEW_APPROVED if prior == S.REVIEW and not handoff else handoff
+            tx.event(task, "completed", _completed(result, shown, metadata), run)
+            return Verdict.DONE
+
+        return self._write(now, change)
+
+    def block_by_hand(self, task: TaskId, reason: str | None, kind: str | None, now: EpochSeconds) -> bool:
+        """`running`/`ready` -> `blocked` (`main`'s `block_task` without a claim). A `dependency` block
+        waits in `todo` (re-kinded `needs_input` when no parent is open); the same kind blocked again
+        after an unblock counts a recurrence, and at `BLOCK_RECURRENCE_LIMIT` the task goes to `triage`
+        for a person. An untyped breaker block is classified in place when a kind is given."""
+        if kind is not None and kind not in BLOCK_KINDS:
+            raise KanbanRefused(f"block kind must be one of {sorted(BLOCK_KINDS)} or None")
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None:
+                return False
+            if row["status"] == S.BLOCKED:
+                if kind is None or row["block_kind"] is not None or row["current_run_id"] is not None:
+                    return False
+                tx.conn.execute("UPDATE tasks SET block_kind = ?, block_recurrences = 1 WHERE id = ?", (kind, task))
+                tx.event(task, "blocked", {"kind": kind, "reason": reason, "classified_in_place": True})
+                return True
+            if row["status"] not in rule(Move.BLOCK_BY_HAND).sources:
+                return False
+            source = (
+                (S.REVIEW if _claimed_from_review(tx, task) else S.READY) if row["status"] == S.RUNNING else S.READY
+            )
+            payload: dict[str, object] = {"reason": reason, "kind": kind, "source_status": source}
+            target, event, sets, args = S.TODO, "dependency_wait", ", block_kind = ?", (kind,)
+            if kind == "dependency" and not tx.open_parents(task):
+                payload.update(kind="needs_input", requested_kind=kind, rekind_reason="no_open_parent")
+            final = payload["kind"]
+            if final != "dependency":
+                again = int(row["block_recurrences"] or 0) + 1 if row["block_kind"] == final else 1
+                payload = {"reason": reason, "kind": final, "recurrences": again, "source_status": source}
+                if kind == "dependency":
+                    payload.update(requested_kind=kind, rekind_reason="no_open_parent")
+                target, event = S.BLOCKED, "blocked"
+                sets, args = ", block_kind = ?, block_recurrences = ?", (final, again)
+                if again >= BLOCK_RECURRENCE_LIMIT:
+                    payload["limit"] = BLOCK_RECURRENCE_LIMIT
+                    target, event = S.TRIAGE, "block_loop_detected"
+            tx.move(
+                task,
+                Move.BLOCK_BY_HAND,
+                target=target,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL" + sets,
+                args=args,
+            )
+            run = tx.end_run(task, "blocked", status="blocked", summary=reason)
+            if run is None and reason:
+                run = _synthesize_run(tx, task, "blocked", reason, None)
+            tx.event(task, event, payload, run)
+            return True
+
+        return self._write(now, change)
+
+    def open_parents(self, task: TaskId) -> list[tuple[TaskId, str]]:
+        """The parents that keep `task` waiting, with their status, in id order."""
+        return self.db.read(
+            lambda conn: [
+                (TaskId(r[0]), str(r[1]))
+                for r in conn.execute(
+                    "SELECT p.id, p.status FROM task_links l JOIN tasks p ON p.id = l.parent_id WHERE l.child_id = ?"
+                    f" AND p.status NOT IN ({_marks(PARENT_DONE)}) ORDER BY p.id",
+                    (task, *PARENT_DONE),
+                )
+            ]
+        )
+
+    def unblock(self, task: TaskId, now: EpochSeconds) -> bool:
+        """`blocked`/`scheduled` -> where it left off (`review` or `ready`), parents permitting. The
+        failure streak starts again; the block kind and its recurrence count stay (only a completion
+        clears them: `main` found resetting them let unblock/re-block loop forever)."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] not in (S.BLOCKED, S.SCHEDULED):
+                return False
+            resume = S.REVIEW if row["status"] == S.BLOCKED and _resumes_review(tx, task) else S.READY
+            _close_dangling(tx, task, "invariant recovery on unblock")
+            to = tx.move(
+                task,
+                Move.UNBLOCK,
+                target=S.TODO if tx.open_parents(task) else resume,
+                sets=", current_run_id = NULL, scheduled_until = NULL, consecutive_failures = 0,"
+                " last_failure_error = NULL",
+            )
+            plain = to == S.READY and resume == S.READY
+            tx.event(task, "unblocked", None if plain else {"status": to, "resume_status": resume})
+            return True
+
+        return self._write(now, change)
+
+    def archive(self, task: TaskId, now: EpochSeconds) -> bool:
+        """Archive (from any status); False for an unknown or already archived task. A running task's
+        run ends as reclaimed; stopping its worker is the caller's business."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] == S.ARCHIVED:
+                return False
+            tx.move(
+                task,
+                Move.ARCHIVE,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL",
+            )
+            run = tx.end_run(task, "reclaimed", status="reclaimed", summary="task archived with run still active")
+            tx.event(task, "archived", None, run)
+            return True
+
+        return self._write(now, change)
+
+    def delete_archived(self, task: TaskId, now: EpochSeconds) -> bool:
+        """Delete an archived task and every row about it; anything else must be archived first, so losing
+        data takes two deliberate steps."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] != S.ARCHIVED:
+                return False
+            tx.conn.execute("DELETE FROM task_links WHERE parent_id = ? OR child_id = ?", (task, task))
+            for table in ("task_comments", "task_events", "task_runs", "kanban_notify_subs"):
+                tx.conn.execute(f"DELETE FROM {table} WHERE task_id = ?", (task,))
+            return tx.conn.execute("DELETE FROM tasks WHERE id = ?", (task,)).rowcount == 1
+
+        return self._write(now, change)
 
     def move_by_hand(self, task: TaskId, to: TaskStatus, now: EpochSeconds) -> str:
         """A person's drag or `kanban.move`, as `main`'s matrix allows; a running task's run ends."""
@@ -484,42 +662,72 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def reclaim(self, task: TaskId, reason: str | None, now: EpochSeconds) -> str:
-        """A person ends the run regardless of expiry; the failure count starts again."""
+    def reclaim(
+        self, task: TaskId, reason: str | None, now: EpochSeconds, termination: dict[str, object] | None = None
+    ) -> bool:
+        """A person ends the run regardless of expiry (`kanban reclaim`); the task goes back to where the run
+        was claimed from and the failure streak starts again. `termination` is what stopping the worker
+        came to (recorded on the run and the event, as `main` does); False when nothing runs."""
 
-        def change(tx: _Tx) -> str:
-            lock = tx.row(task)["claim_lock"]
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] != S.RUNNING:
+                return False
+            lock = row["claim_lock"]
             retry = _land(tx, task, Landing.RETRY, None)
+            report = dict(termination or {})
             run = tx.end_run(
-                task, "reclaimed", error=f"manual_reclaim: {reason}" if reason else f"manual_reclaim lock={lock}"
+                task,
+                "reclaimed",
+                error=f"manual_reclaim: {reason}" if reason else f"manual_reclaim lock={lock}",
+                metadata=report or None,
             )
             to = tx.move(
                 task,
                 Move.RECLAIM,
                 target=S(retry),
-                sets=", claim_lock = NULL, claim_expires = NULL,"
-                " worker_pid = NULL, worker_started_at = NULL, consecutive_failures = 0",
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL,"
+                " consecutive_failures = 0, last_failure_error = NULL",
             )
-            tx.event(task, "reclaimed", {"manual": True, "reason": reason, "prev_lock": lock, "retry_status": to}, run)
-            return to
+            payload: dict[str, object] = {"manual": True, "reason": reason, "prev_lock": lock, "retry_status": to}
+            tx.event(task, "reclaimed", {**payload, **report}, run)
+            return True
 
         return self._write(now, change)
 
-    def settle(self, now: EpochSeconds) -> int:
-        """Land every waiting task (a board `main` left with promotions pending; `kanban list` first does
-        this, as `main`'s `recompute_ready`); returns how many moved."""
+    def settle(self, now: EpochSeconds, limit: int = DEFAULT_FAILURE_LIMIT) -> int:
+        """`main`'s `recompute_ready`, run by every dispatcher tick and before `kanban list`: wake parks
+        whose time came, land every waiting task, and let a breaker block whose limit now allows it
+        return; returns how many moved."""
 
         def change(tx: _Tx) -> int:
             woke = tx.conn.execute(
-                "SELECT id FROM tasks WHERE status = 'scheduled' AND scheduled_until IS NOT NULL"
+                "SELECT id, scheduled_until FROM tasks WHERE status = 'scheduled' AND scheduled_until IS NOT NULL"
                 " AND scheduled_until <= ?",
                 (tx.now,),
             ).fetchall()
-            for (task,) in woke:
-                to = tx.move(TaskId(task), Move.WAKE, sets=", scheduled_until = NULL")
-                tx.event(TaskId(task), "woke", {"status": to})
-            for (task,) in tx.conn.execute("SELECT id FROM tasks WHERE status IN ('todo', 'ready')").fetchall():
-                _settle(tx, TaskId(task))
+            for raw, deadline in woke:
+                task = TaskId(raw)
+                _close_dangling(tx, task, "invariant recovery on scheduled wake")
+                to = tx.move(
+                    task,
+                    Move.WAKE,
+                    sets=", scheduled_until = NULL, current_run_id = NULL, consecutive_failures = 0,"
+                    " last_failure_error = NULL",
+                )
+                reason = "scheduled deadline elapsed"
+                tx.event(task, "unblocked", {"reason": reason, "status": to, "deadline": deadline})
+            for (raw,) in tx.conn.execute("SELECT id FROM tasks WHERE status IN ('todo', 'ready')").fetchall():
+                _settle(tx, TaskId(raw))
+            for raw, failures, retries in tx.conn.execute(
+                "SELECT id, consecutive_failures, max_retries FROM tasks WHERE status = 'blocked'"
+            ).fetchall():
+                task = TaskId(raw)
+                allowed = int(retries) if retries is not None else limit
+                if tx.open_parents(task) or _sticky(tx, task) or int(failures or 0) >= allowed:
+                    continue
+                to = tx.move(task, Move.RECOVER)
+                tx.event(task, "promoted", {"status": to} if to != S.READY else None)
             return len(tx.changed)
 
         return self._write(now, change)
@@ -576,7 +784,8 @@ class BoardWriter:
                 summary=summary if summary is not None else result,
                 metadata=metadata,
             )
-            tx.event(claim.task, "completed", _completed(result, summary), run)
+            handoff = summary if summary is not None else result
+            tx.event(claim.task, "completed", _completed(result, handoff, None), run)
 
         self._write(now, change)
 
@@ -656,10 +865,13 @@ class BoardWriter:
 
 
 def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start) -> TaskId:
+    found = {parent: tx.find(parent) for parent in parents}
+    missing = [parent for parent, row in found.items() if row is None]
+    if missing:
+        raise UnknownTask(f"unknown parent task(s): {', '.join(missing)}")
     tenant = columns["tenant"]
-    for parent in parents:
-        row = tx.row(parent)  # an unknown parent refuses the whole create
-        tenant = tenant or row["tenant"]
+    for row in found.values():
+        tenant = tenant or (row["tenant"] if row is not None else None)
     open_parents = [p for p in parents if tx.status(p) not in PARENT_DONE]
     match start:
         case Start.LAND:
@@ -702,6 +914,19 @@ def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], st
     if status == S.TODO:
         tx.event(task, "dependency_wait", {"reason": "parent_not_done", "parent": open_parents[0]})
     return task
+
+
+def _close_dangling(tx: _Tx, task: TaskId, note: str) -> None:
+    """A run left open on a task that is not running (a board an older writer left so) is closed before
+    the task moves, so an open run always means a running task."""
+    found = tx.conn.execute("SELECT current_run_id FROM tasks WHERE id = ?", (task,)).fetchone()
+    if found and found[0]:
+        tx.conn.execute(
+            "UPDATE task_runs SET status = 'reclaimed', outcome = 'reclaimed', summary = COALESCE(summary, ?),"
+            " ended_at = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL"
+            " WHERE id = ? AND ended_at IS NULL",
+            (note, tx.now, int(found[0])),
+        )
 
 
 def _reaches(conn: sqlite3.Connection, start: str, goal: str) -> bool:
@@ -789,14 +1014,47 @@ def _fail(tx: _Tx, task: TaskId, move: Move, outcome: str, error: str, limit: in
     return retry
 
 
-def _completed(result: str | None, summary: str | None) -> dict[str, object] | None:
-    payload: dict[str, object] = {}
-    if result:
-        payload["result_len"] = len(result)
-    text = summary if summary is not None else result
-    if text:
-        payload["summary"] = text.strip().splitlines()[0][:400] if text.strip() else text
-    return payload or None
+def _first_line(text: str | None, limit: int) -> str | None:
+    lines = (text or "").strip().splitlines()
+    return lines[0][:limit] if lines else None
+
+
+def _said(text: object) -> bool:
+    return isinstance(text, str) and bool(text.strip())
+
+
+def _completed(result: str | None, summary: str | None, metadata: dict[str, object] | None) -> dict[str, object]:
+    """The `completed` event: the summary's first line (what notifiers show) and the declared artifacts."""
+    payload: dict[str, object] = {"result_len": len(result) if result else 0, "summary": _first_line(summary, 400)}
+    artifacts = metadata.get("artifacts") if metadata else None
+    if isinstance(artifacts, list | tuple):
+        cleaned = [a.strip() for a in artifacts if isinstance(a, str) and a.strip()]
+        if cleaned:
+            payload["artifacts"] = cleaned
+    return payload
+
+
+def _synthesize_run(
+    tx: _Tx, task: TaskId, outcome: str, summary: str | None, metadata: dict[str, object] | None
+) -> RunId:
+    """A zero-length closed run for a never-claimed task's verdict, so its handoff stays in the history."""
+    row = tx.row(task)
+    cursor = tx.conn.execute(
+        "INSERT INTO task_runs (task_id, profile, step_key, status, outcome, summary, error, metadata, started_at,"
+        " ended_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+        (
+            task,
+            row["assignee"],
+            row["current_step_key"],
+            outcome,
+            outcome,
+            summary,
+            json.dumps(metadata, ensure_ascii=False) if metadata else None,
+            tx.now,
+            tx.now,
+        ),
+    )
+    return RunId(int(cursor.lastrowid or 0))
 
 
 __all__ = [
@@ -807,16 +1065,10 @@ __all__ = [
     "BoardWriter",
     "Claim",
     "ClaimLost",
-    "Directory",
-    "Goal",
     "GraphRefused",
     "KanbanRefused",
-    "ModelPin",
     "MoveRefused",
-    "Scratch",
-    "Start",
     "UnknownTask",
-    "Workspace",
-    "Worktree",
+    "Verdict",
     "claim_of",
 ]
