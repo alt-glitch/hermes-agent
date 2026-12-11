@@ -9,7 +9,7 @@
 - the session rungs other than the cloud one (`browser/session_<rung>.py`; `session_cloud` is the providers
   above, `session_lifecycle` is teardown): `cdp`, `real-profile`, `sandbox`;
 - a `LeftCoreFeature` whose `replaces_toolsets` holds `browser` (`camofox`, now an installable plugin).
-The rewrite: the session kinds of `hermes.tools.browser._state.Kind` but `cloud` (`cdp`, `local`, `lightpanda`),
+The rewrite: the session kinds of `hermes.tools.browser.session.Kind` but `cloud` (`cdp`, `local`, `lightpanda`),
 the cloud providers of `_settings.PROVIDERS`, `nous` when `_settings` routes a managed Browser Use, and
 `real-profile` when `Settings` carries the consent field.
 Proofs: `tests/differential/test_tools_browser*_vs_main.py`, a test parametrized over row ids (`vendor`)
@@ -101,7 +101,8 @@ def main_rows(main: Path) -> list[Row]:
 
 
 def rewrite_rows(repo: Path) -> list[Row]:
-    from hermes.tools.browser import _settings, _state
+    from hermes.tools.browser import session as _state
+    from hermes.tools.browser import settings as _settings
 
     state, settings = Path(_state.__file__ or ""), Path(_settings.__file__ or "")
     state_lines = state.read_text(encoding="utf-8").splitlines()

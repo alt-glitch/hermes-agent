@@ -2,7 +2,7 @@
 
 `main` (`probes/main_acp.py`): the ACP SDK's own router built over the agent class `acp_adapter/entry.py` runs,
 keeping the methods whose handler `main` defines (not the SDK protocol's stubs). The rewrite: the agent's
-`requests` table in `hermes.rpc.acp._agent` (its keys, read with `ast`) and the notifications `on_notification`
+`requests` table in `hermes.rpc.acp.verbs` (its keys, read with `ast`) and the notifications `on_notification`
 compares `method` with. Both sides are tables, so the extraction is mechanical; what it does not cover is the
 `session/update` kinds and the requests the agent sends the editor (`session/request_permission`), which are
 behaviour, not served methods.
@@ -19,7 +19,7 @@ from pathlib import Path
 from rows import Proofs, Row, Surface, run_in_main
 
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
-AGENT = "src/hermes/rpc/acp/_agent.py"
+AGENT = "src/hermes/rpc/acp/verbs.py"
 
 
 def _scratch() -> Path:

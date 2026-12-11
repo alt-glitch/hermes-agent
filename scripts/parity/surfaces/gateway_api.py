@@ -5,8 +5,8 @@ Ids write every path parameter as `{}` (the two trees name them differently); th
 plus one row for the `/p/{profile}/` mirrors. The web dashboard's routes (`hermes dashboard`) are not this surface:
 the dashboard is out by decision (FRESH.md, "The web dashboard is out"), so they are not rows.
 
-The rewrite routes with `match request.method, path` and `if ... request.method == "..."` in `hermes.gateway._api`
-and `hermes.gateway._host` (no table); this module reads those with `ast`: an exact path, or the
+The rewrite routes with `match request.method, path` and `if ... request.method == "..."` in `hermes.gateway.api.openai`
+and `hermes.gateway.process.host` (no table); this module reads those with `ast`: an exact path, or the
 `startswith`/`endswith` literals of a guard joined by `{}`. Least trusted: a guard this reader does not know (a
 regex, a helper call) would drop a route; the ones in use today are `==`, `in`, `startswith`, `endswith`, `count`.
 
@@ -23,7 +23,7 @@ from pathlib import Path
 from rows import Proofs, Row, Surface, run_in_main
 
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
-FILES = ("src/hermes/gateway/_api.py", "src/hermes/gateway/_host.py")
+FILES = ("src/hermes/gateway/api/openai.py", "src/hermes/gateway/process/host.py")
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 _PARAM = re.compile(r"\{[^}]*\}")
 

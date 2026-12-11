@@ -1,0 +1,48 @@
+surface	id	label	where
+gateway-api	ANY /p/{}/	/p/{profile}/... mirrors every route for a served profile and its platforms' ingress	gateway/platforms/api_server.py:1522
+gateway-api	DELETE /api/jobs/{}	DELETE /api/jobs/{job_id} — delete a cron job.	gateway/platforms/api_server.py:3354
+gateway-api	DELETE /api/sessions/{}	DELETE /api/sessions/{session_id}.	gateway/platforms/api_server.py:2676
+gateway-api	DELETE /v1/responses/{}	DELETE /v1/responses/{response_id} — delete a stored response.	gateway/platforms/api_server_openai_routes.py:1524
+gateway-api	GET /api/jobs	GET /api/jobs — list all cron jobs.	gateway/platforms/api_server.py:3292
+gateway-api	GET /api/jobs/{}	GET /api/jobs/{job_id} — get a single cron job.	gateway/platforms/api_server.py:3345
+gateway-api	GET /api/model/options	GET /api/model/options — the dashboard/TUI model-picker inventory, so external clients	gateway/platforms/api_server.py:2334
+gateway-api	GET /api/sessions	GET /api/sessions — list persisted Hermes sessions.	gateway/platforms/api_server.py:2517
+gateway-api	GET /api/sessions/{}	GET /api/sessions/{session_id}.	gateway/platforms/api_server.py:2624
+gateway-api	GET /api/sessions/{}/messages	GET /api/sessions/{session_id}/messages.	gateway/platforms/api_server.py:2713
+gateway-api	GET /api/sessions/{}/messages/{}	GET /api/sessions/{session_id}/messages/{message_id} — full row expansion for previews.	gateway/platforms/api_server.py:2720
+gateway-api	GET /health	GET /health — simple health check.	gateway/platforms/api_server.py:2268
+gateway-api	GET /health/detailed	GET /health/detailed — gateway state, platforms, PID for dashboard probing (Bearer auth).	gateway/platforms/api_server.py:2272
+gateway-api	GET /v1/capabilities	GET /v1/capabilities — the stable, machine-readable API surface for external UIs.	gateway/platforms/api_server.py:2354
+gateway-api	GET /v1/health	GET /v1/health GET /health — simple health check.	gateway/platforms/api_server.py:2268
+gateway-api	GET /v1/models	GET /v1/models — hermes-agent plus configured model_routes aliases (alias + resolved	gateway/platforms/api_server.py:2317
+gateway-api	GET /v1/responses/{}	GET /v1/responses/{response_id} — retrieve a stored response.	gateway/platforms/api_server_openai_routes.py:1511
+gateway-api	GET /v1/room-members/capabilities	GET /v1/room-members/capabilities Verify a scoped grant and return this target's live room catalog.	gateway/platforms/api_server_room_grants.py:195
+gateway-api	GET /v1/runs/{}	GET /v1/runs/{run_id} — return pollable run status for external UIs.	gateway/platforms/api_server_runs.py:1287
+gateway-api	GET /v1/runs/{}/events	GET /v1/runs/{run_id}/events — stream structured agent lifecycle events.	gateway/platforms/api_server_runs.py:1294
+gateway-api	GET /v1/skills	GET /v1/skills — deterministic JSON listing of installed skills (name, description,	gateway/platforms/api_server.py:2382
+gateway-api	GET /v1/toolsets	GET /v1/toolsets — each toolset the api_server agent exposes: enabled/configured state	gateway/platforms/api_server.py:2394
+gateway-api	PATCH /api/jobs/{}	PATCH /api/jobs/{job_id} — update a cron job.	gateway/platforms/api_server.py:3349
+gateway-api	PATCH /api/sessions/{}	PATCH /api/sessions/{session_id} — update client-safe session metadata.	gateway/platforms/api_server.py:2632
+gateway-api	POST /api/cron/fire	POST /api/cron/fire — Chronos fire webhook (NAS -> agent), authenticated by a	gateway/platforms/api_server.py:3396
+gateway-api	POST /api/jobs	POST /api/jobs — create a new cron job.	gateway/platforms/api_server.py:3303
+gateway-api	POST /api/jobs/{}/pause	POST /api/jobs/{job_id}/pause — pause a cron job.	gateway/platforms/api_server.py:3367
+gateway-api	POST /api/jobs/{}/resume	POST /api/jobs/{job_id}/resume — resume a paused cron job.	gateway/platforms/api_server.py:3371
+gateway-api	POST /api/jobs/{}/run	POST /api/jobs/{job_id}/run — trigger immediate execution.	gateway/platforms/api_server.py:3375
+gateway-api	POST /api/platforms/{}/events	POST /api/platforms/{platform}/events	gateway/platforms/api_server.py:1458
+gateway-api	POST /api/sessions	POST /api/sessions -- create an empty Hermes session row. Existence check, insert and	gateway/platforms/api_server.py:2571
+gateway-api	POST /api/sessions/{}/chat	POST /api/sessions/{session_id}/chat — one synchronous agent turn (plus the delivery lanes'	gateway/platforms/api_server.py:3002
+gateway-api	POST /api/sessions/{}/chat/stream	POST /api/sessions/{session_id}/chat/stream — SSE wrapper over _run_agent.	gateway/platforms/api_server.py:3049
+gateway-api	POST /api/sessions/{}/fork	POST /api/sessions/{session_id}/fork: branch through the storage interface.	gateway/platforms/api_server.py:2727
+gateway-api	POST /api/sessions/{}/model	POST /api/sessions/{session_id}/model — backend-ack a Browser model lock.	gateway/platforms/api_server.py:3209
+gateway-api	POST /v1/chat/completions	POST /v1/chat/completions — OpenAI Chat Completions format.	gateway/platforms/api_server_openai_routes.py:867
+gateway-api	POST /v1/responses	POST /v1/responses — OpenAI Responses API format.	gateway/platforms/api_server_openai_routes.py:1372
+gateway-api	POST /v1/room-members/grants/refresh	POST /v1/room-members/grants/refresh Refresh dispatch access without a Desktop or broad gateway key.	gateway/platforms/api_server_room_grants.py:209
+gateway-api	POST /v1/room-members/grants/revoke	POST /v1/room-members/grants/revoke Revoke exactly the scoped grant authenticating this request.	gateway/platforms/api_server_room_grants.py:248
+gateway-api	POST /v1/room-members/invitations	POST /v1/room-members/invitations Mint a short-lived room/profile grant for a trusted home gateway.	gateway/platforms/api_server_room_grants.py:146
+gateway-api	POST /v1/room-members/runs/close	POST /v1/room-members/runs/close	gateway/platforms/api_server_room_grants.py:96
+gateway-api	POST /v1/runs	POST /v1/runs	gateway/platforms/api_server.py:3814
+gateway-api	POST /v1/runs/{}/approval	POST /v1/runs/{run_id}/approval — resolve a pending run approval.	gateway/platforms/api_server_runs.py:1396
+gateway-api	POST /v1/runs/{}/clarify	POST /v1/runs/{run_id}/clarify	gateway/platforms/api_server_runs.py:1462
+gateway-api	POST /v1/runs/{}/resolve-unknown	POST /v1/runs/{run_id}/resolve-unknown — acknowledge one lost owner epoch.	gateway/platforms/api_server_runs.py:1579
+gateway-api	POST /v1/runs/{}/steer	POST /v1/runs/{run_id}/steer — inject guidance into a running agent.	gateway/platforms/api_server_runs.py:1478
+gateway-api	POST /v1/runs/{}/stop	POST /v1/runs/{run_id}/stop — interrupt a running agent.	gateway/platforms/api_server_runs.py:1546

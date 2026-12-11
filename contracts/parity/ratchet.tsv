@@ -1,4 +1,12 @@
 surface	id	by
+acp	authenticate	tests
+acp	session/fork	tests
+acp	session/list	tests
+acp	session/load	tests
+acp	session/resume	tests
+browser-backends	browserbase	tests
+browser-backends	firecrawl	tests
+browser-backends	local	tests
 cli	hermes auth add	tests
 cli	hermes auth disconnect	tests
 cli	hermes auth logout	tests
@@ -59,6 +67,116 @@ cli	hermes skin use	tests
 cli	hermes update	tests
 cli-flags	hermes sessions list --limit	home
 cli-flags	hermes tools --summary	tests
+cron	deliver:<platform>:<chat_id>:<thread_id>	tests
+cron	deliver:all	tests
+cron	deliver:local	tests
+cron	option:attach_to_session	tests
+cron	option:catch_up	tests
+cron	option:context_from	tests
+cron	option:continuity	tests
+cron	option:deliver	tests
+cron	option:enabled_toolsets	tests
+cron	option:failure_deliver	tests
+cron	option:monitor	tests
+cron	option:name	tests
+cron	option:no_agent	tests
+cron	option:paused	tests
+cron	option:paused_reason	tests
+cron	option:pinned	tests
+cron	option:prompt	tests
+cron	option:repeat	tests
+cron	option:schedule	tests
+cron	option:script	tests
+cron	option:skills	tests
+cron	option:timezone	tests
+cron	option:workdir	tests
+cron	option:wrap_response	tests
+cron	schedule:cron	tests
+cron	schedule:cron:0 9 * * *	tests
+cron	schedule:cron:every monday 9am	tests
+cron	schedule:interval	tests
+cron	schedule:interval:30m	tests
+cron	schedule:interval:every 2h	tests
+cron	schedule:once	tests
+cron	schedule:once:in 2h	tests
+cron	schedule:once:in 30m	tests
+cron	tool:cancel	tests
+cron	tool:create	tests
+cron	tool:list	tests
+cron	tool:pause	tests
+cron	tool:remove	tests
+cron	tool:resume	tests
+cron	tool:run	tests
+cron	tool:run_now	tests
+cron	tool:trigger	tests
+cron	tool:update	tests
+gateway-api	DELETE /v1/responses/{}	tests
+gateway-api	GET /health	tests
+gateway-api	GET /health/detailed	tests
+gateway-api	GET /v1/models	tests
+gateway-api	GET /v1/responses/{}	tests
+gateway-api	GET /v1/runs/{}	tests
+gateway-api	GET /v1/runs/{}/events	tests
+gateway-api	POST /v1/chat/completions	tests
+gateway-api	POST /v1/responses	tests
+gateway-api	POST /v1/runs	tests
+gateway-api	POST /v1/runs/{}/stop	tests
+platforms	a2a	tests
+platforms	bluebubbles	tests
+platforms	buzz	tests
+platforms	discord	tests
+platforms	email	tests
+platforms	google_chat	tests
+platforms	irc	tests
+platforms	line	tests
+platforms	matrix	tests
+platforms	mattermost	tests
+platforms	msgraph_webhook	tests
+platforms	photon	tests
+platforms	raft	tests
+platforms	signal	tests
+platforms	simplex	tests
+platforms	slack	tests
+platforms	teams	tests
+platforms	telegram	tests
+platforms	webhook	tests
+platforms	whatsapp	tests
+platforms	whatsapp_cloud	tests
+pm	pm	tests
+pm	pm bundle	tests
+pm	pm bundle --cache	tests
+pm	pm bundle --out	tests
+pm	pm bundle --ref	tests
+pm	pm doctor	tests
+pm	pm doctor --repair	tests
+pm	pm env	tests
+pm	pm env <names>	tests
+pm	pm environment	tests
+pm	pm environment --extra	tests
+pm	pm environment --requirement	tests
+pm	pm environment <name>	tests
+pm	pm gc	tests
+pm	pm install	tests
+pm	pm install --extra	tests
+pm	pm install --target	tests
+pm	pm install --test-environment	tests
+pm	pm install --tools-only	tests
+pm	pm install --trust-recorded	tests
+pm	pm install --without	tests
+pm	pm install <names>	tests
+pm	pm lock	tests
+pm	pm lock --bump	tests
+pm	pm lock <version>	tests
+pm	pm repair	tests
+pm	pm status	tests
+pm	pm update	tests
+pm	pm update --check	tests
+pm	pm update --pnpm	tests
+pm	pm update --skip-target	tests
+pm	pm update --target	tests
+pm	pm update --termux	tests
+pm	pm update --uv	tests
+pm	pm update <names>	tests
 providers	actual	tests
 providers	ai-gateway	tests
 providers	alibaba	tests
@@ -145,6 +263,21 @@ skills	software-development/spike	tests
 skills	software-development/systematic-debugging	tests
 skills	software-development/test-driven-development	tests
 skills	web/blocked-page-recovery	tests
+speech	stt:command	tests
+speech	stt:deepinfra	tests
+speech	stt:elevenlabs	tests
+speech	stt:groq	tests
+speech	stt:local_command	tests
+speech	stt:openai	tests
+speech	stt:xai	tests
+speech	tts:command	tests
+speech	tts:deepinfra	tests
+speech	tts:gemini	tests
+speech	tts:minimax	tests
+speech	tts:openai	tests
+speech	tts:piper	tests
+speech	tts:xai	tests
+terminal-backends	local	tests
 tools	annotate_preview	tests
 tools	browser_cdp	tests
 tools	browser_dialog	tests

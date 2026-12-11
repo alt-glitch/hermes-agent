@@ -5,7 +5,7 @@
 (`speech/transcription/streaming.py`, voice mode's live transcript) as `stt-streaming:<name>`, and the
 user-defined `type: command` providers (`tts.providers.<name>`, `stt.providers.<name>`) as `tts:command` and
 `stt:command`, present when their module is. Ids are the `tts.provider` / `stt.provider` values.
-The rewrite: `BUILTINS` of `hermes.tools.media.{tts,stt}._settings`; `tts:command` / `stt:command` when the
+The rewrite: `BUILTINS` of `hermes.tools.media.{tts,stt}.settings`; `tts:command` / `stt:command` when the
 package exposes its command provider. It has no streaming table (no `stt-streaming:*` rows yet).
 Plugin-registered providers (`register_tts_provider`) belong to the plugin surfaces, not here.
 Proofs: `tests/differential/test_tools_{tts,stt}*_vs_main.py`, for every provider a case config selects
@@ -58,8 +58,8 @@ def main_rows(main: Path) -> list[Row]:
 
 def rewrite_rows(repo: Path) -> list[Row]:
     rows: list[Row] = []
-    for kind, command_module in (("tts", "hermes.tools.media.tts"), ("stt", "hermes.tools.media.stt._local")):
-        settings = importlib.import_module(f"hermes.tools.media.{kind}._settings")
+    for kind, command_module in (("tts", "hermes.tools.media.tts"), ("stt", "hermes.tools.media.stt.local")):
+        settings = importlib.import_module(f"hermes.tools.media.{kind}.settings")
         path = Path(settings.__file__ or "")
         rows.extend(_table_rows(repo, kind, path, "BUILTINS", frozenset(settings.BUILTINS)))
         command = getattr(importlib.import_module(command_module), "command_provider", None)

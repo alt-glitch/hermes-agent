@@ -40,8 +40,8 @@ MAIN_DIR = Path("contracts/parity/main")
 INVENTORY_DIR = Path("contracts/parity/inventory")
 RATCHET = Path("contracts/parity/ratchet.tsv")
 PLANS = Path("/home/dev/workspaces/_refs/notes/plans")
-SURFACE_MODULES = ("cli", "tables", "content", "platforms", "gateway_api", "acp", "installers", "pm", "backends",
-                   "cron")
+# Display order: these first, then any other module in surfaces/ by name.
+FIRST_MODULES = ("cli", "tables", "content")
 # Surfaces whose owner's plan claims the whole surface; elsewhere a row must be named in a running plan.
 WHOLE = {"slash", "tools", "toolsets", "providers", "signin", "config", "skills", "optional-skills", "plugins",
          "plugin-hooks", "platforms", "gateway-api", "acp", "pm", "terminal-backends", "speech", "browser-backends",
@@ -49,16 +49,9 @@ WHOLE = {"slash", "tools", "toolsets", "providers", "signin", "config", "skills"
 
 
 def load_surfaces() -> list[Surface]:
-    found: list[Surface] = []
-    for name in SURFACE_MODULES:
-        try:
-            module = importlib.import_module(f"surfaces.{name}")
-        except ModuleNotFoundError as error:
-            if error.name != f"surfaces.{name}":
-                raise
-            continue
-        found.extend(module.SURFACES)
-    return found
+    names = sorted(p.stem for p in (Path(__file__).parent / "surfaces").glob("*.py") if not p.stem.startswith("_"))
+    order = [*FIRST_MODULES, *(n for n in names if n not in FIRST_MODULES)]
+    return [surface for name in order for surface in importlib.import_module(f"surfaces.{name}").SURFACES]
 
 
 def main_rows(repo: Path, surfaces: Sequence[Surface], main: Path | None, refresh: bool) -> dict[str, list[Row]]:

@@ -61,9 +61,51 @@
    "absent": 141
   },
   "plugins": {
-   "absent": 53,
-   "out by decision": 5,
-   "built": 37
+   "absent": 30,
+   "built": 60,
+   "out by decision": 5
+  },
+  "acp": {
+   "proven": 5,
+   "built": 4,
+   "failing": 3
+  },
+  "browser-backends": {
+   "built": 5,
+   "proven": 3,
+   "absent": 2
+  },
+  "cron": {
+   "built": 6,
+   "proven": 43,
+   "absent": 4
+  },
+  "gateway-api": {
+   "built": 3,
+   "absent": 33,
+   "proven": 11
+  },
+  "installers": {
+   "absent": 9,
+   "built": 16
+  },
+  "platforms": {
+   "proven": 21,
+   "built": 175,
+   "absent": 22
+  },
+  "pm": {
+   "proven": 35
+  },
+  "speech": {
+   "absent": 3,
+   "proven": 14,
+   "built": 7
+  },
+  "terminal-backends": {
+   "built": 6,
+   "absent": 1,
+   "proven": 1
   }
  },
  "rows": [
@@ -39793,20 +39835,20 @@
    "id": "browser/browserbase",
    "label": "Browserbase (https://browserbase.com) cloud browser backend. Requires BROWSERBASE_API_KEY + BROWSERBASE_PROJECT_ID. Supports stealth, proxies, and keep-alive se",
    "where": "plugins/browser/browserbase/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
   },
   {
    "surface": "plugins",
    "id": "browser/firecrawl",
    "label": "Firecrawl (https://firecrawl.dev) cloud browser backend. Requires FIRECRAWL_API_KEY. Distinct from the firecrawl WEB search/extract plugin \u2014 the two share an AP",
    "where": "plugins/browser/firecrawl/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "tools",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
   },
   {
    "surface": "plugins",
@@ -40373,210 +40415,210 @@
    "id": "platforms/a2a",
    "label": ">",
    "where": "plugins/platforms/a2a/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:355"
   },
   {
    "surface": "plugins",
    "id": "platforms/bluebubbles",
    "label": ">",
    "where": "plugins/platforms/bluebubbles/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:334"
   },
   {
    "surface": "plugins",
    "id": "platforms/buzz",
    "label": ">",
    "where": "plugins/platforms/buzz/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:569"
   },
   {
    "surface": "plugins",
    "id": "platforms/discord",
    "label": ">",
    "where": "plugins/platforms/discord/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:509"
   },
   {
    "surface": "plugins",
    "id": "platforms/email",
    "label": ">",
    "where": "plugins/platforms/email/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:422"
   },
   {
    "surface": "plugins",
    "id": "platforms/google_chat",
    "label": ">",
    "where": "plugins/platforms/google_chat/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:565"
   },
   {
    "surface": "plugins",
    "id": "platforms/irc",
    "label": ">",
    "where": "plugins/platforms/irc/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/irc.py:260"
   },
   {
    "surface": "plugins",
    "id": "platforms/line",
    "label": ">",
    "where": "plugins/platforms/line/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:389"
   },
   {
    "surface": "plugins",
    "id": "platforms/matrix",
    "label": ">",
    "where": "plugins/platforms/matrix/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:590"
   },
   {
    "surface": "plugins",
    "id": "platforms/mattermost",
    "label": ">",
    "where": "plugins/platforms/mattermost/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:310"
   },
   {
    "surface": "plugins",
    "id": "platforms/ntfy",
    "label": ">",
    "where": "plugins/platforms/ntfy/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:166"
   },
   {
    "surface": "plugins",
    "id": "platforms/photon",
    "label": ">",
    "where": "plugins/platforms/photon/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:211"
   },
   {
    "surface": "plugins",
    "id": "platforms/raft",
    "label": ">",
    "where": "plugins/platforms/raft/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/raft.py:312"
   },
   {
    "surface": "plugins",
    "id": "platforms/signal",
    "label": ">",
    "where": "plugins/platforms/signal/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:330"
   },
   {
    "surface": "plugins",
    "id": "platforms/simplex",
    "label": ">",
    "where": "plugins/platforms/simplex/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:479"
   },
   {
    "surface": "plugins",
    "id": "platforms/slack",
    "label": ">",
    "where": "plugins/platforms/slack/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:462"
   },
   {
    "surface": "plugins",
    "id": "platforms/sms",
    "label": ">",
    "where": "plugins/platforms/sms/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/sms.py:195"
   },
   {
    "surface": "plugins",
    "id": "platforms/teams",
    "label": ">",
    "where": "plugins/platforms/teams/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:312"
   },
   {
    "surface": "plugins",
    "id": "platforms/telegram",
    "label": ">",
    "where": "plugins/platforms/telegram/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:299"
   },
   {
    "surface": "plugins",
    "id": "platforms/whatsapp",
    "label": ">",
    "where": "plugins/platforms/whatsapp/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:251"
   },
   {
    "surface": "plugins",
    "id": "platforms/whatsapp_cloud",
    "label": ">",
    "where": "plugins/platforms/whatsapp_cloud/plugin.yaml",
-   "state": "absent",
+   "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:392"
   },
   {
    "surface": "plugins",
@@ -40737,6 +40779,4603 @@
    "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
+  },
+  {
+   "surface": "acp",
+   "id": "authenticate",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:151",
+   "state": "proven",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_initialize_advertises_sessions_and_the_setup_auth_method"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:63"
+  },
+  {
+   "surface": "acp",
+   "id": "initialize",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:140",
+   "state": "built",
+   "owner": "rpc",
+   "evidence": [],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:63"
+  },
+  {
+   "surface": "acp",
+   "id": "session/cancel",
+   "label": "notification",
+   "where": "acp_adapter/gateway_server.py:448",
+   "state": "failing",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:83"
+  },
+  {
+   "surface": "acp",
+   "id": "session/fork",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:459",
+   "state": "proven",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:64"
+  },
+  {
+   "surface": "acp",
+   "id": "session/list",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:644",
+   "state": "proven",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:65"
+  },
+  {
+   "surface": "acp",
+   "id": "session/load",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:416",
+   "state": "proven",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session",
+    "tests/e2e/test_rpc_acp.py::test_a_session_the_editor_does_not_hold_is_refused"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:64"
+  },
+  {
+   "surface": "acp",
+   "id": "session/new",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:271",
+   "state": "failing",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:63"
+  },
+  {
+   "surface": "acp",
+   "id": "session/prompt",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:655",
+   "state": "failing",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_cancel_during_a_slow_step_answers_cancelled failed"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:65"
+  },
+  {
+   "surface": "acp",
+   "id": "session/resume",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:419",
+   "state": "proven",
+   "owner": "rpc",
+   "evidence": [
+    "tests/e2e/test_rpc_acp.py::test_a_new_process_lists_loads_and_forks_the_finished_session"
+   ],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:64"
+  },
+  {
+   "surface": "acp",
+   "id": "session/set_config_option",
+   "label": "request: The pickers ``config_options`` advertises: the edit mode is the modes select's owner setting,",
+   "where": "acp_adapter/gateway_server.py:581",
+   "state": "built",
+   "owner": "rpc",
+   "evidence": [],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:66"
+  },
+  {
+   "surface": "acp",
+   "id": "session/set_mode",
+   "label": "request: Main's Default / Accept Edits / Don't Ask: the session's edit approval policy on the owner.",
+   "where": "acp_adapter/gateway_server.py:572",
+   "state": "built",
+   "owner": "rpc",
+   "evidence": [],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:66"
+  },
+  {
+   "surface": "acp",
+   "id": "session/set_model",
+   "label": "request",
+   "where": "acp_adapter/gateway_server.py:480",
+   "state": "built",
+   "owner": "rpc",
+   "evidence": [],
+   "rewrite_where": "src/hermes/rpc/acp/verbs.py:65"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "browser-use",
+   "label": "Browser Use (https://browser-use.com) cloud browser backend",
+   "where": "plugins/browser/browser_use/plugin.yaml:7",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "browserbase",
+   "label": "Browserbase (https://browserbase.com) cloud browser backend",
+   "where": "plugins/browser/browserbase/plugin.yaml:7",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_browser_vs_main.py::test_cloud_vendors_send_what_main_sends"
+   ],
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "camofox",
+   "label": "Camofox browser backend (left core: an installable plugin)",
+   "where": "hermes_cli/left_core_migration/rows.py:189",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "browser-backends",
+   "id": "cdp",
+   "label": "User-supplied CDP endpoints (live ``/browser connect``, ``BROWSER_CDP_URL``, ``browser.cdp_url``),",
+   "where": "browser/session_cdp.py:1",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/browser/session.py:34"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "firecrawl",
+   "label": "Firecrawl (https://firecrawl.dev) cloud browser backend",
+   "where": "plugins/browser/firecrawl/plugin.yaml:7",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_browser_vs_main.py::test_cloud_vendors_send_what_main_sends"
+   ],
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "lightpanda",
+   "label": "hermes tools: Lightpanda free \u00b7 local \u00b7 no Chromium Zig headless browser spawned by Hermes, text-only (no screenshots)",
+   "where": "hermes_cli/tools_config.py:265",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/browser/session.py:36"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "local",
+   "label": "hermes tools: Local Browser \u2605 recommended \u00b7 free Headless Chromium, no API key needed",
+   "where": "hermes_cli/tools_config.py:263",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_browser_vs_main.py::test_url_floors_on_a_local_backend"
+   ],
+   "rewrite_where": "src/hermes/tools/browser/session.py:35"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "nous",
+   "label": "hermes tools: Nous Subscription (Browser Use cloud) subscription Managed Browser Use billed to your subscription",
+   "where": "hermes_cli/tools_config.py:269",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "real-profile",
+   "label": "Real-profile local browsing: snapshot the user's default Chromium profile into a Hermes-owned copy and",
+   "where": "browser/session_real_profile.py:1",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/browser/settings.py:1"
+  },
+  {
+   "surface": "browser-backends",
+   "id": "sandbox",
+   "label": "The bot's Chromium INSIDE the terminal backend's sandbox (Bot Desktop placed there).",
+   "where": "browser/session_sandbox.py:1",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:<platform>",
+   "label": "a platform's home channel (deliver='slack')",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/deliver.py:97"
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:<platform>:<chat_id>:<thread_id>",
+   "label": "deliver='telegram:-1001234567890:17585'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:87"
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:all",
+   "label": "deliver='all'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:85"
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:bot-chat",
+   "label": "deliver='bot-chat'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "absent",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:bot-chat:<profile>",
+   "label": "deliver='bot-chat:<profile>'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "absent",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:inbox",
+   "label": "deliver='inbox'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "absent",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:local",
+   "label": "deliver='local'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/deliver.py:78"
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:origin",
+   "label": "the chat the job was created from (the default)",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/deliver.py:80"
+  },
+  {
+   "surface": "cron",
+   "id": "deliver:room:<room_id>",
+   "label": "deliver='room:<room_id>'",
+   "where": "cron/scheduler_delivery.py:650",
+   "state": "absent",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "cron",
+   "id": "option:attach_to_session",
+   "label": "True = the job's delivery is CONTINUABLE \u2014 the user can reply and the agent has the brief in context (threads on thread-capable platforms, mirrored into the DM elsewhere)",
+   "where": "tools/cronjob_tools.py:1269",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:catch_up",
+   "label": "Runs missed while the machine was off: true = run once on return, false = skip",
+   "where": "tools/cronjob_tools.py:1225",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:context_from",
+   "label": "Optional job ID(s) whose most recent completed output is injected as context each run \u2014 chains jobs (A collects, B processes)",
+   "where": "tools/cronjob_tools.py:1247",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:continuity",
+   "label": "True = each run sees the job's own previous output, so it can dedupe and continue where it left off (scouts, monitors, incremental digests)",
+   "where": "tools/cronjob_tools.py:1252",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:deliver",
+   "label": "Where the job's output is POSTED as a one-way message (the job itself always runs in a fresh session with no chat context)",
+   "where": "tools/cronjob_tools.py:1212",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:enabled_toolsets",
+   "label": "Optional toolset names to restrict the job's agent to (e.g",
+   "where": "tools/cronjob_tools.py:1256",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:failure_deliver",
+   "label": "Optional override target for FAILURE notices only (same grammar as deliver)",
+   "where": "tools/cronjob_tools.py:1216",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:monitor",
+   "label": "Optional change-detector that gates the agent: an http(s) URL (fetched each tick) or a script path (same rules as `script`, run each tick) \u2014 cheap, no LLM",
+   "where": "tools/cronjob_tools.py:1238",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:name",
+   "label": "Optional human-friendly name",
+   "where": "tools/cronjob_tools.py:1204",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:no_agent",
+   "label": "True = no LLM: the scheduler runs `script` (required) on schedule and delivers its stdout verbatim; empty stdout sends nothing (watchdog pattern)",
+   "where": "tools/cronjob_tools.py:1242",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:paused",
+   "label": "Create only: persist disabled atomically",
+   "where": "tools/cronjob_tools.py:1181",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:paused_reason",
+   "label": "Create only: auditable reason; requires paused=true.",
+   "where": "tools/cronjob_tools.py:1182",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:pinned",
+   "label": "For create/update",
+   "where": "tools/cronjob_tools.py:1191",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:prompt",
+   "label": "For create/update: the full self-contained prompt (when it runs goes in 'schedule'; data windows like 'since yesterday' stay here; paired with any skills as the task instruction)",
+   "where": "tools/cronjob_tools.py:1195",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:repeat",
+   "label": "Optional repeat count",
+   "where": "tools/cronjob_tools.py:1208",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:schedule",
+   "label": "REQUIRED for create",
+   "where": "tools/cronjob_tools.py:1199",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:script",
+   "label": "Optional script run each tick; stdout is injected into the agent's prompt as context (with no_agent=True the script IS the job)",
+   "where": "tools/cronjob_tools.py:1234",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:skills",
+   "label": "Optional ordered skill names loaded before the cron prompt",
+   "where": "tools/cronjob_tools.py:1220",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:timezone",
+   "label": "Optional IANA zone (e.g",
+   "where": "tools/cronjob_tools.py:1265",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:workdir",
+   "label": "Optional absolute existing path to run the job from: injects that directory's AGENTS.md/context files and anchors terminal/file tools there",
+   "where": "tools/cronjob_tools.py:1261",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "option:wrap_response",
+   "label": "Per-job override for the 'Cronjob Response: <name>' header and 'To stop or manage this job...' footer around delivered output",
+   "where": "tools/cronjob_tools.py:1229",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/specs/agent.json"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:cron",
+   "label": "cron schedules (e.g. 'every monday 9am')",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:cron:0 9 * * *",
+   "label": "schedule '0 9 * * *' (cron)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:cron:every day at 9am",
+   "label": "schedule 'every day at 9am' (cron)",
+   "where": "cron/jobs.py:788",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:cron:every monday 9am",
+   "label": "schedule 'every monday 9am' (cron)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:cron:weekdays at 9am",
+   "label": "schedule 'weekdays at 9am' (cron)",
+   "where": "cron/jobs.py:788",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:interval",
+   "label": "interval schedules (e.g. '30m')",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:interval:30m",
+   "label": "schedule '30m' (interval)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:interval:every 2h",
+   "label": "schedule 'every 2h' (interval)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:interval:every hour",
+   "label": "schedule 'every hour' (interval)",
+   "where": "cron/jobs.py:788",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:once",
+   "label": "once schedules (e.g. 'in 30m')",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:once:2026-06-01T09:00:00",
+   "label": "schedule '2026-06-01T09:00:00' (once)",
+   "where": "cron/jobs.py:788",
+   "state": "built",
+   "owner": "cron",
+   "evidence": [],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:once:in 2h",
+   "label": "schedule 'in 2h' (once)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "schedule:once:in 30m",
+   "label": "schedule 'in 30m' (once)",
+   "where": "cron/jobs.py:788",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/schedule.py"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:cancel",
+   "label": "cronjob_manage action=cancel",
+   "where": "tools/cronjob_tools.py:1058",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:300"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:create",
+   "label": "cronjob_manage action=create",
+   "where": "tools/cronjob_tools.py:698",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:52"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:list",
+   "label": "cronjob_manage action=list",
+   "where": "tools/cronjob_tools.py:783",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:54"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:pause",
+   "label": "cronjob_manage action=pause",
+   "where": "tools/cronjob_tools.py:1075",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:300"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:remove",
+   "label": "cronjob_manage action=remove",
+   "where": "tools/cronjob_tools.py:794",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:299"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:resume",
+   "label": "cronjob_manage action=resume",
+   "where": "tools/cronjob_tools.py:1076",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:300"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:run",
+   "label": "cronjob_manage action=run",
+   "where": "tools/cronjob_tools.py:816",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:299"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:run_now",
+   "label": "cronjob_manage action=run_now",
+   "where": "tools/cronjob_tools.py:816",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:299"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:trigger",
+   "label": "cronjob_manage action=trigger",
+   "where": "tools/cronjob_tools.py:816",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:299"
+  },
+  {
+   "surface": "cron",
+   "id": "tool:update",
+   "label": "cronjob_manage action=update",
+   "where": "tools/cronjob_tools.py:1033",
+   "state": "proven",
+   "owner": "cron",
+   "evidence": [
+    "tests/differential/test_cron_tool_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/cron/tool/manage.py:299"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "ANY /p/{}/",
+   "label": "/p/{profile}/... mirrors every route for a served profile and its platforms' ingress",
+   "where": "gateway/platforms/api_server.py:1522",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:111"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "DELETE /api/jobs/{}",
+   "label": "DELETE /api/jobs/{job_id} \u2014 delete a cron job.",
+   "where": "gateway/platforms/api_server.py:3354",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "DELETE /api/sessions/{}",
+   "label": "DELETE /api/sessions/{session_id}.",
+   "where": "gateway/platforms/api_server.py:2676",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "DELETE /v1/responses/{}",
+   "label": "DELETE /v1/responses/{response_id} \u2014 delete a stored response.",
+   "where": "gateway/platforms/api_server_openai_routes.py:1524",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:140"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/jobs",
+   "label": "GET /api/jobs \u2014 list all cron jobs.",
+   "where": "gateway/platforms/api_server.py:3292",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/jobs/{}",
+   "label": "GET /api/jobs/{job_id} \u2014 get a single cron job.",
+   "where": "gateway/platforms/api_server.py:3345",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/model/options",
+   "label": "GET /api/model/options \u2014 the dashboard/TUI model-picker inventory, so external clients",
+   "where": "gateway/platforms/api_server.py:2334",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/sessions",
+   "label": "GET /api/sessions \u2014 list persisted Hermes sessions.",
+   "where": "gateway/platforms/api_server.py:2517",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/sessions/{}",
+   "label": "GET /api/sessions/{session_id}.",
+   "where": "gateway/platforms/api_server.py:2624",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/sessions/{}/messages",
+   "label": "GET /api/sessions/{session_id}/messages.",
+   "where": "gateway/platforms/api_server.py:2713",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /api/sessions/{}/messages/{}",
+   "label": "GET /api/sessions/{session_id}/messages/{message_id} \u2014 full row expansion for previews.",
+   "where": "gateway/platforms/api_server.py:2720",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /health",
+   "label": "GET /health \u2014 simple health check.",
+   "where": "gateway/platforms/api_server.py:2268",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_health_is_open_and_everything_else_needs_the_key"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:113"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /health/detailed",
+   "label": "GET /health/detailed \u2014 gateway state, platforms, PID for dashboard probing (Bearer auth).",
+   "where": "gateway/platforms/api_server.py:2272",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:130"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/capabilities",
+   "label": "GET /v1/capabilities \u2014 the stable, machine-readable API surface for external UIs.",
+   "where": "gateway/platforms/api_server.py:2354",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/health",
+   "label": "GET /v1/health GET /health \u2014 simple health check.",
+   "where": "gateway/platforms/api_server.py:2268",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:113"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/models",
+   "label": "GET /v1/models \u2014 hermes-agent plus configured model_routes aliases (alias + resolved",
+   "where": "gateway/platforms/api_server.py:2317",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_health_is_open_and_everything_else_needs_the_key"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:120"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/responses/{}",
+   "label": "GET /v1/responses/{response_id} \u2014 retrieve a stored response.",
+   "where": "gateway/platforms/api_server_openai_routes.py:1511",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:128"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/room-members/capabilities",
+   "label": "GET /v1/room-members/capabilities Verify a scoped grant and return this target's live room catalog.",
+   "where": "gateway/platforms/api_server_room_grants.py:195",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/runs/{}",
+   "label": "GET /v1/runs/{run_id} \u2014 return pollable run status for external UIs.",
+   "where": "gateway/platforms/api_server_runs.py:1287",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:138"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/runs/{}/events",
+   "label": "GET /v1/runs/{run_id}/events \u2014 stream structured agent lifecycle events.",
+   "where": "gateway/platforms/api_server_runs.py:1294",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:134"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/skills",
+   "label": "GET /v1/skills \u2014 deterministic JSON listing of installed skills (name, description,",
+   "where": "gateway/platforms/api_server.py:2382",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "GET /v1/toolsets",
+   "label": "GET /v1/toolsets \u2014 each toolset the api_server agent exposes: enabled/configured state",
+   "where": "gateway/platforms/api_server.py:2394",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "PATCH /api/jobs/{}",
+   "label": "PATCH /api/jobs/{job_id} \u2014 update a cron job.",
+   "where": "gateway/platforms/api_server.py:3349",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "PATCH /api/sessions/{}",
+   "label": "PATCH /api/sessions/{session_id} \u2014 update client-safe session metadata.",
+   "where": "gateway/platforms/api_server.py:2632",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/cron/fire",
+   "label": "POST /api/cron/fire \u2014 Chronos fire webhook (NAS -> agent), authenticated by a",
+   "where": "gateway/platforms/api_server.py:3396",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/jobs",
+   "label": "POST /api/jobs \u2014 create a new cron job.",
+   "where": "gateway/platforms/api_server.py:3303",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/jobs/{}/pause",
+   "label": "POST /api/jobs/{job_id}/pause \u2014 pause a cron job.",
+   "where": "gateway/platforms/api_server.py:3367",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/jobs/{}/resume",
+   "label": "POST /api/jobs/{job_id}/resume \u2014 resume a paused cron job.",
+   "where": "gateway/platforms/api_server.py:3371",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/jobs/{}/run",
+   "label": "POST /api/jobs/{job_id}/run \u2014 trigger immediate execution.",
+   "where": "gateway/platforms/api_server.py:3375",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/platforms/{}/events",
+   "label": "POST /api/platforms/{platform}/events",
+   "where": "gateway/platforms/api_server.py:1458",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/process/host.py:367"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/sessions",
+   "label": "POST /api/sessions -- create an empty Hermes session row. Existence check, insert and",
+   "where": "gateway/platforms/api_server.py:2571",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/sessions/{}/chat",
+   "label": "POST /api/sessions/{session_id}/chat \u2014 one synchronous agent turn (plus the delivery lanes'",
+   "where": "gateway/platforms/api_server.py:3002",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/sessions/{}/chat/stream",
+   "label": "POST /api/sessions/{session_id}/chat/stream \u2014 SSE wrapper over _run_agent.",
+   "where": "gateway/platforms/api_server.py:3049",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/sessions/{}/fork",
+   "label": "POST /api/sessions/{session_id}/fork: branch through the storage interface.",
+   "where": "gateway/platforms/api_server.py:2727",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /api/sessions/{}/model",
+   "label": "POST /api/sessions/{session_id}/model \u2014 backend-ack a Browser model lock.",
+   "where": "gateway/platforms/api_server.py:3209",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/chat/completions",
+   "label": "POST /v1/chat/completions \u2014 OpenAI Chat Completions format.",
+   "where": "gateway/platforms/api_server_openai_routes.py:867",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_chat_completion_and_session_continuity",
+    "tests/e2e/test_gateway_api.py::test_streamed_chat_with_tool_progress",
+    "tests/e2e/test_gateway_api.py::test_idempotency_key_replays_and_refuses_another_body",
+    "tests/e2e/test_gateway_api.py::test_over_the_cap_answers_429"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:124"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/responses",
+   "label": "POST /v1/responses \u2014 OpenAI Responses API format.",
+   "where": "gateway/platforms/api_server_openai_routes.py:1372",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_responses_plain_stored_streamed_deleted"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:126"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/room-members/grants/refresh",
+   "label": "POST /v1/room-members/grants/refresh Refresh dispatch access without a Desktop or broad gateway key.",
+   "where": "gateway/platforms/api_server_room_grants.py:209",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/room-members/grants/revoke",
+   "label": "POST /v1/room-members/grants/revoke Revoke exactly the scoped grant authenticating this request.",
+   "where": "gateway/platforms/api_server_room_grants.py:248",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/room-members/invitations",
+   "label": "POST /v1/room-members/invitations Mint a short-lived room/profile grant for a trusted home gateway.",
+   "where": "gateway/platforms/api_server_room_grants.py:146",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/room-members/runs/close",
+   "label": "POST /v1/room-members/runs/close",
+   "where": "gateway/platforms/api_server_room_grants.py:96",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs",
+   "label": "POST /v1/runs",
+   "where": "gateway/platforms/api_server.py:3814",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:132"
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs/{}/approval",
+   "label": "POST /v1/runs/{run_id}/approval \u2014 resolve a pending run approval.",
+   "where": "gateway/platforms/api_server_runs.py:1396",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs/{}/clarify",
+   "label": "POST /v1/runs/{run_id}/clarify",
+   "where": "gateway/platforms/api_server_runs.py:1462",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs/{}/resolve-unknown",
+   "label": "POST /v1/runs/{run_id}/resolve-unknown \u2014 acknowledge one lost owner epoch.",
+   "where": "gateway/platforms/api_server_runs.py:1579",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs/{}/steer",
+   "label": "POST /v1/runs/{run_id}/steer \u2014 inject guidance into a running agent.",
+   "where": "gateway/platforms/api_server_runs.py:1478",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "gateway-api",
+   "id": "POST /v1/runs/{}/stop",
+   "label": "POST /v1/runs/{run_id}/stop \u2014 interrupt a running agent.",
+   "where": "gateway/platforms/api_server_runs.py:1546",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/e2e/test_gateway_api.py::test_runs_start_stream_report_replay_and_stop"
+   ],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:136"
+  },
+  {
+   "surface": "installers",
+   "id": "bootstrap-installer:app",
+   "label": "setup app (bootstrap-installer) as app",
+   "where": "apps/bootstrap-installer/src-tauri/tauri.conf.json:41",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "bootstrap-installer:appimage",
+   "label": "setup app (bootstrap-installer) as appimage",
+   "where": "apps/bootstrap-installer/src-tauri/tauri.conf.json:41",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "bootstrap-installer:dmg",
+   "label": "setup app (bootstrap-installer) as dmg",
+   "where": "apps/bootstrap-installer/src-tauri/tauri.conf.json:41",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "desktop:linux:appimage",
+   "label": "desktop app as AppImage on Linux",
+   "where": "apps/desktop/electron-builder.config.cjs:330",
+   "state": "built",
+   "owner": "desktop",
+   "evidence": [],
+   "rewrite_where": "apps/desktop/packaging/config.ts:160"
+  },
+  {
+   "surface": "installers",
+   "id": "desktop:macos:dmg",
+   "label": "desktop app as dmg on macOS",
+   "where": "apps/desktop/electron-builder.config.cjs:221",
+   "state": "built",
+   "owner": "desktop",
+   "evidence": [],
+   "rewrite_where": "apps/desktop/packaging/config.ts:104"
+  },
+  {
+   "surface": "installers",
+   "id": "desktop:macos:zip",
+   "label": "desktop app as zip on macOS",
+   "where": "apps/desktop/electron-builder.config.cjs:221",
+   "state": "built",
+   "owner": "desktop",
+   "evidence": [],
+   "rewrite_where": "apps/desktop/packaging/config.ts:104"
+  },
+  {
+   "surface": "installers",
+   "id": "desktop:windows:msix",
+   "label": "desktop app as msix on Windows",
+   "where": "apps/desktop/electron-builder.config.cjs:277",
+   "state": "built",
+   "owner": "desktop",
+   "evidence": [],
+   "rewrite_where": "apps/desktop/packaging/config.ts:139"
+  },
+  {
+   "surface": "installers",
+   "id": "docker",
+   "label": "Docker image",
+   "where": "Dockerfile:1",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/docker/Dockerfile:1"
+  },
+  {
+   "surface": "installers",
+   "id": "docker:compose",
+   "label": "docker compose (docker-compose.yml)",
+   "where": "docker-compose.yml:1",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "docker:compose:windows",
+   "label": "docker compose (docker-compose.windows.yml)",
+   "where": "docker-compose.windows.yml:1",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "install.cmd:windows",
+   "label": "install.cmd on Windows",
+   "where": "scripts/install.cmd:1",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/install.cmd:1"
+  },
+  {
+   "surface": "installers",
+   "id": "install.ps1:windows",
+   "label": "install.ps1 on Windows",
+   "where": "scripts/install.ps1:1",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/install.ps1:1"
+  },
+  {
+   "surface": "installers",
+   "id": "install.sh:linux",
+   "label": "install.sh on Linux",
+   "where": "scripts/install.sh:367",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/install.sh:75"
+  },
+  {
+   "surface": "installers",
+   "id": "install.sh:macos",
+   "label": "install.sh on macOS",
+   "where": "scripts/install.sh:394",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/install.sh:71"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:aarch64-darwin",
+   "label": "Nix flake package on aarch64-darwin",
+   "where": "flake.nix:38",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:33"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:aarch64-linux",
+   "label": "Nix flake package on aarch64-linux",
+   "where": "flake.nix:38",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:33"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:devshell",
+   "label": "Nix flake output devShells",
+   "where": "nix/devShell.nix:24",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:38"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:home-manager-module",
+   "label": "Nix flake output homeManagerModules",
+   "where": "flake.nix:48",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:48"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:nixos-module",
+   "label": "Nix flake output nixosModules",
+   "where": "flake.nix:47",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:47"
+  },
+  {
+   "surface": "installers",
+   "id": "nix:x86_64-linux",
+   "label": "Nix flake package on x86_64-linux",
+   "where": "flake.nix:38",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "flake.nix:33"
+  },
+  {
+   "surface": "installers",
+   "id": "setup-hermes.ps1:windows",
+   "label": "setup-hermes.ps1 on Windows",
+   "where": "setup-hermes.ps1:1",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "setup-hermes.sh:linux",
+   "label": "setup-hermes.sh on Linux",
+   "where": "setup-hermes.sh:67",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "setup-hermes.sh:macos",
+   "label": "setup-hermes.sh on macOS",
+   "where": "setup-hermes.sh:68",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "setup-hermes.sh:windows",
+   "label": "setup-hermes.sh on Windows",
+   "where": "setup-hermes.sh:69",
+   "state": "absent",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "installers",
+   "id": "termux:deb",
+   "label": "Termux APT package (pkg install hermes-agent)",
+   "where": "scripts/termux/build_deb.sh:1",
+   "state": "built",
+   "owner": "pm",
+   "evidence": [],
+   "rewrite_where": "packaging/termux/build-deb.sh:1"
+  },
+  {
+   "surface": "platforms",
+   "id": "a2a",
+   "label": "A2A",
+   "where": "plugins/platforms/a2a/adapter.py:284",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_a2a_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py:355"
+  },
+  {
+   "surface": "platforms",
+   "id": "api_server",
+   "label": "aiohttp server routing OpenAI-format requests through hermes-agent's AIAgent.",
+   "where": "gateway/platforms/api_server.py:1031",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/api/openai.py:1"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles",
+   "label": "BlueBubbles (iMessage)",
+   "where": "plugins/platforms/bluebubbles/adapter.py:123",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_bluebubbles_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:334"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/bluebubbles/adapter.py:565",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/inbound.py:131"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/bluebubbles/adapter.py:564",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/inbound.py:131"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/bluebubbles/adapter.py:565",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/inbound.py:131"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/bluebubbles/adapter.py:564",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/inbound.py:131"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:outbound:animation",
+   "label": "sends animations (GIF) natively",
+   "where": "plugins/platforms/bluebubbles/adapter.py:463",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/bluebubbles/adapter.py:460",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/bluebubbles/adapter.py:441",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/bluebubbles/adapter.py:457",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/bluebubbles/adapter.py:452",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "bluebubbles:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/bluebubbles/adapter.py:468",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz",
+   "label": "Buzz",
+   "where": "plugins/platforms/buzz/adapter.py:511",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_buzz_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:569"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:delete",
+   "label": "deletes sent messages",
+   "where": "plugins/platforms/buzz/adapter.py:888",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/buzz/adapter.py:869",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/buzz/adapter.py:507",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/inbound.py:222"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/buzz/adapter.py:508",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/inbound.py:222"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/buzz/adapter.py:507",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/inbound.py:222"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/buzz/adapter.py:507",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/inbound.py:222"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/buzz/adapter.py:943",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/buzz/adapter.py:903",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/buzz/adapter.py:949",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/buzz/adapter.py:955",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/buzz/adapter.py:859",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord",
+   "label": "Discord",
+   "where": "plugins/platforms/discord/adapter.py:1187",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_discord_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:509"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/discord/adapter.py:5446",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:delete",
+   "label": "deletes sent messages",
+   "where": "plugins/platforms/discord/adapter_media.py:88",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/discord/adapter.py:3188",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/discord/adapter.py:5861",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/discord/adapter.py:5862",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/discord/adapter.py:5857",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/discord/adapter.py:5859",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/discord/adapter.py:5861",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:198"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:outbound:animation",
+   "label": "sends animations (GIF) natively",
+   "where": "plugins/platforms/discord/adapter_media.py:539",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/discord/adapter_media.py:562",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/discord/adapter_media.py:524",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/discord/adapter_media.py:551",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/discord/adapter_media.py:355",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/discord/adapter_reactions.py:21",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:threads",
+   "label": "opens a thread for a conversation",
+   "where": "plugins/platforms/discord/adapter.py:5313",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/discord/adapter.py:4093",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/discord/__init__.py:95"
+  },
+  {
+   "surface": "platforms",
+   "id": "discord:voice",
+   "label": "plays speech natively (voice channel)",
+   "where": "plugins/platforms/discord/adapter.py:3341",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "email",
+   "label": "Email",
+   "where": "plugins/platforms/email/adapter.py:463",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_email_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:422"
+  },
+  {
+   "surface": "platforms",
+   "id": "email:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/email/adapter.py:846",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:386"
+  },
+  {
+   "surface": "platforms",
+   "id": "email:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/email/adapter.py:852",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:386"
+  },
+  {
+   "surface": "platforms",
+   "id": "email:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/email/adapter.py:965",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:69"
+  },
+  {
+   "surface": "platforms",
+   "id": "email:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/email/adapter.py:929",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py:69"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat",
+   "label": "Google Chat",
+   "where": "plugins/platforms/google_chat/adapter.py:396",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_google_chat_idtoken_vs_main.py",
+    "tests/differential/test_platform_google_chat_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:565"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:delete",
+   "label": "deletes sent messages",
+   "where": "plugins/platforms/google_chat/adapter.py:1213",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/google_chat/adapter.py:1195",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/google_chat/adapter.py:172",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/google_chat/adapter.py:259",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/google_chat/adapter.py:172",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/google_chat/adapter.py:172",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:outbound:animation",
+   "label": "sends animations (GIF) natively",
+   "where": "plugins/platforms/google_chat/adapter.py:1452",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/google_chat/adapter.py:1438",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/google_chat/adapter.py:1411",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/google_chat/adapter.py:1448",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/google_chat/adapter.py:1444",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/google_chat/adapter.py:1324",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "irc",
+   "label": "IRC",
+   "where": "plugins/platforms/irc/adapter.py:122",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_irc_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/irc.py:260"
+  },
+  {
+   "surface": "platforms",
+   "id": "line",
+   "label": "LINE",
+   "where": "plugins/platforms/line/adapter.py:379",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_line_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:389"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/line/adapter.py:87",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/line/adapter.py:86",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:location",
+   "label": "receives location messages",
+   "where": "plugins/platforms/line/adapter.py:87",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:sticker",
+   "label": "receives sticker messages",
+   "where": "plugins/platforms/line/adapter.py:87",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/line/adapter.py:86",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/line/adapter.py:86",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/inbound.py:90"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/line/adapter.py:823",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/line/adapter.py:845",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/line/adapter.py:835",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+  },
+  {
+   "surface": "platforms",
+   "id": "line:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/line/adapter.py:687",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/line/__init__.py:62"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix",
+   "label": "Matrix",
+   "where": "plugins/platforms/matrix/adapter.py:624",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_matrix_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:590"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/matrix/adapter.py:1511",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/matrix/adapter.py:1319",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/matrix/adapter.py:2131",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py:133"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/matrix/adapter.py:2134",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py:133"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/matrix/adapter.py:2128",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py:133"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/matrix/adapter.py:2133",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py:133"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/matrix/adapter.py:2131",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py:133"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/matrix/adapter.py:1437",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/matrix/adapter.py:1345",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/matrix/adapter.py:1469",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/matrix/adapter.py:1442",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/matrix/adapter.py:2293",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:threads",
+   "label": "opens a thread for a conversation",
+   "where": "plugins/platforms/matrix/adapter.py:1261",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/matrix/adapter.py:1313",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost",
+   "label": "Mattermost",
+   "where": "plugins/platforms/mattermost/adapter.py:110",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_mattermost_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:310"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/mattermost/adapter.py:329",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/mattermost/adapter.py:658",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/mattermost/adapter.py:54",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/mattermost/adapter.py:54",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:187"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/mattermost/adapter.py:341",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/mattermost/adapter.py:333",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/mattermost/adapter.py:350",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/mattermost/adapter.py:346",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/mattermost/adapter.py:326",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "msgraph_webhook",
+   "label": "Receive Microsoft Graph change notifications and surface them internally.",
+   "where": "gateway/platforms/msgraph_webhook.py:101",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_msgraph_webhook_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py:263"
+  },
+  {
+   "surface": "platforms",
+   "id": "ntfy",
+   "label": "ntfy",
+   "where": "plugins/platforms/ntfy/adapter.py:118",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/ntfy.py:166"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon",
+   "label": "iMessage via Photon",
+   "where": "plugins/platforms/photon/adapter.py:676",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_photon_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:211"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/photon/adapter.py:1681",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/inbound.py:163"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/photon/adapter.py:581",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/inbound.py:163"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/photon/adapter.py:1681",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/inbound.py:163"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/photon/adapter.py:1681",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/inbound.py:163"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/photon/adapter.py:549",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/inbound.py:163"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/photon/adapter.py:1439",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/photon/adapter.py:1415",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/photon/adapter.py:1434",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/photon/adapter.py:1429",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/photon/adapter.py:1512",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "photon:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/photon/adapter.py:1455",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py:76"
+  },
+  {
+   "surface": "platforms",
+   "id": "raft",
+   "label": "Raft",
+   "where": "plugins/platforms/raft/adapter.py:309",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_raft_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/raft.py:312"
+  },
+  {
+   "surface": "platforms",
+   "id": "relay",
+   "label": "Generic relay adapter advertising a connector-negotiated capability profile.",
+   "where": "gateway/relay/adapter.py:119",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "gateway/relay/adapter.py:1880",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:delete",
+   "label": "deletes sent messages",
+   "where": "gateway/relay/adapter.py:1499",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:drafts",
+   "label": "streams a reply as a draft",
+   "where": "gateway/relay/adapter.py:503",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "gateway/relay/adapter.py:1466",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:outbound:document",
+   "label": "sends documents natively",
+   "where": "gateway/relay/adapter.py:1739",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:outbound:image",
+   "label": "sends images natively",
+   "where": "gateway/relay/adapter.py:1700",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:outbound:video",
+   "label": "sends video natively",
+   "where": "gateway/relay/adapter.py:1732",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "gateway/relay/adapter.py:1725",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:reactions",
+   "label": "reacts to messages",
+   "where": "gateway/relay/adapter.py:2095",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:threads",
+   "label": "opens a thread for a conversation",
+   "where": "gateway/relay/adapter.py:2142",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "relay:typing",
+   "label": "shows a typing indicator",
+   "where": "gateway/relay/adapter.py:1522",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "signal",
+   "label": "Signal",
+   "where": "plugins/platforms/signal/adapter.py:177",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_signal_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:330"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/signal/adapter.py:486",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/signal/adapter.py:57",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/signal/adapter.py:57",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/signal/adapter.py:57",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/inbound.py:176"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/signal/adapter.py:907",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/signal/adapter.py:876",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/signal/adapter.py:918",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/signal/adapter.py:914",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/signal/adapter.py:942",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "signal:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/signal/adapter.py:757",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/signal/__init__.py:63"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex",
+   "label": "SimpleX Chat",
+   "where": "plugins/platforms/simplex/adapter.py:175",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_simplex_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:479"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/simplex/adapter.py:622",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/simplex/adapter.py:55",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/simplex/adapter.py:55",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:113"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/simplex/adapter.py:824",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/simplex/adapter.py:794",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/simplex/adapter.py:819",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+  },
+  {
+   "surface": "platforms",
+   "id": "simplex:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/simplex/adapter.py:831",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/simplex.py:197"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack",
+   "label": "Slack",
+   "where": "plugins/platforms/slack/adapter.py:999",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_slack_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:462"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/slack/adapter.py:5074",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:delete",
+   "label": "deletes sent messages",
+   "where": "plugins/platforms/slack/adapter.py:2414",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:drafts",
+   "label": "streams a reply as a draft",
+   "where": "plugins/platforms/slack/adapter.py:2457",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/slack/adapter.py:2369",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/slack/adapter.py:4466",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/slack/adapter.py:4462",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/slack/adapter.py:4462",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/slack/adapter.py:4463",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/inbound.py:385"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/slack/adapter.py:3469",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/slack/adapter.py:3409",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/slack/adapter.py:3461",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/slack/adapter.py:3448",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/slack/adapter.py:3194",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:threads",
+   "label": "opens a thread for a conversation",
+   "where": "plugins/platforms/slack/adapter.py:1862",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "slack:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/slack/adapter.py:2698",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/slack/__init__.py:78"
+  },
+  {
+   "surface": "platforms",
+   "id": "sms",
+   "label": "SMS (Twilio)",
+   "where": "plugins/platforms/sms/adapter.py:87",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/sms.py:195"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams",
+   "label": "Microsoft Teams",
+   "where": "plugins/platforms/teams/adapter.py:563",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_teams_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:312"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/teams/adapter.py:922",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/teams/adapter.py:543",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/teams/adapter.py:540",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/teams/adapter.py:542",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/teams/adapter.py:543",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/inbound.py:130"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/teams/adapter.py:1030",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/teams/adapter.py:1014",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/teams/adapter.py:1022",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/teams/adapter.py:1026",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "teams:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/teams/adapter.py:979",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/teams/__init__.py:60"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram",
+   "label": "Telegram",
+   "where": "plugins/platforms/telegram/adapter.py:412",
+   "state": "proven",
+   "owner": "gateway",
+   "evidence": [
+    "tests/differential/test_gateway_telegram_render_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:299"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/telegram/adapter.py:3862",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:delete",
+   "label": "deletes sent messages",
+   "where": "plugins/platforms/telegram/adapter.py:3729",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:drafts",
+   "label": "streams a reply as a draft",
+   "where": "plugins/platforms/telegram/adapter.py:3743",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/telegram/adapter.py:3542",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/telegram/adapter.py:5637",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/telegram/adapter.py:5640",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/telegram/adapter.py:5636",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:location",
+   "label": "receives location messages",
+   "where": "plugins/platforms/telegram/adapter.py:5935",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:sticker",
+   "label": "receives sticker messages",
+   "where": "plugins/platforms/telegram/adapter.py:5636",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/telegram/adapter.py:5636",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/telegram/adapter.py:5637",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:286"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:outbound:animation",
+   "label": "sends animations (GIF) natively",
+   "where": "plugins/platforms/telegram/adapter.py:5043",
+   "state": "absent",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/telegram/adapter.py:4959",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/telegram/adapter.py:5005",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/telegram/adapter.py:4971",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/telegram/adapter.py:4833",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:reactions",
+   "label": "reacts to messages",
+   "where": "plugins/platforms/telegram/adapter.py:6498",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:threads",
+   "label": "opens a thread for a conversation",
+   "where": "plugins/platforms/telegram/adapter.py:2346",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "telegram:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/telegram/adapter.py:5142",
+   "state": "built",
+   "owner": "gateway",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:59"
+  },
+  {
+   "surface": "platforms",
+   "id": "webhook",
+   "label": "Generic webhook receiver that triggers agent runs from HTTP POSTs.",
+   "where": "gateway/platforms/webhook.py:204",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_webhook_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/webhook/__init__.py:344"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp",
+   "label": "WhatsApp",
+   "where": "plugins/platforms/whatsapp/adapter.py:646",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_whatsapp_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:251"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:edit",
+   "label": "edits sent messages (streaming previews)",
+   "where": "plugins/platforms/whatsapp/adapter.py:1237",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:audio",
+   "label": "receives audio messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:624",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:628",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:624",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:location",
+   "label": "receives location messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:622",
+   "state": "absent",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:sticker",
+   "label": "receives sticker messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:622",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:624",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/whatsapp/adapter.py:624",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/inbound.py:140"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/whatsapp/adapter.py:1311",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/whatsapp/adapter.py:1288",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/whatsapp/adapter.py:1300",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/whatsapp/adapter.py:1303",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/whatsapp/adapter.py:1315",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp/__init__.py:70"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud",
+   "label": "WhatsApp Business (Cloud)",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:169",
+   "state": "proven",
+   "owner": "platforms",
+   "evidence": [
+    "tests/differential/test_platform_whatsapp_cloud_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:392"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:buttons",
+   "label": "approval prompts with native buttons",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:524",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:inbound:document",
+   "label": "receives document messages",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:102",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/inbound.py:107"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:inbound:image",
+   "label": "receives image messages",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:101",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/inbound.py:107"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:inbound:video",
+   "label": "receives video messages",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:101",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/inbound.py:107"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:inbound:voice",
+   "label": "receives voice messages",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:102",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/inbound.py:107"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:outbound:document",
+   "label": "sends documents natively",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:634",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:outbound:image",
+   "label": "sends images natively",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:625",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:outbound:video",
+   "label": "sends video natively",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:631",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:outbound:voice",
+   "label": "sends voice/audio natively",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:641",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:typing",
+   "label": "shows a typing indicator",
+   "where": "plugins/platforms/whatsapp_cloud/adapter.py:412",
+   "state": "built",
+   "owner": "platforms",
+   "evidence": [],
+   "rewrite_where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "pm",
+   "id": "pm",
+   "label": "hermes pm",
+   "where": "pm/cli.py",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/cli.py"
+  },
+  {
+   "surface": "pm",
+   "id": "pm bundle",
+   "label": "stage a payload (repo+store+facts+relocatable venv) into --out",
+   "where": "pm/cli.py:1024",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/environments/bundle.py:31"
+  },
+  {
+   "surface": "pm",
+   "id": "pm bundle --cache",
+   "label": "persistent build cache (default: UV_CACHE_DIR or PM's shared cache)",
+   "where": "pm/cli.py:1024",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/environments/bundle.py:31"
+  },
+  {
+   "surface": "pm",
+   "id": "pm bundle --out",
+   "label": "--out",
+   "where": "pm/cli.py:1024",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/environments/bundle.py:31"
+  },
+  {
+   "surface": "pm",
+   "id": "pm bundle --ref",
+   "label": "git ref for the repo snapshot (default HEAD)",
+   "where": "pm/cli.py:1024",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/environments/bundle.py:31"
+  },
+  {
+   "surface": "pm",
+   "id": "pm doctor",
+   "label": "check installed state against the lockfile",
+   "where": "pm/cli.py:457",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:394"
+  },
+  {
+   "surface": "pm",
+   "id": "pm doctor --repair",
+   "label": "remove corrupt entries from PM's uv cache so they are fetched again",
+   "where": "pm/cli.py:457",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:394"
+  },
+  {
+   "surface": "pm",
+   "id": "pm env",
+   "label": "print composed env of installed packages",
+   "where": "pm/cli.py:431",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:385"
+  },
+  {
+   "surface": "pm",
+   "id": "pm env <names>",
+   "label": "names",
+   "where": "pm/cli.py:431",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:385"
+  },
+  {
+   "surface": "pm",
+   "id": "pm environment",
+   "label": "make a named side environment current and print its python",
+   "where": "pm/cli.py:989",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:502"
+  },
+  {
+   "surface": "pm",
+   "id": "pm environment --extra",
+   "label": "--extra",
+   "where": "pm/cli.py:989",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:502"
+  },
+  {
+   "surface": "pm",
+   "id": "pm environment --requirement",
+   "label": "--requirement",
+   "where": "pm/cli.py:989",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:502"
+  },
+  {
+   "surface": "pm",
+   "id": "pm environment <name>",
+   "label": "name",
+   "where": "pm/cli.py:989",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:502"
+  },
+  {
+   "surface": "pm",
+   "id": "pm gc",
+   "label": "remove store entries nothing references",
+   "where": "pm/cli.py:628",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:489"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install",
+   "label": "install packages (default: all required + optional defaults)",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --extra",
+   "label": "enable a declared dependency extra in the venv (repeatable)",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --target",
+   "label": "stage for a cross target (e.g. linux-arm64-bionic on a glibc CI host); requires explicit package names",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --test-environment",
+   "label": "also make this checkout's isolated test environment current (activation). EXTRAS is comma-separated; omitted selects [all]",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --tools-only",
+   "label": "install the tool closure, put it on PATH, and stop before the venv sync",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --trust-recorded",
+   "label": "trust the recorded tool digest instead of re-hashing every entry. shell activation only. a deliberate install re-checks the bytes",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install --without",
+   "label": "leave an optional default package (chromium, cua-driver) or a recorded extra outside [all] (matrix, ...) out of this and every later default install and update; `hermes pm install NAME` / `--extra NAME` opts back in (repeatable)",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm install <names>",
+   "label": "names",
+   "where": "pm/cli.py:348",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:124"
+  },
+  {
+   "surface": "pm",
+   "id": "pm lock",
+   "label": "relock uv.lock from pyproject.toml (or --bump a tool pin in pm/lock.json)",
+   "where": "pm/cli.py:24",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:198"
+  },
+  {
+   "surface": "pm",
+   "id": "pm lock --bump",
+   "label": "pin tool NAME at VERSION in pm/lock.json instead of relocking uv.lock",
+   "where": "pm/cli.py:24",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:198"
+  },
+  {
+   "surface": "pm",
+   "id": "pm lock <version>",
+   "label": "the tool version (only with --bump)",
+   "where": "pm/cli.py:24",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:198"
+  },
+  {
+   "surface": "pm",
+   "id": "pm repair",
+   "label": "rebuild the recorded dependency environment without changing its graph",
+   "where": "pm/cli.py:943",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/commands.py:470"
+  },
+  {
+   "surface": "pm",
+   "id": "pm status",
+   "label": "print the latest pm sync receipt (machine-readable)",
+   "where": "pm/cli.py:927",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/disk/receipt.py:69"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update",
+   "label": "resolve latest versions and re-pin the lockfile",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --check",
+   "label": "dry-run: print what would change, write nothing (exit 1 if updates exist)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --pnpm",
+   "label": "also refresh pnpm-lock.yaml (pnpm update)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --skip-target",
+   "label": "leave TARGET's pins as they are, e.g. linux-arm64-bionic while the termux pool lags upstream (repeatable)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --target",
+   "label": "resolve for a different target instead of this machine (e.g. win32-arm64)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --termux",
+   "label": "repin the termux pool archives the pool has retired (the runtime-lib table + the bionic lock rows); --check reports without writing",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update --uv",
+   "label": "also refresh uv.lock + venv (uv update + sync)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "pm",
+   "id": "pm update <names>",
+   "label": "packages to check/update (default: all with a latest source)",
+   "where": "pm/cli.py:819",
+   "state": "proven",
+   "owner": "pm",
+   "evidence": [
+    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+   ],
+   "rewrite_where": "src/pm/artifacts/upstream.py:259"
+  },
+  {
+   "surface": "speech",
+   "id": "stt-streaming:elevenlabs",
+   "label": "live (streaming) speech-to-text provider elevenlabs",
+   "where": "speech/transcription/streaming.py:44",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "speech",
+   "id": "stt-streaming:openai",
+   "label": "live (streaming) speech-to-text provider openai",
+   "where": "speech/transcription/streaming.py:44",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "speech",
+   "id": "stt-streaming:xai",
+   "label": "live (streaming) speech-to-text provider xai",
+   "where": "speech/transcription/streaming.py:44",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "speech",
+   "id": "stt:command",
+   "label": "speech-to-text through a user-defined `type: command` provider",
+   "where": "speech/transcription/command.py:1",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/local.py:1"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:deepinfra",
+   "label": "speech-to-text provider deepinfra",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:elevenlabs",
+   "label": "speech-to-text provider elevenlabs",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:groq",
+   "label": "speech-to-text provider groq",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:local",
+   "label": "speech-to-text provider local",
+   "where": "speech/transcription/settings.py:66",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:local_command",
+   "label": "speech-to-text provider local_command",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:mistral",
+   "label": "speech-to-text provider mistral",
+   "where": "speech/transcription/settings.py:66",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:openai",
+   "label": "speech-to-text provider openai",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "stt:xai",
+   "label": "speech-to-text provider xai",
+   "where": "speech/transcription/settings.py:66",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_stt_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py:22"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:command",
+   "label": "text-to-speech through a user-defined `type: command` provider",
+   "where": "speech/command_provider.py:1",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:1"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:deepinfra",
+   "label": "text-to-speech provider deepinfra",
+   "where": "speech/command_provider.py:341",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:21"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:edge",
+   "label": "text-to-speech provider edge",
+   "where": "speech/command_provider.py:340",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:elevenlabs",
+   "label": "text-to-speech provider elevenlabs",
+   "where": "speech/command_provider.py:340",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:gemini",
+   "label": "text-to-speech provider gemini",
+   "where": "speech/command_provider.py:340",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:kittentts",
+   "label": "text-to-speech provider kittentts",
+   "where": "speech/command_provider.py:341",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:minimax",
+   "label": "text-to-speech provider minimax",
+   "where": "speech/command_provider.py:340",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:mistral",
+   "label": "text-to-speech provider mistral",
+   "where": "speech/command_provider.py:340",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:neutts",
+   "label": "text-to-speech provider neutts",
+   "where": "speech/command_provider.py:341",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:openai",
+   "label": "text-to-speech provider openai",
+   "where": "speech/command_provider.py:340",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:piper",
+   "label": "text-to-speech provider piper",
+   "where": "speech/command_provider.py:341",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:21"
+  },
+  {
+   "surface": "speech",
+   "id": "tts:xai",
+   "label": "text-to-speech provider xai",
+   "where": "speech/command_provider.py:340",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_tts_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py:20"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "daytona",
+   "label": "Daytona cloud execution environment.",
+   "where": "terminal_backends/backends.py:287",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/daytona.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "device",
+   "label": "The ``device`` terminal backend: commands run on the user's own computer through the Desktop app.",
+   "where": "terminal_backends/backends.py:288",
+   "state": "absent",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "docker",
+   "label": "Docker execution environment for sandboxed command execution.",
+   "where": "terminal_backends/backends.py:286",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/docker.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "local",
+   "label": "Local execution environment \u2014 spawn-per-call with session snapshot.",
+   "where": "terminal_backends/backends.py:286",
+   "state": "proven",
+   "owner": "tools",
+   "evidence": [
+    "tests/differential/test_tools_exec_vs_main.py"
+   ],
+   "rewrite_where": "src/hermes/tools/exec/backends/local.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "modal",
+   "label": "Modal cloud execution environment using the native Modal SDK directly",
+   "where": "terminal_backends/backends.py:286",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/modal.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "singularity",
+   "label": "Singularity/Apptainer terminal backend (left core: an installable plugin)",
+   "where": "hermes_cli/left_core_migration/rows.py:200",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/singularity.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "ssh",
+   "label": "SSH remote execution environment with ControlMaster connection persistence.",
+   "where": "terminal_backends/backends.py:288",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/ssh.py:1"
+  },
+  {
+   "surface": "terminal-backends",
+   "id": "vercel_sandbox",
+   "label": "Vercel Sandbox execution environment.",
+   "where": "terminal_backends/backends.py:287",
+   "state": "built",
+   "owner": "tools",
+   "evidence": [],
+   "rewrite_where": "src/hermes/tools/exec/backends/vercel.py:1"
   }
  ],
  "additions": [
@@ -41084,6 +45723,106 @@
    "surface": "plugins",
    "id": "spotify",
    "where": "plugins/spotify"
+  },
+  {
+   "surface": "installers",
+   "id": "install.sh:termux",
+   "where": "packaging/install.sh:55"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback",
+   "where": "src/hermes/gateway/platforms/loopback.py:245"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:buttons",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:delete",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:drafts",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:edit",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:outbound:document",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:outbound:image",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:outbound:sticker",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:outbound:video",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:outbound:voice",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:reactions",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:threads",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "loopback:typing",
+   "where": "src/hermes/gateway/platforms/loopback.py:83"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:inbound:sticker",
+   "where": "src/hermes/gateway/platforms/whatsapp_cloud/inbound.py:107"
+  },
+  {
+   "surface": "platforms",
+   "id": "whatsapp_cloud:outbound:sticker",
+   "where": "src/hermes/gateway/platforms/whatsapp_cloud/__init__.py:81"
+  },
+  {
+   "surface": "platforms",
+   "id": "mattermost:threads",
+   "where": "src/hermes/gateway/platforms/mattermost.py:61"
+  },
+  {
+   "surface": "platforms",
+   "id": "matrix:delete",
+   "where": "src/hermes/gateway/platforms/matrix/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "google_chat:threads",
+   "where": "src/hermes/gateway/platforms/google_chat/__init__.py:94"
+  },
+  {
+   "surface": "platforms",
+   "id": "buzz:threads",
+   "where": "src/hermes/gateway/platforms/buzz/__init__.py:60"
   }
  ],
  "unowned": [

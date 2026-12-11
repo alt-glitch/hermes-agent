@@ -179,8 +179,9 @@ def _rewrite(repo: Path) -> tuple[Row, ...]:
     rows: list[Row] = []
     for spec in SPECS:
         rows.extend(_platform_rows(repo, spec.name, spec.label, spec.factory))
-    if importlib.util.find_spec("hermes.gateway._api") is not None:
-        rows.append(Row("platforms", "api_server", "OpenAI-compatible API server", "src/hermes/gateway/_api.py:1"))
+    if importlib.util.find_spec("hermes.gateway.api.openai") is not None:
+        rows.append(Row("platforms", "api_server", "OpenAI-compatible API server",
+                        "src/hermes/gateway/api/openai.py:1"))
     return tuple(rows)
 
 
