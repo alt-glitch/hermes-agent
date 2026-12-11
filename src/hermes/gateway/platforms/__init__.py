@@ -57,6 +57,18 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="google_chat", label="Google Chat", factory="hermes.gateway.platforms.google_chat:create",
                  env_prefix="GOOGLE_CHAT", env=("GOOGLE_CHAT_SUBSCRIPTION_NAME", "GOOGLE_CHAT_SUBSCRIPTION",
                                                 "GOOGLE_CHAT_HTTP_EVENTS_URL"), extra="google-chat", tier=""),
+    PlatformSpec(name="simplex", label="SimpleX Chat", factory="hermes.gateway.platforms.simplex:create",
+                 env_prefix="SIMPLEX", env=("SIMPLEX_WS_URL",), tier=""),
+    PlatformSpec(name="photon", label="iMessage via Photon", factory="hermes.gateway.platforms.photon:create",
+                 env_prefix="PHOTON", env=("PHOTON_PROJECT_ID", "PHOTON_PROJECT_SECRET"), tier="low"),
+    PlatformSpec(name="buzz", label="Buzz", factory="hermes.gateway.platforms.buzz:create", env_prefix="BUZZ",
+                 env=("BUZZ_RELAY_URL",), tier="medium"),
+    PlatformSpec(name="a2a", label="A2A", factory="hermes.gateway.platforms.a2a:create", env_prefix="A2A",
+                 env=("A2A_PORT",), tier="",
+                 display={"tool_progress": "off", "interim_assistant_messages": False,
+                          "long_running_notifications": False, "busy_ack_detail": False}),
+    PlatformSpec(name="raft", label="Raft", factory="hermes.gateway.platforms.raft:create", env_prefix="RAFT",
+                 env=("RAFT_PROFILE",), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
