@@ -61,8 +61,8 @@ def main(argv: list[str] | None = None) -> int:
 def _serve_ws(home: Home, address: str, record: bool) -> int:
     import asyncio
 
-    from hermes.rpc.transport import daemon, websocket
     from hermes.rpc.assembly import start
+    from hermes.rpc.transport import daemon, websocket
 
     host, _, port = address.rpartition(":")
     app = start(home)

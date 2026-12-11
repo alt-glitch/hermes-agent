@@ -18,9 +18,9 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
 """
 
 from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
+from hermes.agent.compaction.cut_plan import Window, plan
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
-from hermes.agent.compaction.cut_plan import Window, plan
 from hermes.agent.compaction.policy import (
     CompactionPolicy,
     request_tokens,

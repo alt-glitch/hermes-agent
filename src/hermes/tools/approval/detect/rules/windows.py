@@ -6,7 +6,6 @@ POSIX text rules (a Windows path's backslashes are read as separators in a secon
 
 import re
 
-from hermes.tools.approval.detect.rules.launch import ssh_remote
 from hermes.tools.approval.detect.matchers import (
     Hit,
     StrTest,
@@ -25,6 +24,7 @@ from hermes.tools.approval.detect.matchers import (
     tok,
 )
 from hermes.tools.approval.detect.patterns import Lazy, lazy
+from hermes.tools.approval.detect.rules.launch import ssh_remote
 from hermes.tools.approval.detect.view import POWERSHELLS, SEP_PIPE, Exec, Stream, View
 
 PS_DELETE = ("remove-item", "rmdir", "erase", "del", "rd", "ri", "rm")

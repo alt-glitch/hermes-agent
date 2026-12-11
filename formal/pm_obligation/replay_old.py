@@ -70,9 +70,9 @@ def role_gateway(home: Path) -> None:
 
 
 def role_updater(home: Path, gpid: int, budget: float, idle_early: bool) -> None:
+    import hermes_cli.gateway as hgw
     from gateway import control_socket
     from gateway.status import get_process_start_time
-    import hermes_cli.gateway as hgw
     from hermes_cli import update_cmd_commit as commit
     from hermes_cli import update_cmd_posix_pause as pp
     from hermes_cli import update_pause_record as pr

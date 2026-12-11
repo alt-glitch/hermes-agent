@@ -33,11 +33,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
-from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.plain_text import strip_markdown
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

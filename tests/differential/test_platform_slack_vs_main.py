@@ -24,8 +24,8 @@ from baseline import requires_baseline, run_baseline
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.slack.api import Api
-from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.inbound import Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.options import Options
 
 CORPUS = [

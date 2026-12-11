@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from hermes.tools.specs import RenderContext, availability, fragments
 from hermes.tools.registry.types import ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
 
 _M = "hermes.tools.specs.skills"
 _DESC_LIMIT, _DESC_LIMIT_MAX = 60, 1024

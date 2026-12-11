@@ -27,8 +27,8 @@ from typing import Any
 
 from hermes.core import fs
 from hermes.core.proc import ProcessId
-from hermes.tools.exec.completion import Completion, Notice, Outcome, Reason
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
+from hermes.tools.exec.completion import Completion, Notice, Outcome, Reason
 
 KEEP_CHARS = 200_000
 COMPLETION_CHARS = 2000

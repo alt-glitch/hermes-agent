@@ -103,7 +103,8 @@ def _refuse(ctx: Invocation, verb: str) -> int | None:
     `gateway.standalone: true`; None when it may go ahead."""
     if ctx.home.profile.is_default or getattr(ctx.args, "force", False):
         return None
-    from hermes.gateway.process import fleet, host as _host
+    from hermes.gateway.process import fleet
+    from hermes.gateway.process import host as _host
     from hermes.gateway.process.serve import load_config, profile_environ
 
     tree, _user = load_config(ctx.home, profile_environ(ctx.home, ctx.environ), quiet=True)
