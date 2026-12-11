@@ -67,7 +67,7 @@ def refuse_unbuilt(f: Facts) -> None:
     if is_container():
         raise NotBuilt("hermes doctor (in a container: the image's install rows)")
     backend = terminal_backend(f)
-    if backend not in ("local", "modal", "managed_modal"):
+    if backend not in ("local", "docker", "modal", "managed_modal"):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
     if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
         raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
@@ -371,13 +371,7 @@ def external_tools(r: Report, f: Facts) -> None:
                    ("ripgrep (rg) not found", "(file search uses grep fallback)")):
         installer = "pkg" if _termux(f) else "sudo apt"
         r.info(f"Install for faster search: {installer} install ripgrep")
-    docker = f.environ.get("HERMES_DOCKER_BINARY") or which("docker", search) or which("podman", search)
-    if docker:
-        r.ok("Podman" if "podman" in os.path.basename(docker).lower() else "Docker", "(optional)")
-    elif _termux(f):
-        r.info("Docker backend is not available inside Termux (expected on Android)")
-    else:
-        r.warn("Docker/Podman not found", "(optional)")
+    _docker(r, f, search)
     if _pm_tool(f, "node"):
         r.ok("Node.js")
     elif _termux(f):
@@ -385,6 +379,46 @@ def external_tools(r: Report, f: Facts) -> None:
     else:
         r.warn("Node.js not found", "(optional; run: hermes pm install node)")
     _chromium(r, f, search)
+
+
+def _docker(r: Report, f: Facts, search: Search) -> None:
+    """The container runtime the docker backend would use. With that backend chosen, main asks the
+    runtime `<cli> version` (the request the backend itself makes; socket proxies allow it where they
+    refuse `info`): read-only, bounded, and answered by a local socket, so it works offline."""
+    from hermes.core.platform import which
+    from hermes.tools.exec.policy import docker_binary
+
+    binary = docker_binary(f.env, lambda name: which(name, search))
+    runtime = "Podman" if binary and "podman" in os.path.basename(binary).lower() else "Docker"
+    if terminal_backend(f) != "docker":
+        if binary:
+            r.ok(runtime, "(optional)")
+        elif _termux(f):
+            r.info("Docker backend is not available inside Termux (expected on Android)")
+        else:
+            r.warn("Docker/Podman not found", "(optional)")
+        return
+    if not binary:
+        r.fail("Docker or Podman not installed", "(needed for the 'docker' terminal backend)",
+               issue="Install Docker or Podman, or run `hermes setup terminal` to switch backend.")
+        return
+    if _answers(binary, f.env):
+        r.ok(runtime, "(daemon running)" if runtime == "Docker" else "(reachable)")
+        return
+    start = "Start Docker and retry" if runtime == "Docker" else "Run `podman machine start` and retry"
+    r.fail(f"{runtime} daemon not running" if runtime == "Docker" else f"{runtime} not reachable",
+           "(needed for the 'docker' terminal backend)",
+           issue=f"{start}, or run `hermes setup terminal` to switch backend.")
+
+
+def _answers(binary: str, env: Mapping[str, str]) -> bool:
+    import subprocess
+
+    try:
+        return subprocess.run([binary, "version"], env=dict(env), stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=10, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _termux(f: Facts) -> bool:

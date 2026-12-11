@@ -84,3 +84,40 @@ def test_a_missing_pin_under_a_cloud_browser_is_not_needed(tmp_path: Path) -> No
     lines, _ = _doctor(tmp_path, f"browser:\n  cloud_provider: invented-cloud\n  executable_path: '{pin}'\n")
     assert _section(lines, "External Tools")[-1] == (
         "    → Chromium not installed (not needed: cloud provider invented-cloud is selected)")
+
+
+DOCKER_BACKEND = "terminal:\n  backend: docker\n"
+
+
+def test_the_docker_backend_asks_the_runtime_and_says_it_answers(tmp_path: Path) -> None:
+    _program(tmp_path / "bin" / "docker", 0)
+    lines, _ = _doctor(tmp_path, DOCKER_BACKEND)
+    assert "  ✓ Docker (daemon running)" in _section(lines, "External Tools")
+
+
+def test_a_docker_daemon_that_does_not_answer_fails_with_its_remedy(tmp_path: Path) -> None:
+    _program(tmp_path / "bin" / "docker", 1)
+    lines, done = _doctor(tmp_path, DOCKER_BACKEND)
+    assert "  ✗ Docker daemon not running (needed for the 'docker' terminal backend)" in _section(lines, "External Tools")
+    assert "Start Docker and retry, or run `hermes setup terminal` to switch backend." in _issues(lines)
+    assert done.returncode == 1
+
+
+def test_podman_named_by_the_override_is_reported_as_podman(tmp_path: Path) -> None:
+    podman = _program(tmp_path / "elsewhere" / "podman", 1)
+    lines, _ = _doctor(tmp_path, DOCKER_BACKEND, HERMES_DOCKER_BINARY=str(podman))
+    assert "  ✗ Podman not reachable (needed for the 'docker' terminal backend)" in _section(lines, "External Tools")
+    assert "Run `podman machine start` and retry, or run `hermes setup terminal` to switch backend." in _issues(lines)
+
+
+def test_no_runtime_for_the_docker_backend_fails(tmp_path: Path) -> None:
+    lines, _ = _doctor(tmp_path, DOCKER_BACKEND)
+    assert "  ✗ Docker or Podman not installed (needed for the 'docker' terminal backend)" in (
+        _section(lines, "External Tools"))
+    assert "Install Docker or Podman, or run `hermes setup terminal` to switch backend." in _issues(lines)
+
+
+def test_the_file_backend_beats_the_variable_and_local_keeps_docker_optional(tmp_path: Path) -> None:
+    _program(tmp_path / "bin" / "docker", 1)
+    lines, _ = _doctor(tmp_path, "terminal:\n  backend: local\n", TERMINAL_ENV="docker")
+    assert "  ✓ Docker (optional)" in _section(lines, "External Tools")
