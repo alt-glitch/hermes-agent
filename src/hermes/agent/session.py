@@ -200,7 +200,7 @@ class Session:
     def _hook_turn(self, text: str, result: TurnResult) -> None:
         """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
         plugins = self._setup.plugins
-        if plugins is None:
+        if plugins is None or not plugins.any_hooks:
             return
         from hermes_plugin.hooks import SessionStart, TurnEnd
 
@@ -306,7 +306,7 @@ class Session:
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
         self._delegations.close()
-        if self._setup.plugins is not None and self._turns:
+        if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
             from hermes_plugin.hooks import SessionEnd
 
             self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))

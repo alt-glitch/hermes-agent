@@ -228,7 +228,7 @@ def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
 
 
 def _tool_hooks(setup: Setup) -> ToolHooks | None:
-    if setup.plugins is None:
+    if setup.plugins is None or not setup.plugins.any_hooks:
         return None
     from hermes.plugins._bind_hooks import ToolHookBridge
 

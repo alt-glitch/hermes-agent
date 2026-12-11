@@ -120,10 +120,6 @@ class Plugins:
                                  records.get(found.id)))
         section = user.get("plugins")
         section = section if isinstance(section, dict) else {}
-        if complete is None:
-            from hermes.plugins._complete import SideTasks
-
-            complete = SideTasks(home, environ)
         return cls(home, environ, tuple(entries), store, emit=emit, complete=complete,
                    load_timeout=_seconds(section.get("load_timeout_seconds"), 10.0),
                    hook_timeout=_seconds(section.get("hook_callback_timeout"), 30.0))
@@ -144,6 +140,10 @@ class Plugins:
             entry = self.entry(plugin_id)
             if entry is None or entry.manifest is None or not entry.usable:
                 raise KeyError(plugin_id)
+            if self.complete is None:  # made on first activation: a session whose plugins never run pays nothing
+                from hermes.plugins._complete import SideTasks
+
+                self.complete = SideTasks(self.home, self.environ)
             handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self.store.user,
                                   dotenv=self._dotenv, emit=self._emit, complete=self.complete)
             self._activations[plugin_id] = Activation(handle, load_timeout=self.load_timeout)
@@ -167,6 +167,11 @@ class Plugins:
         except Unavailable as missing:
             return Failed(f"{missing.stage}: {missing.reason}")
         return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
+
+    @cached_property
+    def any_hooks(self) -> bool:
+        """Whether an enabled plugin declares a hook (no dispatcher, and no event classes, otherwise)."""
+        return any(entry.manifest is not None and entry.manifest.hooks for entry in self.enabled)
 
     def hooks(self) -> Hooks:
         """The profile's hook dispatcher (made once)."""
