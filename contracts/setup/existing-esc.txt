@@ -1,0 +1,102 @@
+scenario: existing-esc
+what: configured home, Esc at the provider menu
+command: hermes setup
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n# my note\nterminal:\n  backend: local\n'
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-existing\n'
+answers:
+  wait: Select provider
+  keys: esc
+exit: 0
+
+=== screen 1 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+ → (●) OpenRouter (Pay-per-use API aggregator)  ← currently active
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+
+◆ Reconfigure
+✓ You already have Hermes configured.
+  Running the full wizard — each prompt shows your current value.
+  Press Enter to keep it, or type a new value to change it.
+
+  Tip: jump straight to a section with 'hermes setup model|terminal|
+       gateway|tools|agent', or fill only missing items with --quick.
+
+◆ Configuration Location
+  Config file:  <HOME>/config.yaml
+  Secrets file: <HOME>/.env
+  Data folder:  <HOME>
+  Install dir:  /home/dev/workspaces/_refs/hermes-baseline
+
+  You can edit these files directly or use 'hermes config edit'
+
+◆ Inference Provider
+  Choose how to connect to your main chat model.
+     Guide: https://hermes-agent.nousresearch.com/docs/integrations/providers
+
+
+  Current model:    anthropic/claude-sonnet-4
+  Active provider:  OpenRouter
+
+
+  Setup cancelled. Remaining sections were not changed.
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-existing
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file backups/config/config.yaml.pre-setup.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+# my note
+terminal:
+  backend: local

@@ -47,7 +47,12 @@ export class QuickEntry {
     const saved = deps.saved.get()
     this.#state = { ...saved, registered: false, error: null }
     this.#relay = new SubmitRelay({
-      timers: { set: (run, ms) => setTimeout(run, ms), clear: handle => clearTimeout(handle as never) },
+      timers: {
+        set: (run, ms) => {
+          const handle = setTimeout(run, ms)
+          return () => clearTimeout(handle)
+        },
+      },
       timeoutMs: SUBMIT_TIMEOUT_MS,
       onSuccess: () => {
         this.dismiss()

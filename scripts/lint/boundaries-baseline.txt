@@ -1,0 +1,22 @@
+# Known boundary violations, one per line: kind, importer -> imported, then the lead who owns the fix.
+# The check fails on a violation missing here and on a line here that no longer occurs:
+# this file only shrinks.
+layer hermes.rpc.handlers.automation -> hermes.cron.jobs  # rpc
+layer hermes.rpc.handlers.automation -> hermes.cron.tool.manage  # rpc
+layer hermes.tools.specs.agent -> hermes.cron.tool.manage  # tools
+private hermes.agent.setup -> hermes.plugins.bindings.hooks  # agent
+private hermes.agent.setup -> hermes.plugins.runtime.shared  # agent
+private hermes.cli.commands.cron -> hermes.cron.tool.executions  # cli
+private hermes.cli.commands.cron -> hermes.cron.tool.summary  # cli
+private hermes.cli.commands.skills.check -> hermes.tools.knowledge.skills.manifest  # cli
+private hermes.cli.entry -> hermes.plugins.bindings.cli  # cli
+private hermes.gateway.process.assembly -> hermes.plugins.bindings.gateway  # gateway
+private hermes.plugins.commands -> hermes.cli.box_table  # plugins
+private hermes.plugins.installation.commands -> hermes.cli.box_table  # plugins
+private hermes.plugins.providers -> hermes.model.provider_table  # plugins
+private hermes.rpc.handlers.plugins -> hermes.plugins.bindings.rpc  # rpc
+private hermes.rpc.handlers.plugins -> hermes.plugins.runtime.handle  # rpc
+private hermes.rpc.handlers.plugins -> hermes.plugins.runtime.shared  # rpc
+private hermes.services.update.checkout -> pm.environments.boot  # services
+private hermes.slash.dispatch -> hermes.plugins.bindings.slash  # cli
+private hermes.slash.dispatch -> hermes.plugins.runtime.shared  # cli

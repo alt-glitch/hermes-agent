@@ -128,6 +128,18 @@ def jwt_deadline(token: str, obtained_at: Any) -> float | None:
     return float(exp)
 
 
+def invoke_deadline(state: Mapping[str, Any]) -> float:
+    """When the login's access token stops being a usable inference JWT; 0 when it is not one now (not
+    a JWT, or without `inference:invoke`): `main` refreshes such a login before sending it, and a login
+    with nothing to refresh it with is signed out (`_nous_invoke_jwt_status`)."""
+    token = str(state.get("access_token") or "")
+    claims = jwt_claims(token)
+    if not claims or INVOKE not in scopes(state.get("scope")) | scopes(claims.get("scope")) | scopes(claims.get("scp")):
+        return 0.0
+    deadline = jwt_deadline(token, state.get("obtained_at"))
+    return deadline if deadline is not None else (epoch(state.get("expires_at")) or 0.0)
+
+
 def invoke_problem(token: str, state: Mapping[str, Any], now: float) -> str | None:
     """None when *token* is a usable inference JWT for two more minutes, else why not."""
     claims = jwt_claims(token)
@@ -316,7 +328,12 @@ class StatusError(OSError):
 
 
 class SignInCopy(Exception):
-    """A refusal whose text is already what the user reads (the Portal said no, the code ran out)."""
+    """A refusal whose text is already what the user reads (the Portal said no, the code ran out);
+    `code` is the Portal's (`access_denied`, `expired_token`, ...)."""
+
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class CodeExpired(TimeoutError):
@@ -337,7 +354,7 @@ def refusal(code: str, description: str, retry: str = "hermes portal") -> SignIn
         f"Sign-in did not complete: {description or 'the server rejected the request'}. Run `{retry}` to try again."
     )
     details = f"{code}: {description}" if code else description
-    return SignInCopy(f"{lead}\n  Details: {details}" if details else lead)
+    return SignInCopy(f"{lead}\n  Details: {details}" if details else lead, code)
 
 
 def _expired_text(portal: str) -> str:
@@ -383,6 +400,7 @@ def sign_in(
         str(data["user_code"]),
         open_browser=open_browser and not console.remote,
         dash="—",
+        expires_in=float(data.get("expires_in") or 0) or None,
     )
     console.say("Waiting for approval (polling every 1s)...")
     token = poll_device(console, post, _poll(portal, client_id, str(data["device_code"]), data, timeout))
@@ -468,8 +486,9 @@ def settle(src: Mapping[str, Any], post: Post, timeout: float, now: float) -> di
 
 
 def unusable(reason: str, *, no_refresh: bool = False) -> LoginFailed:
+    detail = " and no refresh token is available" if no_refresh else ""
     return LoginFailed(
-        f"Nous Portal access token is not a usable inference JWT ({reason}). Re-authenticate with: "
+        f"Nous Portal access token is not a usable inference JWT ({reason}){detail}. Re-authenticate with: "
         "hermes auth add nous",
         provider="nous",
         code="nous_auth_missing_refresh_token" if no_refresh else reason,
@@ -573,6 +592,6 @@ SPEC = RefreshSpec(
     mirror_keys=("expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
                  "obtained_at", "expires_in", "agent_key_id", "agent_key_expires_in", "agent_key_reused",
                  "agent_key_obtained_at"),
-    expires=lambda pair: jwt_deadline(str(pair.get("access_token") or ""), pair.get("obtained_at")),
+    expires=lambda pair: invoke_deadline(pair),
     after=after,
 )

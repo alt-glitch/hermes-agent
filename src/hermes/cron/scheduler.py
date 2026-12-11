@@ -337,7 +337,8 @@ class Scheduler:
             updates["manual_run_prompt"] = None
         if row.scheduled is not None:
             done = max(job.repeat_done + 1, self.ledger.runs(job.id))
-            updates["repeat"] = {**(job.record.get("repeat") or {}), "completed": done}
+            stored = job.record.get("repeat")  # a hand-edited non-object here crashed the tick (found by the types)
+            updates["repeat"] = {**(stored if isinstance(stored, dict) else {}), "completed": done}
             if isinstance(job.schedule, Once) or (job.repeat_times is not None and done >= job.repeat_times):
                 updates |= {"enabled": False, "state": "completed", "next_run_at": None}
         self._patch(job, updates)

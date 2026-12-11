@@ -22,7 +22,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import MISSING, Corrupt, read_json
 from hermes.model.credentials.lending import SINGLE_USE
@@ -36,6 +36,9 @@ from hermes.model.credentials.store import (
     pool_shape,
     tidy_pool,
 )
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.keychain import Keychain
 
 STATUS_KEYS = (
     "last_status",
@@ -157,9 +160,10 @@ class Sources:
     home where other programs keep their logins (`None`: read none of them)."""
 
     environ: Mapping[str, str]
-    config: Mapping[str, Any] = field(default_factory=dict)
+    config: Mapping[str, object] = field(default_factory=dict)
     home: Path | None = None
     user_home: Path | None = None
+    keychain: Keychain | None = None   # on macOS (Claude Code keeps its login there)
 
     def env(self, name: str) -> str:
         return (self.environ.get(name) or "").strip()
@@ -177,7 +181,7 @@ class Seed:
     """One live source's payload for its row: the fields `main` stores, secrets included."""
 
     source: str
-    fields: Mapping[str, Any]
+    fields: Mapping[str, object]
 
 
 def _secret_key(key: str) -> bool:
@@ -190,7 +194,7 @@ def borrowed(provider: str, source: str) -> bool:
     return bool(source) and source != "manual" and not source.startswith("manual:") and (provider, source) not in OWNED
 
 
-def disk_row(provider: str, row: Mapping[str, Any]) -> dict[str, Any]:
+def disk_row(provider: str, row: Mapping[str, object]) -> dict[str, Any]:
     """The row as it is written: a borrowed source's secrets become one fingerprint."""
     out = dict(row)
     if not borrowed(provider, str(out.get("source") or "")):
@@ -204,12 +208,12 @@ def disk_row(provider: str, row: Mapping[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def ordered(row: Mapping[str, Any]) -> dict[str, Any]:
+def ordered(row: Mapping[str, object]) -> dict[str, Any]:
     head = {k: row[k] for k in ROW_ORDER if k in row}
     return head | {k: v for k, v in row.items() if k not in head}
 
 
-def new_row(source: str, fields: Mapping[str, Any], rows: list[Any]) -> dict[str, Any]:
+def new_row(source: str, fields: Mapping[str, object], rows: list[Any]) -> dict[str, Any]:
     priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
     row = {
         "id": secrets.token_hex(3),
@@ -246,7 +250,10 @@ def upsert(rows: list[Any], provider: str, seed: Seed) -> bool:
             continue
         row[key] = value
     if changed and (row.get("last_status") is not None or row.get("model_cooldowns")):
-        row.update(dict.fromkeys(STATUS_KEYS), model_cooldowns=None, model_cooldown_kinds=None)
+        row.update(dict.fromkeys(STATUS_KEYS))
+        # `main` writes a cleared cooldown map as no key at all (`PooledCredential.to_dict` drops None).
+        row.pop("model_cooldowns", None)
+        row.pop("model_cooldown_kinds", None)
     return len(matches) > 1 or disk_row(provider, row) != before
 
 
@@ -295,7 +302,7 @@ def anthropic_order(rows: list[Any]) -> bool:
 # Where each provider's rows come from ---------------------------------------------------------
 
 
-SingletonReader = Callable[[Mapping[str, Any], Sources], tuple[list[Seed], set[str]]]
+SingletonReader = Callable[[Mapping[str, object], Sources], tuple[list[Seed], set[str]]]
 """(document, sources) -> (live seeds, sources to drop outright)."""
 
 
@@ -363,7 +370,7 @@ def _custom_seeds(provider: str, sources: Sources) -> list[Seed]:
     ]
 
 
-def suppressed(document: Mapping[str, Any], provider: str) -> set[str]:
+def suppressed(document: Mapping[str, object], provider: str) -> set[str]:
     section = document.get("suppressed_sources")
     listed = section.get(provider) if isinstance(section, Mapping) else None
     return {str(s) for s in listed} if isinstance(listed, list) else set()
@@ -430,11 +437,16 @@ def _stored(snapshot: AuthSnapshot, provider: str) -> list[PoolRow]:
 
 def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> PoolRow:
     if row.source.startswith("env:"):
-        return row.with_secret(sources.env(row.source[4:]))
+        from hermes.model.credentials.providers import auth_row
+
+        # `main` reads an `env:` row's variable only for a provider it knows (a plugin's that is not
+        # loaded, say): otherwise the row holds a fingerprint and nothing to send.
+        known = row.provider == "openrouter" or auth_row(row.provider) is not None
+        return row.with_secret(sources.env(row.source[4:]) if known else "")
     if row.source in held:
         return row.with_secret(held[row.source])
     return row
 
 
-def dumps(document: Mapping[str, Any]) -> str:
+def dumps(document: Mapping[str, object]) -> str:
     return json.dumps(document, indent=2)

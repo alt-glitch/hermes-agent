@@ -13,6 +13,7 @@ from hermes.model.credentials.login._flow import (
     Console,
     LoginFailed,
     Loopback,
+    Prompt,
     Unreachable,
     callback_page,
     json_body,
@@ -73,7 +74,8 @@ def _loopback(console: Console, params: dict[str, str], open_browser: bool, time
             else "Could not open the browser automatically; use the URL above."
         )
     console.say("Waiting for the OpenRouter callback...")
-    result = server.wait(timeout)
+    console.show(Prompt(url=url, callback=redirect, expires_in=timeout))
+    result = server.wait(timeout, console.stop)
     if result is None:
         raise failed("Authorization timed out waiting for the local callback.", "openrouter_callback_timeout")
     if result.get("error"):

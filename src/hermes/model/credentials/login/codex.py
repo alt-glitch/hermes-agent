@@ -18,6 +18,7 @@ from hermes.model.credentials.login._flow import (
     Console,
     LoginFailed,
     Loopback,
+    Prompt,
     Unreachable,
     callback_page,
     form,
@@ -156,7 +157,7 @@ def _exchange(console: Console, post: Post, code: str, redirect_uri: str, verifi
     return tokens
 
 
-def _creds(console: Console, tokens: Mapping[str, Any], source: str) -> dict[str, Any]:
+def _creds(console: Console, tokens: Mapping[str, object], source: str) -> dict[str, Any]:
     return {
         "tokens": {"access_token": tokens.get("access_token", ""), "refresh_token": tokens.get("refresh_token", "")},
         "base_url": base_url(console.environ),
@@ -168,6 +169,7 @@ def _creds(console: Console, tokens: Mapping[str, Any], source: str) -> dict[str
 
 def device_login(console: Console, post: Post) -> dict[str, Any]:
     data = _user_code(console, post)
+    console.show(Prompt(url=f"{ISSUER}/codex/device", user_code=str(data["user_code"]), expires_in=15 * 60))
     console.say("To continue, follow these steps:\n")
     console.say("  1. Open this URL in your browser:")
     console.say(f"     {BLUE}{ISSUER}/codex/device{RESET}\n")
@@ -230,7 +232,8 @@ def browser_login(console: Console, post: Post, *, open_browser: bool, timeout: 
         )
     wait = float(timeout or 300)
     console.say(f"Waiting for the OpenAI callback on {redirect} (timeout {int(wait)}s, Ctrl+C to cancel)...")
-    result = server.wait(wait)
+    console.show(Prompt(url=url, callback=redirect, expires_in=wait))
+    result = server.wait(wait, console.stop)
     if result is None:
         raise failed("Authorization timed out waiting for the local callback.", "codex_browser_callback_timeout")
     if result.get("error"):

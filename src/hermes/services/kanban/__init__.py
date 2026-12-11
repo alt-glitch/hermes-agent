@@ -4,6 +4,12 @@
 - ``_boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
+- ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
+  `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
+- ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
+- ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
+- ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
+- ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from hermes.core.home import Home
 
@@ -47,4 +54,93 @@ def boards_list_command(ctx: Invocation) -> int:
     return list_boards(_request(ctx), print)
 
 
-__all__ = ["Invocation", "boards_list_command", "list_command"]
+def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, workdir: str) -> bool:
+    """`hermes project bind-board`: the bound board's `default_workdir` becomes the project's primary
+    folder when the board exists (best effort, as `main`: False when nothing was written)."""
+    from hermes.services.kanban._boards import DEFAULT, BoardError, Boards, slug_of
+
+    boards = Boards.at(data_root, environ)
+    try:
+        slug = slug_of(board)
+    except BoardError:
+        return False
+    if not slug or not (slug == DEFAULT or boards.exists(slug)):
+        return False
+    try:
+        boards.write_meta(slug, {"default_workdir": workdir})
+    except OSError:
+        return False
+    return True
+
+
+def _board_verb(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import board_verbs
+
+        return int(getattr(board_verbs, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"boards_{name}_command"
+    command.__doc__ = f"`hermes kanban boards {name.replace('_', '-')}`."
+    return command
+
+
+boards_switch_command = _board_verb("switch")
+boards_show_command = _board_verb("show")
+boards_rename_command = _board_verb("rename")
+boards_set_default_workdir_command = _board_verb("set_default_workdir")
+
+
+def _verb(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import verbs
+
+        handler = getattr(verbs, f"{name}_command")
+        return int(handler(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name}`."
+    return command
+
+
+def create_command(ctx: Invocation) -> int:
+    """`hermes kanban create`."""
+    from hermes.services.kanban.verbs import create_command as create
+
+    return create(_request(ctx), ctx.home.path)
+
+
+comment_command = _verb("comment")
+assign_command = _verb("assign")
+link_command = _verb("link")
+unlink_command = _verb("unlink")
+archive_command = _verb("archive")
+unblock_command = _verb("unblock")
+complete_command = _verb("complete")
+block_command = _verb("block")
+reclaim_command = _verb("reclaim")
+reassign_command = _verb("reassign")
+runs_command = _verb("runs")
+
+
+__all__ = [
+    "Invocation",
+    "archive_command",
+    "assign_command",
+    "block_command",
+    "boards_list_command",
+    "boards_rename_command",
+    "boards_set_default_workdir_command",
+    "boards_show_command",
+    "boards_switch_command",
+    "comment_command",
+    "complete_command",
+    "create_command",
+    "link_command",
+    "list_command",
+    "point_board_at",
+    "reassign_command",
+    "reclaim_command",
+    "runs_command",
+    "unblock_command",
+    "unlink_command",
+]

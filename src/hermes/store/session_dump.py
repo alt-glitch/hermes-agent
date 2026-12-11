@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 
-from hermes.store.sessions import _freshest
+from hermes.store.lineage import freshest as _freshest
 
 _ESCAPE = "ESCAPE '\\'"
 _TOKENS = "(COALESCE(s.input_tokens, 0) + COALESCE(s.output_tokens, 0))"

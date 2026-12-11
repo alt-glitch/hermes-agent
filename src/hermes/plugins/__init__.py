@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 # the rest of the host (or the SDK).
 _WHERE = {
     "tool_specs": "_bind_tools", "plugin_toolsets": "_bind_tools", "prompt_sections": "_bind_prompt",
-    "Failed": "_call", "CatalogEntry": "_catalog", "Origin": "_discover",
+    "Failed": "_call", "CatalogEntry": "_catalog", "catalog_entry": "_catalog", "Origin": "_discover",
     "has_any": "_discover", "unloaded": "_discover", "previous_api": "_discover",
     "previous_api_notice": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host",
     "Lists": "_host",
@@ -49,6 +49,7 @@ __all__ = [
     "Source",
     "State",
     "Unavailable",
+    "catalog_entry",
     "disable",
     "enable",
     "has_any",
@@ -77,7 +78,7 @@ if TYPE_CHECKING:
     from hermes.plugins._bind_prompt import prompt_sections
     from hermes.plugins._bind_tools import plugin_toolsets, tool_specs
     from hermes.plugins._call import Failed
-    from hermes.plugins._catalog import CatalogEntry
+    from hermes.plugins._catalog import CatalogEntry, catalog_entry
     from hermes.plugins._discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins._fetch import FetchError, Source
     from hermes.plugins._host import Entry, Lists, Plugins, State
