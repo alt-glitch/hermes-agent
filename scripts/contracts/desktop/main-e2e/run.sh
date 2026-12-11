@@ -76,6 +76,9 @@ prepare() {
 
 prepare
 if ! compgen -G "$BROWSERS/chromium_headless_shell-*" >/dev/null; then browsers; fi
+# A checkout's own interpreter is `.venv/bin/python` (some specs and helpers spawn it by that path):
+# the copy's is the frozen baseline environment.
+[[ -e $COPY/.venv ]] || ln -s "$VENV" "$COPY/.venv"
 
 RUN=$SCRATCH/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$
 mkdir -p "$RUN/home" "$SCRATCH/t"
