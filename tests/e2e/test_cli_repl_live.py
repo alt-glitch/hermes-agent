@@ -63,7 +63,9 @@ def turn(text: str) -> tuple[Step, ...]:
     return (("type", text), ("keys", ("enter",)), ("settle", None))
 
 
-SEA = "Write 40 short numbered lines about the sea, one per line, nothing else."
+# Without "no tools" the model writes the lines with `execute_code` and nothing streams.
+SEA = "Without using any tool, write 120 short numbered lines about the sea, one per line, nothing else."
+COUNT = "Without using any tool, count from 1 to 300 in your reply, one number per line, nothing else."
 PASTE = "\n".join(f"row {n:03d} of the pasted block" for n in range(1, 201))
 
 SCENARIOS: dict[str, Scenario] = {
@@ -81,7 +83,7 @@ SCENARIOS: dict[str, Scenario] = {
         # `main`'s default (`smart`) lets a guardian model approve the command unasked; ask the person.
         config="approvals:\n  mode: manual\n"),
     "ctrl-c": Scenario((
-        ("ready", None), ("type", "Count from 1 to 300, one number per line, nothing else."), ("keys", ("enter",)),
+        ("ready", None), ("type", COUNT), ("keys", ("enter",)),
         ("wait", re.compile(r"^2\d$", re.M)), ("keys", ("ctrl-c",)), ("sleep", 1.0), ("settle", None),
         ("snap", "interrupted"), *turn("Reply with the single word: ready"), ("snap", "next"))),
     "busy": Scenario((
