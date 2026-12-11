@@ -11,6 +11,7 @@ TS11: ``cap`` cuts only redacted text, and a secret at any offset around the hea
 no 8-character common substring with the output.
 """
 
+import json
 import re
 import string
 import time
@@ -295,3 +296,32 @@ def test_cap_takes_only_redacted_text():
     with pytest.raises(TypeError):
         Redacted("not redacted")
     assert isinstance(cap(R.redact("x" * 100), 50), Redacted)
+
+
+# --- REDACT-NUMERIC-CREDENTIAL (main 5a75ee30e4): YAML loads `api_key: 918273645546372819` as an int ---
+
+NUMERIC_SECRET_KEYS = ["api_key", "password", "client_secret", "DB_PASSWORD", "access_token", "secret"]
+PLAIN_NUMBER_KEYS = ["max_tokens", "port", "ratio", "token_count", "timeout"]
+
+
+@given(st.sampled_from(NUMERIC_SECRET_KEYS), st.one_of(st.integers(10**5, 10**19), st.floats(1000.25, 1e9)),
+       st.sampled_from(PLAIN_NUMBER_KEYS), st.integers(1, 65535), st.booleans())
+@example("api_key", 918273645546372819, "port", 8080, False)
+@example("client_secret", 3.14159e5, "max_tokens", 4096, True)  # a corrupting sibling forces the hard pass
+@settings(max_examples=80, deadline=None)
+def test_a_credential_typed_as_a_number_is_masked_and_other_numbers_keep_their_type(key, secret, other, number,
+                                                                                    sibling):
+    """Structured payloads (`walk`) and their JSON and repr text (`redact`): the number under a
+    credential key is gone, a number under any other key comes back as the same number."""
+    payload = {key: secret, "provider": {key: secret}, other: number, "flag": True}
+    if sibling:
+        payload["cmd"] = "psql; export DB_PASSWORD=pw1longervalue99"
+    walked = Redactor().walk(payload)
+    assert "_redaction" not in walked  # masked in place, not the whole payload withheld
+    assert str(secret) not in repr(walked)
+    assert (walked[other], walked["flag"]) == (number, True) and type(walked[other]) is int
+    fields = {key: secret, other: number}
+    for text in (json.dumps(fields), json.dumps({"output": json.dumps(fields)}), str(fields)):
+        out = Redactor().redact(text, Mode(force=True))
+        assert str(secret) not in out, out
+        assert re.search(rf"{other}\\*[\"']: {number}\b", out), out
