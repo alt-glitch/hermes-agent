@@ -42,8 +42,8 @@
    "built": 11
   },
   "config": {
-   "absent": 3,
-   "built": 973
+   "absent": 492,
+   "built": 484
   },
   "plugin-hooks": {
    "absent": 86
@@ -21761,50 +21761,50 @@
    "id": "agent.agent_cache.idle_ttl_secs",
    "label": "default 3600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.agent_cache.max_evictions_per_pass",
    "label": "default 16",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.agent_cache.max_size",
    "label": "default 128",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.agent_cache.memory_high_mb",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.agent_cache.protect_recent",
    "label": "default 8",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21831,10 +21831,10 @@
    "id": "agent.bot_mode_protocol",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21851,10 +21851,10 @@
    "id": "agent.build_wait_timeout",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21871,10 +21871,10 @@
    "id": "agent.codex_request_compression",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21901,20 +21901,20 @@
    "id": "agent.cron_drain_timeout",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.daybreak",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21931,20 +21931,20 @@
    "id": "agent.empty_response_guard.cost_threshold_usd",
    "label": "default 0.25",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.empty_response_guard.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -21981,50 +21981,50 @@
    "id": "agent.fast_auto_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.gateway_auto_continue_freshness",
    "label": "default 3600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.gateway_notify_interval",
    "label": "default 180",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.gateway_startup_restore_drain_timeout",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.gateway_startup_warmup_timeout",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22041,20 +22041,20 @@
    "id": "agent.gateway_timeout_warning",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.gateway_turn_lease_timeout",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22071,20 +22071,20 @@
    "id": "agent.intent_ack_continuation",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.local_stream_stale_timeout",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22101,10 +22101,10 @@
    "id": "agent.max_verify_nudges",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22121,10 +22121,10 @@
    "id": "agent.reasoning_echo",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22141,30 +22141,30 @@
    "id": "agent.reconnect_attention_after",
    "label": "default 7200",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.restart_after_turn_timeout",
    "label": "default 1800",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.restart_drain_timeout",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22211,30 +22211,30 @@
    "id": "agent.stall_guards",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.stream_drain_timeout",
    "label": "default 2.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.stream_max_lifetime",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22251,10 +22251,10 @@
    "id": "agent.text_verbosity",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22271,60 +22271,60 @@
    "id": "agent.turn_liveness.poll_s",
    "label": "default 15.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.turn_liveness.timeout_s",
    "label": "default 600.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.verify_guidance",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "agent.verify_on_stop",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "approvals.approvers",
    "label": "default [\"*\"]",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "approvals.approvers_only",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22371,20 +22371,20 @@
    "id": "approvals.discord_prompt_timeout",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "approvals.mcp_reload_confirm",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22491,10 +22491,10 @@
    "id": "auxiliary.approval.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22541,20 +22541,20 @@
    "id": "auxiliary.background_review.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.background_review.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22571,10 +22571,10 @@
    "id": "auxiliary.background_review.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22601,10 +22601,10 @@
    "id": "auxiliary.background_review.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22641,10 +22641,10 @@
    "id": "auxiliary.compression.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22661,10 +22661,10 @@
    "id": "auxiliary.compression.no_progress_timeout",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22701,30 +22701,30 @@
    "id": "auxiliary.curator.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.curator.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.curator.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22771,180 +22771,180 @@
    "id": "auxiliary.free_only",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.goal_judge.timeout",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.group_router.timeout",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.kanban_decomposer.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.kanban_decomposer.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.kanban_decomposer.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -22971,20 +22971,20 @@
    "id": "auxiliary.kanban_decomposer.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.kanban_decomposer.timeout",
    "label": "default 180",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23011,10 +23011,10 @@
    "id": "auxiliary.mcp.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23061,120 +23061,120 @@
    "id": "auxiliary.memory_query_rewrite.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.memory_query_rewrite.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.memory_query_rewrite.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.memory_query_rewrite.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.memory_query_rewrite.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.memory_query_rewrite.timeout",
    "label": "default 8",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.moa_aggregator.timeout",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23191,10 +23191,10 @@
    "id": "auxiliary.moa_reference.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23241,30 +23241,30 @@
    "id": "auxiliary.monitor.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.monitor.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.monitor.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23311,40 +23311,40 @@
    "id": "auxiliary.openrouter_model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.profile_describer.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.profile_describer.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.profile_describer.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23371,30 +23371,30 @@
    "id": "auxiliary.profile_describer.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.profile_describer.timeout",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.review.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23411,10 +23411,10 @@
    "id": "auxiliary.review.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23441,10 +23441,10 @@
    "id": "auxiliary.stream_only_base_urls",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23481,10 +23481,10 @@
    "id": "auxiliary.title_generation.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23561,40 +23561,40 @@
    "id": "auxiliary.transient_retries",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.triage_specifier.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.triage_specifier.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.triage_specifier.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23621,90 +23621,90 @@
    "id": "auxiliary.triage_specifier.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.triage_specifier.timeout",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.tts_audio_tags.timeout",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23771,10 +23771,10 @@
    "id": "auxiliary.vision.reasoning_effort",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23791,70 +23791,70 @@
    "id": "auxiliary.voice_chat.api_key",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.base_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.extra_body",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.model",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.reasoning_effort",
    "label": "default \"none\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "auxiliary.voice_chat.timeout",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23871,20 +23871,20 @@
    "id": "bedrock.discovery.provider_filter",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "bedrock.discovery.refresh_interval",
    "label": "default 3600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23941,40 +23941,40 @@
    "id": "bot_desktop.auto_start",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "bot_desktop.geometry",
    "label": "default \"1440x900\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "bot_desktop.idle_stop_minutes",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "bot_desktop.min_free_memory_mb",
    "label": "default 1536",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -23991,20 +23991,20 @@
    "id": "bot_mode.envelope_ttl_seconds",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "bot_mode.turn_wait_seconds",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24131,20 +24131,20 @@
    "id": "browser.real_profile_autoclose",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "browser.real_profile_pin",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24251,10 +24251,10 @@
    "id": "code_execution.max_session_kernels",
    "label": "default 4",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24291,80 +24291,80 @@
    "id": "compression.checkpoint_required",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.codex_app_server_auto",
    "label": "default \"native\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.codex_gpt55_autoraise",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.codex_gpt55_autoraise_notice",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.codex_responses_compact_threshold",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.codex_responses_native",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.context_timeout_seconds",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.context_total_ceiling_seconds",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24381,60 +24381,60 @@
    "id": "compression.hygiene_failure_cooldown_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.hygiene_hard_message_limit",
    "label": "default 5000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.hygiene_max_turn_hold_seconds",
    "label": "default 10",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.hygiene_timeout_seconds",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.hygiene_total_ceiling_seconds",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.idle_compact_after_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24461,100 +24461,100 @@
    "id": "compression.micro_compact",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.micro_compact_defrag_threshold_tokens",
    "label": "default 2000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.micro_compact_every_n_turns",
    "label": "default 1",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.min_tail_user_messages",
    "label": "default 1",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.model_thresholds",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.prepare_ahead",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.proactive_prune_min_reclaim_tokens",
    "label": "default 4096",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.proactive_prune_min_result_chars",
    "label": "default 8000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.proactive_prune_tokens",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "compression.progress_notices",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24581,10 +24581,10 @@
    "id": "compression.tail_mode",
    "label": "default \"lean\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24621,20 +24621,20 @@
    "id": "computer_use.allow_unsigned_driver",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "computer_use.autostart",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24651,10 +24651,10 @@
    "id": "computer_use.capability_manifest",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24711,10 +24711,10 @@
    "id": "computer_use.permission_mode",
    "label": "default \"standard\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24731,40 +24731,40 @@
    "id": "context.memory_trim.cooldown_seconds",
    "label": "default 60.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "context.memory_trim.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "context.memory_trim.info_log_min_delta_mb",
    "label": "default 0.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "context.memory_trim.log_every_n",
    "label": "default 1",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24801,10 +24801,10 @@
    "id": "cron.allow_agent_scheduling",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24821,40 +24821,40 @@
    "id": "cron.chronos.callback_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.chronos.expected_audience",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.chronos.nas_jwks_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.chronos.portal_url",
    "label": "default \"https://portal.nousresearch.com\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24871,40 +24871,40 @@
    "id": "cron.failure_repeat_alert_hours",
    "label": "default 6",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.max_parallel_jobs",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.media_send_timeout_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "cron.mirror_delivery",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24961,10 +24961,10 @@
    "id": "cron.require_restart_safe_scope",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -24981,10 +24981,10 @@
    "id": "cron.session_db_timeout_seconds",
    "label": "default 10",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25061,40 +25061,40 @@
    "id": "curator.interval_hours",
    "label": "default 168",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "curator.min_idle_hours",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "curator.prune_builtins",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "curator.stale_after_days",
    "label": "default 14",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25111,10 +25111,10 @@
    "id": "dashboard.basic_auth.password_hash",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25131,10 +25131,10 @@
    "id": "dashboard.basic_auth.session_ttl_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25151,40 +25151,40 @@
    "id": "dashboard.compute_host_heartbeat_secs",
    "label": "default 15",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.compute_host_respawn_max",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.drain_auth.min_secret_chars",
    "label": "default 43",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.drain_auth.scope",
    "label": "default \"drain\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25221,100 +25221,100 @@
    "id": "dashboard.session_token_auth.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.show_token_analytics",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.startup_orphan_sweep",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.theme",
    "label": "default \"default\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.trusted_proxies",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.turn_isolation",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.ws_orphan_activity_stale_s",
    "label": "default 600.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.ws_orphan_reap_grace_s",
    "label": "default 20.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.ws_ping_interval",
    "label": "default 20.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "dashboard.ws_ping_timeout",
    "label": "default 20.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25331,20 +25331,20 @@
    "id": "database.journal_size_limit",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "database.wal_autocheckpoint",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25371,20 +25371,20 @@
    "id": "delegation.auto_resume",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "delegation.auto_resume_deadline_minutes",
    "label": "default 360",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25431,10 +25431,10 @@
    "id": "delegation.compression_threshold_tokens",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25451,10 +25451,10 @@
    "id": "delegation.gateway_mode",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25471,10 +25471,10 @@
    "id": "delegation.inherit_mcp_toolsets",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25501,10 +25501,10 @@
    "id": "delegation.max_resumable",
    "label": "default 32",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25561,10 +25561,10 @@
    "id": "delegation.prefix_stagger_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25591,10 +25591,10 @@
    "id": "delegation.request_overrides",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25611,20 +25611,20 @@
    "id": "delegation.subagent_auto_approve",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "delegation.surface_child_process_notifications",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25641,50 +25641,50 @@
    "id": "desktop.auto_continue.freshness_minutes",
    "label": "default 15",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.auto_continue.max_attempts",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.disable_gpu",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.electron_flags",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.font_family",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25701,100 +25701,100 @@
    "id": "desktop.manage_launcher_entry",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.ozone_platform_hint",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.password_store",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.renderer_accessibility",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.renderer_max_old_space_mb",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.repo_scan_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.repo_scan_exclude_paths",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.repo_scan_roots",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "desktop.ssh_path",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.allow_any_attachment",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25811,10 +25811,10 @@
    "id": "discord.approval_mentions",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25851,10 +25851,10 @@
    "id": "discord.dm_role_auth_guild",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25881,20 +25881,20 @@
    "id": "discord.history_backfill",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.history_backfill_limit",
    "label": "default 50",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -25911,60 +25911,60 @@
    "id": "discord.missed_message_backfill.channels",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.missed_message_backfill.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.missed_message_backfill.limit",
    "label": "default 100",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.missed_message_backfill.max_attempts",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.missed_message_backfill.max_dispatches",
    "label": "default 10",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.missed_message_backfill.window_seconds",
    "label": "default 21600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26011,160 +26011,160 @@
    "id": "discord.voice_channel_inactivity_timeout_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.ack_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.ack_phrases",
    "label": "default [\"Let me look into that.\", \"One moment.\", \"Checking on that now.\", \"Give me a se",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.ambient_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.ambient_gain",
    "label": "default 0.18",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.ambient_path",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.duck_gain",
    "label": "default 0.06",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_fx.speech_gain",
    "label": "default 1.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.voice_playback_timeout_seconds",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.websocket_event_max_silence_seconds",
    "label": "default 14400",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.websocket_heartbeat_ack_max_age_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.websocket_liveness_failure_threshold",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.websocket_liveness_interval_seconds",
    "label": "default 15",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "discord.websocket_max_latency_seconds",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.background_process_notifications",
    "label": "default \"concise\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26231,30 +26231,30 @@
    "id": "display.cli_multiline_shortcuts",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.cli_rebuild_scrollback_on_redraw",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.cli_refresh_interval",
    "label": "default 1.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26271,20 +26271,20 @@
    "id": "display.credits_notices",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.ephemeral_system_ttl",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26311,20 +26311,20 @@
    "id": "display.focus_saved_tool_progress",
    "label": "default \"all\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.focus_view",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26341,20 +26341,20 @@
    "id": "display.inline_diffs",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.inline_images",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26411,20 +26411,20 @@
    "id": "display.persistent_output",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.persistent_output_max_lines",
    "label": "default 200",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26451,10 +26451,10 @@
    "id": "display.pet.render_mode",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26481,10 +26481,10 @@
    "id": "display.pet.unicode_cols",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26521,20 +26521,20 @@
    "id": "display.program_resume",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.program_status",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26561,10 +26561,10 @@
    "id": "display.resume_display",
    "label": "default \"full\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26581,10 +26581,10 @@
    "id": "display.resume_last_session",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26621,50 +26621,50 @@
    "id": "display.resume_skip_tool_only",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.runtime_footer.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.runtime_footer.fields",
    "label": "default [\"model\", \"context_pct\", \"cwd\"]",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.show_commentary",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.show_cost",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26691,10 +26691,10 @@
    "id": "display.spinner_token_flow",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26711,10 +26711,10 @@
    "id": "display.status_phrases",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26771,10 +26771,10 @@
    "id": "display.tool_progress_command",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26791,20 +26791,20 @@
    "id": "display.tui_agents_nudge",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "display.tui_auto_resume_recent",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26821,10 +26821,10 @@
    "id": "display.tui_status_indicator",
    "label": "default \"kaomoji\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26841,10 +26841,10 @@
    "id": "display.turn_summary",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26871,30 +26871,30 @@
    "id": "display.vim_mode",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "doctor.live_probe_timeout",
    "label": "default 10",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "fallback.min_switch_reset_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26941,10 +26941,10 @@
    "id": "gateway.api_server.history_tool_output_max_chars",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -26961,150 +26961,150 @@
    "id": "gateway.auto_multiplex_migration",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.bot_replies_expect_reply",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.cooldown_seconds",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.max_events",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.max_hops",
    "label": "default 4",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.bot_loop_guard.window_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.delivery_ledger",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.loop_watchdog",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.loop_watchdog_max_strikes",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.loop_watchdog_probe_interval_s",
    "label": "default 30.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.loop_watchdog_probe_timeout_s",
    "label": "default 10.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.max_inbound_media_bytes",
    "label": "default 134217728",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.media_delivery_allow_dirs",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.message_timestamps.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27121,10 +27121,10 @@
    "id": "gateway.platform_connect_timeout",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27141,110 +27141,110 @@
    "id": "gateway.respawn_storm.max_starts",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.respawn_storm.window_seconds",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.restart_loop_guard.max_gap_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.restart_loop_guard.max_restarts",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.restart_loop_guard.window_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.scale_to_zero.idle_timeout_minutes",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.service_install_choice",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.sessiondb_loop_guard",
    "label": "default \"off\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.signal_interrupt_grace_timeout",
    "label": "default 1",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.startup_watchdog",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.startup_watchdog_timeout_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27261,40 +27261,40 @@
    "id": "gateway.trust_env",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.trust_recent_files",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.trust_recent_files_seconds",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "gateway.unmanaged_idle_exit_seconds",
    "label": "default 600",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27311,10 +27311,10 @@
    "id": "goals.max_turns",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27341,110 +27341,110 @@
    "id": "hosted_rooms.discussion.max_messages",
    "label": "default 10",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "hosted_rooms.discussion.max_rounds",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "human_delay.max_ms",
    "label": "default 2500",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "human_delay.min_ms",
    "label": "default 800",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "human_delay.mode",
    "label": "default \"off\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.auto_decompose",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.auto_decompose_per_tick",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.auto_subscribe_on_create",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.default_assignee",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.dispatch_in_gateway",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.dispatch_interval_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27471,10 +27471,10 @@
    "id": "kanban.done_sub_retention_days",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27511,80 +27511,80 @@
    "id": "kanban.notify_in_gateway",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.orchestrator_profile",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.reconcile_orphans",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.review_dispatch",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.worker_log_backup_count",
    "label": "default 1",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "kanban.worker_log_rotate_bytes",
    "label": "default 2097152",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "local_runtime.backend",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "local_runtime.detect_ports",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27601,10 +27601,10 @@
    "id": "local_runtime.models_max",
    "label": "default 4",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27621,10 +27621,10 @@
    "id": "logging.backup_count",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27641,60 +27641,60 @@
    "id": "logging.max_size_mb",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "loops.max_ticks",
    "label": "default 100",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "loops.min_interval_seconds",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "loops.self_paced_ceiling_seconds",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "loops.self_paced_floor_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.broken_retry_seconds",
    "label": "default 0.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27711,40 +27711,40 @@
    "id": "lsp.exclude_roots",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.idle_timeout",
    "label": "default 600.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.install_strategy",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.package_manager",
    "label": "default \"npm\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27771,30 +27771,30 @@
    "id": "lsp.wait_mode",
    "label": "default \"document\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.wait_timeout",
    "label": "default 5.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "lsp.warmup_timeout",
    "label": "default 0.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -27961,10 +27961,10 @@
    "id": "memory.prefetch_spill_enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28001,30 +28001,30 @@
    "id": "memory.write_approval",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "moa.active_preset",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "moa.default_preset",
    "label": "default \"default\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28061,40 +28061,40 @@
    "id": "moa.presets.default.reference_models",
    "label": "default [{\"provider\": \"openai-codex\", \"model\": \"gpt-6.1-sol\"}, {\"provider\": \"openrouter\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "moa.privacy_filter",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "moa.save_traces",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "moa.trace_dir",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28131,10 +28131,10 @@
    "id": "model_catalog.ttl_minutes",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28151,100 +28151,100 @@
    "id": "model_overrides",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "models_dev.url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.export.otlp.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.export.otlp.endpoint",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.export.otlp.headers_env",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.gateway_health_export.diagnostic_events_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.gateway_health_export.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.gateway_health_export.export_interval_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.gateway_health_export.logs_export_interval_seconds",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.gateway_health_export.metrics_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28271,20 +28271,20 @@
    "id": "monitoring.gateway_health_export.warning_error_events_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "monitoring.install_id",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28301,10 +28301,10 @@
    "id": "nous.anthropic_wire",
    "label": "default \"chat\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28321,20 +28321,20 @@
    "id": "nous.keepalive_interval_seconds",
    "label": "default 900",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "onboarding.profile_build",
    "label": "default \"ask\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28371,10 +28371,10 @@
    "id": "openrouter.min_coding_score",
    "label": "default 0.65",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28421,10 +28421,10 @@
    "id": "paste_collapse_threshold_fallback",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28471,10 +28471,10 @@
    "id": "plugins.clone_timeout_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28521,20 +28521,20 @@
    "id": "plugins.mcp_tools",
    "label": "default {}",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "prefill_messages_file",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28581,20 +28581,20 @@
    "id": "proxy.allow_env_fallback",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "proxy.auto_install",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28631,30 +28631,30 @@
    "id": "proxy.extra_allowed_hosts",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "proxy.tunnel_port",
    "label": "default 9090",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "proxy.upstream_deny_cidrs",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28671,110 +28671,110 @@
    "id": "runtime.malloc_arena_max",
    "label": "default 4",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "runtime.nofile_soft_limit",
    "label": "default 4096",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.access_token_env",
    "label": "default \"BWS_ACCESS_TOKEN\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.auto_install",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.cache_ttl_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.encrypted_cache.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.encrypted_cache.max_stale_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.override_existing",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.project_id",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.bitwarden.server_url",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28791,30 +28791,30 @@
    "id": "secrets.onepassword.binary_path",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.onepassword.cache_ttl_seconds",
    "label": "default 300",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.onepassword.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28831,20 +28831,20 @@
    "id": "secrets.onepassword.override_existing",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "secrets.onepassword.service_account_token_env",
    "label": "default \"OP_SERVICE_ACCOUNT_TOKEN\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28861,10 +28861,10 @@
    "id": "security.allow_data_training_tiers_noninteractive",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28901,10 +28901,10 @@
    "id": "security.approval.transport_fallback",
    "label": "default \"deny\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28921,10 +28921,10 @@
    "id": "security.protected_instruction_extra_patterns",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -28991,10 +28991,10 @@
    "id": "session.terminal_continue",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29011,10 +29011,10 @@
    "id": "sessions.auto_archive_days",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29031,10 +29031,10 @@
    "id": "sessions.fts_optimize_notice",
    "label": "default \"advise\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29051,40 +29051,40 @@
    "id": "sessions.max_resume_messages",
    "label": "default 20000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "sessions.min_interval_hours",
    "label": "default 24",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "sessions.min_vacuum_interval_days",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "sessions.orphan_end_grace_s",
    "label": "default 300.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29101,40 +29101,40 @@
    "id": "sessions.search_slow_ms",
    "label": "default 1000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "sessions.show_subagents",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "sessions.vacuum_after_prune",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "skills.auto_load",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29211,10 +29211,10 @@
    "id": "skills.ledger_max_bytes",
    "label": "default 5242880",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29241,10 +29241,10 @@
    "id": "skills.tier1_advisory",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29381,10 +29381,10 @@
    "id": "streaming.fresh_final_after_seconds",
    "label": "default 0.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29441,10 +29441,10 @@
    "id": "stt.echo_transcripts",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29581,10 +29581,10 @@
    "id": "stt.local.unload_after_idle_seconds",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29661,10 +29661,10 @@
    "id": "stt.openai.streaming_model",
    "label": "default \"gpt-live-transcribe\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29711,10 +29711,10 @@
    "id": "telegram.allowed_chats",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29731,40 +29731,40 @@
    "id": "telegram.extra.allow_cjk_rich_messages",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "telegram.extra.dm_topic_auto_transfer",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "telegram.extra.plain_drafts",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "telegram.extra.rich_drafts",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29821,10 +29821,10 @@
    "id": "terminal.auto_source_bashrc",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -29841,10 +29841,10 @@
    "id": "terminal.client_env_passthrough",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30051,10 +30051,10 @@
    "id": "terminal.font_family",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30091,10 +30091,10 @@
    "id": "terminal.oneshot_completion_wait_seconds",
    "label": "default 600.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30121,20 +30121,20 @@
    "id": "terminal.shell_init_files",
    "label": "default []",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "terminal.sync_back_max_bytes",
    "label": "default 2147483648",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30191,110 +30191,110 @@
    "id": "tool_loop_guardrails.hard_stop_after.exact_failure",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.hard_stop_after.idempotent_no_progress",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.hard_stop_after.same_tool_failure",
    "label": "default 8",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.hard_stop_enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.loop_caps.max_subagents",
    "label": "default 50",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.loop_caps.max_web_searches",
    "label": "default 50",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.non_interactive_hard_stop_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.warn_after.exact_failure",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.warn_after.idempotent_no_progress",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.warn_after.same_tool_failure",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "tool_loop_guardrails.warnings_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30471,10 +30471,10 @@
    "id": "tts.gemini.audio_tags",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30511,10 +30511,10 @@
    "id": "tts.keep_warm_seconds",
    "label": "default 60",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30641,10 +30641,10 @@
    "id": "tts.openai.pcm_sample_rate",
    "label": "default 24000",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30681,10 +30681,10 @@
    "id": "tts.streaming.min_len",
    "label": "default 20",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30761,20 +30761,20 @@
    "id": "updates.auto_switch_parked_branch",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "updates.backup_keep",
    "label": "default 5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30791,10 +30791,10 @@
    "id": "updates.non_interactive_local_changes",
    "label": "default \"stash\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30821,30 +30821,30 @@
    "id": "updates.refresh_cua_driver",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vault.bitwarden.binary_path",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vault.bitwarden.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30871,70 +30871,70 @@
    "id": "vault.onepassword.binary_path",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vault.onepassword.enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vault.onepassword.service_account_token_env",
    "label": "default \"OP_SERVICE_ACCOUNT_TOKEN\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vertex.project_id",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vertex.region",
    "label": "default \"global\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vision.embed_target_bytes",
    "label": "default 262144",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "vision.max_calls_per_image",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30951,10 +30951,10 @@
    "id": "voice.auto_tts",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -30971,140 +30971,140 @@
    "id": "voice.barge_in",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.barge_in_grace_seconds",
    "label": "default 0.5",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.barge_in_threshold_multiplier",
    "label": "default 3.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.beep_enabled",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.beep_volume",
    "label": "default 0.3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.client_direct",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.gpt_live.instructions",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.gpt_live.model",
    "label": "default \"gpt-live-1\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.gpt_live.voice",
    "label": "default \"marin\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.max_recording_seconds",
    "label": "default 120",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.record_key",
    "label": "default \"ctrl+b\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.silence_duration",
    "label": "default 3.0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.silence_threshold",
    "label": "default 200",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.stop_phrases",
    "label": "default [\"stop\"]",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -31121,150 +31121,150 @@
    "id": "voice.thinking_sound",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "voice.voice_chat_mode",
    "label": "default \"chained\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.capture",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.confirmation_frames",
    "label": "default 3",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.enabled",
    "label": "default false",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.input_device",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.openwakeword.model",
    "label": "default \"hey_hermes\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.phrase",
    "label": "default \"hey hermes\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.porcupine.keyword",
    "label": "default \"jarvis\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.profile_routing",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.provider",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.sensitivity",
    "label": "default 0.6",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.sherpa.model_dir",
    "label": "default \"\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.start_new_session",
    "label": "default true",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "wake_word.surface",
    "label": "default \"auto\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -31431,20 +31431,20 @@
    "id": "worktrees.archive_max_file_mb",
    "label": "default 50",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "worktrees.archive_retention_days",
    "label": "default 30",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -31461,10 +31461,10 @@
    "id": "worktrees.max_total_gb",
    "label": "default 0",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
@@ -31481,30 +31481,30 @@
    "id": "x_search.reasoning_effort",
    "label": "default null",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "x_search.retries",
    "label": "default 2",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "config",
    "id": "x_search.timeout_seconds",
    "label": "default 180",
    "where": "hermes_cli/config_defaults.py",
-   "state": "built",
+   "state": "absent",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/config/table.py"
+   "rewrite_where": ""
   },
   {
    "surface": "plugin-hooks",

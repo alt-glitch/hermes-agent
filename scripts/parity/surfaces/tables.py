@@ -147,29 +147,35 @@ def rewrite_signin(repo: Path) -> list[Row]:
     return rows
 
 
-_LITERAL = re.compile(r"""["']([A-Za-z_][A-Za-z0-9_\-]*)["']""")
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
 
 
 @functools.cache
-def _code_literals(repo: Path) -> frozenset[str]:
-    """Every short string literal in the rewrite's code outside the config schema table."""
-    found: set[str] = set()
-    for path in (repo / "src").rglob("*.py"):
-        if path.name == "table.py" and path.parent.name == "config":
-            continue
-        found.update(_LITERAL.findall(path.read_text(encoding="utf-8", errors="replace")))
-    for path in (repo / "src").rglob("*.toml"):
-        found.update(re.findall(r"[A-Za-z_][A-Za-z0-9_\-]*", path.read_text(encoding="utf-8", errors="replace")))
-    return frozenset(found)
+def _literal_files(repo: Path) -> dict[str, frozenset[int]]:
+    """Each word (identifier or string) of the rewrite's code outside the config package -> the files holding it.
+    The config package (schema, typed views, migrations) names every key; a key is read where code uses it."""
+    where: dict[str, set[int]] = {}
+    config = repo / "src/hermes/core/config"
+    paths = [p for p in (repo / "src").rglob("*.py") if config not in p.parents]
+    for index, path in enumerate(paths):
+        for word in set(_WORD.findall(path.read_text(encoding="utf-8", errors="replace"))):
+            where.setdefault(word, set()).add(index)
+    return {k: frozenset(v) for k, v in where.items()}
 
 
 def rewrite_config(repo: Path) -> list[Row]:
+    """A key is read when one file of the rewrite's code outside the config package holds its leaf name and its
+    parent section's name (`journal_mode` beside `database`); a top-level key needs its own name only."""
     from hermes.core.config.schema import fields
 
-    used = _code_literals(repo)
+    files = _literal_files(repo)
+
+    def read(path: tuple[str, ...]) -> bool:
+        leaf = files.get(path[-1], frozenset())
+        return bool(leaf if len(path) == 1 else leaf & files.get(path[-2], frozenset()))
+
     return [Row("config", ".".join(f.path), f"default {json.dumps(f.default, default=str)[:80]}",
-                "src/hermes/core/config/table.py")
-            for f in fields() if f.path[-1] in used]
+                "src/hermes/core/config/table.py") for f in fields() if read(f.path)]
 
 
 def no_rows(repo: Path) -> list[Row]:
