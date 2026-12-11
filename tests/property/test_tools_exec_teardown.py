@@ -8,7 +8,6 @@ Real processes on Linux: the trees are bash scripts. The check after a kill is t
 Baseline counterexample (`main` e2e2a2fb43 / bbbcde8173): a SIGTERM-ignoring shell that forks during
 the grace window left the late child alive; it is the first `@example`.
 """
-from __future__ import annotations
 
 import os
 import signal
@@ -22,7 +21,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, RuleBasedStateMachine, consumes, invariant, precondition, rule
 
 from hermes.core.proc import ProcessId, send_signal
-from hermes.tools.exec import _spawn
+from hermes.tools.exec import spawn as _spawn
 
 pytestmark = pytest.mark.platforms("linux")
 

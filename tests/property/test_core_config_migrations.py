@@ -8,8 +8,6 @@ schema defaults are generated too, mostly the real ones, so the rule "a migratio
 default" is exercised against values that collide with what steps write.
 """
 
-from __future__ import annotations
-
 import copy
 import json
 import math

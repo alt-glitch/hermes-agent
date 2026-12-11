@@ -1,1 +1,27 @@
 """Handlers of the commands that run on new code, one module per command group."""
+
+__all__ = [
+    "acp",
+    "auth",
+    "chat",
+    "completion",
+    "config",
+    "cron",
+    "doctor",
+    "dump",
+    "group_help",
+    "logs",
+    "mcp",
+    "memory",
+    "oneshot",
+    "profile",
+    "sessions",
+    "skills",
+    "skin",
+    "status",
+    "tools",
+    "tui",
+    "update",
+    "version",
+    "webhook",
+]

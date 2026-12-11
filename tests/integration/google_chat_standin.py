@@ -19,7 +19,6 @@ One HTTP server plays them as their public REST references and `main`'s adapter 
 
 `chat_event` builds a native Chat MESSAGE event; `publish` queues it as Pub/Sub does.
 """
-from __future__ import annotations
 
 import base64
 import datetime

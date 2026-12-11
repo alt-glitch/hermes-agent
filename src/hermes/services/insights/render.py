@@ -1,8 +1,6 @@
 """A report as text: the terminal's boxed page (`hermes insights`, the REPL's `/insights`) and the
 shorter Markdown a chat app shows. The wording and layout are `main`'s."""
 
-from __future__ import annotations
-
 from datetime import datetime
 from decimal import Decimal
 

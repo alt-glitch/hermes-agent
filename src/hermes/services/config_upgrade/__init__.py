@@ -11,8 +11,6 @@ the file (the toolsets the tool table knows, the MCP screen, the home's plugins,
 settings, pm's store, the left-core features the home used).
 """
 
-from __future__ import annotations
-
 import logging
 import os
 import sys

@@ -7,7 +7,6 @@ replies on both sides whatever order their requests arrive in. Random ids (deleg
 spill-file stamp) and durations are normalized; everything else, the result JSON's keys and order
 included, must be equal. Skipped where `main`'s tree is not on this machine.
 """
-from __future__ import annotations
 
 import contextlib
 import difflib

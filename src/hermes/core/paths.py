@@ -11,8 +11,6 @@ testable on any host. `apply_pardir` and `is_within(resolve=True)` touch the fil
 the answer depends on where links point.
 """
 
-from __future__ import annotations
-
 import enum
 import ntpath
 import os

@@ -1,7 +1,5 @@
 """`hermes insights [--days N] [--source S]` and the terminal's `/insights [N | --days N] [--source S]`."""
 
-from __future__ import annotations
-
 import re
 import sqlite3
 import time

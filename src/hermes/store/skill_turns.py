@@ -6,8 +6,6 @@ the same excerpt `main` reads: the row with line ends as spaces, and when it is 
 windows, its head and tail joined by `EXCERPT_JOINT`. The markers below are `main`'s text.
 """
 
-from __future__ import annotations
-
 import re
 
 INVOKED = "[IMPORTANT: The user has invoked the "

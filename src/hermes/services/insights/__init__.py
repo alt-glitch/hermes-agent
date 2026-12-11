@@ -16,3 +16,6 @@ from hermes.services.insights.report import Report
 
 __all__ = ["CostStatus", "Estimate", "PriceBook", "Report", "Tokens", "chat", "cost_label", "generate",
            "insights_command", "parse_args", "slash_insights", "terminal"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["command", "history", "pricing", "render", "report"]

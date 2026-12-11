@@ -5,8 +5,6 @@ platform's (plus the `local` sessions that surface created: interactive local se
 as `local` with the surface in `created_source`). Read-only: the connection is `open_state_reader`'s.
 """
 
-from __future__ import annotations
-
 import json
 import math
 import sqlite3

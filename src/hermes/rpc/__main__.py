@@ -6,7 +6,6 @@
 `HERMES_RPC_TOKEN` when set (a supervisor that chose one), else random. `--acp` serves the Agent
 Client Protocol to an editor on stdio.
 """
-from __future__ import annotations
 
 import argparse
 import json
@@ -42,18 +41,18 @@ def main(argv: list[str] | None = None) -> int:
 
         return gateway_ensure(argparse.Namespace(home=home, args=argparse.Namespace(timeout="60")))
     if args.stdio or args.acp:
-        from hermes.rpc import _stdio
+        from hermes.rpc.transport import stdio
 
-        protocol = _stdio.claim_stdout()
+        protocol = stdio.claim_stdout()
         if args.acp:
             from hermes.rpc.acp import serve
 
             return serve(home, sys.stdin.buffer, protocol)
-        from hermes.rpc._app import start
+        from hermes.rpc.assembly import start
 
         app = start(home)
         try:
-            return _stdio.serve(app.dispatcher, sys.stdin.buffer, protocol)
+            return stdio.serve(app.dispatcher, sys.stdin.buffer, protocol)
         finally:
             app.close()
     return _serve_ws(home, args.ws, args.record)
@@ -62,20 +61,20 @@ def main(argv: list[str] | None = None) -> int:
 def _serve_ws(home: Home, address: str, record: bool) -> int:
     import asyncio
 
-    from hermes.rpc import _daemon, _ws
-    from hermes.rpc._app import start
+    from hermes.rpc.transport import daemon, websocket
+    from hermes.rpc.assembly import start
 
     host, _, port = address.rpartition(":")
     app = start(home)
     token = os.environ.get("HERMES_RPC_TOKEN") or secrets.token_urlsafe(24)
 
     def ready(line: str) -> None:
-        _ws.announce(line)
+        websocket.announce(line)
         if record:
-            _daemon.record(home, json.loads(line)["url"], token)
+            daemon.record(home, json.loads(line)["url"], token)
 
     try:
-        asyncio.run(_ws.run(app.dispatcher, host or "127.0.0.1", int(port), token, ready))
+        asyncio.run(websocket.run(app.dispatcher, host or "127.0.0.1", int(port), token, ready))
     except KeyboardInterrupt:
         pass
     finally:

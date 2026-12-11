@@ -3,8 +3,6 @@ a server switched off, references to `.env`, credentials in URLs and arguments, 
 key and an entry the security screen refuses. Run through the real `hermes`; nothing is written.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

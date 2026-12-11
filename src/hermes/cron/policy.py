@@ -13,7 +13,6 @@ Grace is half the period clamped to 2 min..2 h; a job's `grace_minutes` replaces
 2 min) and turns catch-up off. Catch-up is the job's `catch_up`, else off for one-shots and for jobs
 with `grace_minutes`, else `cron.catch_up_missed` (default on).
 """
-from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass

@@ -9,7 +9,6 @@ counterexamples (`main`'s `_sanitize_fts5_query`, notes/bugclasses/sqlite-persis
 `what is 3.`, `OR*` and `alpha AND AND beta` all reached `except OperationalError: return []` and
 answered "no matching sessions"; a lone surrogate raised out of the search.
 """
-from __future__ import annotations
 
 import json
 import re
@@ -26,8 +25,8 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.store import open_state
-from hermes.tools.sessions.search import session_search
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.session_search.search import session_search
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _SPECIAL = [*"-.*%\"'`:^()+{}[]<>,;!?$=\\/#&|~_@", "\u200b", "\u00a0", "\t"]
 _WORDS = ["AND", "OR", "NOT", "NEAR", "and", "or", "deploy", "x", "3", "v2.1", "naïve", "数据库", "迁移", "日本"]

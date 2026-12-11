@@ -1,8 +1,6 @@
 """`hermes chat -q` without a terminal, `-Q`, and `--resume` / `--continue`, through the real process
 with `fake_provider.py` as the model: what is printed, the exit code, and what is sent."""
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import os

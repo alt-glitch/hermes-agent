@@ -7,14 +7,13 @@ come from a block under any of the spellings users have (`<name>:`, `platforms.<
 user wrote that are not typed fields are the adapter's own (`extra`), as `main` promotes them; a
 default the profile only inherits from the config table is not, so the user's variable wins over it.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
-from hermes.gateway._burst import Busy
+from hermes.gateway.inbound.burst import Busy
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import Listener

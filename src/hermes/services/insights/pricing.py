@@ -7,8 +7,6 @@ first-party API reached directly). `openai-codex` is a subscription: included, n
 route none of these knows is `unknown`, never `$0`: the report counts such sessions apart (#77223).
 """
 
-from __future__ import annotations
-
 import enum
 import functools
 import json

@@ -6,8 +6,6 @@ and formats one line instead of the tool's JSON. Without a stored login every su
 configured".
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from hermes_plugin import CommandCall, Plugin

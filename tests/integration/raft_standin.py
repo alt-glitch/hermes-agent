@@ -7,7 +7,6 @@ reached it) in `$RAFT_STANDIN_DIR/bridge.json` and then stays up, as the real br
 stopped. The test plays the bridge's side of the wake channel itself: `POST <endpoint>` with
 `X-Raft-Bridge-Token`, as `main`'s adapter documented it.
 """
-from __future__ import annotations
 
 import json
 import os

@@ -1,6 +1,5 @@
 """A home written by another Hermes, met by this one at start: the real `hermes` process on synthetic homes
 with the shapes found in long-lived homes (an older config version, a database from a newer version)."""
-from __future__ import annotations
 
 import os
 import sqlite3

@@ -14,14 +14,13 @@ bookkeeping, from the runs it returns.
 - Rebuilt with its gap markers, the text is never longer than the cap.
 - A previous summary over the cap keeps its head and its tail, and the cap.
 """
-from __future__ import annotations
 
 import random
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent.compaction._sample import bound, sample
+from hermes.agent.compaction.summary_input import bound, sample
 
 GAP = "\n\n...[records {first:,}-{last:,}: {elided:,} chars elided — recover via session_search]...\n\n"
 

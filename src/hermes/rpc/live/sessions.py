@@ -1,0 +1,703 @@
+"""Live sessions: who is running a turn, what waits next, and the questions a turn is asking.
+
+The persisted store plus this registry are the one authority for a session. Per session, under
+one lock:
+
+- `claim` is the busy owner token (`formal/gateway_session/TuiClaimNew.tla`): taken by
+  compare-and-set when a turn starts, released only by the turn that holds it; an interrupt marks
+  it cancelled and never clears it.
+- `inbox` is the one ordered queue of inputs (`GatewaySessionNew.tla`, rule 1). A turn ending
+  takes the head as the next turn; a running turn takes the head at a tool boundary only if it is
+  a steer. Nothing else holds input.
+- Every input is admitted once by its request id in `session_admissions` (`hermes.store.admissions`)
+  and stored under that id as its message's uid, so a resend at any delay returns the first receipt
+  and never runs a second turn.
+
+Across processes (two servers on one profile: a stdio child and the desktop's daemon), the claim
+is backed by a kernel lease per session (`Leases`, `hermes.core.proc.acquire`), taken when the
+session leaves idle and released when it returns to idle: at most one process has turns running or
+queued in a session at a time, and a send to a session another process is busy in is refused
+(`BusyElsewhere`) before anything is admitted.
+
+Events are emitted while the session lock is held (session lock, then stream lock; never the
+reverse), so the live state a client sees moves in the same order as this registry.
+"""
+
+import logging
+import threading
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+from hermes.rpc import events as ev
+from hermes.rpc.live.streams import Streams
+from hermes.rpc.events import TurnOutcome
+from hermes.rpc.methods import NewSession, Receipt, Send
+from hermes.rpc.types import (
+    Answer,
+    Attachment,
+    BusyMode,
+    Message,
+    MessageId,
+    NoticeId,
+    Prompt,
+    PromptId,
+    QueuedInput,
+    RequestId,
+    Session,
+    SessionId,
+    ToolCallId,
+    ToolLabel,
+    TurnId,
+    TurnPhase,
+    Usage,
+)
+
+if TYPE_CHECKING:
+    from hermes.model import Cancel
+
+log = logging.getLogger("hermes.rpc.live")
+
+_INTENT = {"queue": "queue", "steer": "steer", "interrupt": "redirect"}
+
+
+class Redirect:
+    """How a running turn takes a message sent in interrupt mode into itself (`main`'s redirect: the
+    model call in flight is cancelled and asked again with the message added; during a tool it is
+    a steer). The engine sets the hook while the turn runs; calling it answers False when no hook
+    is set or the turn refused, and the registry then interrupts and queues the message instead."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hook: Callable[[str, RequestId], bool] | None = None
+
+    def set(self, hook: Callable[[str, RequestId], bool] | None) -> None:
+        with self._lock:
+            self._hook = hook
+
+    def __call__(self, text: str, request: RequestId) -> bool:
+        with self._lock:
+            hook = self._hook
+        if hook is None:
+            return False
+        try:
+            return bool(hook(text, request))
+        except Exception:
+            log.exception("redirecting the running turn failed")
+            return False
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    """One input to run as a turn."""
+
+    session: SessionId
+    request: RequestId
+    text: str
+    turn: TurnId
+    cancel: Cancel
+    attachments: tuple[Attachment, ...] = ()
+    create: NewSession | None = None
+    redirect: Redirect = field(default_factory=Redirect)
+
+
+@dataclass(frozen=True, slots=True)
+class Ended:
+    outcome: TurnOutcome
+    error: str | None = None
+
+
+class Host(Protocol):
+    """What a running turn tells the registry and asks of it (implemented by `TurnHost`)."""
+
+    def begin(self, user: Message, created: bool) -> None: ...
+    def message_started(self, message: MessageId) -> None: ...
+    def text(self, message: MessageId, delta: str) -> None: ...
+    def reasoning(self, message: MessageId, delta: str) -> None: ...
+    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
+                     labels: tuple[ToolLabel, ...] = ()) -> None: ...
+    def tool_progress(self, call: ToolCallId, text: str) -> None: ...
+    def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None: ...
+    def committed(self, message: Message) -> None: ...
+    def phase(self, phase: TurnPhase) -> None: ...
+    def usage(self, usage: Usage) -> None: ...
+    def notice(self, level: Literal["info", "warning", "error"], text: str) -> None: ...
+    def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None: ...
+    def close_prompt(self, prompt: PromptId) -> None: ...
+    def take_steer(self) -> tuple[RequestId, str] | None: ...
+    def steer_landed(self, request: RequestId) -> None: ...
+    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None: ...
+    def session_changed(self) -> None: ...
+
+
+class Engine(Protocol):
+    """Runs one turn (the adapter over `hermes.agent`, or a test's stand-in for it). It stores the
+    user row under `job.request` as its uid, then calls `host.begin` before anything else, and
+    returns soon after `job.cancel` is set."""
+
+    def run(self, job: Job, host: Host) -> Ended: ...
+
+
+class Held(Protocol):
+    def release(self) -> None: ...
+
+
+class Leases(Protocol):
+    """The cross-process half of the busy claim: `take` holds the session's lease or answers None
+    when another process holds it (its pid, when known, in `holder`)."""
+
+    def take(self, session: SessionId) -> Held | None: ...
+    def holder(self, session: SessionId) -> int | None: ...
+
+
+class Busy(Exception):
+    """A turn runs (or inputs wait) in this session in this process."""
+
+    def __init__(self, session: SessionId) -> None:
+        super().__init__(f"session {session} is running a turn")
+
+
+class BusyElsewhere(Exception):
+    """Another process is running a turn in this session."""
+
+    def __init__(self, session: SessionId, pid: int | None) -> None:
+        super().__init__(f"session {session} is busy in another process" + (f" (pid {pid})" if pid else ""))
+        self.pid = pid
+
+
+class Ledger(Protocol):
+    """The request ledger (`hermes.store.admissions.Admissions`), narrowed to what this uses."""
+
+    def find(self, session: str, request: str) -> Any: ...
+    def stored(self, session: str, request: str) -> bool: ...
+    def queue(self, session: str, request: str, intent: Any, payload: Any) -> tuple[Any, bool]: ...
+    def begin(self, session: str, request: str, intent: Any, payload: Any, *, epoch: int,
+              generation: int) -> tuple[Any, bool]: ...
+    def finish(self, admission_id: str, outcome: str) -> None: ...
+    def queued(self) -> list[Any]: ...
+    def abandon_started(self, epoch: int) -> int: ...
+
+
+@dataclass(eq=False, slots=True)
+class Claim:
+    """The busy owner token of one turn."""
+
+    turn: TurnId
+    job: Job
+    generation: int
+    admission: str | None = None
+
+
+type Unanswered = Literal["withdrawn", "expired"]
+Settle = Callable[[Answer | Unanswered], bool]
+"""Hands the user's answer (or why there is none) to whoever asked; True when it was the one that
+settled the question."""
+
+
+@dataclass(eq=False, slots=True)
+class Pending:
+    prompt: Prompt
+    claim: Claim
+    settle: Settle
+    timer: threading.Timer | None = None
+
+    def close(self, answer: Answer | Unanswered) -> bool:
+        """Settle it (the caller removed it from the open set under the session lock)."""
+        if self.timer is not None:
+            self.timer.cancel()
+        return self.settle(answer)
+
+
+@dataclass(slots=True)
+class Entry:
+    request: RequestId
+    text: str
+    mode: BusyMode
+    attachments: tuple[Attachment, ...] = ()
+    create: NewSession | None = None
+
+
+@dataclass(slots=True)
+class SessionLive:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    claim: Claim | None = None
+    inbox: deque[Entry] = field(default_factory=deque)
+    prompts: dict[PromptId, Pending] = field(default_factory=dict)
+    generation: int = 0
+    lease: Held | None = None
+
+
+def payload_of(text: str, attachments: tuple[str, ...]) -> dict[str, Any]:
+    """What the ledger stores and digests for an input: a resend must carry the same content. The
+    busy mode is how to deliver it, not what it is (a retry may come with another), so it lives in
+    the ledger's intent column instead. Attachments by id: a resend is recognised even if a file
+    was deleted since."""
+    return {"text": text, "attachments": list(attachments)}
+
+
+def _entry_payload(entry: Entry) -> dict[str, Any]:
+    return payload_of(entry.text, tuple(a.id for a in entry.attachments))
+
+
+_MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "interrupt"}
+
+
+class Live:
+    def __init__(self, streams: Streams, ledger: Ledger, engine: Engine, epoch: int,
+                 attachments: Callable[[tuple[str, ...]], tuple[Attachment, ...]] = lambda ids: (),
+                 leases: Leases | None = None, describe: Callable[[SessionId], Session | None] = lambda key: None
+                 ) -> None:
+        self.streams = streams
+        self.describe = describe
+        self.leases = leases
+        self.ledger = ledger
+        self.engine = engine
+        self.epoch = epoch
+        self.resolve_attachments = attachments
+        self._sessions: dict[SessionId, SessionLive] = {}
+        self._lock = threading.Lock()
+        self._threads: set[threading.Thread] = set()
+        self._orphans: dict[tuple[SessionId, RequestId], Any] = {}   # queued by a dead process, not yet adopted
+        self.closed = False
+
+    def session(self, key: SessionId) -> SessionLive:
+        with self._lock:
+            return self._sessions.setdefault(key, SessionLive())
+
+    def running(self, key: SessionId) -> TurnId | None:
+        live = self.session(key)
+        with live.lock:
+            return live.claim.turn if live.claim else None
+
+    def send(self, params: Send, exists: Callable[[SessionId], bool]) -> Receipt:
+        from hermes.store.admissions import Intent, Status
+
+        live = self.session(params.session)
+        with live.lock:
+            duplicate = self._duplicate_locked(live, params)
+            if duplicate is not None:
+                return duplicate
+            entry = Entry(request=params.request, text=params.text, mode=params.mode,
+                          attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create)
+            if not exists(params.session) and params.create is None and live.claim is None:
+                raise KeyError(params.session)
+            if live.claim is None and not live.inbox:
+                return Receipt(request=params.request, status="started", turn=self._start_locked(params.session, live,
+                                                                                                 entry))
+            if exists(params.session):
+                admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
+                                                 _entry_payload(entry))
+                if admission.status is not Status.QUEUED:
+                    return _receipt(params.request, admission, duplicate=True)
+            if params.mode == "interrupt" and self._redirect_locked(live, entry):
+                if exists(params.session):
+                    self.ledger.finish(admission.id, "redirected")
+                turn = live.claim.turn if live.claim else None
+                return Receipt(request=params.request, status="redirected", turn=turn)
+            if params.mode == "interrupt":
+                self._interrupt_locked(params.session, live, None)
+            live.inbox.append(entry)
+            self._queue_changed_locked(params.session, live)
+            return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
+
+    @staticmethod
+    def _redirect_locked(live: SessionLive, entry: Entry) -> bool:
+        """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
+        claim = live.claim
+        if claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments:
+            return False
+        return claim.job.redirect(entry.text, entry.request)
+
+    def _duplicate_locked(self, live: SessionLive, params: Send) -> Receipt | None:
+        with self._lock:
+            orphan = self._orphans.pop((params.session, params.request), None)
+        if orphan is not None:   # a resend of an input a dead process queued: it takes its place now
+            return self._adopt_locked(params.session, live, orphan)
+        if live.claim is not None and live.claim.job.request == params.request:
+            return Receipt(request=params.request, status="started", turn=live.claim.turn, duplicate=True)
+        if any(queued.request == params.request for queued in live.inbox):
+            return Receipt(request=params.request, status="queued", duplicate=True)
+        stored = self.ledger.find(params.session, params.request)
+        if stored is None:
+            # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
+            stored_row = self.ledger.stored(params.session, params.request)
+            return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
+        if stored.payload != payload_of(params.text, tuple(params.attachments)):
+            from hermes.store.admissions import Reused
+
+            raise Reused(params.request)
+        return _receipt(params.request, stored, duplicate=True)
+
+    def interrupt(self, key: SessionId, turn: TurnId | None) -> TurnId | None:
+        live = self.session(key)
+        with live.lock:
+            return self._interrupt_locked(key, live, turn)
+
+    def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
+        claim = live.claim
+        if claim is None or (turn is not None and claim.turn != turn):
+            return None
+        if claim.job.cancel.is_set:
+            return claim.turn  # already stopping: asking again changes nothing
+        claim.job.cancel.set("interrupted")
+        live.generation += 1
+        self.streams.emit(key, ev.TurnStopping(turn=claim.turn))
+        self._withdraw_locked(key, live, claim)
+        return claim.turn
+
+    def unqueue(self, key: SessionId, request: RequestId) -> bool:
+        live = self.session(key)
+        with live.lock:
+            for entry in live.inbox:
+                if entry.request == request:
+                    live.inbox.remove(entry)
+                    admission = self.ledger.find(key, request)
+                    if admission is not None:
+                        self.ledger.finish(admission.id, "cancelled")
+                    self._queue_changed_locked(key, live)
+                    return True
+            return False
+
+    def respond(self, key: SessionId, prompt: PromptId, answer: Answer) -> bool:
+        live = self.session(key)
+        with live.lock:
+            pending = live.prompts.get(prompt)
+            if pending is None:
+                return False
+            if pending.prompt.kind != answer.kind:
+                raise ValueError(f"a {pending.prompt.kind} prompt takes a {pending.prompt.kind} answer")
+            del live.prompts[prompt]
+            accepted = pending.close(answer)
+            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn"))
+            return accepted
+
+    def exclusive[T](self, key: SessionId, change: Callable[[], tuple[T, ev.Event | None]]) -> T:
+        """Run *change* while the session is idle here and in every other process (its busy lease
+        held), so no turn starts under it; emit the event it returns, in the same locked step, and the
+        session's new header. Raises `Busy` while a turn runs or inputs wait, `BusyElsewhere`."""
+        live = self.session(key)
+        with live.lock:
+            if live.claim is not None or live.inbox:
+                raise Busy(key)
+            lease = self.leases.take(key) if self.leases is not None and live.lease is None else None
+            if self.leases is not None and live.lease is None and lease is None:
+                raise BusyElsewhere(key, self.leases.holder(key))
+            try:
+                result, event = change()
+            finally:
+                if lease is not None:
+                    lease.release()
+            if event is not None:
+                self.streams.emit(key, event)
+                if self._updated_locked(key):
+                    self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+            return result
+
+    def orphans(self) -> None:
+        """At start: inputs a dead process started have an unknown outcome; the inputs it queued
+        wait to be adopted, by their resend (a host that kept them resends them in the order they
+        arrived) or by `recover`."""
+        self.ledger.abandon_started(self.epoch)
+        found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
+        with self._lock:
+            self._orphans = found
+
+    def recover(self) -> None:
+        """Run every input a dead process queued that no resend has adopted yet, oldest first."""
+        with self._lock:
+            left, self._orphans = list(self._orphans.items()), {}
+        for (key, _request), admission in left:
+            live = self.session(key)
+            with live.lock:
+                try:
+                    self._adopt_locked(key, live, admission)
+                except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
+                    log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
+
+    def _adopt_locked(self, key: SessionId, live: SessionLive, admission: Any) -> Receipt:
+        request = RequestId(admission.request)
+        if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
+            self.ledger.finish(admission.id, "unknown")
+            return Receipt(request=request, status="done", duplicate=True)
+        payload = admission.payload
+        try:
+            attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
+        except Exception:  # a file it named is gone: the input cannot run as sent
+            log.warning("queued input %s of %s names a missing attachment", admission.request, key)
+            self.ledger.finish(admission.id, "failed")
+            return Receipt(request=request, status="done", duplicate=True)
+        entry = Entry(request=request, text=payload.get("text", ""),
+                      mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments)
+        if live.claim is None and not live.inbox:
+            return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
+                           duplicate=True)
+        live.inbox.append(entry)
+        self._queue_changed_locked(key, live)
+        return Receipt(request=request, status="queued", duplicate=True)
+
+    def close(self) -> None:
+        """Shutting down: start no more turns and stop the running ones. Queued inputs stay in the
+        ledger, so the next process runs them."""
+        with self._lock:
+            self.closed = True
+            sessions = list(self._sessions.items())
+        for key, live in sessions:
+            with live.lock:
+                self._interrupt_locked(key, live, None)
+
+    def join(self, timeout: float | None = None) -> None:
+        """Wait for running turns (tests and shutdown)."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            with self._lock:
+                threads = [t for t in self._threads if t.is_alive()]
+            if not threads:
+                return
+            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            threads[0].join(remaining)
+            if deadline is not None and time.monotonic() >= deadline:
+                return
+
+    # Turn lifecycle.
+
+    def _start_locked(self, key: SessionId, live: SessionLive, entry: Entry) -> TurnId:
+        if self.closed:
+            raise RuntimeError("the server is shutting down")
+        if live.lease is None and self.leases is not None:
+            live.lease = self.leases.take(key)
+            if live.lease is None:
+                raise BusyElsewhere(key, self.leases.holder(key))
+        from hermes.model import Cancel  # the model package loads with the first turn, not before `hello`
+
+        turn = TurnId(uuid.uuid4().hex)
+        job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
+                  attachments=entry.attachments, create=entry.create)
+        claim = Claim(turn=turn, job=job, generation=live.generation)
+        live.claim = claim
+        from hermes.core.home import carry
+
+        # The turn runs in the sender's context: a host serving several profiles binds each one's
+        # home there, so the turn's log records reach that profile's own files.
+        thread = threading.Thread(target=carry(self._run), args=(key, live, claim, entry), name=f"turn-{key}",
+                                  daemon=True)
+        with self._lock:
+            self._threads = {t for t in self._threads if t.is_alive()} | {thread}
+        thread.start()
+        return turn
+
+    def _run(self, key: SessionId, live: SessionLive, claim: Claim, entry: Entry) -> None:
+        host = TurnHost(self, key, live, claim, entry)
+        try:
+            ended = self.engine.run(claim.job, host)
+        except Exception as error:
+            log.exception("turn %s of %s failed", claim.turn, key)
+            ended = Ended("failed", str(error) or type(error).__name__)
+        if claim.job.cancel.is_set and ended.outcome == "answered":
+            ended = Ended("interrupted")
+        self._finish(key, live, claim, ended, host)
+
+    def _finish(self, key: SessionId, live: SessionLive, claim: Claim, ended: Ended, host: TurnHost) -> None:
+        with live.lock:
+            self._withdraw_locked(key, live, claim)
+            admission = claim.admission
+            if admission is None:  # it failed before its input was stored: a queued row must not run again
+                queued = self.ledger.find(key, claim.job.request)
+                admission = queued.id if queued is not None and queued.status.value == "queued" else None
+            if admission is not None:
+                self.ledger.finish(admission, ended.outcome)
+            if live.claim is claim:
+                live.claim = None
+            following = live.inbox.popleft() if live.claim is None and live.inbox and not self.closed else None
+            if following is None and live.claim is None and live.lease is not None:
+                # Released before `turn.finished` goes out: a client told the turn ended may send
+                # through another process at once.
+                live.lease.release()
+                live.lease = None
+            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
+                                                   usage=host.total))
+            self._updated_locked(key)
+            if following is not None:
+                self._start_locked(key, live, following)
+                self._queue_changed_locked(key, live)
+
+    def updated(self, key: SessionId) -> None:
+        """The session's header changed outside a turn's lifecycle (a title arrived): tell its
+        followers, and the session list."""
+        live = self.session(key)
+        with live.lock:
+            if self._updated_locked(key):
+                self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+
+    def _updated_locked(self, key: SessionId) -> bool:
+        session = self.describe(key)
+        if session is not None:
+            self.streams.emit(key, ev.SessionUpdated(session=session))
+        return session is not None
+
+    def _withdraw_locked(self, key: SessionId, live: SessionLive, claim: Claim) -> None:
+        for prompt_id, pending in list(live.prompts.items()):
+            if pending.claim is claim:
+                del live.prompts[prompt_id]
+                pending.close("withdrawn")
+                self.streams.emit(key, ev.PromptClosed(prompt=prompt_id, outcome="withdrawn"))
+
+    def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
+        queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments)
+                      for e in live.inbox)
+        self.streams.emit(key, ev.QueueChanged(queue=queue))
+
+
+def _receipt(request: RequestId, admission: Any, *, duplicate: bool) -> Receipt:
+    status = admission.status.value
+    shown = "queued" if status == "queued" else "started" if status == "started" else "done"
+    return Receipt(request=request, status=shown, duplicate=duplicate)
+
+
+class TurnHost:
+    """The registry's side of one running turn. Deltas of a turn that was told to stop are
+    dropped (a Stop the user saw is not followed by more streamed text); stored rows and the
+    turn's end still go out, because they are what the transcript now holds."""
+
+    def __init__(self, live: Live, key: SessionId, session: SessionLive, claim: Claim, entry: Entry) -> None:
+        self.live, self.key, self.session, self.claim, self.entry = live, key, session, claim, entry
+        self.total = Usage()
+        self._offsets: dict[tuple[MessageId, str], int] = {}
+        self._steers: dict[RequestId, Entry] = {}
+
+    def _emit(self, event: ev.Event) -> None:
+        with self.session.lock:
+            self.live.streams.emit(self.key, event)
+
+    def begin(self, user: Message, created: bool) -> None:
+        """The engine stored the user row (its uid is the request id): mark the input started, then
+        announce the turn."""
+        from hermes.store.admissions import Intent
+
+        job = self.claim.job
+        admission, _ = self.live.ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]),
+                                              _entry_payload(self.entry), epoch=self.live.epoch,
+                                              generation=self.claim.generation)
+        self.claim.admission = admission.id
+        with self.session.lock:
+            self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=user))
+            if created:
+                self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
+
+    def message_started(self, message: MessageId) -> None:
+        """The engine is requesting a reply that will be stored under *message*."""
+        self._emit(ev.MessageStarted(turn=self.claim.turn, message=message))
+
+    def text(self, message: MessageId, delta: str) -> None:
+        self._delta(message, delta, "text")
+
+    def reasoning(self, message: MessageId, delta: str) -> None:
+        self._delta(message, delta, "reasoning")
+
+    def _delta(self, message: MessageId, delta: str, kind: str) -> None:
+        if not delta or self.claim.job.cancel.is_set:
+            return
+        offset = self._offsets.get((message, kind), 0)
+        self._offsets[(message, kind)] = offset + len(delta)
+        event = (ev.TextDelta if kind == "text" else ev.ReasoningDelta)(message=message, offset=offset, text=delta)
+        self._emit(event)
+
+    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
+                     labels: tuple[ToolLabel, ...] = ()) -> None:
+        self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments,
+                                  preview=preview, labels=labels, started_at=round(time.time(), 3)))
+
+    def tool_progress(self, call: ToolCallId, text: str) -> None:
+        if not self.claim.job.cancel.is_set:
+            self._emit(ev.ToolProgress(call=call, text=text))
+
+    def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None:
+        self._emit(ev.ToolFinished(call=call, is_error=is_error, result=result))
+
+    def committed(self, message: Message) -> None:
+        self._emit(ev.MessageCommitted(message=message, turn=self.claim.turn))
+
+    def phase(self, phase: TurnPhase) -> None:
+        self._emit(ev.TurnPhaseChanged(turn=self.claim.turn, phase=phase))
+
+    def usage(self, usage: Usage) -> None:
+        total = self.total
+        self.total = Usage(input_tokens=total.input_tokens + usage.input_tokens,
+                           output_tokens=total.output_tokens + usage.output_tokens,
+                           cache_read_tokens=total.cache_read_tokens + usage.cache_read_tokens,
+                           reasoning_tokens=total.reasoning_tokens + usage.reasoning_tokens,
+                           api_calls=total.api_calls + usage.api_calls,
+                           context_tokens=usage.context_tokens or total.context_tokens,
+                           model_seconds=total.model_seconds + usage.model_seconds)
+
+    def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:
+        self._emit(ev.Notice(id=NoticeId(uuid.uuid4().hex), level=level, text=text))
+
+    def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None:
+        """Put a question to the user. `turn.respond` (any client) settles it with the answer; a
+        stop or the turn's end withdraws it; an approval nobody answers by its `expires_at` expires.
+        None when the turn is already stopping."""
+        prompt_id = PromptId(uuid.uuid4().hex)
+        pending = Pending(prompt=prompt(prompt_id), claim=self.claim, settle=settle)
+        expires = getattr(pending.prompt, "expires_at", None)
+        with self.session.lock:
+            if self.claim.job.cancel.is_set:
+                return None
+            self.session.prompts[prompt_id] = pending
+            self.live.streams.emit(self.key, ev.PromptOpened(prompt=pending.prompt))
+            if expires is not None:
+                pending.timer = threading.Timer(max(0.0, expires - time.time()), self._expire, (prompt_id,))
+                pending.timer.daemon = True
+                pending.timer.start()
+        return prompt_id
+
+    def _expire(self, prompt: PromptId) -> None:
+        with self.session.lock:
+            pending = self.session.prompts.pop(prompt, None)
+            if pending is not None:
+                pending.close("expired")
+                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="expired"))
+
+    def close_prompt(self, prompt: PromptId) -> None:
+        """The asker stopped waiting (cancelled): withdraw the card if it is still open."""
+        with self.session.lock:
+            pending = self.session.prompts.pop(prompt, None)
+            if pending is not None:
+                if pending.timer is not None:
+                    pending.timer.cancel()
+                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="withdrawn"))
+
+    def take_steer(self) -> tuple[RequestId, str] | None:
+        """At a tool boundary: the inbox head, if it is a steer, is handed to this turn. It stays
+        admitted as queued until it lands (`steer_landed`) or comes back (`steers_returned`), so a
+        crash in between runs it as a turn of its own instead of losing it."""
+        with self.session.lock:
+            inbox = self.session.inbox
+            if self.claim.job.cancel.is_set or not inbox or inbox[0].mode != "steer":
+                return None
+            entry = inbox.popleft()
+            self._steers[entry.request] = entry
+            self.live._queue_changed_locked(self.key, self.session)
+            return entry.request, entry.text
+
+    def steer_landed(self, request: RequestId) -> None:
+        """The steer is stored in this turn's transcript."""
+        self._steers.pop(request, None)
+        admission = self.live.ledger.find(self.key, request)
+        if admission is not None:
+            self.live.ledger.finish(admission.id, "steered")
+
+    def session_changed(self) -> None:
+        self.live.updated(self.key)
+
+    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
+        """Steers the turn ended before delivering go back to the head of the inbox, in order: the
+        next turn starts with them."""
+        entries = [self._steers.pop(request) for request, _text in steers if request in self._steers]
+        if not entries:
+            return
+        with self.session.lock:
+            self.session.inbox.extendleft(reversed(entries))
+            self.live._queue_changed_locked(self.key, self.session)

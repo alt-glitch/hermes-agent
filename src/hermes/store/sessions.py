@@ -5,7 +5,6 @@ any reader of it expects (schema text, version row, provenance and "already done
 rows carry what listing and resuming need. Triggers in the schema fill the derived
 columns (message uids, display order, full-text index); lineage is computed (`lineage`).
 """
-from __future__ import annotations
 
 import datetime
 import hashlib
@@ -19,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store import lineage, skill_turns
-from hermes.store._state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store._state_upgrade import plan as upgrade_plan
+from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
@@ -33,7 +32,7 @@ FTS_STORAGE_VERSION = 3
 
 def open_state(home_path: Path) -> Database:
     """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
-    brought up to date first (`_state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    brought up to date first (`state_upgrade`), with a copy kept in `<home>/backups/state/`."""
     path = home_path / "state.db"
     return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION,
                          backup_dir=home_path / "backups" / "state")

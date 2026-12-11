@@ -12,8 +12,6 @@ Rules with a reason behind them, from `main`'s history:
   the last two silently reads as $0 (#77223, ccaaca7e66).
 """
 
-from __future__ import annotations
-
 import itertools
 from collections import Counter
 from dataclasses import dataclass, field

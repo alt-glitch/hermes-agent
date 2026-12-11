@@ -25,8 +25,6 @@ Needs `HERMES_MAIN`. `HERMES_CONFIG_FIXTURES` names an already built fixture dir
 OUT_DIR) to skip the build, which takes several minutes.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import os
 import re
@@ -38,7 +36,7 @@ from pathlib import Path
 import pytest
 from main_tree import CHECKOUT, environment, hermes, requires_main, venv
 
-from hermes.agent.prompt._texts import SEEDED_SOULS
+from hermes.agent.prompt.texts import SEEDED_SOULS
 from hermes.core.config.env import EnvFile
 from hermes.core.config.yaml import parse
 

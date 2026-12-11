@@ -17,8 +17,6 @@ writes the file. This module is that pass, for any caller that has gathered the 
   ``main`` reads it and runs nothing.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import shutil

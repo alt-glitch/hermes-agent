@@ -10,3 +10,18 @@
 - ``migrations``: the ``_config_version`` ladder that upgrades an older file.
 - ``upgrade``: that ladder applied on disk (``due``, ``upgrade``): copies first, effects, one write.
 """
+
+__all__ = [
+    "backups",
+    "env",
+    "layers",
+    "migration_table",
+    "migrations",
+    "schema",
+    "section",
+    "store",
+    "table",
+    "upgrade",
+    "views",
+    "yaml",
+]

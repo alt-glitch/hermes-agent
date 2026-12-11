@@ -16,7 +16,6 @@ real `hermes gateway run`:
 
 The port it listens on is written to `<home>/gateway/loopback.json`.
 """
-from __future__ import annotations
 
 import asyncio
 import base64

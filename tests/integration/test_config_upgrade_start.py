@@ -10,8 +10,6 @@
   sections `save_config(load_config())` wrote into every v12..v45 home).
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

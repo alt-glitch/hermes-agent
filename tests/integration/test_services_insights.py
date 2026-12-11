@@ -8,8 +8,6 @@ ways, skill loads and edits, and one session whose end time is a corrupt TEXT ce
 in 2026 and the window is wide, so the page is the same on every run.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sqlite3

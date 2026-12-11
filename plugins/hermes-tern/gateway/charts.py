@@ -26,8 +26,6 @@ The user text (the command and samples of its output) is redacted before it is s
 without it, Hermes' side-task chain does (the main model first).
 """
 
-from __future__ import annotations
-
 import contextvars
 import logging
 import threading

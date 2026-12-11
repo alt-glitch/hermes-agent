@@ -14,7 +14,6 @@ a block (a home with display-only `slack:`/`discord:`/`mattermost:` blocks got t
 errors and an email adapter `main` never ran), opened the webhook port of a block without
 `enabled`, and connected Telegram although `plugins.disabled` listed `platforms/telegram`.
 """
-from __future__ import annotations
 
 import json
 import os

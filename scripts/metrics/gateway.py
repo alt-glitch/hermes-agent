@@ -10,7 +10,6 @@ private lock directory; with `--warm` the home is booted once untimed first, so 
 what a restart sees. After ready the gateway gets SIGINT and must exit. Prints the load average
 before and after, then median, min, max per side.
 """
-from __future__ import annotations
 
 import argparse
 import os

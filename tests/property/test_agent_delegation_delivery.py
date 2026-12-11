@@ -8,7 +8,6 @@ connection claim one completion or everything pending, sometimes from several th
 delivered id is recorded; the invariant is checked after every step and at the end, after a final
 sweep, every completed child has been delivered exactly once with its first result.
 """
-from __future__ import annotations
 
 import itertools
 import tempfile

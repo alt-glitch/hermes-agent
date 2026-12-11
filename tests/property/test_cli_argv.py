@@ -8,8 +8,6 @@ of NAME, and `--profile=NAME` reach the same decision, reject or the same canoni
 outside `mcp add --args`) never changes the profile selected or what argparse is left to parse.
 """
 
-from __future__ import annotations
-
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 

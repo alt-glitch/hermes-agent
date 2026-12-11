@@ -1,6 +1,5 @@
 """The terminal and process_manage tools on the docker backend: a real daemon, a real container of
 `debian:trixie-slim` (pulled once when missing). Skipped where docker or its daemon is absent."""
-from __future__ import annotations
 
 import json
 import os
@@ -15,9 +14,9 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec import isolated
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 IMAGE = "debian:trixie-slim"
 

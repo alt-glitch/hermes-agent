@@ -6,7 +6,6 @@ the way a real failure looks to the client (a reset connection, a 401, a missing
 as a real server would, counts every `tools/call` execution by the call's `nonce` argument, and can
 die after running a call but before answering it (the in-flight death of TS15).
 """
-from __future__ import annotations
 
 import errno
 import threading
@@ -14,7 +13,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.tools.mcp._rpc import Closed, Deliver, Fail, HttpRefused
+from hermes.tools.mcp.client.jsonrpc import Closed, Deliver, Fail, HttpRefused
 
 
 def tool(name: str, read_only: bool = False) -> dict[str, Any]:

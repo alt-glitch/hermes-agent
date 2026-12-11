@@ -43,7 +43,6 @@ cache aside, `UV_CACHE_DIR`).
 Every version 12..57 runs with its own tree; none needed a fallback. If one ever fails, it is reported and
 the script exits 1; it never writes a stand-in.
 """
-from __future__ import annotations
 
 import json
 import os

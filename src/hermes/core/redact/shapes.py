@@ -4,8 +4,6 @@ credential-bearing URLs, phone numbers and registered exact values.
 Every rule yields ``Hit`` spans over the raw text; the engine merges and masks them.
 """
 
-from __future__ import annotations
-
 import base64
 import bisect
 import json

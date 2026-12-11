@@ -7,8 +7,6 @@ is frozen into a session's prompt when its prompt is built (a ``[[prompt]]`` han
 non-subagent session created by ``hermes-tern`` or currently shown in a live Tern pane (``viewers.py``).
 """
 
-from __future__ import annotations
-
 from hermes_plugin import Plugin, PromptFacts
 
 from . import viewers

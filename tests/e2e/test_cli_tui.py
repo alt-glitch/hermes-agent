@@ -4,8 +4,6 @@ a message, and after the UI exits the launcher prints main's resume epilogue and
 active-session file the UI wrote. A launch that names no usable session stops with main's error
 before the UI starts."""
 
-from __future__ import annotations
-
 import importlib.util
 import os
 import re

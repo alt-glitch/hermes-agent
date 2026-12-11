@@ -14,7 +14,6 @@ or two different members of one group never resolve to one route (session and la
 Broken variant evidence: `_refs/tmp/platforms/broken/signal-GD-04.txt` (the message id taken from the
 local arrival time).
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -25,8 +24,8 @@ from hypothesis import strategies as st
 from tests.property.routes_world import assert_told_apart, conversations
 
 from hermes.gateway import KeyPolicy, ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.signal._inbound import Memory, Policy, translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.signal.inbound import Memory, Policy, translate
 
 ACCOUNT = "+15559990000"
 POLICY = Policy(ACCOUNT, frozenset({"*"}), False)

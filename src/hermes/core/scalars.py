@@ -4,8 +4,6 @@ A value that does not parse means *default*, never a guess: `"disabled"` is Fals
 the default, `True` is not the integer 1, and `"3"` is the integer 3.
 """
 
-from __future__ import annotations
-
 import math
 import re
 from typing import Final

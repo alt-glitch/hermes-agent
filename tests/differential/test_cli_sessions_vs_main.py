@@ -10,8 +10,6 @@ files; main runs after. stdout, stderr and exit code must be identical, and neit
 the output and what each leaves in `state.db` and `sessions/` must be the same.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import random

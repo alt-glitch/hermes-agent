@@ -15,7 +15,6 @@ chains, delegate children, subagent and handoff rows, inline prompts, usage tota
 Labels: `v1`..`v35` (no `v3`: it never existed), `v31rt` (v0.22.1, with the runtime tables), `v31rel`
 (v0.22.2), `v33p` (the first v33 of the persistence package). Default: all.
 """
-from __future__ import annotations
 
 import json
 import os

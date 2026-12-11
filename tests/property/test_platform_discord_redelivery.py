@@ -12,7 +12,6 @@ The adapter's event translation is driven directly (`_message`, `_interaction`) 
 channel facts learned through the same `Chats.learn` the WebSocket feeds: a property over thousands of
 events cannot afford a socket per event, and the integration test covers the socket path.
 """
-from __future__ import annotations
 
 import asyncio
 import tempfile
@@ -23,10 +22,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway.platforms.discord import DiscordAdapter
-from hermes.gateway.platforms.discord._chats import Channel, Chats, Joined
-from hermes.gateway.platforms.discord._policy import Policy
-from hermes.gateway.platforms.discord._rest import Rest
-from hermes.gateway.platforms.discord._socket import Socket
+from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
+from hermes.gateway.platforms.discord.policy import Policy
+from hermes.gateway.platforms.discord.rest import Rest
+from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.types import Identity, Inbound
 
 BOT = {"id": "900", "username": "hermes", "bot": True}

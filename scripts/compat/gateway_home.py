@@ -8,7 +8,6 @@ Prints and writes (OUTDIR/report.json) start and answer times, exits, stop time 
 The copy is made under OUTDIR (the fixture is never touched); everything runs in a network namespace
 with only loopback up.
 """
-from __future__ import annotations
 
 import json
 import os

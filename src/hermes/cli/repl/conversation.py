@@ -1,8 +1,6 @@
 """What every chat launch shares: the profile's config and strings, the view, and the session the
 launch names (a new one, a stored one, or one that is missing)."""
 
-from __future__ import annotations
-
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
-from hermes.cli.repl.view import View
+from hermes.cli.repl.display.view import View
 from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:

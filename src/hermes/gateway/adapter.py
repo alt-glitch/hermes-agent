@@ -24,7 +24,6 @@ Rules an adapter keeps:
 A platform is registered as a `PlatformSpec` (data). Its module is imported only when the
 platform is configured, so a gateway with no platform imports no adapter.
 """
-from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -34,7 +33,7 @@ from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway._http import Handler
+    from hermes.gateway.listener.server import Handler
     from hermes.gateway.config import PlatformSettings
 
 __all__ = ["Adapter", "Command", "Factory", "Fatal", "PlatformSpec", "Sink"]

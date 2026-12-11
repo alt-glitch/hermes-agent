@@ -4,7 +4,6 @@ A turn holds its slot from just before its ``claude`` starts (its extra-usage ch
 exited and been reaped. The picker handshake, ``/usage`` and ``auth status`` take none: they send no Messages
 request, end within seconds, and ``/usage`` must answer while a fan-out holds every slot.
 """
-from __future__ import annotations
 
 import logging
 import sys

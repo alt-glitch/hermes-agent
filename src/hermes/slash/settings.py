@@ -4,12 +4,10 @@ to config.yaml here (`display.busy_input_mode`, `display.timestamps`,
 `display.platforms.cli.show_reasoning`, `display.reasoning_full`). `/verbose` and `/statusbar` last
 for the chat only, as in main."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.slash._config import save
+from hermes.slash.config import save
 from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Effect, Line, Reply, Span, Tone, indent
 

@@ -7,8 +7,6 @@ home). stdout and the exit code must be identical.
 has such a tie (`skill_view` and `terminal`, 2 calls each), so rows of one count compare as a set.
 """
 
-from __future__ import annotations
-
 import itertools
 import re
 import shutil

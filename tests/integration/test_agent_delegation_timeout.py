@@ -9,7 +9,6 @@ a clock twenty times faster than the wall (`Delegations.clock`, the one collabor
 be made to reach this by running it (its own frozen-child paths need minutes of real silence); the
 entry is built from `agent/subagents/child_run.py:1104-1190` and `resumable.py:425-436`.
 """
-from __future__ import annotations
 
 import json
 import sqlite3

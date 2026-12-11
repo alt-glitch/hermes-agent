@@ -3,12 +3,10 @@ nothing of the previous one: no inline key or key pointer (`api_key`, `api`, `ke
 base URL and API mode, and a `context_length` pin only when it was set for this same provider and model. The
 rest of the file (other sections, comments) is untouched, and the turn's resolver sends M to P's endpoint.
 
-Driven through the setup writer (`hermes.services.setup._files.Files`, the one place `hermes model` writes the
+Driven through the setup writer (`hermes.services.setup.files.Files`, the one place `hermes model` writes the
 route) on real files, from generated starting sections, over sequences of picks. `main` kept `context_length`
 across a switch (baseline counterexample in `notes/bugclasses/config-auth-providers.md`).
 """
-
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -20,8 +18,8 @@ from hermes.core.config.store import read_tree
 from hermes.core.endpoint import Endpoint, provider_id
 from hermes.core.ids import model_id
 from hermes.model import resolve, turn_request
-from hermes.services.setup._files import Files
-from hermes.services.setup._model import picker
+from hermes.services.setup.files import Files
+from hermes.services.setup.model_setup import picker
 from hermes.services.setup.changes import SetRoute
 
 _PICKABLE = sorted(
