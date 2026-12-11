@@ -20,10 +20,11 @@ from typing import Any
 
 from hermes.agent.delegation import control, entries, frames
 from hermes.agent.delegation._texts import text
-from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, system_block
+from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.core.proc import ProcessId
+from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
@@ -41,14 +42,34 @@ class UnitState(enum.Enum):
 
 @dataclass(slots=True)
 class Unit:
+    """What re-enters the conversation as one message: a whole call, or (`independent_completions`)
+    one `group` of it or one ungrouped task. Every unit of a call shares its live directory, its
+    call-wide goals (a result's `task_index` indexes them) and one capacity slot (the call's id)."""
+
     id: str
     tasks: tuple[Task, ...]
     children: list[Child]
     logs: LiveLogs
     dispatched_at: float
+    goals: tuple[str, ...] = ()
+    call_id: str = ""
+    group: str | None = None
+    context: str | None = None         # the call's top-level `context` (a legacy single-goal call)
     cancel: Cancel = field(default_factory=Cancel)
     state: UnitState = UnitState.RUNNING
     thread: threading.Thread | None = None
+
+
+def partition(tasks: Sequence[Task], independent: bool) -> list[tuple[str | None, list[Task]]]:
+    """The call's completion units: one per distinct `group` (first-appearance order) and one per
+    ungrouped task when *independent*, else the whole call as one."""
+    if not independent:
+        return [(None, list(tasks))]
+    members: dict[tuple[str, object], list[Task]] = {}
+    for task in tasks:
+        key = ("g", task.group) if task.group is not None else ("i", task.index)
+        members.setdefault(key, []).append(task)
+    return [(str(key[1]) if key[0] == "g" else None, ts) for key, ts in members.items()]
 
 
 def error(message: str) -> str:
@@ -86,7 +107,8 @@ class Delegations:
             return error(str(refusal))
         if refusal := self._charge(len(tasks)):
             return error(refusal)
-        return self.spawn(tasks, ctx.cancel)
+        context = args.get("context")
+        return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None)
 
     def _charge(self, n: int) -> str | None:
         """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""
@@ -104,7 +126,7 @@ class Delegations:
         options = self.family.options
         return self.family.depth == 0 and not options.oneshot and options.detached_results
 
-    def spawn(self, tasks: Sequence[Task], cancel: Cancel, *,
+    def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
               rebuild: Callable[[Task, TaskLog], Child] | None = None) -> str:
         """Build every child on this thread, in task order, then join them or dispatch them."""
         started = time.monotonic()
@@ -120,10 +142,12 @@ class Delegations:
             subagent_id = new_subagent_id(task.index)
             children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay), log,
                                   self.family.home))
-        unit = Unit(delegation_id, tuple(tasks), children, logs, time.time())
+        goals = tuple(t.goal for t in tasks)
+        unit = Unit(delegation_id, tuple(tasks), children, logs, time.time(), goals, delegation_id, context=context)
         if self.background():
-            with self.lock:
-                at_capacity = len(self.units) >= knob(self.family.config, "max_concurrent_children", 10)
+            with self.lock:  # every unit of one call holds the call's one slot
+                at_capacity = (len({u.call_id for u in self.units.values()})
+                               >= knob(self.family.config, "max_concurrent_children", 10))
             if not at_capacity:
                 return json.dumps(self._dispatch(unit), ensure_ascii=False)
             combined = self._run(unit, cancel, started)
@@ -202,14 +226,16 @@ class Delegations:
         unit.logs.settle(results)
         for entry in results:
             if (child := by_index.get(entry["task_index"])) is not None:
-                self._remember(child, unit.id, entry)
+                self._remember(child, unit, entry)
         combined: dict[str, Any] = {"results": results, "total_duration_seconds": round(time.monotonic() - started, 2),
-                                    "delegation_id": unit.id}
+                                    "delegation_id": unit.call_id or unit.id}
         if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
             combined["live_transcripts"] = paths
+        if unit.group is not None:
+            combined["group"] = unit.group
         return combined
 
-    def _remember(self, child: Child, delegation_id: str, entry: Mapping[str, Any]) -> None:
+    def _remember(self, child: Child, unit: Unit, entry: Mapping[str, Any]) -> None:
         """The child's `resumable_subagents` row (what `continue` rebuilds it from)."""
         status, mode = entry.get("status"), entry.get("resume_mode")
         state = ("completed" if status == "completed" and entry.get("exit_reason") == "completed"
@@ -217,7 +243,8 @@ class Delegations:
         route = self.family.route
         record = {"goal": child.task.goal, "context": child.task.context, "model": child.session.route.model,
                   "endpoint": [route.provider, route.endpoint.url], "session_id": child.session.id,
-                  "subagent_id": child.subagent_id, "delegation_id": delegation_id, "owners": [self.family.parent_id],
+                  "subagent_id": child.subagent_id, "delegation_id": unit.call_id or unit.id, "unit_id": unit.id,
+                  "owners": [self.family.parent_id],
                   "cwd": str(self.family.cwd), "outcome": status, "resume_mode": mode, "run_origin": "spawn",
                   "failure_reason": entry.get("failure_reason"), "stopped_at": time.time()}
         ttl = float((self.family.config.get("delegation") or {}).get("resumable_ttl_hours") or _TTL_HOURS)
@@ -226,11 +253,39 @@ class Delegations:
 
     # --- background units ---------------------------------------------------------------------
 
-    def _dispatch(self, unit: Unit) -> dict[str, Any]:
-        goals = [t.goal for t in unit.tasks]
+    def _dispatch(self, call: Unit) -> dict[str, Any]:
+        """Start the call's units (`partition`); one unit keeps the call's id, several are `<id>-1`, `-2`..."""
+        groups = partition(call.tasks, parse_bool(section(self.family.config).get("independent_completions"), False))
+        by_index = {c.task.index: c for c in call.children}
+        units = [Unit(call.id if len(groups) == 1 else f"{call.id}-{k + 1}", tuple(ts),
+                      [by_index[t.index] for t in ts], call.logs, call.dispatched_at, call.goals, call.id, group,
+                      call.context)
+                 for k, (group, ts) in enumerate(groups)]
+        for unit in units:
+            self._start(unit)
+        n = len(call.children)
+        payload: dict[str, Any] = {
+            "status": "dispatched", "mode": "background", "count": n, "delegation_id": call.id,
+            "goals": list(call.goals),
+            "note": text("notes", "one") if n == 1 else text("notes", "many").format(n=n, k=len(units))}
+        if len(units) > 1:
+            payload["units"] = [{"delegation_id": u.id, "group": u.group, "task_indexes": [t.index for t in u.tasks]}
+                                for u in units]
+        payload["subagent_ids"] = [c.subagent_id for c in call.children]
+        payload["control_hint"] = text("notes", "control_hint")
+        if paths := [p for c in call.children if (p := call.logs.path(c.task.index))]:
+            payload["live_transcripts"] = paths
+            payload["live_transcripts_hint"] = text("notes", "live_transcripts_hint")
+        return payload
+
+    def _start(self, unit: Unit) -> None:
+        own = [t.goal for t in unit.tasks]
+        subset = len(unit.tasks) < len(unit.goals)
         self.ledger.dispatch(unit.id, self.family.parent_id, {
-            "goal": goals[0] if len(goals) == 1 else "", "goals": goals, "context": unit.tasks[0].context,
-            "toolsets": None, "role": "leaf", "model": self.family.route.model, "is_batch": True,
+            "goal": own[0] if len(own) == 1 else f"{len(own)} parallel subagents: " + "; ".join(g[:40] for g in own),
+            "goals": list(unit.goals), "context": unit.context, "toolsets": None, "role": "leaf",
+            "model": self.family.route.model, "is_batch": True,
+            **({"task_indexes": [t.index for t in unit.tasks]} if subset else {}),
             "task_transcripts": {str(c.task.index): unit.logs.path(c.task.index) for c in unit.children},
             "owner_cwd": str(self.family.cwd)}, parent_session_id=self.family.parent_id,
             owner_pid=self._owner.pid, owner_started_at=self._owner.start_ticks)
@@ -240,15 +295,6 @@ class Delegations:
             self.units[unit.id] = unit
             self.live.update((c.subagent_id, c) for c in unit.children)
         unit.thread.start()
-        n = len(unit.children)
-        payload: dict[str, Any] = {
-            "status": "dispatched", "mode": "background", "count": n, "delegation_id": unit.id, "goals": goals,
-            "note": text("notes", "one") if n == 1 else text("notes", "many").format(n=n, k=1),
-            "subagent_ids": [c.subagent_id for c in unit.children], "control_hint": text("notes", "control_hint")}
-        if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
-            payload["live_transcripts"] = paths
-            payload["live_transcripts_hint"] = text("notes", "live_transcripts_hint")
-        return payload
 
     def _run_unit(self, unit: Unit) -> None:
         started = time.monotonic()
@@ -257,7 +303,7 @@ class Delegations:
                 unit.id, {"results": done, "partial": True}))
             failed = any(r.get("status") != "completed" for r in combined["results"])
             event = {**combined, "status": "error" if failed else "completed", "is_batch": True, "error": None,
-                     "goals": [t.goal for t in unit.tasks], "role": "leaf", "model": self.family.route.model,
+                     "goals": list(unit.goals), "role": "leaf", "model": self.family.route.model,
                      "dispatched_at": unit.dispatched_at, "completed_at": time.time()}
             recorded = self.ledger.complete(unit.id, event, "error" if failed else "completed")
         finally:

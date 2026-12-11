@@ -120,6 +120,7 @@ class LiveLogs:
     def __init__(self, cache: Path, delegation_id: str, tasks: Sequence[Task], model: str | None) -> None:
         self.root = cache / "live"
         self.id = delegation_id
+        self._lock = threading.Lock()
         _prune(self.root)
         directory = self.root / delegation_id
         with contextlib.suppress(OSError):
@@ -136,7 +137,11 @@ class LiveLogs:
         return str(log.path) if log is not None and log.path is not None else None
 
     def settle(self, entries: Sequence[Mapping[str, Any]]) -> None:
-        """Every task's end status into the manifest, which is then complete."""
+        """These tasks' end status into the manifest (the units of one call settle in turn)."""
+        with self._lock:
+            self._settle(entries)
+
+    def _settle(self, entries: Sequence[Mapping[str, Any]]) -> None:
         try:
             manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
