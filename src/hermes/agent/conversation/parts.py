@@ -182,8 +182,10 @@ class Summary:
     the body, the archive list, the skill rule); *body*: the summary alone, what the next compaction
     updates; *layout* and *prior*: where it sits and the kept row's own text when it shares one (with
     that row's *prior_kind*, a notice kind or None for a person's words); *restated*: a request said
-    again after it while it was still being worked on (`main`'s in-progress frame); *raw*: the row's
-    text exactly, when read from a row stored without parts (`legacy`), which is then what is sent."""
+    again after it while it was still being worked on (`main`'s in-progress frame); *archives*: the
+    `cache/pruned/<name>` originals it names; *skills*: the skills its `[SKILL_PRUNED: ...]` markers name;
+    *raw*: the row's text exactly, when read from a row stored without parts (`legacy`), which is then
+    what is sent."""
 
     text: str
     body: str
@@ -191,6 +193,8 @@ class Summary:
     prior: str = ""
     prior_kind: Kind | None = None
     restated: str | None = None
+    archives: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
     raw: str | None = None
 
 

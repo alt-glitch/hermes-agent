@@ -123,6 +123,10 @@ def _summary(summary: Summary) -> JsonObject:
         out["prior_kind"] = str(summary.prior_kind)
     if summary.restated is not None:
         out["restated"] = summary.restated
+    if summary.archives:
+        out["archives"] = list(summary.archives)
+    if summary.skills:
+        out["skills"] = list(summary.skills)
     return out
 
 
@@ -211,6 +215,13 @@ def _str(value: Mapping[str, object], key: str) -> str:
     return field
 
 
+def _texts(value: Mapping[str, object], key: str) -> tuple[str, ...]:
+    field = value.get(key, [])
+    if not isinstance(field, list) or not all(isinstance(item, str) for item in field):
+        raise Undecodable(f"{key} is not a list of text")
+    return tuple(str(item) for item in field)
+
+
 def _opt(value: Mapping[str, object], key: str) -> str | None:
     field = value.get(key)
     if field is not None and not isinstance(field, str):
@@ -262,7 +273,8 @@ def _decode_part(value: object) -> Part:
             case "summary":
                 kind = _opt(value, "prior_kind")
                 return Summary(_str(value, "text"), _str(value, "body"), Layout(_str(value, "layout")),
-                               _opt(value, "prior") or "", Kind(kind) if kind else None, _opt(value, "restated"))
+                               _opt(value, "prior") or "", Kind(kind) if kind else None, _opt(value, "restated"),
+                               _texts(value, "archives"), _texts(value, "skills"))
             case "restated":
                 return Restated(_str(value, "text"))
             case other:

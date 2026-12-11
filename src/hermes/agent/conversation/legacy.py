@@ -267,12 +267,15 @@ def carrier(text: str, role: str, *, calls: bool = False) -> Summary | None:
     layout = Layout.MERGED if _mark(text, "delimiter") in text else Layout.AHEAD if prior else Layout.OWN_ROW
     hit = recognise(prior) if prior else None
     restated = _restated(text) if role == "user" else None
-    return Summary(text, _body(text), layout, prior, hit.kind if hit else None, restated, raw=text)
+    archives = tuple(dict.fromkeys(_ARCHIVE_REF.findall(text)))
+    return Summary(text, _body(text), layout, prior, hit.kind if hit else None, restated, archives, marked(text),
+                   raw=text)
 
 
 # --- a compaction's stubs ------------------------------------------------------------------------
 
-_POINTER = re.compile(r" — full result: (\S*cache/pruned/[A-Za-z0-9_.-]+)")
+_POINTER = re.compile(r" — full result: \S*?(cache/pruned/[A-Za-z0-9_.-]+)")
+_ARCHIVE_REF = re.compile(r"cache/pruned/[A-Za-z0-9_.-]+")
 _DEMOTED = re.compile(r"\[[^\s\]]* output demoted at compaction — [\d,]+ chars preserved in session history\.")
 _MARKER_PREFIX = "[SKILL_PRUNED:"
 
