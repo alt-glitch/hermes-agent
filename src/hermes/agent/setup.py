@@ -27,12 +27,12 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
+from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.model import (
     ApiMode,
-    AuthSnapshot,
     AuthStore,
     Caller,
     Catalog,
@@ -48,7 +48,7 @@ from hermes.model import (
     parse_reasoning,
     resolve,
 )
-from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
+from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
     Provisioner,
@@ -100,7 +100,14 @@ class Pinned:
         return self.surface.to_json(self.version)
 
 
-def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packages: Provisioner) -> Setup:
+@dataclass(frozen=True, slots=True)
+class Resume:
+    store: SessionStore
+    history: StoredSession
+
+
+def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packages: Provisioner, *,
+          resume: Resume | None = None) -> Setup:
     environ = _with_dotenv(home, environ)
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
@@ -109,13 +116,13 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     plugins = _plugins(home, environ, options)
     table = _providers(plugins)
     try:
-        route = (options.child.route if options.child is not None and options.child.route is not None
-                 else _route(config, options, environ, AuthStore.at(home.path).read(), table))
+        route, options = _session_route(home, config, options, environ, table, resume)
     except RouteError as error:
         raise _explained(home, error) from error
     provider, notice = joining(options.memory if options.child is None else None, home)
     memory = Memory(provider, "", options.platform) if provider is not None else None
-    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
+    store = resume.store if resume else SessionStore(open_state(home.path))
+    return Setup(home, environ, config, route, store, packages, options, memory,
                  plugins, memory_notice=notice, providers=table)
 
 
@@ -163,9 +170,19 @@ def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
     return {**base, **dotenv}
 
 
-def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot,
-           table: Catalog | None = None) -> Route:
-    return resolve(_route_request(config, options), environ, auth=auth, table=table)
+def _session_route(home: Home, config: Config, options: SessionOptions, environ: Mapping[str, str],
+                   table: Catalog | None, resume: Resume | None) -> tuple[Route, SessionOptions]:
+    """Resolve once from the same credential snapshot. An explicit choice overrides stored history."""
+    if options.child is not None and options.child.route is not None:
+        return options.child.route, options
+    auth = AuthStore.at(home.path).read()
+    if resume and resume.history.model and not (options.child or options.model or options.provider):
+        saved = replace(options, model=resume.history.model, provider=resume.history.provider)
+        try:
+            return resolve(_route_request(config, saved), environ, auth=auth, table=table), saved
+        except RouteError:
+            log.warning("Saved session route unavailable. Using the configured model.")
+    return resolve(_route_request(config, options), environ, auth=auth, table=table), options
 
 
 def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple[str, Source] | None:
@@ -251,6 +268,11 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
     if options.model:
         section["default"] = options.model
     if options.provider:
+        configured = section.get("provider")
+        if configured and provider_id(configured) not in ("auto", provider_id(options.provider)):
+            # An endpoint and its credentials belong to the provider they were configured for.
+            for field in ("base_url", "api_key", "default_headers", "extra_headers"):
+                section.pop(field, None)
         section["provider"] = options.provider
     agent = dict(config.get("agent") or {})
     if options.reasoning:

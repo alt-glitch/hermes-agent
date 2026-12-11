@@ -17,6 +17,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -68,7 +69,7 @@ from hermes.core import ids
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
-from hermes.store import ChatColumns, MessageRecord, SessionRecord
+from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
 from hermes.tools.exec import Notice as ProcessEvent
@@ -197,7 +198,8 @@ class Session:
             self._delegations.recover()
         self._review = BackgroundReview(
             setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
-            prior_turns=sum(1 for m in transcript.typed if m is not None and m.user_typed), window=compaction.policy.context_length,
+            prior_turns=sum(1 for m in transcript.typed if m is not None and m.user_typed),
+            window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
@@ -247,31 +249,35 @@ class Session:
             sid = ids.session_id(session_id)
         except ids.InvalidId:
             raise SessionNotFound(session_id) from None
-        setup = _open.setup(home, environ, options, packages or NoProvisioner())
-        stored = setup.store.load(sid)
-        if stored is None:
-            setup.store.db.close()
-            raise SessionNotFound(sid)
-        if cwd is None:
-            cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
-        fresh = _open.surface(setup)
-        surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
-        record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
-                               started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
-                               system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
-                               billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-        sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
-        rows = [_open.wire(m) for m in sent]
-        typed = [stored_rows.decode(m) if m.role == "user" else None for m in sent]
-        transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
-        compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
-                                     rows, [m.token_count for m in stored.messages])
-        session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
-        session._personality = _overlay(setup, options.child)
-        session._compose()
-        setup.store.reopen(sid)
-        restore_todos(transcript.messages, session._tools.state)
-        transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+        with ExitStack() as opening:
+            store = SessionStore(open_state(home.path))
+            opening.callback(store.db.close)
+            stored = store.load(sid)
+            if stored is None:
+                raise SessionNotFound(sid)
+            setup = _open.setup(home, environ, options, packages or NoProvisioner(),
+                                resume=_open.Resume(store, stored))
+            if cwd is None:
+                cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
+            fresh = _open.surface(setup)
+            surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+            record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
+                                   started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
+                                   system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
+                                   billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
+            sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
+            rows = [_open.wire(m) for m in sent]
+            typed = [stored_rows.decode(m) if m.role == "user" else None for m in sent]
+            transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
+            compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
+                                         rows, [m.token_count for m in stored.messages])
+            session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            session._personality = _overlay(setup, options.child)
+            session._compose()
+            setup.store.reopen(sid)
+            restore_todos(transcript.messages, session._tools.state)
+            transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+            opening.pop_all()  # The live session now owns the database.
         return session
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
@@ -672,8 +678,8 @@ class Session:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)
             return run(notice)
-        return notice_delivery.deliver(self._delegations.ledger, notice, notice_delivery.Claimant.here(), in_transcript=self._holds,
-                                  run=run)
+        return notice_delivery.deliver(self._delegations.ledger, notice, notice_delivery.Claimant.here(),
+                                       in_transcript=self._holds, run=run)
 
     def _holds(self, notice: Notice) -> bool:
         stored = self._setup.store.load(self.id)

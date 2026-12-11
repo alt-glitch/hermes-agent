@@ -423,3 +423,33 @@ def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) ->
                               (session.id,)).fetchall()
     assert bodies(log)[-1]["messages"][1:] == [{"role": "user", "content": "fresh"}]
     assert live == [("user", "fresh"), ("assistant", "again")]
+
+
+def test_a_resumed_session_keeps_the_model_it_ran_on(tmp_path: Path) -> None:
+    """`main` continues a session on its own model (cdd0a26031): the config's default changed since
+    does not move a resumed conversation; a model the caller names still wins."""
+    with provider(tmp_path, [{"text": "one"}, {"text": "two"}, {"text": "three"}]) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="kept-model") as session:
+            session.run_turn("first")
+        config = home.path / "config.yaml"
+        config.write_text(config.read_text().replace("default: fake-model", "default: other-model"))
+        with Session.resume(home, "kept-model", environ=environ) as resumed:
+            resumed.run_turn("second")
+        with Session.resume(home, "kept-model", environ=environ,
+                            options=SessionOptions(model="named-model")) as named:
+            named.run_turn("third")
+    assert [body["model"] for body in bodies(log) if "tools" in body] == ["fake-model", "fake-model", "named-model"]
+
+
+def test_resuming_another_provider_does_not_reuse_the_defaults_endpoint_or_headers(tmp_path: Path) -> None:
+    with provider(tmp_path, [{"text": "one"}]) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="previous") as session:
+            session.run_turn("first")
+        with sqlite3.connect(home.path / "state.db") as db:
+            db.execute("UPDATE sessions SET billing_provider='anthropic' WHERE id='previous'")
+        with (home.path / "config.yaml").open("a") as config:
+            config.write("  default_headers: {X-Private: only-for-custom}\n")
+        with Session.resume(home, "previous", environ=environ) as resumed:
+            assert resumed.route.provider == "anthropic"
+            assert resumed.route.endpoint.host == "api.anthropic.com"
+            assert "X-Private" not in dict(resumed.route.headers)

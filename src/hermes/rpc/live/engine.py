@@ -260,8 +260,7 @@ class AgentEngine:
         if cached is not None:
             self._forget(key)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 options=SessionOptions(source=row.source, platform=self._platform(row.source),
-                                                        model=row.model, provider=row.provider))
+                                 options=SessionOptions(source=row.source, platform=self._platform(row.source)))
         return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
 
     def _reserved(self, key: SessionId) -> bool:
