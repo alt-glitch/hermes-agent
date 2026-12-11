@@ -1,6 +1,0 @@
-/* A menu row's second line (the approval mode menu's descriptions). */
-.menu-description {
-  display: block;
-  color: var(--ui-text-tertiary);
-  font-size: 11px;
-}

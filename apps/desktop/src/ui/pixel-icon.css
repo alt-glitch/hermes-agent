@@ -1,9 +1,0 @@
-/* A codicon's pixel twin is sized like the font glyph it replaces: by font-size. */
-:root[data-shell='portal'] svg.codicon[data-icon-set='pixel'] {
-  width: 1em;
-  height: 1em;
-}
-
-:root[data-shell='portal'][dir='rtl'] [data-icon-set='pixel'][data-rtl-mirror] {
-  scale: -1 1;
-}

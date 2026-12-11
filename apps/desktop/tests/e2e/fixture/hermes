@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Stand-in for the `hermes` CLI: `gateway ensure|attach --json`, enough for the desktop to start
-# and dial a backend. See standin.ts.
-exec bun --no-install "$(dirname "$0")/standin.ts" "$@"
