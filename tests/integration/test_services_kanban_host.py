@@ -5,8 +5,8 @@ is another package's program; every kanban piece here is the real one.
 
 Checked: a completed parent promotes its child, which the next pass runs; a clean exit without a verdict is
 `main`'s protocol violation and an exit 3 a crash, each booked once by the worker and counted toward the breaker;
-a worker killed outright takes its agent with it and the next pass books it; a claim whose claimer died before
-any worker started is released; while the emergency stop is held nothing starts."""
+a worker killed outright takes its agent with it and the next pass books it; a claim left without a worker
+ends at its expiry; while the emergency stop is held nothing starts."""
 
 import json
 import logging
@@ -162,19 +162,21 @@ def _zombie(pid: int) -> bool:
         return True
 
 
-def test_a_claim_whose_claimer_died_before_a_worker_started_is_released(root: Path, tmp_path: Path) -> None:
+def test_a_claim_left_without_a_worker_ends_at_its_expiry(root: Path, tmp_path: Path) -> None:
+    """The state a dispatcher leaves when it dies between its claim and the spawn: a claim and nothing else.
+    It ends when the claim expires (`main`'s rule: a claimer's death says nothing about a worker it may have
+    handed the claim to), and the next pass runs the task."""
     store, writer, agent = _board(root, tmp_path)
     now = epoch_seconds(time.time())
     task = writer.create("complete", now, assignee="default")
-    # The state a dispatcher leaves when it dies between its claim and the spawn: a claim and nothing else.
-    dead = _dead_pid()
-    claim = ClaimWriter(store.db).claim(task, ClaimLock(f"{os.uname().nodename}:{dead}"), now, TTL)
+    claim = ClaimWriter(store.db).claim(task, ClaimLock(f"{os.uname().nodename}:{_dead_pid()}"), now, seconds(2))
     assert claim is not None
-    _pass(root, agent)  # releases the orphaned claim (spawn_failed, one failure) ...
-    assert store.runs(task)[0].outcome == "spawn_failed"
-    _pass(root, agent)  # ... and the next pass runs it
+    _pass(root, agent)
+    assert _task(store, task).status == "running"  # not expired yet: left alone
+    time.sleep(2.5)
+    _pass(root, agent)  # expires it (one failure) and starts it again in the same pass
     _until(lambda: _task(store, task).status == "done", "the retried task to complete")
-    assert [r.outcome for r in store.runs(task)] == ["spawn_failed", "completed"]
+    assert [r.outcome for r in store.runs(task)] == ["reclaimed", "completed"]
     store.close()
 
 

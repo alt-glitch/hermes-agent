@@ -48,10 +48,6 @@ class Processes(Protocol):
 
     def stop(self, worker: Worker) -> None: ...
 
-    def claimer_alive(self, lock: ClaimLock) -> bool:
-        """The process that made a claim (`<host>:<pid>`) still runs; True when it cannot tell."""
-        ...
-
 
 class Hold(Protocol):
     """The emergency stop as the tick sees it (`hermes.core.estop.Gate`): True while paused."""
@@ -99,7 +95,6 @@ class TickResult:
     renewed: list[TaskId] = field(default_factory=list)
     reclaimed: list[TaskId] = field(default_factory=list)
     crashed: list[TaskId] = field(default_factory=list)  # the worker died holding its claim
-    orphaned: list[TaskId] = field(default_factory=list)  # the claimer died before a worker started
     promoted: int = 0
     spawned: list[tuple[TaskId, str, Worker]] = field(default_factory=list)  # (task, assignee, worker)
     spawn_failed: list[TaskId] = field(default_factory=list)
@@ -151,10 +146,10 @@ class Dispatcher:
         ones (in-flight work is never touched, and a live worker's claim must not lapse during the
         pause), but starts nothing."""
         result = TickResult()
-        if not dry_run:
-            self._keep_or_end(now, result)
-            result.reclaimed += self.claims.expire(now, self.failure_limit)
-            result.promoted = self.board.settle(now, self.failure_limit)
+        # `main`'s dry run still sweeps and promotes; only the spawn is pretended.
+        self._keep_or_end(now, result)
+        result.reclaimed += self.claims.expire(now, self.failure_limit)
+        result.promoted = self.board.settle(now, self.failure_limit)
         if self.pause.held():
             result.paused = True
             return result
@@ -164,16 +159,17 @@ class Dispatcher:
     def _keep_or_end(self, now: EpochSeconds, result: TickResult) -> None:
         """For each claim made on this host: renew a live worker's in its second half; stop a worker whose
         claim expired anyway (this dispatcher was not running), so its late writes are refused and it does
-        no more; book a worker that died holding its claim as crashed; and release a claim whose claimer
-        died before any worker started (no worker recorded a full claim-life later than a spawn takes)."""
+        no more; book a worker that died holding its claim as crashed."""
         for task in self.store.tasks(status=TaskStatus.RUNNING):
             claim = claim_of(task)
             if claim is None or not claim.lock.startswith(_host_prefix(self.lock)):
                 continue
             worker = self.worker_of(task)
             if worker is None:
-                if claim.lock != self.lock and not self.processes.claimer_alive(claim.lock):
-                    self._orphaned(claim, now, result)
+                # No worker recorded: a claim made from the command line for a worker outside this host's
+                # dispatch (`kanban claim`, then `heartbeat`), or a dispatcher that died between its claim
+                # and the spawn. Both end at the claim's expiry, as in `main`: its claimer's death alone
+                # says nothing about the worker it handed the claim to.
                 continue
             alive = self.processes.alive(worker)
             if alive and now < claim.expires and claim.expires - now <= self.ttl / 2:
@@ -187,12 +183,6 @@ class Dispatcher:
                 with contextlib.suppress(KanbanRefused):
                     self.claims.fail(claim.task, "crashed", error, now, self.failure_limit, claim.run, detail)
                     result.crashed.append(claim.task)
-
-    def _orphaned(self, claim: Claim, now: EpochSeconds, result: TickResult) -> None:
-        error = f"claimer {claim.lock} stopped before its worker started"
-        with contextlib.suppress(KanbanRefused):
-            self.claims.fail(claim.task, "spawn_failed", error, now, self.failure_limit, claim.run, {})
-            result.orphaned.append(claim.task)
 
     def _spawn(self, now: EpochSeconds, caps: Caps, result: TickResult, *, dry_run: bool) -> None:
         running = self.store.tasks(status=TaskStatus.RUNNING)

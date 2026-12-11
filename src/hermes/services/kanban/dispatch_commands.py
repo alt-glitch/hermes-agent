@@ -56,7 +56,7 @@ def _json(result: TickResult, skipped_locked: bool) -> JsonObject:
         "reclaimed": len(result.reclaimed),
         "crashed": list(result.crashed),
         "timed_out": [],
-        "stale": list(result.orphaned),
+        "stale": [],
         "auto_blocked": [],
         "promoted": result.promoted,
         "reaped_terminal_workers": [],
@@ -77,7 +77,7 @@ def _lines(result: TickResult, *, dry: bool, skipped_locked: bool) -> list[str]:
     for label, items in (
         ("Crashed:     ", result.crashed),
         ("Timed out:   ", []),
-        ("Stale:       ", result.orphaned),
+        ("Stale:       ", []),
         ("Auto-blocked:", []),
     ):
         out.append(f"{label} {len(items)}")
@@ -154,10 +154,10 @@ def daemon_command(request: Request) -> int:
         if not verbose:
             return
         for result in done.boards.values():
-            if result.reclaimed or result.crashed or result.promoted or result.spawned or result.orphaned:
+            if result.reclaimed or result.crashed or result.promoted or result.spawned:
                 print(
                     f"[{stamp(int(time.time()))}] reclaimed={len(result.reclaimed)} crashed={len(result.crashed)} "
-                    f"timed_out=0 stale={len(result.orphaned)} promoted={result.promoted} "
+                    f"timed_out=0 stale=0 promoted={result.promoted} "
                     f"spawned={len(result.spawned)} auto_blocked=0",
                     flush=True,
                 )

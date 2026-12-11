@@ -43,12 +43,6 @@ class LocalProcesses:
         if workers.same_process(worker.pid, worker.fingerprint):
             workers.terminate(worker.pid, workers.host_prefix(), worker.fingerprint)
 
-    def claimer_alive(self, lock: ClaimLock) -> bool:
-        host, _, pid = lock.partition(":")
-        if host + ":" != workers.host_prefix() or not pid.isdigit():
-            return True  # another host's claimer: nothing here can tell
-        return workers.alive(int(pid))
-
 
 @dataclass(frozen=True, slots=True)
 class Plan:

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from typing import Final
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds
@@ -39,10 +40,17 @@ def _now() -> EpochSeconds:
     return epoch_seconds(time.time())
 
 
-def agent_argv(task: Task, prompt: str) -> list[str]:
-    """`main`'s worker command before owner admission (5aeba055f2's parent): hooks accepted (no one is there
-    to approve them), the task's skills and model pin, then one quiet `chat -q`."""
-    argv = [sys.executable, "-c", "import sys; from hermes.cli.entry import main; sys.exit(main())", "--accept-hooks"]
+def agent_argv(task: Task, prompt: str, environ: Mapping[str, str]) -> list[str]:
+    """`main`'s worker command before owner admission (5aeba055f2's parent): `$HERMES_BIN` when set (as
+    `main`'s `_resolve_hermes_argv`), else this interpreter's `hermes`; hooks accepted (no one is there to
+    approve them), the task's skills and model pin, then one quiet `chat -q`."""
+    chosen = environ.get("HERMES_BIN", "").strip()
+    hermes = (
+        [chosen]
+        if chosen
+        else [sys.executable, "-c", "import sys; from hermes.cli.entry import main; sys.exit(main())"]
+    )
+    argv = [*hermes, "--accept-hooks"]
     for skill in task.skills or ():
         argv += ["--skills", skill]
     if task.model_override:
@@ -118,7 +126,7 @@ def run(assignment: Assignment) -> int:
             print(f"kanban worker: the claim of {assignment.task} is no longer held", flush=True)
             return EXIT_NOT_HELD
         agent = subprocess.Popen(
-            list(assignment.agent) or agent_argv(task, f"work kanban task {task.id}"),
+            list(assignment.agent) or agent_argv(task, f"work kanban task {task.id}", os.environ),
             cwd=assignment.workspace,
             stdin=subprocess.DEVNULL,
             preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None,

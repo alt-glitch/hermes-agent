@@ -70,9 +70,6 @@ class Fleet:
     def stop(self, worker: Worker) -> None:
         return None
 
-    def claimer_alive(self, lock: ClaimLock) -> bool:
-        return True  # the model's dispatchers never die mid-tick (the e2e crash matrix kills real ones)
-
     def spawn(self, task: Task, claim: Claim) -> Worker:
         if self.failing:
             raise OSError("profile not found")
@@ -191,7 +188,7 @@ class Board(RuleBasedStateMachine):
 
     @rule(d=st.integers(0, DISPATCHERS - 1), failing=st.booleans(), spawns=st.none() | st.integers(0, 2))
     def dispatch(self, d: int, failing: bool, spawns: int | None) -> None:
-        """One real dispatcher tick: renew its live workers, sweep, promote, claim and spawn."""
+        """One real dispatcher tick: renew its live workers, book dead ones, sweep, promote, claim and spawn."""
         self.fleet.failing = failing
         result = self.ticks[d].tick(self.at(), Caps(spawns=Cap(spawns)))
         assert not (self.fleet.paused and result.spawned), "spawned while the emergency stop was held"
@@ -199,7 +196,7 @@ class Board(RuleBasedStateMachine):
             for held in self.held:
                 if held.claim.task == task and held.live(self.now):
                     held.expires = self.now + TTL
-        for task in (*result.reclaimed, *result.spawn_failed):
+        for task in (*result.reclaimed, *result.spawn_failed, *result.crashed):
             self._ended(task)
 
     @rule(seconds=st.integers(1, TTL + 1))
