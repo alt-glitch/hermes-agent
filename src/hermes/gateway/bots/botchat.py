@@ -15,9 +15,10 @@ repeated after a restart, never puts the message in twice.
 import contextlib
 import hashlib
 import json
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType
+
+from hermes.core.clock import Instant
 
 if TYPE_CHECKING:
     from hermes.rpc.host import App
@@ -71,7 +72,7 @@ def ensure(db: Database) -> str:
         return found
     with contextlib.suppress(TitleTaken):   # created meanwhile (a desktop, another delivery): that row is it
         reserve(db, Reservation(id=new_local_session_id(), source=SOURCE, title=BOT_CHAT_TITLE, system_prompt=None,
-                                model=None, lock=None, at=time.time()))
+                                model=None, lock=None, at=Instant.now().epoch_seconds))
     found = find(db)
     if found is None:
         raise RuntimeError("the Bot Chat could not be created")

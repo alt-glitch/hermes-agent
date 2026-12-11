@@ -19,19 +19,38 @@ import os
 import select
 import threading
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from hermes.core import fs
+from hermes.core.background import (
+    TAIL_CHARS,
+    Finished,
+    Lost,
+    Output,
+    Process,
+    ProcId,
+    Running,
+    Signalled,
+    StartedBy,
+    StopSource,
+    Watch,
+    completion_reason,
+    ended,
+    exit_code,
+    new_proc_id,
+    proc_id,
+    termination_source,
+)
 from hermes.core.proc import ProcessId
+from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
-from hermes.tools.exec.completion import Completion, Notice, Outcome, Reason
+from hermes.tools.exec.completion import Completion, Notice
 
 KEEP_CHARS = 200_000
-COMPLETION_CHARS = 2000
+COMPLETION_CHARS = TAIL_CHARS
 RESULT_KEEP_S = 7 * 24 * 3600
 RESULT_KEEP_N = 64
 _LINGER_S = 0.3
@@ -52,6 +71,7 @@ class Launch:
     heartbeat: int = 0
     persist: bool = False
     pty: bool = False
+    turn: int = 0                      # the user turn of the conversation that started it
 
 
 class Tail:
@@ -78,8 +98,9 @@ class Tail:
 class Proc:
     """One background process and everything observed about it."""
 
-    def __init__(self, pid_: str, launch: Launch, job: Job, owner: str, backend: str) -> None:
+    def __init__(self, pid_: ProcId, launch: Launch, job: Job, owner: str, backend: str) -> None:
         self.id, self.launch, self.job, self.owner, self.backend = pid_, launch, job, owner, backend
+        self.turn = launch.turn
         self.started = time.time()
         self.completion = Completion()
         self.tail = Tail()
@@ -90,6 +111,7 @@ class Proc:
         self.quiet_checks, self.last_total = 0, 0
         self.watch_hits, self.watch_last, self.watch_strikes, self.watch_suppressed = 0, 0.0, 0, 0
         self.watch_off = not launch.watch
+        self.watch_why = ""                     # why watching stopped, once it has
         self.beat_seq, self.beat_next, self.beat_total = 0, self.started + max(launch.heartbeat, _HEARTBEAT_MIN), 0
         self.last_read = 0.0
         self.host_id = ProcessId.read(job.pid) if job.pid and backend == "local" else None
@@ -109,9 +131,11 @@ class Processes:
     printed (ANSI stripped first); `redact_command` masks a command line."""
 
     def __init__(self, *, home: Path, owner: str, redact_as: Callable[[str, str], str],
-                 redact_command: Callable[[str], str], grace: float) -> None:
+                 redact_command: Callable[[str], str], grace: float,
+                 observe: Callable[[Process], None] | None = None) -> None:
         self.home, self.owner, self.redact_as, self.grace = home, owner, redact_as, grace
         self.redact_command = redact_command
+        self.observe = observe              # told the value at start, at the end, at each watch match
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
@@ -124,7 +148,7 @@ class Processes:
     def start(self, backend: Backend, script: str, launch: Launch) -> Proc:
         """Start *script* in the background. Raises `OSError` or `BackendError` when it cannot."""
         job = backend.start(script, cwd=launch.cwd, pty=launch.pty)
-        proc = Proc(f"proc_{uuid.uuid4().hex[:12]}", launch, job, self.owner, backend.name)
+        proc = Proc(new_proc_id(), launch, job, self.owner, backend.name)
         proc.completion.subscribe(lambda outcome: self._finished(proc, outcome))
         with self._lock:
             self._procs[proc.id] = proc
@@ -133,7 +157,30 @@ class Processes:
                                                  daemon=True)
                 self._monitor.start()
         self._checkpoint()
+        self._tell(proc)
         return proc
+
+    def value(self, proc: Proc) -> Process:
+        """The process as every surface shows it: state, output by reference with a redacted tail."""
+        with proc.lock:
+            held, seen = proc.tail.text, proc.tail.total
+        finished = proc.completion.get()
+        shown = self.redact_as(held, proc.launch.command)
+        tail, cut = tail_of(shown, TAIL_CHARS)
+        receipt = str(self.home / "logs" / "process-results" / f"{proc.id}.json") if finished is not None else None
+        launch = proc.launch
+        watch = Watch(patterns=launch.watch, hits=proc.watch_hits,
+                      off=proc.watch_why if launch.watch and proc.watch_off else None)
+        return Process(id=proc.id, command=self.redact_command(launch.command), cwd=launch.cwd, backend=proc.backend,
+                       pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn),
+                       started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
+                       persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
+                       output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
+                                     receipt=receipt), watch=watch)
+
+    def _tell(self, proc: Proc) -> None:
+        if self.observe is not None:
+            self.observe(self.value(proc))
 
     def all(self) -> list[Proc]:
         with self._lock:
@@ -167,7 +214,7 @@ class Processes:
 
     # --- observing ------------------------------------------------------------------------
 
-    def settle(self, proc: Proc) -> Outcome | None:
+    def settle(self, proc: Proc) -> Finished | None:
         """Read what the process printed and publish its end if it has ended."""
         with proc.lock:
             if not proc.running:
@@ -175,7 +222,7 @@ class Processes:
             try:
                 self._read(proc)
             except (BackendError, OSError):
-                self._publish(proc, Outcome(-1, Reason.LOST, "backend_lost"))
+                self._publish(proc, Lost(cause="backend_gone", at=_now()))
                 return proc.completion.get()
             code = proc.job.poll()
             if code is None or proc.killing:
@@ -183,7 +230,7 @@ class Processes:
             now = time.monotonic()
             proc.exited_seen = proc.exited_seen or now
             if proc.eof or now - proc.exited_seen > _LINGER_S:
-                self._publish(proc, Outcome(code, Reason.EXITED))
+                self._publish(proc, ended(code, _now()))
         return proc.completion.get()
 
     def _read(self, proc: Proc) -> None:
@@ -200,10 +247,10 @@ class Processes:
                 return
             self._watch_lines(proc, proc.tail.feed(chunk))
 
-    def _publish(self, proc: Proc, outcome: Outcome) -> None:
-        proc.completion.set_once(outcome)
+    def _publish(self, proc: Proc, state: Finished) -> None:
+        proc.completion.set_once(state)
 
-    def wait(self, proc: Proc, timeout: float, stop: Callable[[], bool]) -> Outcome | None:
+    def wait(self, proc: Proc, timeout: float, stop: Callable[[], bool]) -> Finished | None:
         until = time.monotonic() + timeout
         while (outcome := self.settle(proc)) is None:
             if stop() or time.monotonic() >= until:
@@ -211,7 +258,7 @@ class Processes:
             proc.completion.wait(min(0.1, max(0.0, until - time.monotonic())))
         return outcome
 
-    def kill(self, proc: Proc, source: str = "process.kill") -> list[int] | None:
+    def kill(self, proc: Proc, stopped_by: StopSource = "model") -> list[int] | None:
         """End a running process. None when proven gone (or already ended); else the survivors."""
         if self.settle(proc) is not None:
             return None
@@ -227,7 +274,7 @@ class Processes:
                 return [m.pid for m in _survivors(proc)] or ([proc.job.pid] if proc.job.pid else [])
             with contextlib.suppress(BackendError, OSError):
                 self._read(proc)
-            self._publish(proc, Outcome(-15, Reason.KILLED, source))
+            self._publish(proc, Signalled(signal=15, code=-15, stopped_by=stopped_by, at=_now()))
         return None
 
     def close(self) -> None:
@@ -235,7 +282,7 @@ class Processes:
         self._flags.closed = True
         for proc in self.all():
             if proc.running and not proc.launch.persist:
-                self.kill(proc, "agent_close")
+                self.kill(proc, "session_close")
 
     # --- notices --------------------------------------------------------------------------
 
@@ -288,13 +335,17 @@ class Processes:
                     self.settle(proc)
                 self._beat(proc)
 
-    def _finished(self, proc: Proc, outcome: Outcome) -> None:
+    def _finished(self, proc: Proc, state: Finished) -> None:
         proc.job.release()
-        self._save_receipt(proc, outcome)
+        self._save_receipt(proc, state)
         self._checkpoint()
+        value = self.value(proc)
         if proc.notify:
-            self._post(completion_notice(proc, outcome, self.redact_as(proc.tail.text, proc.launch.command),
-                                         self.redact_command(proc.launch.command)))
+            notice = completion_notice(proc, state, self.redact_as(proc.tail.text, proc.launch.command),
+                                       value.command)
+            self._post(Notice(notice.kind, notice.session_id, notice.text, notice.title, notice.payload, value))
+        if self.observe is not None:
+            self.observe(value)
 
     # --- watch patterns and heartbeats ----------------------------------------------------
 
@@ -331,7 +382,7 @@ class Processes:
             self._watch_disable(proc, f"reached the lifetime cap of {_WATCH_LIFETIME} delivered matches. ")
 
     def _watch_disable(self, proc: Proc, why: str) -> None:
-        proc.watch_off, proc.notify = True, True
+        proc.watch_off, proc.notify, proc.watch_why = True, True, why.strip()
         message = (f"Watch patterns disabled for process {proc.id} — {why}Falling back to notify_on_complete "
                    "semantics; you'll get exactly one notification when the process exits.")
         self._post(Notice("watch_disabled", proc.id, message, message,
@@ -363,14 +414,14 @@ class Processes:
 
     # --- files ----------------------------------------------------------------------------
 
-    def _save_receipt(self, proc: Proc, outcome: Outcome) -> None:
+    def _save_receipt(self, proc: Proc, state: Finished) -> None:
         directory = self.home / "logs" / "process-results"
         try:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             record = {"id": proc.id, "command": self.redact_command(proc.launch.command), "cwd": proc.launch.cwd,
                       "task_id": proc.owner, "owner_task_id": proc.owner, "session_key": proc.owner,
-                      "parent_session_id": proc.owner, "started_at": proc.started, "exit_code": outcome.exit_code,
-                      "completion_reason": outcome.reason.value, "termination_source": outcome.source or "",
+                      "parent_session_id": proc.owner, "started_at": proc.started, "exit_code": exit_code(state),
+                      "completion_reason": completion_reason(state), "termination_source": termination_source(state),
                       "notify_on_complete": proc.notify, "output": self.redact_as(proc.tail.text, proc.launch.command)}
             fs.write_secret(directory / f"{proc.id}.json", fs_json(record))
             _results(self.home)
@@ -402,6 +453,58 @@ class Processes:
                 "parent_session_id": proc.owner, "notify_on_complete": proc.notify, "completion_output_chars": 0,
                 "watch_patterns": list(proc.launch.watch), "heartbeat_seconds": proc.launch.heartbeat,
                 "persist_on_release": proc.launch.persist, "output_log": "", "owner_pid": owner_pid}
+
+
+def recover(home: Path) -> list[ProcId]:
+    """Settle what a program that died left running in the profile's `processes.json`, so every process it
+    started still reaches exactly one finished state. An entry whose owner is provably gone and whose process is
+    provably gone (or ran in a sandbox the dead owner held) leaves the file and gets one receipt, `Lost(owner_died)`,
+    unless a receipt already says how it ended. Entries of a live owner, and processes still running (a `persist`
+    job, an orphan), are left for their owner or the next look. Returns the ids settled. Idempotent."""
+    me = os.getpid()
+    settled: list[dict[str, object]] = []
+
+    def gone(pid: object) -> bool:
+        return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
+
+    def change(current: object) -> list[object]:
+        rows: list[object] = current if isinstance(current, list) else []
+        kept: list[object] = []
+        for row in rows:
+            if isinstance(row, dict) and _abandoned(row, gone):
+                settled.append(row)
+            else:
+                kept.append(row)
+        return kept
+    with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
+        fs.update_json(home / "processes.json", change, default=list)
+    directory = home / "logs" / "process-results"
+    for row in settled:
+        target = directory / f"{row['session_id']}.json"
+        if target.exists():
+            continue
+        state = Lost(cause="owner_died", at=_now())
+        fields = ("command", "cwd", "task_id", "owner_task_id", "session_key", "parent_session_id", "started_at")
+        record: dict[str, object] = {key: row.get(key) for key in fields}
+        record.update(id=row["session_id"], exit_code=exit_code(state), completion_reason=completion_reason(state),
+                      termination_source=termination_source(state),
+                      notify_on_complete=bool(row.get("notify_on_complete")), output="")
+        with contextlib.suppress(OSError):
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fs.write_secret(target, fs_json(record))
+    return [proc_id(str(row["session_id"])) for row in settled]
+
+
+def _abandoned(row: dict[str, object], gone: Callable[[object], bool]) -> bool:
+    """A `processes.json` entry whose owner is gone and whose process is gone, or ran in the owner's sandbox."""
+    ident = row.get("session_id")
+    if not (isinstance(ident, str) and ident.startswith("proc_") and gone(row.get("owner_pid"))):
+        return False
+    return row.get("pid_scope", "host") != "host" or gone(row.get("pid"))
+
+
+def _now() -> EpochSeconds:
+    return epoch_seconds(time.time())
 
 
 def fs_json(value: Any) -> str:
@@ -458,24 +561,26 @@ def tail_of(text: str, limit: int) -> tuple[str, int]:
     return (text[-limit:], len(text) - limit) if len(text) > limit else (text, 0)
 
 
-def completion_notice(proc: Proc, outcome: Outcome, text_seen: str, command: str) -> Notice:
-    """*text_seen* is the whole retained output, redacted; *command* the redacted command line."""
+def completion_notice(proc: Proc, state: Finished, text_seen: str, command: str) -> Notice:
+    """`main`'s words for a finished process. *text_seen* is the whole retained output, redacted; *command* the
+    redacted command line."""
     output, cut = tail_of(text_seen, COMPLETION_CHARS)
-    status = (f"terminated by {outcome.source or 'Hermes'}" if outcome.reason is Reason.KILLED
-              else "marked lost because the process backend disappeared" if outcome.reason is Reason.LOST
-              else "completed normally" if outcome.exit_code == 0 else "exited")
-    sig = ", SIGTERM" if outcome.exit_code in (-15, 143) else ""
+    code, reason, source = exit_code(state), completion_reason(state), termination_source(state)
+    status = (f"terminated by {source or 'Hermes'}" if reason == "killed"
+              else "marked lost because the process backend disappeared" if reason == "lost"
+              else "completed normally" if code == 0 else "exited")
+    sig = ", SIGTERM" if code in (-15, 143) else ""
     shown = (f"...(first {cut} characters cut — process_manage(action=\"log\", session_id=\"{proc.id}\") has the "
              f"full output)\n{output}") if cut else output
-    text = (f"Background process {proc.id} {status} (exit code {outcome.exit_code}{sig}).\n"
+    text = (f"Background process {proc.id} {status} (exit code {code}{sig}).\n"
             f"Command: {command}\nOutput:\n{shown}")
-    word = ("Terminated" if outcome.reason is Reason.KILLED else "Lost" if outcome.reason is Reason.LOST
-            else "Finished" if outcome.exit_code == 0 else "Failed")
-    detail = f" (exit {outcome.exit_code})" if outcome.reason is Reason.EXITED and outcome.exit_code != 0 else ""
+    word = ("Terminated" if reason == "killed" else "Lost" if reason == "lost"
+            else "Finished" if code == 0 else "Failed")
+    detail = f" (exit {code})" if reason == "exited" and code != 0 else ""
     payload: dict[str, Any] = {"type": "completion", "session_id": proc.id, "session_key": proc.owner,
                                "task_id": proc.owner, "owner_task_id": proc.owner, "command": command,
-                               "exit_code": outcome.exit_code, "completion_reason": outcome.reason.value,
-                               "termination_source": outcome.source or "", "output": output}
+                               "exit_code": code, "completion_reason": reason,
+                               "termination_source": source, "output": output}
     if cut:
         payload["output_cut"] = cut
     payload["started_at"] = proc.started

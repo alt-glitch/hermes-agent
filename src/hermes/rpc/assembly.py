@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.background import Process, ProcId
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers.records import session_of
@@ -46,7 +47,8 @@ class Services:
 
 # Verbs a client calls before anything else (open, list, read a session): they import nothing
 # beyond the store, so they never wait for `Modules`.
-LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.get",
+LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
+                   "sessions.get",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 
@@ -124,7 +126,11 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    agent = _Engine(home, catalog, modules, platform_of, notice)  # also answers `session.info` beside a stand-in
+    def process(key: SessionId, value: Process) -> None:
+        streams.emit(key, ev.ProcessChanged(process=value))
+
+    # also answers `session.info` beside a stand-in
+    agent = _Engine(home, catalog, modules, platform_of, notice, process)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -151,9 +157,10 @@ class _Engine:
 
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
-                 notice: Callable[[SessionId, str], None] | None = None) -> None:
+                 notice: Callable[[SessionId, str], None] | None = None,
+                 process: Callable[[SessionId, Process], None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
-        self.notice = notice
+        self.notice, self.process = notice, process
         self._engine: Any = None
         self._lock = threading.Lock()
 
@@ -166,13 +173,21 @@ class _Engine:
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
 
+    def processes(self, key: SessionId) -> tuple[Process, ...]:
+        """None before the agent is loaded: no turn has run here, so no process was started."""
+        return () if self._engine is None else self._engine.processes(key)
+
+    def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
+        return None if self._engine is None else self._engine.stop_process(key, process)
+
     def _loaded(self) -> Any:
         self.modules.load()
         with self._lock:
             if self._engine is None:
                 from hermes.rpc.live.engine import AgentEngine
 
-                self._engine = AgentEngine(home=self.home, catalog=self.catalog, notice=self.notice)
+                self._engine = AgentEngine(home=self.home, catalog=self.catalog, notice=self.notice,
+                                           process=self.process)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine

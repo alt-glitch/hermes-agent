@@ -70,7 +70,7 @@ from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord
 from hermes.store.delegations import DelegationLedger
-from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
 
@@ -522,6 +522,12 @@ class Session:
     def cwd(self) -> Path:
         """The directory the conversation works in."""
         return self._cwd
+
+    @property
+    def tool_state(self) -> ConversationState:
+        """What the conversation's tools share (its background processes among it): a host reads processes and
+        sets `observe_process` here; the tools own what is in it."""
+        return self._tools.state
 
     def title(self, text: str) -> tuple[str, Source] | None:
         """`main`'s title for a conversation whose user wrote *text*: one side call to the
