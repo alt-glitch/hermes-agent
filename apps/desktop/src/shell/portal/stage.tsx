@@ -8,7 +8,7 @@ import { useStore } from '../../core/react'
 import { PortalComposer } from '../../composer/portal-composer'
 import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
 import { AgentChip } from '../../conversation/thread'
-import { useTabTitle } from '../../sessions/tab-title'
+import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
@@ -23,6 +23,7 @@ export const Stage = () => {
   const chatsShown = useStore(chatsOpen)
   const route = useStore(location)
   const title = useTabTitle()
+  const typed = useNewChatDraft()
   const draft = useStore(useCommands().draftProfile)
   const agent = agentName(
     route.kind === 'session' ? (route.owner?.profile ?? backends.home()) : backends.home(),
@@ -33,7 +34,7 @@ export const Stage = () => {
         <div className="portal-tabs" role="tablist">
           <div aria-label={title} aria-selected className="portal-tab" role="tab" tabIndex={0}>
             <span className="portal-tab-title">
-              {route.kind === 'session' ? title : t.t('sidebar.row.untitledPlaceholder')}
+              {route.kind === 'session' ? title : (typed ?? t.t('sidebar.row.untitledPlaceholder'))}
             </span>
             <button aria-label={t.t('common.close')} className="portal-tab-close" tabIndex={-1} type="button">
               <Codicon name="close" />

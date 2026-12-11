@@ -69,6 +69,11 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
     box.current?.focus()
   }
 
+  // The new chat's tab shows what its composer holds (main).
+  const { newChatDraft } = useServices()
+  useEffect(() => {
+    if (live === null) newChatDraft.set(text)
+  }, [newChatDraft, live, text])
   const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
   const dictation = useDictation({
     text: words => setText(joined(words)),

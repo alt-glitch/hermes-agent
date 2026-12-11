@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
 import { PageHost } from '../../app/pages'
-import { useTabTitle } from '../../sessions/tab-title'
+import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
 import { useDictation } from '../../composer/dictation'
@@ -172,6 +172,11 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
       }
     }
   }
+  // The new chat's tab shows what its composer holds (main).
+  const { newChatDraft } = useServices()
+  useEffect(() => {
+    if (live === null) newChatDraft.set(text)
+  }, [newChatDraft, live, text])
   const typed = (): string => (box.current?.innerText ?? '').trim()
   const joined = (words: string): string => (typed() === '' ? words : `${typed()} ${words}`)
   const dictation = useDictation({
@@ -341,6 +346,7 @@ const ClassicFrame = () => {
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   const tabTitle = useTabTitle()
+  const typed = useNewChatDraft()
   const draft = useStore(useCommands().draftProfile)
   return (
     <div className="classic-shell" data-shell="classic">
@@ -352,7 +358,9 @@ const ClassicFrame = () => {
           <div role="tablist">
             <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
               <span aria-hidden className="classic-tab-dot" />
-              <span className="classic-tab-title">{tabTitle}</span>
+              <span className="classic-tab-title">
+                {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
+              </span>
               <button
                 aria-label={t.t('common.close')}
                 className="classic-tab-close"
