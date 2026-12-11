@@ -1,9 +1,11 @@
-"""A user message as typed parts: what each piece of a row is, decided where it enters, never read
-back from text.
+"""Every row of a conversation as a typed message: what each piece of a row is, decided where it enters
+(or where compaction writes it), never read back from text.
 
-`Part` is a closed union matched with `match` + `assert_never`. Which parts a message holds says
-everything a reader asks of it (typed by a person, a notice and its kind, a relayed note, pictures);
-the text a provider is sent and the text a store keeps are made from the parts by `wire` alone.
+`Message = UserMessage | Reply | ToolResult`. Each holds a closed union of parts matched with `match` +
+`assert_never`. Which parts a message holds says everything a reader asks of it (typed by a person, a notice
+and its kind, pictures, a compaction's summary, a tool result compaction shortened); the text a provider is
+sent and the text a store keeps are made from the parts by `wire` alone. A row stored without parts is read
+from its text once, by `legacy`, into the same values (with its text kept byte for byte).
 """
 
 import enum
@@ -12,6 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.agent.notices import Kind, Notice
+from hermes.core.json import JsonObject
+from hermes.model import Finish
+from hermes.tools import Status
 
 
 class Surface(enum.Enum):
@@ -163,7 +168,42 @@ class Earlier:
     ref: str | None = None             # what `main`'s form named (a delegation's id)
 
 
-Part = Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached | Earlier
+class Layout(enum.Enum):
+    """Where a compaction's summary sits (`main`'s three carrier shapes)."""
+
+    OWN_ROW = "own"                    # a row of its own: the summary, then the end line
+    AHEAD = "ahead"                    # ahead of a kept user row: summary, end line, the row's own text
+    MERGED = "merged"                  # merged into a kept row: its text under the prior header, then the summary
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    """A compaction's summary on its carrier row. *text*: the summary as compaction wrote it (the prefix,
+    the body, the archive list, the skill rule); *body*: the summary alone, what the next compaction
+    updates; *layout* and *prior*: where it sits and the kept row's own text when it shares one (with
+    that row's *prior_kind*, a notice kind or None for a person's words); *restated*: a request said
+    again after it while it was still being worked on (`main`'s in-progress frame); *raw*: the row's
+    text exactly, when read from a row stored without parts (`legacy`), which is then what is sent."""
+
+    text: str
+    body: str
+    layout: Layout = Layout.OWN_ROW
+    prior: str = ""
+    prior_kind: Kind | None = None
+    restated: str | None = None
+    raw: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Restated:
+    """A request said again after a summary, in its own user row or ahead of a steer (`main`'s
+    in-progress frame around the words)."""
+
+    text: str
+
+
+Part = (Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached | Earlier | Summary
+        | Restated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,12 +240,16 @@ class UserMessage:
                 return part.kind
             if isinstance(part, Earlier):
                 return part.kind
+            if isinstance(part, Summary):
+                return Kind.COMPACTION
         return None
 
     @property
     def user_typed(self) -> bool:
         """Typed by a person as a turn's request: words and no notice, or words behind a redirect's
         context. A steer is the person's words too, delivered mid-turn, never a request."""
+        if any(isinstance(p, Summary | Restated) for p in self.parts):
+            return False
         if any(isinstance(p, Earlier) for p in self.parts):
             return all(p.by_person for p in self.parts if isinstance(p, Earlier))
         kind = self.kind
@@ -247,3 +291,108 @@ class UserMessage:
 
 def notices_of(messages: Sequence[UserMessage]) -> tuple[Notice, ...]:
     return tuple(p for m in messages for p in m.parts if isinstance(p, Notice))
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """The words of a model's reply."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Thought:
+    """A reply's reasoning text, kept for display and for the wires that send it back."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """A tool call the model made: its id, the tool's name, the arguments as the provider wrote them."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+ReplyPart = Said | Thought | Call | Summary
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """One assistant row: what the model said, thought and called, and how its reply finished (None
+    for a row Hermes made, a carrier). A compaction's summary merged into it is a `Summary` part."""
+
+    parts: tuple[ReplyPart, ...]
+    finish: Finish | None = None
+
+    @property
+    def text(self) -> str:
+        return "".join(p.text for p in self.parts if isinstance(p, Said))
+
+    @property
+    def calls(self) -> tuple[Call, ...]:
+        return tuple(p for p in self.parts if isinstance(p, Call))
+
+
+class StubKind(enum.Enum):
+    """How compaction shortened a tool result."""
+
+    STUB = "stub"                      # one line saying what the call did
+    EXCERPT = "excerpt"                # an unread result's line with its head and tail
+    DEMOTED = "demoted"                # a stale kept result, demoted at a compaction
+    DUPLICATE = "duplicate"            # the same output as a newer call
+    ARCHIVED = "archived"              # a summarized result whose stub could not be made
+    CLEARED = "cleared"                # `main`'s old placeholder
+    NO_PICTURES = "no_pictures"        # its pictures replaced by a placeholder
+
+
+@dataclass(frozen=True, slots=True)
+class Stub:
+    """A tool result compaction shortened: what the model is now sent (*content*: text, or the part
+    list of a result whose pictures were taken out), the archive holding the original (*archive*, the
+    path the model's `read_file` names; None until saved, or when saving failed), the skills whose
+    loss its marker states, and whether the call had failed (a `skill_view` that loaded nothing)."""
+
+    kind: StubKind
+    content: str | tuple[JsonObject, ...]
+    archive: str | None = None
+    skills: tuple[str, ...] = ()
+    failed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Output:
+    """A tool result as the tool returned it: text, or `main`'s part list (text and pictures)."""
+
+    content: str | tuple[JsonObject, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    """One tool row: the call it answers, the tool's name, its body (as returned, or shortened by a
+    compaction) and how the call ended (the tools lead's `Status`)."""
+
+    call: str
+    name: str
+    body: Output | Stub
+    state: Status = Status.OK
+
+    @property
+    def content(self) -> str | tuple[JsonObject, ...]:
+        return self.body.content
+
+
+Message = UserMessage | Reply | ToolResult
+
+
+def summary_of(message: Message) -> Summary | None:
+    """The compaction summary a row carries, if it is a carrier."""
+    parts = () if isinstance(message, ToolResult) else message.parts
+    return next((p for p in parts if isinstance(p, Summary)), None)
+
+
+def stub_of(message: Message) -> Stub | None:
+    """The stub a tool row was shortened to, if compaction shortened it."""
+    return message.body if isinstance(message, ToolResult) and isinstance(message.body, Stub) else None

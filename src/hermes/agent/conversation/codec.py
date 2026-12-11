@@ -21,11 +21,16 @@ from hermes.agent.conversation.parts import (
     ImageText,
     Inline,
     Kept,
+    Layout,
     Linked,
     Part,
     PluginContext,
     Recalled,
     Relayed,
+    Restated,
+    Stub,
+    StubKind,
+    Summary,
     Typed,
     Unattached,
     UserMessage,
@@ -52,7 +57,7 @@ def encode(message: UserMessage, row: Stored) -> JsonObject | None:
     """The metadata for *message* stored as *row*. A part the model alone is sent is kept only when the
     row keeps the model's copy (`api_content`): a stored row holds what its columns hold. A row read
     from text (`Earlier`) keeps no parts: it is read from its text again."""
-    if any(isinstance(p, Earlier) for p in message.parts):
+    if any(isinstance(p, Earlier) or (isinstance(p, Summary) and p.raw is not None) for p in message.parts):
         return None
     keep_model_only = row.api_content is not None
     parts: list[JsonValue] = [_part(p) for p in message.parts
@@ -98,10 +103,90 @@ def _part(part: Part) -> JsonObject:
             return note
         case Unattached(shown_as):
             return {"t": "unattached", "shown_as": shown_as}
+        case Summary():
+            return _summary(part)
+        case Restated(text):
+            return {"t": "restated", "text": text}
         case Earlier():
             raise AssertionError("a row read from text keeps no parts")
         case _:
             assert_never(part)
+
+
+def _summary(summary: Summary) -> JsonObject:
+    if summary.raw is not None:
+        raise AssertionError("a carrier read from text keeps no parts")
+    out: JsonObject = {"t": "summary", "text": summary.text, "body": summary.body, "layout": summary.layout.value}
+    if summary.layout is not Layout.OWN_ROW:
+        out["prior"] = summary.prior
+    if summary.prior_kind is not None:
+        out["prior_kind"] = str(summary.prior_kind)
+    if summary.restated is not None:
+        out["restated"] = summary.restated
+    return out
+
+
+def carried(summary: Summary, content: str) -> JsonObject | None:
+    """The metadata of an assistant carrier row (a summary merged into a reply or on its own row);
+    None for one read from text."""
+    if summary.raw is not None:
+        return None
+    return {KEY: {"v": VERSION, "parts": [_summary(summary)], "digest": digest(content, None)}}
+
+
+def stubbed(stub: Stub, content: str) -> JsonObject:
+    """The metadata of a tool row compaction shortened (*content*: the row's stored text)."""
+    out: JsonObject = {"t": "stub", "kind": stub.kind.value}
+    if stub.archive is not None:
+        out["archive"] = stub.archive
+    if stub.skills:
+        out["skills"] = list(stub.skills)
+    if stub.failed:
+        out["failed"] = True
+    return {KEY: {"v": VERSION, "parts": [out], "digest": digest(content, None)}}
+
+
+def _kept_part(metadata: Mapping[str, object], content: str | None) -> Mapping[str, object] | None:
+    """The one part a reply's or a tool row's metadata keeps, None when none or its text changed."""
+    kept = metadata.get(KEY)
+    if kept is None:
+        return None
+    if not isinstance(kept, Mapping) or kept.get("v") != VERSION or not isinstance(parts := kept.get("parts"), list):
+        raise Undecodable(f"{KEY} of an unknown version")
+    if kept.get("digest") != digest(content, None):
+        return None
+    if len(parts) != 1 or not isinstance(parts[0], Mapping):
+        raise Undecodable("a reply or tool row keeps exactly one part")
+    return parts[0]
+
+
+def decode_summary(metadata: Mapping[str, object], content: str | None) -> Summary | None:
+    """The summary an assistant row carries (None: not a carrier this build wrote, or edited since)."""
+    part = _kept_part(metadata, content)
+    if part is None:
+        return None
+    decoded = _decode_part(part)
+    if not isinstance(decoded, Summary):
+        raise Undecodable("an assistant row keeps a summary only")
+    return decoded
+
+
+def decode_stub(metadata: Mapping[str, object], content: str) -> Stub | None:
+    """The stub a tool row was shortened to (*content*: what the model is sent of it)."""
+    part = _kept_part(metadata, content)
+    if part is None:
+        return None
+    if part.get("t") != "stub":
+        raise Undecodable("a tool row keeps a stub only")
+    skills = part.get("skills", [])
+    failed = part.get("failed", False)
+    if not isinstance(skills, list) or not all(isinstance(n, str) for n in skills) or not isinstance(failed, bool):
+        raise Undecodable("a stub's skills or flag are not what this build writes")
+    try:
+        kind = StubKind(_str(part, "kind"))
+    except ValueError as error:
+        raise Undecodable(str(error)) from error
+    return Stub(kind, content, _opt(part, "archive"), tuple(str(n) for n in skills), failed)
 
 
 def decode(metadata: Mapping[str, object], content: str | None, api_content: str | None) -> UserMessage | None:
@@ -174,6 +259,12 @@ def _decode_part(value: object) -> Part:
                 return ImageText(Path(_str(value, "path")), _str(value, "text"), _opt(value, "shown_as"), on_row)
             case "unattached":
                 return Unattached(_str(value, "shown_as"))
+            case "summary":
+                kind = _opt(value, "prior_kind")
+                return Summary(_str(value, "text"), _str(value, "body"), Layout(_str(value, "layout")),
+                               _opt(value, "prior") or "", Kind(kind) if kind else None, _opt(value, "restated"))
+            case "restated":
+                return Restated(_str(value, "text"))
             case other:
                 raise Undecodable(f"unknown part {other!r}")
     except (ValueError, InvalidId) as error:
