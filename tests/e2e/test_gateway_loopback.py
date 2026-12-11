@@ -106,6 +106,24 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
         time.sleep(0.05)
         return Chat(json.loads(record.read_text())["port"]), log
 
+    def relaunch() -> Chat:
+        """A new process on the same home (the first exited), as a service manager restarts it."""
+        home = tmp_path / "home"
+        record = home / "gateway" / "loopback.json"
+        record.unlink(missing_ok=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL))
+        deadline = time.monotonic() + 30
+        while not record.exists():
+            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start again"
+            time.sleep(0.02)
+        time.sleep(0.05)
+        return Chat(json.loads(record.read_text())["port"])
+
+    start.procs = procs  # type: ignore[attr-defined]
+    start.relaunch = relaunch  # type: ignore[attr-defined]
     yield start
     for proc in procs:
         proc.terminate()
@@ -322,8 +340,10 @@ def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
 
 def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> None:
     """`/restart` exits 75 (a service manager restarts it); the next process tells the chat that
-    asked."""
-    chat, _log = gateway([{"text": "ok"}])
+    asked, in `main`'s words, and the conversation continues."""
+    chat, _log = gateway([{"text": "ok"}, {"text": "still here"}])
+    chat.send("hello")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "ok")
     chat.send("/restart")
     chat.until(lambda f: f["op"] == "send" and f["text"].startswith("♻ Restarting gateway."))
     marker = tmp_path / "home" / ".restart_pending.json"
@@ -331,6 +351,14 @@ def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> Non
     while not marker.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"
+    first = gateway.procs[-1]   # type: ignore[attr-defined]
+    assert first.wait(timeout=30) == 75
+    back = gateway.relaunch()   # type: ignore[attr-defined]   # what systemd's Restart= does
+    back.until(lambda f: f["op"] == "send" and f["text"] == "♻ Gateway restarted successfully. Your session continues.")
+    back.send("are you there?", message="after-restart")   # a new platform message id
+    back.until(lambda f: f["op"] == "send" and f["text"] == "still here")
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM sessions WHERE source = 'loopback'").fetchone() == (1,)
 
 
 def test_help_is_mains_command_list_from_the_shared_registry(gateway) -> None:

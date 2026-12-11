@@ -26,8 +26,8 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._plain import strip_markdown
 from hermes.gateway.platforms._web import Reply, Web, write
 from hermes.gateway.types import (
@@ -66,6 +66,7 @@ def _redact(number: str) -> str:
 
 
 class SmsAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, web: Web, account: str, number: str, *, host: str, port: int, url: str | None,
@@ -85,7 +86,7 @@ class SmsAdapter:
         async def handle(request: Request) -> Response:
             return await self._post(request, sink)
 
-        server = await serve(handle, self.host, self.port)
+        server = await serve_on(self.listener, handle, self.host, self.port)
         log.info("sms: Twilio webhook listening on %s:%d, from %s", self.host, self.port, _redact(self.number))
         try:
             await self._closed.wait()
@@ -212,5 +213,7 @@ def create(settings: PlatformSettings, home: Home) -> SmsAdapter:
     base = str(settings.extra.get("base_url") or "https://api.twilio.com/2010-04-01/Accounts")
     basic = base64.b64encode(f"{account}:{token}".encode()).decode()
     web = Web(base, headers={"Authorization": f"Basic {basic}"}, timeout=30.0)
-    return SmsAdapter(web, account, number, host=settings.env("SMS_WEBHOOK_HOST") or "127.0.0.1", port=port,
+    adapter = SmsAdapter(web, account, number, host=settings.env("SMS_WEBHOOK_HOST") or "127.0.0.1", port=port,
                       url=url, token=token)
+    adapter.listener = settings.listener
+    return adapter

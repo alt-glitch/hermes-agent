@@ -7,9 +7,11 @@ reader learned in between (threads it took part in, voices waiting for a mention
 is the same reader or a fresh one. `main` kept a 1,000-event deque in memory (`adapter.py:685`),
 which a restart emptied (5e5ad634a1 "Matrix duplicate messages").
 
-GD-03 invariant: two different conversations (room, thread, sender) never share a session key,
-though every Matrix id holds `:` (`!room:server`, `@user:server`, `$event:server`); with the
-escapes undone, the key is `main`'s layout. Baseline counterexample (`bugclasses/gateway-delivery.md`
+GD-03 invariant: two different conversations (room, thread, sender) never share a conversation or
+a label, though every Matrix id holds `:` (`!room:server`, `@user:server`, `$event:server`), judged on
+the route each resolves to through the gateway's route store (`tests/property/routes_world.py`); the
+first to ask keeps `main`'s raw label. Broken variant (origin check skipped):
+`_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`. Baseline counterexample (`bugclasses/gateway-delivery.md`
 GD-03): `main`'s `agent:main:matrix:group:!abc:example.org:@u:example.org` decodes to chat `!abc`.
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ from typing import Any
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.platforms.matrix._inbound import VOICE_KEY, Reader
@@ -102,10 +105,10 @@ def test_a_redelivered_event_is_the_same_message(case: tuple[str, list[dict[str,
 @given(a=st.tuples(ROOMS, USERS, st.none() | EVENTS), b=st.tuples(ROOMS, USERS, st.none() | EVENTS),
        per_user=st.booleans())
 @example(a=("!r:s", "@u:t", None), b=("!r:s:@u", "@w:z", "t"), per_user=True)   # raw: both `group:!r:s:@u:t`
-def test_different_conversations_never_share_a_key(a: tuple[str, str, str | None], b: tuple[str, str, str | None],
+def test_different_conversations_never_share_a_route(a: tuple[str, str, str | None], b: tuple[str, str, str | None],
                                                    per_user: bool) -> None:
     policy = KeyPolicy(group_per_user=per_user)
-    keys = []
+    chats = []
     for room, sender, thread in (a, b):
         reader = _reader(Options(auto_thread=False), rooms=(room,))
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"{ME} hi"}
@@ -117,10 +120,13 @@ def test_different_conversations_never_share_a_key(a: tuple[str, str, str | None
         read = reader.read(seen)
         assert read is not None
         inbound = read[0]
-        keys.append(session_key(inbound.chat, inbound.sender, policy, "default"))
+        chats.append((inbound.chat, inbound.sender))
         parts = ["agent", "main", "matrix", "group", room]
         parts += [thread] if thread else ([sender] if per_user else [])
-        assert keys[-1].replace("%3A", ":").replace("%25", "%") == ":".join(parts)   # escapes undone: `main`'s key
+        assert session_key(inbound.chat, inbound.sender, policy, "default") == ":".join(parts)   # `main`'s key
+    (label_a, session_a), (label_b, session_b) = conversations(chats, policy)
+    assert label_a == session_key(*chats[0], policy, "default")
     conversation_a = (a[0], a[2] or (a[1] if per_user else None))
     conversation_b = (b[0], b[2] or (b[1] if per_user else None))
-    assert (keys[0] == keys[1]) == (conversation_a == conversation_b), keys
+    same = conversation_a == conversation_b
+    assert (session_a == session_b) == same and (label_a == label_b) == same, (label_a, label_b)

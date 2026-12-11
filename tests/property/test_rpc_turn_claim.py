@@ -110,6 +110,7 @@ class TurnClaims(RuleBasedStateMachine):
         epoch = Epoch(f"{self.generation:08x}")
         self.agent = GatedAgent(self.world)
         self.live = Live(Streams(epoch), Admissions(self.world.db), self.agent, epoch=self.generation)
+        self.live.orphans()
         self.live.recover()
         self._settle()
 

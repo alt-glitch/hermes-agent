@@ -27,6 +27,7 @@ from hypothesis import strategies as st
 from hermes.gateway.platforms._web import Web
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
 from hermes.gateway.platforms.google_chat._auth import Metadata, Tokens, UserTokens
+from hermes.gateway.platforms.google_chat._idtoken import Certificates, Verifier
 from hermes.gateway.platforms.google_chat._inbound import ThreadCounts
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
 
@@ -64,7 +65,8 @@ def adapter() -> Iterator[GoogleChatAdapter]:
     web = Web(timeout=5.0)
     yield GoogleChatAdapter(web, Tokens(web, Metadata(url.removeprefix("http://"))), UserTokens(web, home),
                             ThreadCounts(home / "counts.json"), home=home, subscription="projects/p/subscriptions/s",
-                            chat_url=url, pubsub_url=url, max_messages=1, thinking="…")
+                            chat_url=url, pubsub_url=url, max_messages=1, thinking="…",
+                            verifier=Verifier(Certificates(web), audience="", emails=""))
     server.shutdown()
     server.server_close()
 

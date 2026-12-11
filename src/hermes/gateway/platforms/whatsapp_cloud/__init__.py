@@ -31,8 +31,8 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.platform import Search, which
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
 from hermes.gateway.platforms.whatsapp._format import render
 from hermes.gateway.platforms.whatsapp_cloud._inbound import Gate, messages, translate
@@ -68,6 +68,7 @@ _RECENT = 1000
 
 
 class WhatsAppCloudAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     def __init__(self, graph: Web, *, phone_id: str, waba_id: str, app_secret: str, verify_token: str, host: str,
                  port: int, path: str, health: str, gate: Gate, prefix_len: int, ffmpeg: str | None) -> None:
         self.graph = graph
@@ -80,7 +81,7 @@ class WhatsAppCloudAdapter:
         self.ffmpeg = ffmpeg
         self.caps = AdapterCaps(max_len=max(1024, 4096 - prefix_len), typing=True, typing_every=20.0, buttons=True,
                                 files=frozenset(_KIND), inline_text_files=True)
-        self._server: asyncio.Server | None = None
+        self._server: Bound | None = None
         self._sink: Sink | None = None
         self._closed = asyncio.Event()
         self._latest: OrderedDict[str, str] = OrderedDict()   # chat -> its newest wamid, which typing needs
@@ -90,7 +91,7 @@ class WhatsAppCloudAdapter:
         self._closed.clear()
         name = await self._whoami()
         if self._server is None:
-            self._server = await serve(self._handle, self.host, self.port)
+            self._server = await serve_on(self.listener, self._handle, self.host, self.port)
             log.info("WhatsApp Cloud webhook listening on %s:%d%s", self.host or "*", self.port, self.path)
         if not self.verify_token:
             log.warning("WHATSAPP_CLOUD_VERIFY_TOKEN is not set — the GET subscription handshake will fail until "
@@ -402,7 +403,7 @@ def create(settings: PlatformSettings, home: Home) -> WhatsAppCloudAdapter:
         raise Fatal("WHATSAPP_CLOUD_WEBHOOK_PORT must be a port number") from None
     prefix = settings.extra.get("reply_prefix")
     graph = Web(f"{base}/{version}", headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
-    return WhatsAppCloudAdapter(
+    adapter = WhatsAppCloudAdapter(
         graph, phone_id=phone_id, waba_id=_setting(settings, "waba_id", "WHATSAPP_CLOUD_WABA_ID"),
         app_secret=_setting(settings, "app_secret", "WHATSAPP_CLOUD_APP_SECRET"),
         verify_token=_setting(settings, "verify_token", "WHATSAPP_CLOUD_VERIFY_TOKEN"),
@@ -411,3 +412,5 @@ def create(settings: PlatformSettings, home: Home) -> WhatsAppCloudAdapter:
         health=_path(str(settings.extra.get("health_path") or "/health")), gate=_gate(settings),
         prefix_len=len(str(prefix).replace("\\n", "\n")) if prefix is not None else 0,
         ffmpeg=which("ffmpeg", Search.for_child(dict(settings.secrets))))
+    adapter.listener = settings.listener
+    return adapter

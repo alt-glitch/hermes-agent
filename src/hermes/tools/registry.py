@@ -6,6 +6,7 @@ before availability; the toolsets themselves live in `hermes.tools.toolsets`.
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -85,6 +86,14 @@ def select(ctx: SurfaceContext, table: Mapping[str, ToolSpec] | None = None) -> 
 
     specs = table if table is not None else load()
     grid = toolsets.Table.load(registered=[(spec.toolset, name) for name, spec in specs.items()])
+    plugin = [spec for spec in ctx.plugin_specs if spec.name not in specs]
+    if plugin:  # enabled plugins' toolsets follow main's plugin-toolset rule (`_platform.Selection.plugins`)
+        keys: dict[str, list[str]] = {}
+        for spec in plugin:
+            keys.setdefault(spec.toolset, []).append(spec.name)
+        ours = tuple(toolsets.PluginToolset(key, key, tuple(names)) for key, names in keys.items())
+        grid = dataclasses.replace(grid, plugins=(*grid.plugins, *ours), registered=MappingProxyType(
+            {**grid.registered, **{key: (*grid.registered.get(key, ()), *names) for key, names in keys.items()}}))
     facts = toolsets.Facts.read(Path(home_path(ctx)), ctx.environ)
     chosen = toolsets.selection(grid, ctx.config.data, ctx.platform, facts, enabled=ctx.enabled_toolsets,
                                 disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)

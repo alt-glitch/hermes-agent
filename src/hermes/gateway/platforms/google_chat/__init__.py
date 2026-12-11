@@ -1,4 +1,5 @@
-"""Google Chat: events pulled from a Cloud Pub/Sub subscription, replies through the Chat REST API.
+"""Google Chat: events pulled from a Cloud Pub/Sub subscription or pushed over HTTP, replies through
+the Chat REST API.
 
 Configured as on `main`: `GOOGLE_CHAT_SUBSCRIPTION_NAME` (or `GOOGLE_CHAT_SUBSCRIPTION`;
 `projects/<project>/subscriptions/<sub>`), `GOOGLE_CHAT_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`; must
@@ -6,14 +7,23 @@ match the subscription's), `GOOGLE_CHAT_SERVICE_ACCOUNT_JSON` (a path or inline 
 `GOOGLE_APPLICATION_CREDENTIALS`; else Application Default Credentials), `GOOGLE_CHAT_MAX_MESSAGES` (1),
 `GOOGLE_CHAT_HOME_CHANNEL`, `GOOGLE_CHAT_ALLOWED_USERS` (emails); the block's `project_id`,
 `subscription_name`, `service_account_json`, `max_messages` win, and `typing_status_text` names the
-working marker. The block's `chat_url` / `pubsub_url` move Google's APIs to a stand-in.
-`GOOGLE_CHAT_HTTP_EVENTS_URL` alone (HTTP push, served on `main` by its API server) keeps the platform
-down with the reason: the gateway has no route for it yet.
+working marker. HTTP push: `GOOGLE_CHAT_HTTP_EVENTS_URL` (the public URL Chat posts to; alone it is
+HTTP-only mode), `GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE` (the token audience; else the URL) and
+`GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL` (comma-separated: whose tokens are accepted), or the
+block's `http_events_url`, `http_events_audience`, `http_events_service_account_email`. The block's
+`chat_url` / `pubsub_url` / `certs_url` move Google's APIs and signing certificates to a stand-in.
 
-In: `projects/*/subscriptions/*:pull` over HTTPS, one message at a time by default; each is decoded
-(`_inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
+In (Pub/Sub): `projects/*/subscriptions/*:pull` over HTTPS, one message at a time by default; each is
+decoded (`_inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
 admitted and the ledger drops what was. Chat sends a space's messages to an app only when it is
 mentioned (Google strips the mention into `argumentText`), so every message is addressed.
+
+In (HTTP push): `POST /api/platforms/google_chat/events` on the gateway's one listener (the API
+server's port; `/p/<profile>/...` for a named profile), as `main`'s API server routed it. Its bearer
+token is checked (`_idtoken`), the event decoded as a Pub/Sub one and handed to the sink before the
+answer, so Chat's retry of an unanswered push reaches the ledger, which drops a repeat. The route is
+mounted whenever the adapter runs (`main` answered it for any connected Google Chat adapter: without
+the push settings it refuses as not configured).
 
 Out: `POST v1/<space>/messages` with Chat's markup (`_format`), into the conversation's thread. Chat has
 no typing indicator: the first `typing` of a turn posts a "Hermes is thinking…" message and the first
@@ -28,6 +38,7 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import importlib.util
 import json
 import logging
 import re
@@ -40,7 +51,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response
+from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web
 from hermes.gateway.platforms.google_chat._auth import (
     Rejected,
@@ -51,7 +63,16 @@ from hermes.gateway.platforms.google_chat._auth import (
     grant_from,
 )
 from hermes.gateway.platforms.google_chat._format import render
-from hermes.gateway.platforms.google_chat._inbound import Joined, Message, ThreadCounts, event_of, stamp, translate
+from hermes.gateway.platforms.google_chat._idtoken import CERTS, Certificates, Verifier
+from hermes.gateway.platforms.google_chat._inbound import (
+    PLATFORM,
+    Joined,
+    Message,
+    ThreadCounts,
+    event_of,
+    stamp,
+    translate,
+)
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -96,15 +117,19 @@ class GoogleChatAdapter:
     caps = CAPS
 
     def __init__(self, web: Web, tokens: Tokens, users: UserTokens, counts: ThreadCounts, *, home: Path,
-                 subscription: str, chat_url: str, pubsub_url: str, max_messages: int, thinking: str) -> None:
+                 subscription: str, chat_url: str, pubsub_url: str, max_messages: int, thinking: str,
+                 verifier: Verifier, listener: Listener | None = None) -> None:
         self.web, self.tokens, self.users, self.counts = web, tokens, users, counts
         self.home = home
-        self.subscription = subscription
+        self.subscription = subscription   # "": HTTP push only
         self.chat_url, self.pubsub_url = chat_url, pubsub_url
         self.max_messages = max_messages
         self.thinking = thinking
+        self.verifier, self.listener = verifier, listener
         self.bot: str | None = None
         self._closed = asyncio.Event()
+        self._route: Bound | None = None
+        self._sink: Sink | None = None                 # set while listening: pushes are admitted only then
         self._senders: dict[str, str] = {}             # space -> its latest sender's email (whose token uploads)
         self._markers: dict[Key, str] = {}             # (space, thread) -> the "thinking" message to replace
         self._posting: dict[Key, asyncio.Task[None]] = {}
@@ -116,6 +141,22 @@ class GoogleChatAdapter:
         self._closed.clear()
         await self._token()
         await asyncio.to_thread(self.counts.load)
+        if self.subscription:
+            await self._check_subscription()
+        cached = read_json(self.home / "google_chat_bot_id.json")
+        if isinstance(cached, dict) and cached.get("bot_user_id"):
+            self.bot = str(cached["bot_user_id"])
+        if self.listener is not None and self._route is None:
+            self._route = self.listener.route(self._push)
+        log.info("[GoogleChat] Connected; project=%s, inbound=%s, subscription=%s, bot_user_id=%s, "
+                 "flow_control(msgs=%d)", self.subscription.split("/")[1] if self.subscription else "<unset>",
+                 "pubsub" if self.subscription else "http", "<redacted>" if self.subscription else "<none>",
+                 self.bot or "<unresolved>", self.max_messages)
+        grant = self.tokens.grant
+        return Identity(self.subscription or self.verifier.audience,
+                        self.bot or (grant.email if isinstance(grant, ServiceAccount) else None))
+
+    async def _check_subscription(self) -> None:
         reply = await self.web.request("GET", f"{self.pubsub_url}/v1/{self.subscription}",
                                        headers=await self._auth(), timeout=20.0)
         if reply.status in (403, 404):
@@ -125,14 +166,6 @@ class GoogleChatAdapter:
             if reply.status == 401:
                 self.tokens.forget()
             raise OSError(f"subscription check failed: HTTP {reply.status}")
-        cached = read_json(self.home / "google_chat_bot_id.json")
-        if isinstance(cached, dict) and cached.get("bot_user_id"):
-            self.bot = str(cached["bot_user_id"])
-        project = self.subscription.split("/")[1]
-        log.info("[GoogleChat] Connected; project=%s, inbound=pubsub, subscription=<redacted>, bot_user_id=%s, "
-                 "flow_control(msgs=%d)", project, self.bot or "<unresolved>", self.max_messages)
-        grant = self.tokens.grant
-        return Identity(self.subscription, self.bot or (grant.email if isinstance(grant, ServiceAccount) else None))
 
     async def _token(self) -> str:
         """The bot's token; a credential Google refused or that cannot be built is `Fatal`."""
@@ -148,6 +181,16 @@ class GoogleChatAdapter:
         return {"Authorization": f"Bearer {await self._token()}"}
 
     async def listen(self, sink: Sink) -> None:
+        self._sink = sink
+        try:
+            if self.subscription:
+                await self._pull_until_closed(sink)
+            else:
+                await self._closed.wait()
+        finally:
+            self._sink = None
+
+    async def _pull_until_closed(self, sink: Sink) -> None:
         while not self._closed.is_set():
             began = time.monotonic()
             pull = asyncio.ensure_future(self._pull())
@@ -196,12 +239,43 @@ class GoogleChatAdapter:
             if isinstance(event, Joined):
                 await self._joined(event)
             elif isinstance(event, Message):
-                await self._admit(event, message, sink)
+                await self._admit(event, stamp(message.get("publishTime"), time.time()),
+                                  f"pubsub:{message.get('messageId') or ''}", sink)
         await self._ack(str(received.get("ackId") or ""))
 
-    async def _admit(self, event: Message, message: Mapping[str, Any], sink: Sink) -> None:
-        published = stamp(message.get("publishTime"), time.time())
-        done = translate(event, self.counts, published, str(message.get("messageId") or ""))
+    async def _push(self, request: Request) -> Response:
+        """`main`'s `POST /api/platforms/google_chat/events`: its order of checks, codes and bodies
+        (`gateway/platforms/api_server.py` `_handle_platform_event_callback`)."""
+        parts = request.path.split("/")
+        if len(parts) != 5 or parts[:3] != ["", "api", "platforms"] or parts[4] != "events" \
+                or parts[3].strip().lower().replace("-", "_") != PLATFORM:
+            return Response(404)
+        if request.method != "POST":
+            return Response(405, b"405: Method Not Allowed", (("Allow", "POST"),))
+        sink = self._sink
+        if sink is None:
+            return _error(503, "Platform adapter is not connected", "platform_unavailable")
+        refusal = await self.verifier.refusal(request.headers.get("authorization", ""))
+        if refusal is not None:
+            return _error(401, "Invalid platform event authorization", refusal)
+        try:
+            payload = json.loads(request.body)
+        except ValueError:
+            return _error(400, "Invalid JSON in platform event", "invalid_json")
+        if not isinstance(payload, dict):
+            return _error(400, "Platform event must be a JSON object", "invalid_request")
+        event = event_of(payload, "")
+        if isinstance(event, Message):
+            try:   # a nameless (relayed) event has no id to dedupe on, as on `main`
+                await self._admit(event, time.time(), f"http:{uuid.uuid4().hex}", sink)
+            except Exception:
+                log.exception("Platform HTTP event dispatch failed for google_chat")
+                return _error(500, "Platform event dispatch failed", "platform_event_dispatch_failed",
+                              kind="server_error")
+        return Response.json(200, {})
+
+    async def _admit(self, event: Message, published: float, delivery: str, sink: Sink) -> None:
+        done = translate(event, self.counts, published, delivery)
         chat = done.inbound.chat
         if done.email and chat.chat_id:
             self._senders[chat.chat_id] = done.email
@@ -348,6 +422,9 @@ class GoogleChatAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        if self._route is not None:
+            self._route.close()
+            self._route = None
 
     # --- files ---------------------------------------------------------------------------------
 
@@ -415,6 +492,11 @@ def _object(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _error(status: int, message: str, code: str, *, kind: str = "invalid_request_error") -> Response:
+    """`main`'s API error envelope (`api_server.py` `_openai_error`)."""
+    return Response.json(status, {"error": {"message": message, "type": kind, "param": None, "code": code}})
+
+
 def _refused(reply: Reply, *, gone: bool) -> SendResult:
     """A refused Chat write. A 404 on a create means the space is gone. A 403 (the bot was removed, or
     may not post there) is not: re-adding the bot must work at once, as `main`'s docs promise."""
@@ -447,6 +529,7 @@ def _setting(settings: PlatformSettings, key: str, *envs: str) -> str:
 
 
 def _subscription(settings: PlatformSettings) -> str:
+    """The subscription to pull, or "" in HTTP-push-only mode."""
     subscription = _setting(settings, "subscription_name", "GOOGLE_CHAT_SUBSCRIPTION_NAME", "GOOGLE_CHAT_SUBSCRIPTION")
     project = _setting(settings, "project_id", "GOOGLE_CHAT_PROJECT_ID", "GOOGLE_CLOUD_PROJECT")
     if subscription:
@@ -458,12 +541,26 @@ def _subscription(settings: PlatformSettings) -> str:
                         "GOOGLE_CHAT_SUBSCRIPTION_NAME.")
         return subscription
     if _setting(settings, "http_events_url", "GOOGLE_CHAT_HTTP_EVENTS_URL"):
-        raise Fatal("HTTP callback delivery (GOOGLE_CHAT_HTTP_EVENTS_URL) is not served by this gateway yet; "
-                    "set GOOGLE_CHAT_SUBSCRIPTION_NAME to receive through Pub/Sub.")
+        if settings.listener is None:
+            raise Fatal("HTTP callback delivery (GOOGLE_CHAT_HTTP_EVENTS_URL) is served on the gateway's API "
+                        "listener, which is not available here; set GOOGLE_CHAT_SUBSCRIPTION_NAME to receive "
+                        "through Pub/Sub.")
+        return ""
     if not project:
         raise Fatal("GOOGLE_CHAT_PROJECT_ID (or GOOGLE_CLOUD_PROJECT) is not set.")
     raise Fatal("GOOGLE_CHAT_SUBSCRIPTION_NAME (or GOOGLE_CHAT_SUBSCRIPTION) is not set. "
                 "Set GOOGLE_CHAT_HTTP_EVENTS_URL for HTTP callback mode.")
+
+
+def _verifier(settings: PlatformSettings, web: Web) -> Verifier:
+    url = _setting(settings, "http_events_url", "GOOGLE_CHAT_HTTP_EVENTS_URL")
+    audience = _setting(settings, "http_events_audience", "GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE") or url
+    emails = _setting(settings, "http_events_service_account_email", "GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL")
+    if audience and settings.listener is not None and importlib.util.find_spec("cryptography") is None:
+        raise Fatal("Google Chat needs the 'google-chat' extra to verify HTTP push requests: "
+                    "hermes pm install --extra google-chat")
+    certs = Certificates(web, str(settings.extra.get("certs_url") or CERTS))
+    return Verifier(certs, audience=audience, emails=emails)
 
 
 def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
@@ -482,4 +579,4 @@ def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
         chat_url=str(settings.extra.get("chat_url") or CHAT).rstrip("/"),
         pubsub_url=str(settings.extra.get("pubsub_url") or PUBSUB).rstrip("/"),
         max_messages=parse_int(_setting(settings, "max_messages", "GOOGLE_CHAT_MAX_MESSAGES"), 1, lo=1, hi=1000),
-        thinking=settings.typing_text or THINKING)
+        thinking=settings.typing_text or THINKING, verifier=_verifier(settings, web), listener=settings.listener)

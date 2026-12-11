@@ -67,6 +67,19 @@ class NoProvisioner:
         raise ProvisioningUnavailable(f"cannot install {name}: package provisioning is not in this build yet")
 
 
+class ToolHooks(Protocol):
+    """Code that runs around every tool call (plugin `tool.before` / `tool.after` hooks)."""
+
+    def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
+        """(arguments to run with instead, or None; a reason to block the call, or "")."""
+        ...
+
+    def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
+              duration_ms: int) -> str | None:
+        """A replacement for the result the model sees, or None."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
@@ -83,6 +96,7 @@ class SurfaceContext:
     packages: Provisioner = NoProvisioner()
     assume_available: bool = False     # inspection only: every availability check passes
     mcp: Hub | None = None             # the profile's MCP servers; None offers no MCP tools
+    plugin_specs: tuple[ToolSpec, ...] = ()   # enabled plugins' tools (`hermes.plugins`), on unless disabled
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +255,7 @@ class ToolContext:
     desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
+    hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
 
 
 class Handler(Protocol):

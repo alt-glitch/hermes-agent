@@ -1,0 +1,244 @@
+# Home Assistant for Hermes: a gateway platform and four smart-home tools.
+# Everything Hermes needs to know before it runs this plugin's code is here: who it is, what it adds,
+# which settings and secrets it reads. The code is named "module:function" and imported on first use.
+
+[plugin]
+id = "homeassistant"
+name = "Home Assistant"
+version = "3.0.0"
+api = 1
+description = """\
+Home Assistant for Hermes Agent: a gateway platform that forwards state-change events from Home \
+Assistant's WebSocket event bus to the agent (with domain/entity filters and per-entity cooldowns) and \
+answers as persistent notifications, plus four tools (ha_list_entities, ha_get_state, ha_list_services, \
+ha_call_service) that query and control devices over the REST API."""
+author = "NousResearch"
+license = "MIT"
+homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/homeassistant"
+tags = ["smart-home", "platform", "home-assistant"]
+# Hermes ships this exact version; the host refuses the plugin when its environment does not satisfy it.
+python = ["websockets==15.0.1"]
+secrets = [
+  { name = "HASS_TOKEN", description = "Home Assistant Long-Lived Access Token", url = "https://www.home-assistant.io/docs/authentication/#your-account-profile" },
+]
+
+# --- Settings: `hermes plugins config homeassistant` shows them; set them under
+# plugins.entries.homeassistant.settings in config.yaml. `env` is read when the user set nothing, so the
+# variables of the previous plugin keep working.
+
+[settings.url]
+type = "string"
+default = "http://homeassistant.local:8123"
+env = "HASS_URL"
+label = "Home Assistant URL"
+description = "Base URL of the instance (http:// or https://). The platform's own `url` key wins for the platform."
+
+[settings.entity_allowlist]
+type = "list"
+default = []
+env = "HASS_ENTITY_ALLOWLIST"
+label = "Entity allowlist"
+description = """\
+Entity ID prefixes or globs that listing, reading and ha_call_service control are limited to (empty: \
+unrestricted; the denylist still vetoes). From the variable: comma-separated."""
+
+[settings.entity_denylist]
+type = "list"
+default = []
+env = "HASS_ENTITY_DENYLIST"
+label = "Entity denylist"
+description = """\
+Entity ID prefixes or globs the tools always exclude (final veto): hidden from ha_list_entities, refused \
+by ha_get_state and ha_call_service. From the variable: comma-separated."""
+
+[settings.max_entities]
+type = "integer"
+env = "HASS_MAX_ENTITIES"
+label = "Max entities per list call"
+description = "Optional cap on ha_list_entities results (unset: no cap; a per-call max overrides it)."
+
+[settings.timezone]
+type = "string"
+default = ""
+label = "Time zone"
+description = """\
+Zone for the *_local timestamps ha_get_state adds (e.g. Europe/Berlin). Empty: the instance's own \
+time_zone, else the machine's local time."""
+
+# The platform's filters. A key in the platform's block of config.yaml (platforms.homeassistant.<key> or
+# .extra.<key>, where the previous plugin read them) wins over the setting here.
+
+[settings.watch_domains]
+type = "list"
+default = []
+label = "Watched domains"
+description = "Forward state changes of these entity domains (e.g. climate, light, binary_sensor)."
+
+[settings.watch_entities]
+type = "list"
+default = []
+label = "Watched entities"
+description = "Forward state changes of these entity IDs."
+
+[settings.watch_all]
+type = "boolean"
+default = false
+label = "Watch everything"
+description = "Forward every state change when no domain or entity is watched (not recommended)."
+
+[settings.ignore_entities]
+type = "list"
+default = []
+label = "Ignored entities"
+description = "Never forward these entity IDs (checked before the watch lists)."
+
+[settings.cooldown_seconds]
+type = "integer"
+default = 30
+label = "Cooldown (seconds)"
+description = "Minimum seconds between two forwarded events of the same entity."
+
+[settings.ws_heartbeat_seconds]
+type = "number"
+default = 30
+label = "WebSocket ping interval (seconds)"
+description = "Raise it when the instance answers pings late (the platform then reconnects in a loop); 0 turns the ping off."
+
+[settings.notification_id]
+type = "string"
+default = "hermes_agent"
+label = "Notification ID"
+description = "Persistent-notification ID replies reuse; empty creates a new notification per reply."
+
+# --- The gateway platform: served when HASS_TOKEN is set (or platforms.homeassistant is configured).
+
+[[platform]]
+name = "homeassistant"
+label = "Home Assistant"
+env = ["HASS_TOKEN"]
+factory = "adapter:create"
+
+# --- The tools. Names, descriptions and schemas are exactly the previous plugin's: they are what the model sees.
+
+[[tool]]
+name = "ha_list_entities"
+toolset = "homeassistant"
+emoji = "🏠"
+handler = "tools:list_entities"
+available = "tools:available"
+description = """\
+List Home Assistant entities. On a large install a bare call can return thousands of entities, so \
+use the filters (domain, area, name, entity_ids) to keep the response small and targeted. Each \
+entity includes its area and device when known (always after an area query).\nFor a request about a \
+room (\"the kitchen lights\"), filter by `area`, not `name`: a device belongs to a room by its Home \
+Assistant area, and its name often does not mention the room. Take everything the area filter \
+returns as part of that room, and judge what an entity is by the domain prefix of its entity_id \
+(every light.* is a light), not by its name.\nAn operator may configure a global cap \
+(HASS_MAX_ENTITIES); when that or a 'max' parameter limits a result, the response is marked \
+'truncated' with a note on how to narrow the query or get more."""
+
+[tool.parameters]
+type = "object"
+properties.domain.type = "string"
+properties.domain.description = """\
+Entity domain to filter by (e.g. 'light', 'switch', 'climate', 'sensor', 'binary_sensor', 'cover', \
+'fan', 'media_player'). The cheapest filter; combine with area or name for a targeted query. Omit \
+to list all entities."""
+properties.area.type = "string"
+properties.area.description = """\
+Area/room name to filter by (e.g. 'living room', 'kitchen'). Use this, not name, for any request \
+about a room. Resolved against the Home Assistant area registry, so an entity is matched even when \
+its name does not mention the room; falls back to matching friendly names when the registry is \
+unreachable. Omit to list all."""
+properties.name.type = "string"
+properties.name.description = """\
+Substring to match against entity friendly names and entity_ids (e.g. 'thermostat', 'temperature'). \
+Useful when you don't know the domain. Not for rooms: use area, because names rarely mention the \
+room."""
+properties.entity_ids.type = "array"
+properties.entity_ids.items = { type = "string" }
+properties.entity_ids.description = """\
+Exact list of entity_ids to fetch (e.g. ['climate.office', 'sensor.office_temp']). Returns just \
+these entities, ignoring the domain/area/name filters."""
+properties.max.type = "integer"
+properties.max.description = """\
+Maximum number of entities to return for this call. Overrides any operator-configured cap \
+(HASS_MAX_ENTITIES) for this one call; set higher if you genuinely need a larger batch and the \
+query is already well filtered."""
+required = []
+
+[[tool]]
+name = "ha_get_state"
+toolset = "homeassistant"
+emoji = "🏠"
+handler = "tools:get_state"
+available = "tools:available"
+description = """\
+Get the detailed state of a single Home Assistant entity, including all attributes (brightness, \
+color, temperature setpoint, sensor readings, etc.). Home Assistant answers timestamps in UTC; the \
+response also carries them in the instance's local timezone (last_changed_local, \
+last_updated_local, and last_triggered_local for automations) - present those to the user instead \
+of converting the UTC values by hand."""
+
+[tool.parameters]
+type = "object"
+properties.entity_id.type = "string"
+properties.entity_id.description = """\
+The entity ID to query (e.g. 'light.living_room', 'climate.thermostat', 'sensor.temperature')."""
+required = ["entity_id"]
+
+[[tool]]
+name = "ha_list_services"
+toolset = "homeassistant"
+emoji = "🏠"
+handler = "tools:list_services"
+available = "tools:available"
+description = """\
+List available Home Assistant services (actions) for device control. Shows what actions can be \
+performed on each device type and what parameters they accept. Use this to discover how to control \
+devices found via ha_list_entities."""
+
+[tool.parameters]
+type = "object"
+properties.domain.type = "string"
+properties.domain.description = """\
+Filter by domain (e.g. 'light', 'climate', 'switch'). Omit to list services for all domains."""
+required = []
+
+[[tool]]
+name = "ha_call_service"
+toolset = "homeassistant"
+emoji = "🏠"
+handler = "tools:call_service"
+available = "tools:available"
+description = """\
+Call a Home Assistant service to control a device. Use ha_list_services to discover available \
+services and their parameters for each domain. Never guess an entity_id: call ha_list_entities \
+first (optionally with a domain filter) and use the exact ids it returns. The service domain MUST \
+match the entity's own domain: a light.* entity needs light.turn_on, a switch.* entity needs \
+switch.turn_on, an input_boolean.* toggle needs input_boolean.turn_on — calling the wrong domain \
+affects nothing. The error field explains exactly what went wrong (missing entity, wrong domain, or \
+a device that has not confirmed the change) — follow its suggestion. If the operator restricts \
+entities, target explicit entity_ids: calls on restricted entities, or by area/device/label or with \
+no target, are refused."""
+
+[tool.parameters]
+type = "object"
+properties.domain.type = "string"
+properties.domain.description = """\
+Service domain (e.g. 'light', 'switch', 'climate', 'cover', 'media_player', 'fan', 'scene', \
+'script')."""
+properties.service.type = "string"
+properties.service.description = """\
+Service name (e.g. 'turn_on', 'turn_off', 'toggle', 'set_temperature', 'set_hvac_mode', \
+'open_cover', 'close_cover', 'set_volume_level')."""
+properties.entity_id.type = "string"
+properties.entity_id.description = """\
+Target entity ID (e.g. 'light.living_room'). Some services (like scene.turn_on) may not need this."""
+properties.data.type = ["string", "object"]
+properties.data.description = """\
+Additional service data. Prefer a plain object: {\"brightness\": 255, \"color_name\": \"blue\"} for \
+lights, {\"temperature\": 22, \"hvac_mode\": \"heat\"} for climate, {\"volume_level\": 0.5} for \
+media players, {\"media_content_id\": \"radar weekly\", \"media_content_type\": \"playlist\"} for \
+media_player.play_media. A JSON-encoded string of the same object is also accepted."""
+required = ["domain", "service"]
