@@ -366,10 +366,10 @@ class Gateway:
                 size = int(self.headers.get("Content-Length") or 0)
                 return json.loads(self.rfile.read(size) or b"{}")
 
-            def do_POST(self) -> None:  # noqa: N802 - the http.server hook name
+            def do_POST(self) -> None:
                 self._reply(*gateway.post(self.path, self._body(), dict(self.headers)))
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 self._reply(*gateway.get(self.path, dict(self.headers)))
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

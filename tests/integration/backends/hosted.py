@@ -9,10 +9,10 @@ import types
 from pathlib import Path
 
 import pytest
-
-from hermes.tools.exec.backends import Backend
 from tests.integration.backends import standins
 from tests.integration.backends.rigs import IMAGE, Rig
+
+from hermes.tools.exec.backends import Backend
 
 
 class Installed:
@@ -75,5 +75,29 @@ def rig(kind: str, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Rig, sta
     backend = "modal" if kind.startswith("modal") else kind
     made = Rig(backend, tmp, config, outside, gone=gone, secrets=secrets, packages=Installed())
     if gateway is not None:
-        monkeypatch.setattr(made, "teardown", gateway.close, raising=False)
+        made.teardown = gateway.close  # type: ignore[attr-defined]
     return made, wire
+
+
+CREDENTIALS = {"modal": ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"),
+               "modal_managed": ("TOOL_GATEWAY_USER_TOKEN", "TOOL_GATEWAY_DOMAIN", "TOOL_GATEWAY_SCHEME",
+                                 "MODAL_GATEWAY_URL"),
+               "daytona": ("DAYTONA_API_KEY",),
+               "vercel_sandbox": ("VERCEL_TOKEN", "VERCEL_PROJECT_ID", "VERCEL_TEAM_ID", "VERCEL_OIDC_TOKEN")}
+
+
+def live(kind: str, tmp: Path) -> Rig:
+    """The real vendor (`HERMES_CONFORMANCE_LIVE=1`, its SDK installed, its credentials in the
+    environment): no stand-in. What runs "outside" goes through the backend itself, and what close
+    leaves behind is not checked here (look in the vendor's console)."""
+    import os
+
+    secrets = {n: os.environ[n] for n in CREDENTIALS[kind] if os.environ.get(n)}
+    mode = {"modal": "  modal_mode: direct\n", "modal_managed": "  modal_mode: managed\n"}.get(kind, "")
+
+    def outside(script: str) -> str:
+        assert made.current is not None, "no command has run yet"
+        return made.current.run(script, cwd="/", timeout=60, stop=lambda: False).output.decode("utf-8", "replace")
+    made = Rig("modal" if kind.startswith("modal") else kind, tmp, mode + "  container_persistent: false\n", outside,
+               secrets=secrets, packages=Installed())
+    return made

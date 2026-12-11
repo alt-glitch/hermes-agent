@@ -3,7 +3,8 @@ makes on the vendor SDK (or the managed gateway), as recorded in `backends/recor
 
 The rewrite's modal, daytona and vercel_sandbox backends run unchanged against the stand-ins
 (`backends/standins.py`); each operation's calls are compared with the recording as an ordered
-subsequence by name (extra calls, such as a payload's further write+drain pairs, are allowed), and every concrete argument the
+subsequence by name (extra calls, such as a payload's further write+drain pairs, are
+allowed), and every concrete argument the
 recording names must match. Operations where the rewrite deliberately differs from `main` are listed
 in `DIFFERENT` with the reason, and asserted to behave as the rewrite intends instead."""
 from __future__ import annotations
@@ -15,11 +16,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.backends import hosted, rigs, standins
 
 from hermes.tools.exec import _environment
 from hermes.tools.exec.policy import policy
 from hermes.tools.types import ToolContext
-from tests.integration.backends import hosted, rigs, standins
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -151,7 +152,8 @@ def test_a_persistent_sandbox_is_kept_mains_way(kind: str, driver: Callable[...,
 
 
 def test_recordings_name_only_calls_the_standins_know() -> None:
-    known = {"modal": standins.modal_module, "daytona": standins.daytona_module, "vercel_sandbox": standins.vercel_module}
+    known = {"modal": standins.modal_module, "daytona": standins.daytona_module,
+             "vercel_sandbox": standins.vercel_module}
     for kind, factory in known.items():
         wire = standins.Wire(rigs.IMAGE)
         mod = factory(wire)

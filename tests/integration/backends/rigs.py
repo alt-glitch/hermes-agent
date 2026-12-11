@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -25,6 +26,7 @@ from hermes.tools.exec.backends import Backend
 from hermes.tools.types import ConversationState, ToolContext
 
 HERE = Path(__file__).parent
+_SESSION = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")    # a desktop session's bus: rootless cgroups need it
 IMAGE = "hermes-conformance-sshd:1"
 
 
@@ -37,6 +39,8 @@ class Rig:
     path: str = ""                                        # PATH entries the backend's client needs first
     gone: Callable[[Backend], list[str]] = field(default=lambda _b: [])   # what close() should have removed
     current: Backend | None = None                        # the backend of the context the test drives
+    secrets: Mapping[str, str] = field(default_factory=dict)  # the backend's own credentials, in the session
+    packages: Any = None                                  # the package provisioner (None: the default)
 
     def context(self, extra: Mapping[str, str] | None = None, dotenv: Mapping[str, str] | None = None,
                 session: str = "") -> ToolContext:
@@ -48,13 +52,13 @@ class Rig:
             (home_dir / ".env").write_text("".join(f"{k}={v}\n" for k, v in dotenv.items()), encoding="utf-8")
         environ = {"PATH": f"{self.path}{os.environ['PATH']}", "HOME": str(self.tmp), "LANG": "C.UTF-8",
                    "TMPDIR": str(home_dir / "cache" / "scratch"), "HERMES_HOME": str(home_dir),
-                   **{k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if k in os.environ},
-                   **(dotenv or {}), **(extra or {})}         # a desktop session's bus: rootless cgroups need it
+                   **{k: os.environ[k] for k in _SESSION if k in os.environ},
+                   **self.secrets, **(dotenv or {}), **(extra or {})}
         home = Home.at(home_dir)
         ctx = ToolContext(home=home, cwd=(self.tmp / "work").resolve(), environ=environ,
                           config=ConfigStore(Path(os.fspath(home))).load(lookup=environ.get),
                           session_id=session or f"conf-{uuid.uuid4().hex[:8]}", platform="cli",
-                          state=ConversationState())
+                          state=ConversationState(), **({"packages": self.packages} if self.packages else {}))
         return ctx
 
 
