@@ -26,6 +26,7 @@ import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
 import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
+import { focusOf, type FocusedChat, type NewChatFolder } from './workspace'
 
 /** What a window is given by its entry point. */
 export interface AppDeps {
@@ -113,6 +114,12 @@ export interface Services extends WindowBasics {
   readonly newChatDraft: Store<string>
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
+  /** The chat the window showed last (a page keeps it): the status bar's folder chip names its folder. */
+  readonly focusedChat: ReadStore<FocusedChat>
+  /** Where the next new chat starts (the folder chip's menu on the new-chat landing changes it). */
+  readonly newChatFolder: Store<NewChatFolder>
+  /** The desktop's default project directory (`settings.get` `projectDir`); null: not set. */
+  readonly projectDir: ReadStore<string | null>
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -251,6 +258,19 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   })
   watchBackend(window, backends, toasts)
 
+  const focusedChat = createStore<FocusedChat>(focusOf(window.route.get()) ?? { kind: 'new-chat' })
+  window.route.subscribe(() => {
+    const focus = focusOf(window.route.get())
+    if (focus !== null) focusedChat.set(focus)
+  })
+  const projectDir = createStore<string | null>(null)
+  const bridge = deps.bridge
+  bridge.invoke('settings.get').then(
+    desktop => projectDir.set(desktop.projectDir),
+    () => undefined,
+  )
+  bridge.on('settings.changed', desktop => projectDir.set(desktop.projectDir))
+
   return {
     ...window,
     t: window.translator.get(),
@@ -274,6 +294,9 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     toasts,
     newChatDraft: createStore(''),
     markdown: createMarkdownKit(),
+    focusedChat,
+    newChatFolder: createStore<NewChatFolder>({ kind: 'default' }),
+    projectDir,
   }
 }
 

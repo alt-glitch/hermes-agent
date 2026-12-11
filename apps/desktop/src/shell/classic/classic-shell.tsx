@@ -5,6 +5,7 @@
 
 import {
   IconChevronDown,
+  IconFolder,
   IconHash,
   IconHome,
   IconMicrophone,
@@ -13,12 +14,14 @@ import {
   IconTerminal2,
   IconWaveSine,
 } from '@tabler/icons-react'
+import type { SessionId } from '@hermes/wire'
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
 import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
+import { useRowLive } from '../../sessions/open'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
 import { useDictation } from '../../composer/dictation'
@@ -38,6 +41,8 @@ import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import { BackendMenu } from '../../menus/backend-menu'
 import { ApprovalMenu } from '../../menus/approval-menu'
+import { VersionButton } from '../updates-dialog'
+import { useWorkspace, useWorkspaceLabel, WorkspaceMenu } from '../workspace-menu'
 import { field, parseJson } from '@hermes/wire'
 
 import { Commands, useCommands } from '../../commands/commands'
@@ -358,6 +363,32 @@ const APPROVAL_KEYS = {
   off: 'shell.approvalMode.off',
 } as const
 
+/** The folder chip: Home is named by its label alone, a folder shows its glyph and name (as main's). */
+const ClassicWorkspace = () => {
+  const { workspace, draft } = useWorkspace()
+  const label = useWorkspaceLabel(workspace)
+  return (
+    <WorkspaceMenu
+      ariaLabel={workspace.kind === 'home' ? label : undefined}
+      className="classic-status-item"
+      draft={draft}
+      workspace={workspace}
+    >
+      {workspace.kind === 'home' ? (
+        <>
+          <IconHome aria-hidden size={12} />
+          <span aria-hidden>{label}</span>
+        </>
+      ) : (
+        <>
+          <IconFolder size={12} />
+          <span>{label}</span>
+        </>
+      )}
+    </WorkspaceMenu>
+  )
+}
+
 const StatusBar = () => {
   const { t, bridge, config } = useServices()
   const mode = useStore(config.state, state => {
@@ -370,31 +401,32 @@ const StatusBar = () => {
   })
   return (
     <footer className="classic-status-bar">
-      {/* The terminal pane, the folder picker and the update panel are not built yet: drawn disabled. */}
+      {/* The terminal pane is not built yet: drawn disabled. */}
       <button className="classic-status-item" disabled type="button">
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />
-      <button
-        aria-label={t.t('sidebar.projects.home')}
-        className="classic-status-item"
-        disabled
-        type="button"
-      >
-        <IconHome aria-hidden size={12} />
-        <span aria-hidden>{t.t('sidebar.projects.home')}</span>
-      </button>
+      <ClassicWorkspace />
       <span className="classic-status-spacer" />
       <ApprovalMenu className="classic-status-item" mode={mode}>
         <IconShield size={12} />
         {t.t(APPROVAL_KEYS[mode])}
       </ApprovalMenu>
-      <button className="classic-status-item" disabled type="button">
+      <VersionButton className="classic-status-item">
         <IconHash size={12} />
         {`v${bridge.boot.version}`}
-      </button>
+      </VersionButton>
     </footer>
   )
+}
+
+/** The tab's dot; while the chat works or waits on the user it says so (main's tab status). */
+const TabState = ({ profile, session }: { readonly profile: string | null; readonly session: SessionId }) => {
+  const { t, backends } = useServices()
+  const { state } = useRowLive(profile ?? backends.home(), session)
+  if (state === 'idle') return <span aria-hidden className="classic-tab-dot" />
+  const label = t.t(state === 'working' ? 'sidebar.row.sessionRunning' : 'sidebar.row.needsInput')
+  return <span aria-label={label} className="classic-tab-dot" data-state={state} role="status" />
 }
 
 export const ClassicShell = () => (
@@ -424,7 +456,11 @@ const ClassicFrame = () => {
           <div className="classic-tabs">
             <div role="tablist">
               <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
-                <span aria-hidden className="classic-tab-dot" />
+                {route.kind === 'session' ? (
+                  <TabState profile={route.owner?.profile ?? null} session={route.session} />
+                ) : (
+                  <span aria-hidden className="classic-tab-dot" />
+                )}
                 <span className="classic-tab-title">
                   {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
                 </span>

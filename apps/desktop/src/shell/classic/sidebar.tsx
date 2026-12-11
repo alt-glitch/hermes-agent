@@ -62,11 +62,19 @@ const SessionRow = ({
   readonly profile: string
 }) => {
   const { t, sessionView } = useServices()
-  const title = sessionTitle(session)
   const open = useOpenSession(profile, session.id)
   const live = useRowLive(profile, session.id)
+  // A chat the server has not titled or stored a prompt for yet is named by the prompt this window sent.
+  const stored = sessionTitle(session)
+  const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
   const shown = useStore(sessionView, view => showsState(view, live.state))
   if (!shown) return null
+  const stateLabel =
+    live.state === 'working'
+      ? t.t('sidebar.row.sessionRunning')
+      : live.state === 'needs-input'
+        ? t.t('sidebar.row.needsInput')
+        : null
   return (
     <div
       aria-current={open.selected ? 'page' : undefined}
@@ -74,12 +82,11 @@ const SessionRow = ({
       data-selected={open.selected}
     >
       {reorder && (
-        <button
-          aria-label={`Reorder ${title}`}
-          className="classic-session-grip"
-          tabIndex={-1}
-          type="button"
-        />
+        <button aria-label={`Reorder ${title}`} className="classic-session-grip" tabIndex={-1} type="button">
+          {stateLabel !== null && (
+            <span aria-label={stateLabel} className="classic-session-state" role="status" />
+          )}
+        </button>
       )}
       <span aria-hidden className="classic-session-dot" />
       <button className="classic-session-title" onClick={open.go} type="button">

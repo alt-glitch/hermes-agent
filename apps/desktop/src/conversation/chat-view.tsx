@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { Route } from '../app/routes'
 import { useServices } from '../app/services'
+import { newChatCwd } from '../app/workspace'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
@@ -61,15 +62,20 @@ export const useLive = (profile: string | null, session: SessionId | null): Live
   return live?.id === session ? live : null
 }
 
-/** Send from a composer into `live`; false when the server refused. */
+/**
+ * Send from a composer into `live`; false when the server refused. `create` starts the session
+ * when it does not exist yet: in `cwd` (null: the core's default, the user's home folder).
+ */
 const sender =
-  (live: LiveSession, create: boolean): Send =>
+  (live: LiveSession, create: { readonly cwd: string | null } | null): Send =>
   async (text, attachments, mode) => {
     const receipt = await live.send({
       text,
       attachments,
       ...(mode === null ? {} : { mode }),
-      ...(create ? { create: { source: 'desktop' } } : {}),
+      ...(create === null
+        ? {}
+        : { create: { source: 'desktop', ...(create.cwd === null ? {} : { cwd: create.cwd }) } }),
     })
     return !('refused' in receipt)
   }
@@ -84,12 +90,13 @@ export const NewChat = ({
   /** The agent the chat starts with; null: the window's own. */
   readonly profile?: string | null
 }) => {
-  const { conversations, navigate } = useServices()
+  const { conversations, navigate, newChatFolder, projectDir } = useServices()
   const owner = profile === null ? null : { connection: 'local', profile }
   const onSend: Send = async (text, attachments) => {
+    const cwd = newChatCwd(newChatFolder.get(), projectDir.get())
     const live = await conversations.start(profile)
     navigate({ kind: 'session', session: live.id, owner })
-    return sender(live, true)(text, attachments, null)
+    return sender(live, { cwd })(text, attachments, null)
   }
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
@@ -132,7 +139,7 @@ const SessionChat = ({
     <>
       <Thread density={density} header={header} live={live} />
       {composer({
-        onSend: sender(live, !stored),
+        onSend: sender(live, stored ? null : { cwd: null }),
         onCommand,
         busy,
         onStop: () => void live.interrupt().catch(() => undefined),
