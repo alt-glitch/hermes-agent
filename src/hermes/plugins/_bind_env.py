@@ -23,7 +23,8 @@ def session_env(plugins: Plugins, session_id: str) -> dict[str, str | None]:
 
     out: dict[str, str | None] = {}
     for entry, env in plugins.each_enabled(lambda m: m.env):
-        answer = plugins.call(entry.id, env.handler, session_id, deadline=ENV_DEADLINE)
+        answer = plugins.call(entry.id, env.handler, session_id, plugins.activation(entry.id).handle,
+                              deadline=ENV_DEADLINE)
         if isinstance(answer, Failed) or not isinstance(answer, Mapping):
             continue
         for name in env.names:

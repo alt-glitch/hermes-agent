@@ -120,6 +120,10 @@ class Plugins:
                                  records.get(found.id)))
         section = user.get("plugins")
         section = section if isinstance(section, dict) else {}
+        if complete is None:
+            from hermes.plugins._complete import SideTasks
+
+            complete = SideTasks(home, environ)
         return cls(home, environ, tuple(entries), store, emit=emit, complete=complete,
                    load_timeout=_seconds(section.get("load_timeout_seconds"), 10.0),
                    hook_timeout=_seconds(section.get("hook_callback_timeout"), 30.0))

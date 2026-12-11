@@ -12,6 +12,7 @@ instead of silently doing nothing. Every problem is collected; `ManifestError.pr
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from collections.abc import Callable, Mapping
@@ -123,7 +124,7 @@ class Hook:
 
 @dataclass(frozen=True, slots=True)
 class PromptSection:
-    """Text added to the system prompt of new sessions: `text`, or `handler(facts) -> str` ("" adds nothing).
+    """Text added to the system prompt of new sessions: `text`, or `handler(facts, plugin) -> str` ("" adds nothing).
     The text is fixed when a session's prompt is built and kept for its life (the prompt cache)."""
 
     id: str
@@ -212,7 +213,7 @@ class Rpc:
 
 @dataclass(frozen=True, slots=True)
 class SessionEnv:
-    """Variables set in every command the agent runs: `handler(session_id) -> {name: value | None}`
+    """Variables set in every command the agent runs: `handler(session_id, plugin) -> {name: value | None}`
     for the names in `names` (None unsets)."""
 
     names: tuple[str, ...]
@@ -293,7 +294,7 @@ class Manifest:
         counts = {"tools": len(self.tools), "hooks": len(self.hooks), "prompt sections": len(self.prompts),
                   "commands": len(self.commands), "cli commands": len(self.cli), "platforms": len(self.platforms),
                   "model providers": len(self.providers), "backends": len(self.backends),
-                  "mcp servers": len(self.mcp),
+                  "mcp servers": len(self.mcp), "session env": len(self.env),
                   "rpc methods": len(self.rpc), "pages": len(self.pages), "tasks": len(self.tasks),
                   "skills": 1 if self.skills else 0}
         return {kind: n for kind, n in counts.items() if n}
@@ -309,21 +310,22 @@ def load(directory: Path) -> Manifest:
         raise ManifestError((Problem("", f"no {MANIFEST_NAME} in {directory}"),)) from None
     except (OSError, UnicodeDecodeError) as error:
         raise ManifestError((Problem("", f"cannot read {path}: {error}"),)) from None
-    return parse(text)
+    return parse(text, root=directory)
 
 
-def parse(text: str) -> Manifest:
-    """Parse manifest text. Raises `ManifestError` listing every problem."""
+def parse(text: str, *, root: Path | None = None) -> Manifest:
+    """Parse manifest text. *root* is the plugin directory, for files the manifest names (a tool's
+    `parameters = "schemas/x.json"`). Raises `ManifestError` listing every problem."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ManifestError((Problem("", f"not valid TOML: {error}"),)) from None
-    return parse_mapping(data)
+    return parse_mapping(data, root=root)
 
 
-def parse_mapping(data: Mapping[str, Any]) -> Manifest:
+def parse_mapping(data: Mapping[str, Any], *, root: Path | None = None) -> Manifest:
     """Parse an already-decoded manifest (what `parse` does after TOML)."""
-    reader = _Reader()
+    reader = _Reader(root)
     manifest = reader.manifest(data)
     if reader.problems or manifest is None:
         raise ManifestError(tuple(reader.problems))
@@ -423,7 +425,8 @@ class _Table:
 
 
 class _Reader:
-    def __init__(self) -> None:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root
         self.problems: list[Problem] = []
 
     def problem(self, where: str, message: str) -> None:
@@ -533,7 +536,7 @@ class _Reader:
 
     def tool(self, t: _Table, plugin_id: str) -> Tool | None:
         name = t.text("name", required=True, pattern=_TOOL_NAME, rule="letters, digits, '_' and '-', at most 64")
-        parameters = t.table("parameters")
+        parameters = self.parameters(t)
         if parameters is None:
             self.problem(f"{t.where}.parameters", "is required: the JSON Schema of the arguments (type = \"object\")")
         elif parameters.get("type") != "object":
@@ -543,6 +546,31 @@ class _Reader:
                     toolset, t.text("emoji"), t.ref("available"), t.flag("parallel_safe"),
                     t.integer("max_result_chars"))
         return tool if name and tool.handler and parameters else None
+
+    def parameters(self, t: _Table) -> Mapping[str, Any] | None:
+        """A tool's JSON Schema: a TOML table, or the path of a JSON file in the plugin (for large schemas)."""
+        raw = t.data.get("parameters")
+        if not isinstance(raw, str):
+            return t.table("parameters")
+        relative = self.relative(t, "parameters")
+        if not relative:
+            return None
+        if self.root is None:
+            self.problem(f"{t.where}.parameters", "a schema file is read from the plugin directory; load the "
+                                                  "manifest with load_manifest(directory)")
+            return None
+        path = (self.root / relative).resolve()
+        try:
+            if not path.is_relative_to(self.root.resolve()):
+                raise ValueError("it is outside the plugin directory")
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            self.problem(f"{t.where}.parameters", f"cannot read {relative}: {error}")
+            return None
+        if not isinstance(value, dict):
+            self.problem(f"{t.where}.parameters", f"{relative} must hold a JSON object")
+            return None
+        return value
 
     def hook(self, t: _Table) -> Hook | None:
         event = t.text("event", required=True)

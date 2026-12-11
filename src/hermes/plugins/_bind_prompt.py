@@ -25,7 +25,8 @@ def prompt_sections(plugins: Plugins, facts: PromptFacts) -> tuple[tuple[str, st
     for entry, section in plugins.each_enabled(lambda m: m.prompts):
         text = section.text
         if section.handler is not None:
-            result = plugins.call(entry.id, section.handler, facts, deadline=plugins.hook_timeout)
+            result = plugins.call(entry.id, section.handler, facts, plugins.activation(entry.id).handle,
+                                  deadline=plugins.hook_timeout)
             if isinstance(result, Failed):
                 plugins.activation(entry.id).handle.log.warning("prompt section %s left out: %s", section.id,
                                                                 result.reason)
