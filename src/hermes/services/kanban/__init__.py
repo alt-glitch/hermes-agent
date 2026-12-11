@@ -6,6 +6,7 @@
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
+- ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
 - ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
@@ -66,10 +67,27 @@ def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, work
     if not slug or not (slug == DEFAULT or boards.exists(slug)):
         return False
     try:
-        boards.write_meta(slug, default_workdir=workdir)
+        boards.write_meta(slug, {"default_workdir": workdir})
     except OSError:
         return False
     return True
+
+
+def _board_verb(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import board_verbs
+
+        return int(getattr(board_verbs, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"boards_{name}_command"
+    command.__doc__ = f"`hermes kanban boards {name.replace('_', '-')}`."
+    return command
+
+
+boards_switch_command = _board_verb("switch")
+boards_show_command = _board_verb("show")
+boards_rename_command = _board_verb("rename")
+boards_set_default_workdir_command = _board_verb("set_default_workdir")
 
 
 def _verb(name: str):
@@ -110,6 +128,10 @@ __all__ = [
     "assign_command",
     "block_command",
     "boards_list_command",
+    "boards_rename_command",
+    "boards_set_default_workdir_command",
+    "boards_show_command",
+    "boards_switch_command",
     "comment_command",
     "complete_command",
     "create_command",

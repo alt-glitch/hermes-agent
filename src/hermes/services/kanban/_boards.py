@@ -113,13 +113,15 @@ class Boards:
             seen.add(slug)
         return found
 
-    def write_meta(self, slug: str, *, default_workdir: str | None) -> Path:
+    def write_meta(self, slug: str, changes: Mapping[str, str | None]) -> dict[str, object]:
         """Update `board.json` as `main`'s `write_board_metadata` does: the file holds the merged entry
-        (defaults, what was there, the change), `created_at` set on the first write, `db_path` never
-        stored. `default_workdir=""` clears it."""
+        (defaults, what was there, the changes), `created_at` set on the first write, `db_path` never
+        stored (it is added to the returned entry). A `name` change that is blank restores the slug's
+        display name; an empty `default_workdir` or `project_id` clears it."""
+        display = " ".join(p.capitalize() for p in slug.replace("_", "-").split("-") if p) or slug
         meta: dict[str, object] = {
             "slug": slug,
-            "name": " ".join(p.capitalize() for p in slug.replace("_", "-").split("-") if p) or slug,
+            "name": display,
             "description": "",
             "icon": "",
             "color": "",
@@ -136,9 +138,22 @@ class Boards:
         except OSError, ValueError:
             pass
         meta.pop("db_path", None)
-        meta["default_workdir"] = default_workdir or None
+        for key, value in changes.items():
+            if key == "name":
+                meta[key] = (value or "").strip() or display
+            elif key in ("default_workdir", "project_id"):
+                meta[key] = value or None
+            else:
+                meta[key] = value or ""
         if not meta.get("created_at"):
             meta["created_at"] = int(time.time())
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return {**meta, "db_path": str(self.database(slug, explicit=True))}
+
+    def switch(self, slug: str) -> Path:
+        """Make `slug` the current board (`<root>/kanban/current`); the caller checked it exists."""
+        path = self.root / "kanban" / "current"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(slug + "\n", encoding="utf-8")
         return path
