@@ -42,7 +42,7 @@ const USAGE = {
   model_seconds: 0,
 }
 
-function message(id: string, role: 'user' | 'assistant', text: string): object {
+function messageOf(id: string, role: 'user' | 'assistant', text: string): object {
   return { id, role, parts: [{ kind: 'text', text }], created_at: Date.now() / 1000, display_kind: null }
 }
 
@@ -50,11 +50,13 @@ function message(id: string, role: 'user' | 'assistant', text: string): object {
 function replay(session: string): void {
   const events = [
     { kind: 'reset', state: null },
-    { kind: 'turn.started', turn: 't1', request: 'r1', message: message('m1', 'user', 'show me') },
-    { kind: 'message.committed', message: message('m2', 'assistant', HOSTILE), turn: 't1' },
+    { kind: 'turn.started', turn: 't1', request: 'r1', message: messageOf('m1', 'user', 'show me') },
+    { kind: 'message.committed', message: messageOf('m2', 'assistant', HOSTILE), turn: 't1' },
     { kind: 'turn.finished', turn: 't1', outcome: 'answered', error: null, usage: USAGE },
   ]
-  events.forEach((event, seq) => send({ jsonrpc: '2.0', method: 'event', params: { session, epoch: EPOCH, seq, event } }))
+  events.forEach((event, seq) =>
+    send({ jsonrpc: '2.0', method: 'event', params: { session, epoch: EPOCH, seq, event } }),
+  )
 }
 
 /** A request, with the only params the stand-in reads. */
@@ -108,7 +110,14 @@ function answer(req: Request): object | null {
     case 'commands.list':
       return { commands: [] }
     case 'session.info':
-      return { session: req.session, model: 'req-model', provider: 'req', tools: [], context_window: 100_000, cwd: '/' }
+      return {
+        session: req.session,
+        model: 'req-model',
+        provider: 'req',
+        tools: [],
+        context_window: 100_000,
+        cwd: '/',
+      }
     case 'turn.send':
       if (record !== '') appendFileSync(record, `${JSON.stringify(req.text)}\n`)
       return { request: req.request, status: 'done', turn: null, duplicate: false }
@@ -127,7 +136,11 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({
       jsonrpc: '2.0',
       id: req.id,
-      error: { code: -32601, message: `${req.method}: not in the stand-in`, data: { kind: 'method_not_found' } },
+      error: {
+        code: -32601,
+        message: `${req.method}: not in the stand-in`,
+        data: { kind: 'method_not_found' },
+      },
     })
   else send({ jsonrpc: '2.0', id: req.id, result })
   if (req.method === 'session.follow' && req.session !== '') replay(req.session)

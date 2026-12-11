@@ -33,7 +33,13 @@ interface Row {
 }
 
 const ROWS: readonly Row[] = [
-  { id: 'K01', what: 'text + Enter in one write submits (2432e31e2b)', input: ['hello\r'], draft: '', sent: ['hello'] },
+  {
+    id: 'K01',
+    what: 'text + Enter in one write submits (2432e31e2b)',
+    input: ['hello\r'],
+    draft: '',
+    sent: ['hello'],
+  },
   {
     id: 'K02',
     what: 'bracketed paste with newlines stays in the draft (7745fa7f92)',

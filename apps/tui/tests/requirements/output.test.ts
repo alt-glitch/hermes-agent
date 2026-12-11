@@ -93,13 +93,14 @@ function colouredText(bytes: string): string {
   let fg = false
   let bg = false
   let seen = ''
-  for (let i = 0; i < bytes.length; ) {
+  for (let i = 0; i < bytes.length;) {
     const c = bytes[i] ?? ''
     if (c === '\x1b') {
       const end = escapeEnd(bytes, i)
-      const sgr = /^\x1b\[([0-9;:]*)m$/.exec(bytes.slice(i, end))
-      if (sgr !== null) {
-        const params = (sgr[1] ?? '').split(/[;:]/).map(p => (p === '' ? 0 : Number(p)))
+      const unit = bytes.slice(i, end)
+      const body = unit.slice(2, -1)
+      if (unit.startsWith('\x1b[') && unit.endsWith('m') && /^[0-9;:]*$/.test(body)) {
+        const params = body.split(/[;:]/).map(p => (p === '' ? 0 : Number(p)))
         for (let k = 0; k < params.length; k++) {
           const p = params[k] ?? 0
           if (p === 0) fg = bg = false
@@ -161,14 +162,10 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
 
   row('O02', 'no DEC 2026 synchronized output under Zellij (d509e6df2f, 5d8569d043)', () =>
     // Under a Zellij stack the UI is really inside Zellij; elsewhere it is told so as Zellij would.
-    withUi(
-      stack,
-      stack.mux === 'zellij' ? {} : { ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'req' },
-      async ui => {
-        await ui.type('abc', '\x1b[200~x\ny\x1b[201~')
-        expect(await ui.output()).not.toContain('\x1b[?2026h')
-      },
-    ),
+    withUi(stack, stack.mux === 'zellij' ? {} : { ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'req' }, async ui => {
+      await ui.type('abc', '\x1b[200~x\ny\x1b[201~')
+      expect(await ui.output()).not.toContain('\x1b[?2026h')
+    }),
   )
 
   row('O03', 'no DEC 2026 under tmux', () =>
@@ -248,10 +245,10 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
     }).then(
       // and the same UI without it does draw in colour, so the row is not passed by never using it
       () =>
-      withUi(stack, { COLORTERM: 'truecolor' }, async ui => {
-        await ui.type('abc')
-        expect(colouredText(await ui.output())).not.toBe('')
-      }),
+        withUi(stack, { COLORTERM: 'truecolor' }, async ui => {
+          await ui.type('abc')
+          expect(colouredText(await ui.output())).not.toBe('')
+        }),
     ),
   )
 

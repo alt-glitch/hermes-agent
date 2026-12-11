@@ -72,8 +72,13 @@ class Surface extends Renderable {
 
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
-/** A mouse report cut off at the end of what arrived (`CSI <` and its numbers, no final). */
-const CUT_MOUSE = /\x1b\[<[0-9;]*$/
+const MOUSE_START = '\x1b[<'
+
+/** Whether `text` ends in a mouse report cut off (`CSI <` and its numbers, no final). */
+function endsInCutMouse(text: string): boolean {
+  const at = text.lastIndexOf(MOUSE_START)
+  return at >= 0 && /^[0-9;]*$/.test(text.slice(at + MOUSE_START.length))
+}
 /** How long input may stay silent in an open paste or a cut mouse report before it is unstuck. */
 const STUCK_MS = 500
 
@@ -98,7 +103,7 @@ function unstickInput(stdin: NodeJS.ReadStream): void {
     const start = text.lastIndexOf(PASTE_START)
     const end = text.lastIndexOf(PASTE_END)
     if (start !== end) pasting = start > end
-    const unstick = pasting ? PASTE_END : CUT_MOUSE.test(text) ? '\x00' : null
+    const unstick = pasting ? PASTE_END : endsInCutMouse(text) ? '\x00' : null
     tail = text.slice(-32)
     if (timer !== null) clearTimeout(timer)
     timer = null
