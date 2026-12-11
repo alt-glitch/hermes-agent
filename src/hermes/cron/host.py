@@ -4,8 +4,6 @@ The gateway hosts it, one per served profile (as `main`'s gateway ticks cron), a
 the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch_up_missed`,
 `cron.wrap_response`, `cron.output_retention`.
 """
-from __future__ import annotations
-
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -57,10 +55,10 @@ class Work:
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
         now = Instant.now()
-        targets = delivery.resolve(job.record, self.courier.homes() if self.courier else {})[0]
-        extra = job.record.get("manual_run_prompt") if execution.scheduled is None else None
+        targets = delivery.resolve(job, self.courier.homes() if self.courier else {})[0]
+        extra = job.manual_prompt if execution.scheduled is None else None
         pad = notepad.section(self.home.path / "cron" / "notepad.db", job.id)
-        message = turns.user_message(job, now, extra if isinstance(extra, str) else None, pad)
+        message = turns.user_message(job, now, extra, pad)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other

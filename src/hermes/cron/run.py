@@ -6,8 +6,6 @@ then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a f
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
-from __future__ import annotations
-
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -91,15 +89,10 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
     def turn(job: Job, message: str, environ: Mapping[str, str], lost: threading.Event) -> Result:
         from hermes.agent import EndReason, Session, SessionOptions
 
-        record = job.record
-        toolsets = record.get("enabled_toolsets")
         options = SessionOptions(
             source="cron", platform="cron", oneshot=True, detached_results=False,
-            model=_text(record.get("model")), provider=_text(record.get("provider")),
-            reasoning=_text(record.get("reasoning_effort")),
-            toolsets=tuple(str(t) for t in toolsets) if isinstance(toolsets, list) else None)
-        workdir = _text(record.get("workdir"))
-        where = Path(workdir) if workdir and Path(workdir).is_dir() else cwd
+            model=job.pin.model, provider=job.pin.provider, reasoning=job.pin.reasoning, toolsets=job.toolsets)
+        where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
         with Session.open(home, environ=environ, cwd=where, options=options) as session:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
@@ -119,13 +112,9 @@ def _interrupt_when(lost: threading.Event, session: Any) -> None:
         session.interrupt("cron claim lost")
 
 
-def _text(value: object) -> str | None:
-    return value.strip() or None if isinstance(value, str) else None
-
-
 def document(job: Job, message: str, result: Result, now: Instant) -> str:
     stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
-    shown = job.record.get("schedule_display") or job.schedule.display or "N/A"
+    shown = job.display or "N/A"
     prompt = _lf(message)
     if result.ok:
         answer = _lf(result.text or NO_RESPONSE)
@@ -160,18 +149,18 @@ class Delivered:
 def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool) -> Delivered:
     """Send the answer where the job asked; a failed run sends `main`'s short notice instead."""
     homes = courier.homes() if courier is not None else {}
-    targets, skipped = delivery.resolve(job.record, homes, for_failure=not result.ok)
+    targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok)
     if result.ok:
         if not result.text.strip() or delivery.silent(result.text):
             return Delivered(Delivery.SUPPRESSED, tuple(skipped))
-        text = delivery.wrap(job.record, result.text, wrap_default)
+        text = delivery.wrap(job, result.text, wrap_default)
     else:
         text = (f"⚠️ Cron '{job.name}' failed: {(result.error or 'unknown error')[:180]}. See the full run with "
                 f"`hermes cron runs {job.id}`; run it again with `hermes cron run {job.id}`, edit it with "
                 f"`hermes cron edit {job.id}`, or pause it with `hermes cron pause {job.id}`.")
     if not targets:
         return Delivered(Delivery.FAILED if skipped else
-                         Delivery.SUPPRESSED if not delivery.wants_delivery(job.record) else Delivery.NOT_CONFIGURED,
+                         Delivery.SUPPRESSED if not job.wants_delivery else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
     outcome, errors = delivery.send_all(courier, targets, text)
     return Delivered(outcome, (*skipped, *errors))

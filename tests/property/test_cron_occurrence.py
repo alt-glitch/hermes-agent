@@ -245,9 +245,9 @@ class Occurrences(RuleBasedStateMachine):
     @invariant()
     def repeat_is_a_ceiling(self):
         for job in decode_all(self._records(), ZONE).jobs.values():
-            if job.repeat_times is not None:
+            if job.repeat.times is not None:
                 ran = sum(1 for (jid, _), n in self.effects.items() if jid == job.id and n)
-                assert ran <= job.repeat_times, (job.id, ran)
+                assert ran <= job.repeat.times, (job.id, ran)
 
     def _check_nothing_lost(self, k: int):
         sched = self.schedulers[k]

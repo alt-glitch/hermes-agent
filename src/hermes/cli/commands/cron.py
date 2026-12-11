@@ -213,17 +213,21 @@ def _warnings(job: Mapping[str, Any]) -> list[str]:
 
 def cron_list(ctx: Context) -> int:
     from hermes.cron.jobs import Store, StoreError, view
+    from hermes.cron.record import decode_all
 
     try:
-        records = Store(ctx.home, lambda: datetime.now(UTC)).read().records()
+        entries = Store(ctx.home, lambda: datetime.now(UTC)).read().entries
     except StoreError as error:
         print(_paint(str(error), RED))
         return 1
-    jobs = [view(r) for r in records]
+    loaded = decode_all(entries, _zone(ctx))
+    unreadable = {u.index: u for u in loaded.unreadable}
+    problems = {job_id: job.problems for job_id, job in loaded.jobs.items() if job.problems}
+    jobs = [view(r) for i, r in enumerate(entries) if isinstance(r, dict) and i not in unreadable]
     if not getattr(ctx.args, "all", False):
         jobs = [j for j in jobs if j.get("enabled", True) or j["state"] == "paused"]
     profile = ctx.home.profile.name
-    if not jobs:
+    if not jobs and not unreadable:
         print(_paint(f"No scheduled jobs in profile '{profile}'.\n"
                      "Create one with 'hermes cron create ...' or the /cron command in chat.", DIM))
         return 0
@@ -241,6 +245,13 @@ def cron_list(ctx: Context) -> int:
             print(f"    {label + ':':<11}{value}")
         for line in _warnings(job):
             print(f"    {line}")
+        for problem in problems.get(job["id"], ()):
+            print(f"    {_paint('⚠ jobs.json:', YELLOW)} {problem}")
+        print()
+    for bad in unreadable.values():
+        print(f"  {_paint(bad.id or f'entry {bad.index + 1}', YELLOW)} {_paint('[unreadable]', RED)}")
+        print(f"    {_paint('Not scheduled:', RED)} {bad}. Fix the entry in {ctx.home.path / 'cron' / 'jobs.json'} "
+              "or remove it with `hermes cron remove`.")
         print()
     _warn_not_ready(ctx)
     return 0

@@ -12,21 +12,19 @@ Derived fields (`next_run_at`, `last_run_at`, `last_status`, `repeat.completed`,
 back to `jobs.json` for display and for `main`; nothing here reads them as truth except
 `next_run_at` as the lower bound of what is owed and an interval's phase.
 """
-from __future__ import annotations
-
 import contextlib
 import logging
 import os
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import tzinfo
-from typing import Any
 
 from hermes.core import fs, proc
 from hermes.core.clock import Instant
+from hermes.core.json import JsonObject
 from hermes.core.units import seconds
 from hermes.cron import jobs as jobfile
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
@@ -144,8 +142,8 @@ class Scheduler:
         """Read the job file and the ledger and decide, per job, what to book and what to claim.
         Writes nothing: a plan may be committed late, by a process that stalled in between."""
         loaded = self.load()
-        for bad in loaded.quarantined:
-            log.warning("cron: jobs.json entry %d (%s) not scheduled: %s", bad.index, bad.id or "no id", bad.reason)
+        for bad in loaded.unreadable:
+            log.warning("cron: jobs.json entry %d (%s) not scheduled: %s", bad.index, bad.id or "no id", bad)
         open_by_job: dict[str, list[Execution]] = {}
         for row in self.ledger.open_rows():
             open_by_job.setdefault(row.job_id, []).append(row)
@@ -221,11 +219,12 @@ class Scheduler:
         limit = None
         # A one-shot runs its one instant at most once by its claim; a re-armed one-shot (a new
         # instant, `repeat.completed` reset) must not be held back by the earlier run's row.
-        if job.repeat_times is not None and not isinstance(job.schedule, Once):
+        times, done = job.repeat.times, job.repeat.completed
+        if times is not None and not isinstance(job.schedule, Once):
             ran = self.ledger.runs(job.id)
-            if max(ran, job.repeat_done) >= job.repeat_times:
+            if max(ran, done) >= times:
                 return Plan(job, None, (), (), "", None, spent=True)
-            limit = job.repeat_times - max(0, job.repeat_done - ran)
+            limit = times - max(0, done - ran)
         due, upcoming = self._owed(job, now)
         stale = [r for r in open_rows if r.status is Status.CLAIMED and r.scheduled is not None
                  and self.lapsed(r, now)]
@@ -248,14 +247,14 @@ class Scheduler:
                 self._patch(job, {"next_run_at": None})
             return
         text = None if upcoming is None else upcoming.at(job.zone).isoformat()
-        if job.record.get("next_run_at") != text:
+        if job.stored.get("next_run_at") != text:
             self._patch(job, {"next_run_at": text})
 
-    def _patch(self, job: Job, updates: Mapping[str, Any]) -> bool:
+    def _patch(self, job: Job, updates: JsonObject) -> bool:
         """Write derived fields, unless the user changed the job's schedule meanwhile."""
         with self.store.editing() as entries:
             current = entries.find(job.id)
-            if current is None or current.get("schedule") != job.record.get("schedule"):
+            if current is None or current.get("schedule") != job.stored_schedule:
                 return False
             merged = {**current, **updates}
             if merged != current:
@@ -321,23 +320,22 @@ class Scheduler:
         now = self.clock()
         ok = outcome.status is Status.COMPLETED
         failed_send = delivered is not None and delivered[0] is Delivery.FAILED
-        updates: dict[str, Any] = {"last_run_at": now.at(job.zone).isoformat(),
+        updates: JsonObject = {"last_run_at": now.at(job.zone).isoformat(),
                                    "last_status": "error" if not ok else "delivery_failed" if failed_send else "ok",
                                    "last_error": outcome.error}
         if delivered is not None:
             updates["last_delivery_error"] = "; ".join(delivered[1])[:2000] or None
             updates["last_run_silent"] = delivered[0] is Delivery.SUPPRESSED and ok
-        streak = job.record.get("failure_streak")
-        updates["failure_streak"] = 0 if ok else (streak if type(streak) is int else 0) + 1
+        updates["failure_streak"] = 0 if ok else job.failure_streak + 1
         if not ok:
             updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.error}
-        if row.scheduled is None and job.record.get("manual_run_prompt"):
+        if row.scheduled is None and job.manual_prompt:
             updates["manual_run_prompt"] = None
         if row.scheduled is not None:
-            done = max(job.repeat_done + 1, self.ledger.runs(job.id))
-            stored = job.record.get("repeat")  # a hand-edited non-object here crashed the tick (found by the types)
-            updates["repeat"] = {**(stored if isinstance(stored, dict) else {}), "completed": done}
-            if isinstance(job.schedule, Once) or (job.repeat_times is not None and done >= job.repeat_times):
+            done = max(job.repeat.completed + 1, self.ledger.runs(job.id))
+            kept = job.stored.get("repeat")   # merged opaquely: keys this build does not know survive
+            updates["repeat"] = {**(kept if isinstance(kept, dict) else {"times": job.repeat.times}), "completed": done}
+            if isinstance(job.schedule, Once) or (job.repeat.times is not None and done >= job.repeat.times):
                 updates |= {"enabled": False, "state": "completed", "next_run_at": None}
         self._patch(job, updates)
 
