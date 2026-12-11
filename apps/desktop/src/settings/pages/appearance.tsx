@@ -19,6 +19,7 @@ import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
 import { PageSearchField, Searchable, usePageSearch } from '../page-search'
 import { APPEARANCE_SEARCH, searchEntries } from '../search'
+import { AppearanceSubpage } from './appearance-pages'
 import type { PageViewProps } from './views'
 import './appearance.css'
 
@@ -592,7 +593,7 @@ const ClassicAppearance = ({ page }: { readonly page: string | null }) => {
         shell="classic"
       />
       <Searchable search={search} shell="classic" tab="config:appearance">
-        {page === null || page === 'general' ? <ClassicGeneral /> : null}
+        {page === null || page === 'general' ? <ClassicGeneral /> : <AppearanceSubpage page={page} />}
       </Searchable>
     </>
   )

@@ -100,8 +100,13 @@ const ReasoningLine = ({
   readonly item: Extract<Item, { kind: 'reasoning' }>
   readonly since: number | null
 }) => {
-  const { t } = useServices()
-  const [open, setOpen] = useState(false)
+  const { t, prefs } = useServices()
+  // Settings > Appearance > Chat display "Collapse thinking by default" (main's key; on unless 'false').
+  const collapsed = useStore(
+    prefs,
+    values => values['hermes.desktop.reasoning.collapsedByDefault'] !== 'false',
+  )
+  const [open, setOpen] = useState(!collapsed)
   const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
   return (
     <div className="work-line work-reasoning">
@@ -467,7 +472,9 @@ export const Thread = ({
   readonly header?: ReactNode
   readonly density?: ThreadDensity
 }) => {
-  const { t, route, navigate } = useServices()
+  const { t, route, navigate, prefs } = useServices()
+  // Settings > Appearance > Chat display "Hide thread timeline bars" (main's key).
+  const timelineHidden = useStore(prefs, values => values['hermes.desktop.hideThreadTimeline'] === 'true')
   const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
@@ -540,7 +547,7 @@ export const Thread = ({
           <div className="thread-tail" />
         </div>
       </div>
-      {density === 'full' && (
+      {density === 'full' && !timelineHidden && (
         <nav aria-label="Conversation timeline" className="thread-timeline">
           <div>
             <div>
