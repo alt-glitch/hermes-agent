@@ -21,6 +21,7 @@ executions file an older `main` wrote gets the columns `main` added later, as st
 """
 from __future__ import annotations
 
+import contextlib
 import enum
 import sqlite3
 import uuid
@@ -336,3 +337,186 @@ class ExecutionLedger:
         return self.db.read(lambda c: c.execute(
             "SELECT COUNT(*) FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL AND status IN "
             f"({marks})", (job_id, *_RAN)).fetchone()[0])
+
+
+# --- the delivery queue: `<home>/cron/deliveries.db` ----------------------------------------------
+#
+# A cron run outside the gateway hands its final send to a gateway through this queue. A gateway
+# takes each row at most once; a row whose taker died is fenced `unknown` and never retried (losing
+# a send is safer than sending twice). Settled rows keep only their outcome; past 1000 the oldest
+# leave a tombstone, so a late `enqueue` of the same execution still learns how it ended.
+
+class DeliveryStatus(enum.StrEnum):
+    PENDING = "pending"
+    DELIVERING = "delivering"
+    DELIVERED = "delivered"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    SUPPRESSED = "suppressed"
+
+
+SETTLED = frozenset({DeliveryStatus.DELIVERED, DeliveryStatus.FAILED, DeliveryStatus.UNKNOWN,
+                     DeliveryStatus.SUPPRESSED})
+_SETTLED_SQL = "('delivered','failed','unknown','suppressed')"
+_OLDEST = "julianday(finished_at), finished_at, julianday(created_at), created_at, execution_id"
+
+
+@dataclass(frozen=True, slots=True)
+class QueuedDelivery:
+    execution_id: str
+    status: DeliveryStatus
+    job_json: str                 # '{}' once settled (payloads are not kept)
+    content: str
+    for_failure: bool
+    owner: Owner | None
+    created_at: str | None        # None for a row known only by its tombstone
+    finished_at: str | None
+    error: str | None
+
+
+def _delivery(r: tuple) -> QueuedDelivery:
+    owner = Owner(r[5], int(r[6] or 0), r[7]) if r[5] else None
+    return QueuedDelivery(r[0], DeliveryStatus(r[4]), r[1], r[2], bool(r[3]), owner, r[8], r[9], r[10])
+
+
+_DELIVERY_COLUMNS = ("execution_id, job_json, content, for_failure, status, owner_process_id, owner_pid, "
+                     "owner_started_at, created_at, finished_at, error")
+
+
+def _without_suppressed_due(conn: sqlite3.Connection) -> bool:
+    rows = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name IN "
+                        "('deliveries', 'delivery_tombstones')").fetchall()
+    return any("'suppressed'" not in sql for (sql,) in rows)
+
+
+def _allow_suppressed(conn: sqlite3.Connection) -> None:
+    """Files from before the `suppressed` outcome: the status check is widened by a rebuild."""
+    for table in ("deliveries", "delivery_tombstones"):
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        if row and "'suppressed'" not in row[0]:
+            conn.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
+            conn.execute(row[0].replace("'unknown'", "'unknown','suppressed'"))
+            conn.execute(f"INSERT INTO {table} SELECT * FROM {table}_old")
+            conn.execute(f"DROP TABLE {table}_old")
+
+
+def _queue_tables_due(conn: sqlite3.Connection) -> bool:
+    present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return not {"deliveries", "delivery_tombstones"} <= present
+
+
+def _create_queue_tables(conn: sqlite3.Connection) -> None:
+    from hermes.store.db import statements
+
+    present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for statement in statements((Path(__file__).parent / "schema" / "cron_deliveries.sql").read_text("utf-8")):
+        if statement.split()[2] not in present:
+            conn.execute(statement)
+
+
+_QUEUE_PLAN = Plan((Step("deliveries.suppressed", _without_suppressed_due, _allow_suppressed),
+                    Step("deliveries.tables", _queue_tables_due, _create_queue_tables),
+                    Step("deliveries.for_failure", lambda c: "for_failure" not in {
+                        r[1] for r in c.execute("PRAGMA table_info(deliveries)")}, lambda c: c.execute(
+                        "ALTER TABLE deliveries ADD COLUMN for_failure INTEGER NOT NULL DEFAULT 0"))),
+                   lambda conn: None, 0, None)
+
+
+def open_deliveries(home_path: Path) -> DeliveryQueue:
+    """`<home>/cron/deliveries.db`, created on `main`'s schema when missing (owner-only, as `main`)."""
+    path = home_path / "cron" / "deliveries.db"
+    queue = DeliveryQueue(Database.open(path, "cron_deliveries.sql", lambda conn: None, _QUEUE_PLAN, None,
+                                        backup_dir=home_path / "backups" / "cron", busy_ms=BUSY_MS))
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
+    return queue
+
+
+class DeliveryQueue:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def close(self) -> None:
+        self.db.close()
+
+    def enqueue(self, execution_id: str, job_json: str, content: str, *, for_failure: bool,
+                now: Instant) -> QueuedDelivery:
+        """Queue one send, once per execution: a second call returns the first row (or its tombstone)."""
+        def put(c: sqlite3.Connection) -> QueuedDelivery:
+            known = self._get(c, execution_id)
+            if known is not None and known.created_at is None:
+                return known
+            c.execute("INSERT OR IGNORE INTO deliveries (execution_id, job_json, content, for_failure, status, "
+                      "created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
+                      (execution_id, job_json, content, int(for_failure), instant_text(now)))
+            got = self._get(c, execution_id)
+            assert got is not None
+            return got
+        return self.db.write(put)
+
+    @staticmethod
+    def _get(c: sqlite3.Connection, execution_id: str) -> QueuedDelivery | None:
+        row = c.execute(f"SELECT {_DELIVERY_COLUMNS} FROM deliveries WHERE execution_id=?", (execution_id,)).fetchone()
+        if row is not None:
+            return _delivery(row)
+        stone = c.execute("SELECT terminal_status, finished_at FROM delivery_tombstones WHERE execution_id=?",
+                          (execution_id,)).fetchone()
+        return None if stone is None else QueuedDelivery(execution_id, DeliveryStatus(stone[0]), "{}", "", False,
+                                                         None, None, stone[1], None)
+
+    def get(self, execution_id: str) -> QueuedDelivery | None:
+        return self.db.read(lambda c: self._get(c, execution_id))
+
+    def take(self, owner: Owner, execution_id: str | None = None) -> QueuedDelivery | None:
+        """The oldest pending send (or *execution_id*'s), now `delivering` under *owner*; None when
+        there is none or another taker won it."""
+        def claim(c: sqlite3.Connection) -> QueuedDelivery | None:
+            row = c.execute("SELECT execution_id FROM deliveries WHERE status='pending' AND (? IS NULL OR "
+                            "execution_id=?) ORDER BY julianday(created_at), created_at, execution_id LIMIT 1",
+                            (execution_id, execution_id)).fetchone()
+            if row is None or c.execute(
+                    "UPDATE deliveries SET status='delivering', owner_process_id=?, owner_pid=?, owner_started_at=? "
+                    "WHERE execution_id=? AND status='pending'",
+                    (owner.process_id, owner.pid, owner.started, row[0])).rowcount != 1:
+                return None
+            return self._get(c, row[0])
+        return self.db.write(claim)
+
+    def finish(self, execution_id: str, owner: Owner, *, error: str | None, suppressed: bool,
+               now: Instant) -> bool:
+        """The taker's outcome (*error* already redacted by the caller); False when the row is no
+        longer this taker's."""
+        status = DeliveryStatus.FAILED if error else DeliveryStatus.SUPPRESSED if suppressed else \
+            DeliveryStatus.DELIVERED
+        return self._settle("UPDATE deliveries SET status=?, finished_at=?, error=? WHERE execution_id=? AND "
+                            "status='delivering' AND owner_process_id=? AND owner_pid=?",
+                            (status.value, instant_text(now), error, execution_id, owner.process_id, owner.pid))
+
+    def fence(self, execution_id: str, error: str, now: Instant) -> bool:
+        """A send whose taker is gone, or whose waiter gave up mid-send: `unknown`, never retried."""
+        return self._settle("UPDATE deliveries SET status='unknown', finished_at=?, error=? WHERE execution_id=? "
+                            "AND status='delivering'", (instant_text(now), error, execution_id))
+
+    def delivering(self) -> list[QueuedDelivery]:
+        """Rows being sent: the caller fences those whose taker is no longer alive."""
+        return self.db.read(lambda c: [_delivery(r) for r in c.execute(
+            f"SELECT {_DELIVERY_COLUMNS} FROM deliveries WHERE status='delivering'")])
+
+    def _settle(self, sql: str, args: tuple[object, ...]) -> bool:
+        def run(c: sqlite3.Connection) -> bool:
+            done = c.execute(sql, args).rowcount == 1
+            _prune_deliveries(c)
+            return done
+        return self.db.write(run)
+
+
+def _prune_deliveries(c: sqlite3.Connection, keep: int = KEEP_TERMINAL) -> None:
+    c.execute(f"UPDATE deliveries SET job_json='{{}}', content='' WHERE status IN {_SETTLED_SQL} "
+              "AND (job_json != '{}' OR content != '')")
+    excess = c.execute(f"SELECT COUNT(*) FROM deliveries WHERE status IN {_SETTLED_SQL}").fetchone()[0] - keep
+    if excess > 0:
+        c.execute("INSERT OR IGNORE INTO delivery_tombstones (execution_id, terminal_status, finished_at) SELECT "
+                  f"execution_id, status, finished_at FROM deliveries WHERE status IN {_SETTLED_SQL} ORDER BY "
+                  f"{_OLDEST} LIMIT ?", (excess,))
+        c.execute(f"DELETE FROM deliveries WHERE execution_id IN (SELECT execution_id FROM deliveries WHERE status IN "
+                  f"{_SETTLED_SQL} ORDER BY {_OLDEST} LIMIT ?)", (excess,))

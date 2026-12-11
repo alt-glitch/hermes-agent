@@ -5,6 +5,8 @@
   `progress_at`, no occurrence index) opens: the columns are added in `main`'s order, so the stored
   table text ends equal to a fresh one's; every row is kept; a second open writes nothing.
 - One occurrence is claimed once by two ledgers on the same file; a reclaim fences the old holder.
+- `cron/deliveries.db`: a send is taken once, a dead taker's send is fenced `unknown` and never
+  retried, settled payloads are dropped and the oldest past 1000 leave a tombstone.
 """
 from __future__ import annotations
 
@@ -12,7 +14,16 @@ import sqlite3
 from pathlib import Path
 
 from hermes.core.clock import Instant
-from hermes.store.cron import Claimed, Owner, Status, Taken, open_executions
+from hermes.store.cron import (
+    KEEP_TERMINAL,
+    Claimed,
+    DeliveryStatus,
+    Owner,
+    Status,
+    Taken,
+    open_deliveries,
+    open_executions,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = (REPO / "contracts" / "db" / "cron__executions.db.sql").read_text(encoding="utf-8")
@@ -89,3 +100,40 @@ def test_one_occurrence_is_claimed_once_and_a_reclaim_fences_the_holder(tmp_path
     finally:
         first.close()
         second.close()
+
+
+def test_a_delivery_is_taken_once_and_a_dead_takers_send_is_never_retried(tmp_path: Path) -> None:
+    queue, other = open_deliveries(tmp_path), open_deliveries(tmp_path)
+    try:
+        now = Instant(1_800_000_000.0)
+        first = queue.enqueue("e1", '{"id": "job"}', "report", for_failure=False, now=now)
+        assert first.status is DeliveryStatus.PENDING
+        assert queue.enqueue("e1", "{}", "again", for_failure=True, now=now).content == "report"
+        taken = queue.take(OWNER)
+        assert taken is not None and taken.status is DeliveryStatus.DELIVERING
+        assert other.take(Owner("p-2", 200, 6)) is None
+        assert not other.finish("e1", Owner("p-2", 200, 6), error=None, suppressed=False, now=now)
+        assert [d.execution_id for d in other.delivering()] == ["e1"]
+        assert other.fence("e1", "gateway exited during delivery", now)
+        assert not queue.finish("e1", OWNER, error=None, suppressed=False, now=now)
+        settled = queue.get("e1")
+        assert settled is not None and settled.status is DeliveryStatus.UNKNOWN and settled.content == ""
+    finally:
+        queue.close()
+        other.close()
+
+
+def test_settled_deliveries_past_the_limit_leave_tombstones(tmp_path: Path) -> None:
+    queue = open_deliveries(tmp_path)
+    try:
+        for i in range(KEEP_TERMINAL + 2):
+            at = Instant(1_800_000_000.0 + i)
+            queue.enqueue(f"e{i:04}", "{}", "x", for_failure=False, now=at)
+            queue.take(OWNER)
+            queue.finish(f"e{i:04}", OWNER, error=None if i else "boom", suppressed=False, now=at)
+        oldest = queue.get("e0000")
+        assert oldest is not None and oldest.status is DeliveryStatus.FAILED and oldest.created_at is None
+        again = queue.enqueue("e0000", "{}", "late", for_failure=False, now=Instant(1_900_000_000.0))
+        assert again.status is DeliveryStatus.FAILED  # a late enqueue learns how it ended, nothing is resent
+    finally:
+        queue.close()
