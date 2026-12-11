@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from hermes.core.background import Process
+from hermes.core.delegation import Delegation
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Epoch,
@@ -210,6 +211,16 @@ class ProcessChanged:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DelegationChanged:
+    """A delegation this session made (`delegate_task`) changed: a child started, began a tool, or ended (exactly
+    once: `succeeded`, `failed`, `interrupted` or `timed_out`). The whole tree each time; a child that delegates
+    has its own value, whose `parent` is the child's session."""
+
+    kind: Literal["delegation.changed"] = "delegation.changed"
+    delegation: Delegation
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class HistoryRewound:
     """The end of the stored transcript was taken back (`sessions.rewind`, `/undo`, `/retry`): the
     messages in `removed` left the conversation; `last_message` is now the newest stored one."""
@@ -251,7 +262,7 @@ type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged | PluginEvent
-    | ProcessChanged
+    | ProcessChanged | DelegationChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

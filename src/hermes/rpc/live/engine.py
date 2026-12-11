@@ -60,6 +60,7 @@ from hermes.agent import (
 )
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
+from hermes.core.delegation import Delegation
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
@@ -124,6 +125,9 @@ class AgentEngine:
     process: Callable[[SessionId, Process], None] | None = None
     """Told each background process value of an open conversation (start, end, watch match): its stream's
     `process.changed`."""
+    delegation: Callable[[SessionId, Delegation], None] | None = None
+    """Told each delegation value of an open conversation (a child started, began a tool, ended): its stream's
+    `delegation.changed`."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -169,6 +173,11 @@ class AgentEngine:
         """The conversation's background processes this server runs; none when it is not open here."""
         opened = self._opened(key)
         return () if opened is None else process_values(opened.session.tool_state)
+
+    def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
+        """The conversation's delegations this server ran; none when it is not open here."""
+        opened = self._opened(key)
+        return () if opened is None else tuple(opened.session.tool_state.delegations.values())
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
@@ -289,6 +298,8 @@ class AgentEngine:
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
         if (process := self.process) is not None:
             opened.session.tool_state.observe_process = lambda value: process(key, value)
+        if (delegation := self.delegation) is not None:
+            opened.session.tool_state.observe_delegation = lambda value: delegation(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)

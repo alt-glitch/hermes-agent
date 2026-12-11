@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.core.background import Process, ProcId
+from hermes.core.delegation import Delegation
 from hermes.rpc import events as ev
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -190,6 +191,12 @@ class ProcessList:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DelegationList:
+    delegations: tuple[Delegation, ...]
+    """The delegations this session made while open on this server, oldest first, settled ones included."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class StopProcess:
     session: SessionId
     process: ProcId
@@ -260,6 +267,8 @@ PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
                         "Stop a running background process (SIGTERM, then SIGKILL after the grace): it ends"
                         " `Signalled` with `stopped_by: user`. A finished one is returned as it is.",
                         Lane.CONTROL, (ev.ProcessChanged,))
+DELEGATIONS_LIST = Method("delegations.list", SessionRef, DelegationList,
+                           "The session's delegations as trees of typed children (state, activity, result).")
 SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
@@ -781,7 +790,7 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
-    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP,
+    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

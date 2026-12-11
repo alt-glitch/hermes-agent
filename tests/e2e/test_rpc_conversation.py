@@ -455,3 +455,37 @@ def test_a_background_process_reaches_the_stream_as_one_value_from_start_to_its_
     gone = peer.request("processes.stop", {"session": "chat-1", "process": "proc_000000000000"})
     peer.pump(lambda: gone in peer.replies)
     assert peer.replies[gone]["error"]["data"]["kind"] == "not_found"
+
+
+DELEGATION_TURN = [  # the call runs in the background: the parent's next request and the child's race for 2 and 3
+    {"tool_calls": [{"name": "delegate_task", "arguments": {"goal": "Count the files in the project"}}]},
+    {"text": "There are 3 files."},
+    {"text": "There are 3 files."}]
+
+
+def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_one_end(stdio: Any) -> None:
+    """`plans/product.md` §6 on the wire: `delegation.changed` carries the whole tree each time; the child goes
+    queued, running, then exactly one end with its summary; `delegations.list` agrees. (The tool a running child
+    shows: `tests/integration/test_agent_delegation_tree.py`.)"""
+    peer, _log = stdio(DELEGATION_TURN)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Delegate the count.",
+                            "create": {"source": "tui"}})
+
+    def trees() -> list[dict[str, Any]]:
+        return [e["event"]["delegation"] for e in peer.events if e["event"]["kind"] == "delegation.changed"]
+    peer.pump(lambda: any(t["children"][0]["state"]["kind"] not in ("queued", "running") for t in trees()))
+    states = [t["children"][0]["state"] for t in trees()]
+    kinds = [s["kind"] for s in states]
+    assert kinds[0] == "queued" and "running" in kinds and kinds.count("succeeded") == 1 and kinds[-1] == "succeeded"
+    assert kinds.index("running") < kinds.index("succeeded")
+    tree = trees()[-1]
+    child = tree["children"][0]
+    assert tree["parent"] == "chat-1" and tree["id"].startswith("deleg_") and len(tree["children"]) == 1
+    assert tree["mode"] == "background"
+    assert child["goal"] == "Count the files in the project" and child["index"] == 0
+    assert child["subagent"].startswith("sa-") and child["session"] and child["session"] != "chat-1"
+    assert child["state"]["summary"] == "There are 3 files." and child["state"]["duration_s"] >= 0
+    assert {t["id"] for t in trees()} == {tree["id"]}
+    peer.until("turn.finished", since=0)
+    assert peer.call("delegations.list", {"session": "chat-1"})["delegations"] == [trees()[-1]]

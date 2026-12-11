@@ -28,6 +28,8 @@ reads no environment and starts no thread.
 - `profiles`: a profile made from another (`clone`) without its messaging channels (`channels`).
 - `background`: a background process as a value (`Process`, its states, `Output`), declared for every surface;
   the tools' registry produces it.
+- `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
+  every surface; the agent's delegation produces it.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
@@ -37,6 +39,7 @@ __all__ = [
     "background",
     "clock",
     "config",
+    "delegation",
     "endpoint",
     "environ",
     "estop",
