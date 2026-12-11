@@ -4,7 +4,7 @@ READ-SURFACE-DIVERGENCE (notes/bugclasses/config-auth-providers.md): a read-only
 exactly what the runtime resolver would do and leaves the home byte-identical. For any config,
 home `.env` and launch environment: the route `status` reads equals the route `Session.open`
 resolves (or both fail the same way), its Model and Provider lines name that route, and running
-`hermes status` (any form) or `hermes doctor` creates, changes and removes nothing under the home
+`hermes status` (any form), `hermes doctor` or `hermes dump` creates, changes and removes nothing under the home
 or the user's home directory.
 
 The route comparison calls `status.turn_view` directly, so homes whose other lines this build
@@ -139,7 +139,8 @@ def _tree(*roots: Path) -> dict[str, bytes | None]:
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @example(("model:\n  provider: custom\n  default: m1\n  base_url: http://127.0.0.1:9/v1\n", "", {}), "status")
-@given(homes(), st.sampled_from(["status", "status --full", "status --deep", "--ignore-user-config status"]))
+@given(homes(), st.sampled_from(["status", "status --full", "status --deep", "--ignore-user-config status", "dump",
+                                 "dump --show-keys"]))
 def test_status_writes_nothing(case: tuple[str, str, dict[str, str]], argv: str) -> None:
     config, dotenv, environ = case
     with tempfile.TemporaryDirectory() as tmp:

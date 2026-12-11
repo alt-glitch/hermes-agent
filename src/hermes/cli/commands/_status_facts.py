@@ -46,13 +46,9 @@ _UNIT_WORDS = ("hermes-serve", "hermes-dashboard", "hermes-backend")
 def connected_providers(home: Home, config: Config, environ: Mapping[str, str]) -> list[str]:
     """The providers `/model` would offer (main's picker names), in main's order: those with a
     key set, then a custom endpoint from `model.base_url`."""
-    from hermes.core import paths
     from hermes.model import AuthStore, providers
 
-    account = paths.user_home(environ)
-    if any(environ.get(name, "").strip() for name in _CLOUD_ENV) or (
-            account and any(Path(account, *parts).exists() for parts in _BORROWED)):
-        raise NotBuilt("hermes status (providers signed in through other tools' credential files)")
+    refuse_borrowed(environ)
     snapshot = AuthStore.at(home.path).read()
     if snapshot.pools or snapshot.data.get("providers") or snapshot.corrupt:
         raise NotBuilt("hermes status (providers in the credential pool)")
@@ -71,6 +67,17 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str]) 
             raise NotBuilt("hermes status (a custom endpoint with a cached model list)")
         keyed.append("Custom endpoint")
     return keyed
+
+
+def refuse_borrowed(environ: Mapping[str, str]) -> None:
+    """Cloud credentials in the environment, or another tool's login files under the account home:
+    main counts what they sign in to, which this build does not read yet."""
+    from hermes.core import paths
+
+    account = paths.user_home(environ)
+    if any(environ.get(name, "").strip() for name in _CLOUD_ENV) or (
+            account and any(Path(account, *parts).exists() for parts in _BORROWED)):
+        raise NotBuilt("hermes status (providers signed in through other tools' credential files)")
 
 
 def gateway(home: Home) -> tuple[bool, str]:
