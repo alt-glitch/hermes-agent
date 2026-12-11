@@ -24,7 +24,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import type { RequestId, SessionId } from '@hermes/wire'
+import { field, isId, parseId, parseJson, type Json, type RequestId, type SessionId } from '@hermes/wire'
+import { errnoCode } from '../errors'
 
 export interface PendingInput {
   readonly request: RequestId
@@ -98,15 +99,15 @@ export class Journal {
     const inputs: PendingInput[] = []
     const invalid: string[] = []
     for (const name of names.filter(n => NAME.test(n))) {
-      let raw: unknown
+      let text: string
       try {
-        raw = JSON.parse(readFileSync(join(this.dir, name), 'utf8'))
+        text = readFileSync(join(this.dir, name), 'utf8')
       } catch (error) {
         // Gone meanwhile: another client confirmed it.
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') invalid.push(name)
+        if (errnoCode(error) !== 'ENOENT') invalid.push(name)
         continue
       }
-      const input = parseRecord(raw, name)
+      const input = parseRecord(parseJson(text), name)
       if (input === null) invalid.push(name)
       else if (input.session === session) inputs.push(input)
     }
@@ -124,12 +125,8 @@ export class Journal {
   }
 }
 
-function field(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined
-}
-
 /** A record as main or this client wrote it; null when it is not one. */
-export function parseRecord(raw: unknown, name: string): PendingInput | null {
+export function parseRecord(raw: Json | undefined, name: string): PendingInput | null {
   const request = field(raw, 'submissionId')
   const text = field(raw, 'text')
   const display = field(raw, 'display')
@@ -138,16 +135,17 @@ export function parseRecord(raw: unknown, name: string): PendingInput | null {
   const createdAt = field(raw, 'createdAt')
   const replaces = field(raw, 'replaces')
   const prepared = field(raw, 'preparedText')
-  if (typeof request !== 'string' || `${request}.json` !== name) return null
+  if (typeof request !== 'string' || `${request}.json` !== name || !isId('RequestId', request)) return null
   if (typeof text !== 'string' || typeof display !== 'string' || typeof session !== 'string') return null
+  if (!isId('SessionId', session)) return null
   return {
-    request: request as RequestId,
-    session: session as SessionId,
+    request,
+    session,
     text,
     display,
     prepared: typeof prepared === 'string' ? prepared : null,
     createdAt: typeof createdAt === 'number' ? createdAt : 0,
-    replaces: typeof replaces === 'string' ? (replaces as RequestId) : null,
+    replaces: typeof replaces === 'string' ? parseId('RequestId', replaces) : null,
   }
 }
 

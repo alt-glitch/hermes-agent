@@ -56,17 +56,24 @@ export const TRANSLUCENCY_OFF: Translucency = {
 
 const lever = s.number({ int: true, min: 0, max: 100 })
 
+const translucencyFields = {
+  intensity: lever,
+  fade: lever,
+  mode: s.literal('clear', 'glass'),
+  material: s.literal(...GLASS_MATERIALS),
+  scope: s.literal(...GLASS_SCOPES),
+}
+
+/** The boot facts' translucency: what the machine supports and the state main opened the window with. */
+export const translucencyBoot = s.looseObject({
+  supported: s.boolean,
+  glass: s.boolean,
+  state: s.looseObject(translucencyFields),
+}) satisfies s.Schema<TranslucencySupport & { readonly state: Translucency }>
+
 export const appearanceChannels = {
   /** The state for the appearance on screen, whenever it changes (a slider sends many). */
-  'appearance.translucency': send(
-    s.object({
-      intensity: lever,
-      fade: lever,
-      mode: s.literal('clear', 'glass'),
-      material: s.literal(...GLASS_MATERIALS),
-      scope: s.literal(...GLASS_SCOPES),
-    }),
-  ),
+  'appearance.translucency': send(s.object(translucencyFields)),
 } as const
 
 const clampLever = (value: unknown): number => {
@@ -74,15 +81,18 @@ const clampLever = (value: unknown): number => {
   return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0
 }
 
-const oneOf = <T extends string>(values: readonly T[], value: unknown, fallback: T): T =>
-  values.includes(value as T) ? (value as T) : fallback
+const oneOf = <const V extends readonly string[]>(
+  values: V,
+  value: unknown,
+  fallback: V[number],
+): V[number] => (s.isOneOf(values, value) ? value : fallback)
 
 /**
  * A stored or received state made safe. Without a recorded mode, a glass-capable machine gets
  * glass, except a state that already has a lever up: it predates the mode and has been clear.
  */
 export function parseTranslucency(raw: unknown, glass: boolean): Translucency {
-  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  const record = s.isRecord(raw) ? raw : {}
   const intensity = clampLever(record['intensity'])
   const recorded = record['mode']
   const mode: TranslucencyMode = !glass

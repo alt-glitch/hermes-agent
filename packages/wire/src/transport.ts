@@ -35,10 +35,12 @@ export function dialWebSocket(url: string, token: string): Promise<Transport> {
  * Newline-delimited JSON over a byte stream pair. `write` sends one chunk; feed received
  * chunks to the returned `push`, and call `end` when the stream closes.
  */
-export function lineTransport(write: (chunk: string) => void, close: () => void = () => {}) {
+const ignore = (): void => {}
+
+export function lineTransport(write: (chunk: string) => void, close: () => void = ignore) {
   let buffer = ''
-  let onMessage: (text: string) => void = () => {}
-  let onClose: (reason: string) => void = () => {}
+  let onMessage: (text: string) => void = ignore
+  let onClose: (reason: string) => void = ignore
   const transport: Transport = {
     send: (text) => write(`${text}\n`),
     listen(message, closed) {
@@ -49,7 +51,7 @@ export function lineTransport(write: (chunk: string) => void, close: () => void 
   }
   return {
     transport,
-    push(chunk: string) {
+    push: (chunk: string): void => {
       buffer += chunk
       let newline = buffer.indexOf('\n')
       while (newline >= 0) {
@@ -59,7 +61,7 @@ export function lineTransport(write: (chunk: string) => void, close: () => void 
         newline = buffer.indexOf('\n')
       }
     },
-    end(reason = 'stream ended') {
+    end: (reason = 'stream ended'): void => {
       onClose(reason)
     },
   }

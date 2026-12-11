@@ -10,8 +10,8 @@
 
 import { describe, expect, mock, test } from 'bun:test'
 import fc from 'fast-check'
-import { channels, wireName } from '@hermes/desktop-ipc'
-import type { Caller, ChannelName, Handlers } from '@hermes/desktop-ipc'
+import { bootArgument, channels, readBootFacts, wireName } from '@hermes/desktop-ipc'
+import type { BootFacts, Caller, ChannelName, Handlers } from '@hermes/desktop-ipc'
 import { registerHandlers } from '../../main/ipc.ts'
 import type { Logger } from '../../main/log.ts'
 import { invalid, valid } from './arbitrary.ts'
@@ -115,12 +115,46 @@ describe('channel table', () => {
   })
 })
 
+const FACTS: BootFacts = {
+  window: {
+    kind: 'hud',
+    sessionId: null,
+    profile: null,
+    windowing: { clickThrough: true, drag: 'main', cursorFeed: false },
+  },
+  platform: 'linux',
+  arch: 'x64',
+  version: '0.0.0',
+  packaged: false,
+  locale: 'en-US',
+  dark: false,
+  titleBar: 'custom',
+  flags: { local: false, freshInstall: false },
+  translucency: {
+    supported: false,
+    glass: false,
+    state: { intensity: 0, fade: 0, mode: 'clear', material: 'under-window', scope: 'sidebar' },
+  },
+}
+
+describe('boot facts', () => {
+  test('what main writes, the preload reads back whole; a damaged argument is refused, not half-read', () => {
+    const read = readBootFacts(['electron', bootArgument(FACTS)])
+    expect(read).toEqual({ ok: true, value: FACTS })
+    const { translucency: _dropped, ...withoutOptional } = FACTS
+    expect(readBootFacts([bootArgument(withoutOptional)])).toEqual({ ok: true, value: withoutOptional })
+    expect(readBootFacts(['--hermes-boot=%7B']).ok).toBe(false)
+    expect(readBootFacts([bootArgument({ ...FACTS, platform: 'beos' as 'linux' })]).ok).toBe(false)
+    expect(readBootFacts([]).ok).toBe(false)
+  })
+})
+
 describe('preload bridge', () => {
   test('binds every channel of the table under its own direction, and nothing else', async () => {
     const sent: { via: string; name: string; payload: unknown }[] = []
     const listeners = new Map<string, (event: unknown, payload: unknown) => void>()
     let exposed: Record<string, unknown> = {}
-    mock.module('electron', () => ({
+    void mock.module('electron', () => ({
       contextBridge: { exposeInMainWorld: (_key: string, api: Record<string, unknown>) => (exposed = api) },
       ipcRenderer: {
         invoke: async (name: string, payload: unknown) => void sent.push({ via: 'invoke', name, payload }),
@@ -130,7 +164,7 @@ describe('preload bridge', () => {
       },
       webUtils: { getPathForFile: () => '' },
     }))
-    process.argv.push(`--hermes-boot=${encodeURIComponent(JSON.stringify({ window: { kind: 'main' } }))}`)
+    process.argv.push(bootArgument(FACTS))
     await import('../../preload/index.ts')
     const bridge = exposed as {
       invoke: (c: string, p?: unknown) => Promise<unknown>

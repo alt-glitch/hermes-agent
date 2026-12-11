@@ -11,6 +11,7 @@ import type { SwitcherRow } from '../view/overlays'
 import { skinned } from '../view/skin'
 import { DARK, LIGHT } from '../view/theme'
 import type { App } from './app'
+import { errorMessage } from '../errors'
 
 type Handler = (app: App, args: string) => Promise<void> | void
 
@@ -23,7 +24,7 @@ async function setConfig(app: App, key: string, value: string): Promise<boolean>
     await app.backend.client.call('config.set', { changes: { [key]: value } })
     return true
   } catch (error) {
-    say(app, `error: ${(error as Error).message}`)
+    say(app, `error: ${errorMessage(error)}`)
     return false
   }
 }
@@ -160,10 +161,10 @@ async function sessionPicker(app: App, selected = 1): Promise<void> {
  * The switcher's second `d` on a stored row: the session is deleted and the list read again, the
  * cursor kept where it was or on the last row (main's two-press history delete).
  */
-export async function deleteStored(app: App, id: string): Promise<void> {
+export async function deleteStored(app: App, id: SessionId): Promise<void> {
   const at = app.picker?.selected ?? 1
   try {
-    await app.backend.client.call('sessions.delete', { session: id as SessionId })
+    await app.backend.client.call('sessions.delete', { session: id })
   } catch (error) {
     say(app, `error: ${error instanceof RpcError ? error.message : String(error)}`)
   }
@@ -300,8 +301,7 @@ async function serverCommand(app: App, line: string): Promise<void> {
       session: app.session,
     })
     if (result.output.trim() !== '') say(app, result.output.trimEnd())
-    if (result.session !== null && result.session !== app.session)
-      await app.switchTo(result.session as SessionId)
+    if (result.session !== null && result.session !== app.session) await app.switchTo(result.session)
   } catch (error) {
     say(app, `error: ${error instanceof RpcError ? error.message : String(error)}`)
   }
@@ -323,7 +323,7 @@ export async function runSlash(app: App, line: string, options: { echo?: boolean
     if (handler !== undefined) await handler(app, rest.join(' '))
     else await serverCommand(app, line)
   } catch (error) {
-    say(app, `error: ${(error as Error).message}`)
+    say(app, `error: ${errorMessage(error)}`)
   }
   app.render()
 }
