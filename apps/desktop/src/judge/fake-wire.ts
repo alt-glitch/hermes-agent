@@ -382,6 +382,37 @@ export class FakeBackend {
     return this.configGet(Object.keys(changes))
   }
 
+  /**
+   * `sessions.search` as main's stand-in answers `/api/sessions/search` (both from the seed): the
+   * first message of each of the profile's chats whose text holds the query, newest chat first.
+   */
+  private search(profile: string, query: string): unknown[] {
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return []
+    return [...this.sessions.values()]
+      .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
+      .toSorted((a, b) => seconds(b.updatedAt) - seconds(a.updatedAt))
+      .flatMap(session => {
+        for (const message of this.rowsOf(session)) {
+          if (message.role !== 'user' && message.role !== 'assistant') continue
+          const text = message.parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n')
+          const at = text.toLowerCase().indexOf(needle)
+          if (at < 0) continue
+          const snippet = `${text.slice(0, at)}>>>${text.slice(at, at + needle.length)}<<<${text.slice(at + needle.length)}`
+          return [
+            {
+              session: this.wireSession(session),
+              message: message.id,
+              role: message.role,
+              snippet,
+              at: message.created_at,
+            },
+          ]
+        }
+        return []
+      })
+  }
+
   private profileOf(session: SeedSession): string {
     return session.profile ?? this.seed.profiles[0]?.name ?? 'default'
   }
@@ -533,6 +564,8 @@ export class FakeBackend {
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
+      case 'sessions.search':
+        return { hits: this.search(profile, typeof params['query'] === 'string' ? params['query'] : '') }
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {

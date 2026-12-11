@@ -85,6 +85,7 @@ export const PortalComposer = (props: ComposerProps) => {
           <ComposerEditor
             ariaLabel={t.t('composer.messageHermes')}
             className="portal-composer-input"
+            initial={composer.draft}
             onChange={composer.changed}
             onKeyDown={composer.keyDown}
             ref={editor}

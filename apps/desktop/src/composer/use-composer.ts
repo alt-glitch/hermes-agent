@@ -21,6 +21,8 @@ import { useSendRoute, type SendRoute } from './use-send-route'
 
 export interface ComposerState {
   readonly editor: RefObject<EditorHandle | null>
+  /** The draft now (the box's `initial` when it mounts again). */
+  readonly draft: Draft
   /** The composer's outer box: the completion list sits against it. */
   readonly anchor: RefObject<HTMLDivElement | null>
   /** The words the box holds, chips as the text they stand for. */
@@ -64,9 +66,12 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     if (live === null) newChatDraft.set(text)
   }, [newChatDraft, live, text])
 
+  // Without the box (dictation shows in its place) the draft waits here for the box's return.
   const show = (next: Draft): void => {
-    if (editor.current === null) return
-    editor.current.set(next)
+    if (editor.current !== null) return editor.current.set(next)
+    current.current = next
+    setDraft(next)
+    setCaret(null)
   }
 
   const submit = (mode: BusyAction | null, words?: string): void => {
@@ -94,6 +99,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
 
   return {
     editor,
+    draft,
     anchor,
     text,
     route,

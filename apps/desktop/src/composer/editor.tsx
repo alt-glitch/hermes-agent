@@ -9,7 +9,7 @@
  * (files pasted are the parent's, `attachments.tsx`).
  */
 
-import { forwardRef, useImperativeHandle, useRef, type KeyboardEvent } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 
 import {
   draftLength,
@@ -39,6 +39,8 @@ export interface EditorProps {
   /** The draft or the caret changed (unit offset; null when the box does not have the caret). */
   readonly onChange: (draft: Draft, caret: number | null) => void
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  /** What the box shows when it mounts (the draft kept while it was away, e.g. during dictation). */
+  readonly initial: Draft
 }
 
 const chipElement = (chip: Chip): HTMLElement => {
@@ -177,6 +179,14 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
     set: draft => show(draft, draftLength(draft)),
   }
   useImperativeHandle(ref, () => handle)
+  const initial = useRef(props.initial)
+  useLayoutEffect(() => {
+    const root = box.current
+    if (root === null) return
+    remember(initial.current)
+    current.current = initial.current
+    render(root, initial.current)
+  }, [])
 
   return (
     <div

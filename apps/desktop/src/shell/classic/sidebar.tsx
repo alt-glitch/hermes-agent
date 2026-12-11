@@ -5,7 +5,7 @@
 
 import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
@@ -13,6 +13,7 @@ import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useOpenSession } from '../../sessions/open'
+import { useSessionSearch } from '../../sessions/search'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
@@ -107,6 +108,29 @@ const useAllSessions = (profiles: readonly string[]): readonly Session[] => {
   return profiles
     .flatMap(profile => rows(services.sessions(profile).state.get()))
     .toSorted((a, b) => b.last_active_at - a.last_active_at)
+}
+
+/** A search's rows in one "Results" section, in the order the search gave them. */
+const Results = ({ now, query }: { readonly now: number; readonly query: string }) => {
+  const services = useServices()
+  const { t } = services
+  const home = services.backends.home()
+  const sessions = useAllSessions([home])
+  const loaded = sessions.map(session => ({ profile: home, session }))
+  const { rows: found } = useSessionSearch([home], loaded, query)
+  return (
+    <div className="classic-sessions">
+      <div className="classic-section">
+        <button aria-expanded className="classic-section-title" type="button">
+          <Codicon name="search" />
+          {t.t('sidebar.results')}
+        </button>
+        {found.map(({ session }) => (
+          <SessionRow key={session.id} now={now} reorder={false} session={session} />
+        ))}
+      </div>
+    </div>
+  )
 }
 
 const Sessions = ({ now }: { readonly now: number }) => {
@@ -223,6 +247,7 @@ export const ClassicSidebar = () => {
   const services = useServices()
   const { newChat } = useCommands()
   const { t, clock } = services
+  const [query, setQuery] = useState('')
   return (
     <div className="classic-sidebar">
       <div className="classic-sidebar-tabs">
@@ -262,11 +287,29 @@ export const ClassicSidebar = () => {
         <IconSearch size={14} />
         <input
           aria-label={t.t('sidebar.searchAria')}
+          onChange={event => setQuery(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && query !== '') {
+              event.preventDefault()
+              setQuery('')
+            }
+          }}
           placeholder={t.t('sidebar.searchPlaceholder')}
           type="text"
+          value={query}
         />
+        {query !== '' && (
+          <button
+            aria-label={t.t('sidebar.clearSearch')}
+            className="classic-search-clear"
+            onClick={() => setQuery('')}
+            type="button"
+          >
+            <Codicon name="close" />
+          </button>
+        )}
       </label>
-      <Sessions now={clock()} />
+      {query.trim() === '' ? <Sessions now={clock()} /> : <Results now={clock()} query={query} />}
       <ProfileRail />
     </div>
   )

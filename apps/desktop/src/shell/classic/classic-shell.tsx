@@ -237,6 +237,7 @@ const Composer = (props: ComposerProps) => {
         ariaLabel={t.t('composer.message')}
         ariaPlaceholder={t.t('composer.message')}
         className="classic-composer-input"
+        initial={composer.draft}
         onChange={composer.changed}
         onKeyDown={composer.keyDown}
         placeholder={placeholder}

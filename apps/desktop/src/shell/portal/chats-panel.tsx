@@ -10,6 +10,7 @@ import { createContext, useContext, useEffect, useReducer, useRef, useState } fr
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
+import { useSessionSearch, type Found } from '../../sessions/search'
 import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive } from '../../sessions/open'
 import type { Resource, ResourceState } from '../../core/latest'
@@ -124,6 +125,7 @@ const AgentGroup = ({
   now,
   first,
   last,
+  found,
 }: {
   readonly first: boolean
   readonly last: boolean
@@ -132,13 +134,17 @@ const AgentGroup = ({
   readonly resource: Resource<{ readonly sessions: readonly Session[] }>
   readonly openDraft: boolean
   readonly now: number
+  /** While searching: this agent's chats the search found (the group hides when there are none). */
+  readonly found: readonly Session[] | null
 }) => {
   const { t } = useServices()
-  const sessions = useStore(resource.state, rows).filter(session => !session.pinned)
-  const all = useStore(resource.state, rows)
+  const listed = useStore(resource.state, rows)
+  const searching = found !== null
+  const sessions = found ?? listed.filter(session => !session.pinned)
   const name = agentName(profile)
-  const count = all.length
-  const empty = count === 0 && !openDraft
+  const count = found?.length ?? listed.length
+  const empty = count === 0 && (searching || !openDraft)
+  if (searching && empty) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
       <div className="portal-agent-card">
@@ -172,6 +178,7 @@ const AgentGroup = ({
             aria-expanded
             aria-label={`${t.t('common.collapse')}: ${name}`}
             className="portal-agent-card-toggle"
+            disabled={searching}
             type="button"
           >
             <Codicon name="chevron-down" />
@@ -180,7 +187,7 @@ const AgentGroup = ({
       </div>
       {!empty && (
         <div className="portal-agent-chats">
-          {openDraft && (
+          {openDraft && !searching && (
             <div className="portal-chat-row" data-active="true">
               <button className="portal-chat-row-main" type="button">
                 <span className="portal-chat-row-title portal-chat-row-draft">
@@ -192,10 +199,25 @@ const AgentGroup = ({
           {sessions.map(session => (
             <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
           ))}
-          <span aria-live="polite" className="sr-only" role="status" />
+          {!searching && <span aria-live="polite" className="sr-only" role="status" />}
         </div>
       )}
     </div>
+  )
+}
+
+/** Every profile's loaded chats, for the search's instant matches; re-read when a list changes. */
+const useLoaded = (profiles: readonly string[]): readonly Found[] => {
+  const services = useServices()
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  const key = profiles.join('\n')
+  useEffect(() => {
+    const stops = key.split('\n').map(profile => services.sessions(profile).state.subscribe(changed))
+    changed()
+    return () => stops.forEach(stop => stop())
+  }, [key, services])
+  return profiles.flatMap(profile =>
+    rows(services.sessions(profile).state.get()).map(session => ({ profile, session })),
   )
 }
 
@@ -229,6 +251,18 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const { newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
   const split = useRef<HTMLDivElement>(null)
+  const names = profiles.map(profile => profile.name)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const loaded = useLoaded(names)
+  const search = useSessionSearch(names, loaded, query)
+  const searching = query.trim() !== ''
+  const foundFor = (profile: string): readonly Session[] | null =>
+    searching ? search.rows.filter(found => found.profile === profile).map(found => found.session) : null
+  const closeSearch = (): void => {
+    setQuery('')
+    setSearchOpen(false)
+  }
   return (
     <Announce value={setAnnouncement}>
       <section className="portal-chats-panel">
@@ -237,25 +271,61 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
           <button aria-label={t.t('sidebar.filter.filters')} className="portal-icon-button" type="button">
             <Codicon name="filter" />
           </button>
-          <button aria-label={t.t('sidebar.searchAria')} className="portal-icon-button" type="button">
+          <button
+            aria-expanded={searchOpen}
+            aria-label={t.t('sidebar.searchAria')}
+            className="portal-icon-button"
+            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+            type="button"
+          >
             <Codicon name="search" />
           </button>
         </div>
-        <div className="portal-new-chat" ref={split}>
-          <button
-            aria-label={t.t('sidebar.nav.new-session')}
-            className="portal-new-chat-main"
-            onClick={() => newChat()}
-            type="button"
-          >
-            <Codicon name="comment" />
-            <span>{t.t('sidebar.nav.new-session')}</span>
-            <kbd aria-hidden>CTRL</kbd>
-            <kbd aria-hidden>N</kbd>
-          </button>
-          <NewChatPicker agentName={agentName} anchor={split} />
-        </div>
-        {pinned.length > 0 && (
+        {searchOpen ? (
+          <div className="portal-chat-search">
+            <Codicon name="search" />
+            <input
+              aria-label={t.t('sidebar.searchAria')}
+              autoFocus
+              onChange={event => setQuery(event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                if (query === '') closeSearch()
+                else setQuery('')
+              }}
+              placeholder={t.t('sidebar.searchPlaceholder')}
+              type="text"
+              value={query}
+            />
+            {query !== '' && (
+              <button
+                aria-label={t.t('sidebar.clearSearch')}
+                className="portal-chat-search-clear"
+                onClick={() => setQuery('')}
+                type="button"
+              >
+                <Codicon name="close" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="portal-new-chat" ref={split}>
+            <button
+              aria-label={t.t('sidebar.nav.new-session')}
+              className="portal-new-chat-main"
+              onClick={() => newChat()}
+              type="button"
+            >
+              <Codicon name="comment" />
+              <span>{t.t('sidebar.nav.new-session')}</span>
+              <kbd aria-hidden>CTRL</kbd>
+              <kbd aria-hidden>N</kbd>
+            </button>
+            <NewChatPicker agentName={agentName} anchor={split} />
+          </div>
+        )}
+        {pinned.length > 0 && !searching && (
           <section aria-label={t.t('sidebar.pinned')} className="portal-chats-section">
             <button aria-expanded className="portal-section-toggle" type="button">
               {t.t('sidebar.pinned')}
@@ -277,13 +347,15 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
         <section aria-label={t.t('simplifiedAgents.agents')} className="portal-chats-section">
           <div className="portal-section-header">
             <span>{t.t('simplifiedAgents.agents')}</span>
-            <button
-              aria-label={t.t('plugins.hermesBots.group.newTitle')}
-              className="portal-icon-button"
-              type="button"
-            >
-              <Codicon name="comment-discussion" />
-            </button>
+            {!searching && (
+              <button
+                aria-label={t.t('plugins.hermesBots.group.newTitle')}
+                className="portal-icon-button"
+                type="button"
+              >
+                <Codicon name="comment-discussion" />
+              </button>
+            )}
           </div>
           <div aria-label={machine} className="portal-machine-group" role="group">
             <div className="portal-machine-header">
@@ -291,6 +363,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 aria-expanded
                 aria-label={`Collapse agents for ${machine}`}
                 className="portal-machine-name"
+                disabled={searching}
                 type="button"
               >
                 {machine}
@@ -310,6 +383,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 aria-expanded
                 aria-label={`Collapse agents for ${machine}`}
                 className="portal-icon-button"
+                disabled={searching}
                 type="button"
               >
                 <Codicon name="chevron-up" />
@@ -325,6 +399,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               now={now}
               openDraft={route.kind === 'new-chat' && profile.name === draft}
               profile={profile.name}
+              found={foundFor(profile.name)}
               resource={services.sessions(profile.name)}
             />
           ))}

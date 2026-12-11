@@ -7,11 +7,12 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
-import { until, World, type AppWindow } from './world'
+import { HERMES, until, World, type AppWindow } from './world'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const SHELLS = ['portal', 'classic'] as const
@@ -28,6 +29,28 @@ const BOX = '[data-composer-input]'
 const focusComposer = async (window: AppWindow): Promise<void> => {
   await window.waitFor(`!!document.querySelector(${JSON.stringify(BOX)})`, 'the composer')
   await window.eval(`document.querySelector(${JSON.stringify(BOX)}).focus()`)
+}
+
+/** Chats stored before the app starts, `prompts` in order, four `hermes chat -q` at a time. */
+const seedMany = async (w: World, prompts: readonly string[]): Promise<void> => {
+  const one = (prompt: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const child = spawn(HERMES, ['chat', '-Q', '-q', prompt], {
+        env: { ...process.env, HERMES_HOME: w.home, TZ: 'UTC' },
+        cwd: w.home,
+        stdio: 'ignore',
+      })
+      child.once('error', reject)
+      child.once('exit', code => (code === 0 ? resolve() : reject(new Error(`seed ${prompt}: exit ${code}`))))
+    })
+  const waiting = [...prompts]
+  const worker = async (): Promise<void> => {
+    const next = waiting.shift()
+    if (next === undefined) return
+    await one(next)
+    await worker()
+  }
+  await Promise.all([worker(), worker(), worker(), worker()])
 }
 
 const rows = (window: AppWindow): Promise<string[]> =>
@@ -109,4 +132,39 @@ for (const shell of SHELLS) {
       await window.waitFor(`document.body.innerText.includes('I read it.')`, 'the answer')
     })
   }, 120_000)
+}
+
+/** One more than `sessions.list` reads in its first page (`ListSessions.limit`). */
+const PAGE = 50
+
+for (const shell of SHELLS) {
+  test(`${shell}: search finds a chat older than the first page and opens it`, async () => {
+    const w = await World.create(Array.from({ length: PAGE + 1 }, (_, i) => ({ text: `Answer ${i}.` })))
+    world = w
+    // The oldest chat holds the word; fifty newer ones push it out of the first page.
+    w.seed('Plan the zebra migration')
+    await seedMany(
+      w,
+      Array.from({ length: PAGE }, (_, i) => `Filler chat number ${i}`),
+    )
+    const window = await w.launch({ prefs: prefs(shell) })
+    await guard(w, window, `search-${shell}`, async () => {
+      await window.waitFor(`document.body.innerText.includes('Filler chat number')`, 'the chat list')
+      expect(await window.eval<boolean>(`document.body.innerText.includes('Plan the zebra migration')`)).toBe(
+        false,
+      )
+      if (shell === 'portal') await window.click('[aria-label="Search chats"]')
+      const field = shell === 'portal' ? '.portal-chat-search input' : '.classic-search input'
+      await window.waitFor(`!!document.querySelector(${JSON.stringify(field)})`, 'the search field')
+      await window.eval(`document.querySelector(${JSON.stringify(field)}).focus()`)
+      await window.type('zebra')
+      const row = `[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Plan the zebra migration')`
+      await window.waitFor(`!!(${row})`, 'the old chat found by sessions.search')
+      await window.eval(`(${row}).click()`)
+      await window.waitFor(
+        `[...document.querySelectorAll('.prompt-row')].some(e => e.innerText.includes('Plan the zebra migration'))`,
+        'the old chat open',
+      )
+    })
+  }, 300_000)
 }
