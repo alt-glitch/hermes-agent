@@ -43,6 +43,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env=("BLUEBUBBLES_SERVER_URL", "BLUEBUBBLES_PASSWORD"), tier="low", allowlist_silences_pairing=True),
     PlatformSpec(name="line", label="LINE", factory="hermes.gateway.platforms.line:create", env_prefix="LINE",
                  env=("LINE_CHANNEL_ACCESS_TOKEN", "LINE_CHANNEL_SECRET"), tier=""),
+    PlatformSpec(name="simplex", label="SimpleX Chat", factory="hermes.gateway.platforms.simplex:create",
+                 env_prefix="SIMPLEX", env=("SIMPLEX_WS_URL",), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
