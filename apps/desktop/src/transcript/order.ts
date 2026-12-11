@@ -9,13 +9,19 @@
  * and a stretch that shares nothing is not placed at all: no guess, no "assume it is older" (T4).
  */
 
-import type { MessageId, RequestId } from '@hermes/wire'
+import { isId, type MessageId, type RequestId } from '@hermes/wire'
 
 import type { PageRequest, Run } from './types'
 
 /** A user message's id is the request id its send carried (the wire's identity rule). */
-export const messageOf = (request: RequestId): MessageId => request as string as MessageId
-export const requestOf = (message: MessageId): RequestId => message as string as RequestId
+export const messageOf = (request: RequestId): MessageId => {
+  if (isId('MessageId', request)) return request
+  throw new TypeError(`not a message id: ${JSON.stringify(request)}`)
+}
+export const requestOf = (message: MessageId): RequestId => {
+  if (isId('RequestId', message)) return message
+  throw new TypeError(`not a request id: ${JSON.stringify(message)}`)
+}
 
 export const isPlaced = (runs: readonly Run[], id: MessageId): boolean =>
   runs.some(run => run.ids.includes(id))

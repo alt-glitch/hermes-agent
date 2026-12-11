@@ -48,7 +48,7 @@
     "filesOver800": 1
   },
   "renderer": {
-    "casts": 50,
+    "casts": 46,
     "asUnknownAs": 2,
     "record": 11,
     "jsonParse": 8,
