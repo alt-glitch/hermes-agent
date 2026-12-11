@@ -134,28 +134,58 @@
   background: transparent;
 }
 
+:root[data-shell='classic'] .hud > .thread .thread-body {
+  gap: 6px;
+}
+
+/* Classic draws the prompt as a full-width line, its time and Restore over its end on hover. */
 :root[data-shell='classic'] .hud > .thread .prompt-row {
-  justify-content: stretch;
-  padding: 4px 16px 3px;
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 4px 0 0;
 }
 
 :root[data-shell='classic'] .hud > .thread .prompt-line {
+  display: block;
   max-width: none;
-  width: 100%;
 }
 
 :root[data-shell='classic'] .hud > .thread .prompt-bubble-wrap {
-  flex: 1;
   align-items: stretch;
 }
 
 :root[data-shell='classic'] .hud > .thread .prompt-bubble {
+  width: 100%;
   padding: 8px 36px 8px 12px;
+  border-radius: 3.2px;
+  font-size: 14.3px;
+  line-height: 18.59px;
+}
+
+:root[data-shell='classic'] .hud > .thread .prompt-text {
+  display: block;
+  min-height: 20px;
+}
+
+:root[data-shell='classic'] .hud > .thread .prompt-meta {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+}
+
+:root[data-shell='classic'] .hud > .thread .response-text,
+:root[data-shell='classic'] .hud > .thread .response-text p {
+  padding-left: 12px;
   font-size: 14.3px;
   line-height: 21.45px;
 }
 
-:root[data-shell='classic'] .hud > .thread .response-text {
+:root[data-shell='classic'] .hud > .thread .response-text p {
+  padding-left: 0;
+}
+
+.hud > .thread .response-text {
   padding-left: 12px;
   font-size: 14.3px;
   line-height: 21.45px;
