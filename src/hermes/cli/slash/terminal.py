@@ -8,9 +8,6 @@ from typing import Any
 
 from hermes.slash import Call, Effect, Line, Reply, Span, indent, save
 
-# main's built-in skins in the order it lists them (the files carry no order).
-_SKIN_ORDER = ("default", "ares", "mono", "slate", "daylight", "warm-lightmode", "poseidon", "sisyphus", "charizard")
-
 
 def version(call: Call) -> Reply:
     """What `hermes --version` prints: label, install, Python, SDK, then the update status."""
@@ -29,9 +26,7 @@ def _skins(call: Call) -> list[tuple[str, str, bool]]:
     order, then the profile's own whose name no built-in has."""
     from hermes.cli.repl import skins
 
-    names = skins.builtin_names()
-    found = [(name, skins.load(name).description, False)
-             for name in sorted(names, key=lambda n: (_SKIN_ORDER.index(n) if n in _SKIN_ORDER else 99, n))]
+    found = [(name, skins.load(name).description, False) for name in skins.builtin_order()]
     folder = call.host.home.path / "skins"
     for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else ():
         data = _yaml(path)

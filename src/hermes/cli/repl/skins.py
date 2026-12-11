@@ -31,6 +31,15 @@ class Skin:
         return self.branding.get(key, fallback)
 
 
+# main's built-in skins in the order it lists them (the files carry no order).
+ORDER = ("default", "ares", "mono", "slate", "daylight", "warm-lightmode", "poseidon", "sisyphus", "charizard")
+
+
+def builtin_order() -> list[str]:
+    """The built-in skins: main's in its order, then any other file here by name."""
+    return sorted(builtin_names(), key=lambda n: (ORDER.index(n) if n in ORDER else len(ORDER), n))
+
+
 def builtin_names() -> list[str]:
     return sorted(entry.name.removesuffix(".yaml") for entry in files("hermes.cli.repl").joinpath("skins").iterdir()
                   if entry.name.endswith(".yaml"))

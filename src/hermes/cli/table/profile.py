@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('profile',),
+      handler='hermes.cli.commands.profile:profile_status',
       help='Manage profiles — multiple isolated Hermes instances',
       arguments=(
         S(dest='profile_action'),

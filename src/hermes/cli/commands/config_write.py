@@ -63,6 +63,11 @@ def set_value(ctx: Context) -> int:
     return 0
 
 
+def set_key(ctx: Context, key: str, value: str) -> None:
+    """`hermes config set --force KEY VALUE` for a command that changes one setting itself."""
+    _set(load(ctx), key, value, force=True)
+
+
 def unset_value(ctx: Context) -> int:
     key = getattr(ctx.args, "key", None)
     p = load(ctx)
