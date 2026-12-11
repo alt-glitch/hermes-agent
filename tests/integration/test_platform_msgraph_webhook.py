@@ -97,6 +97,7 @@ def test_without_a_client_state_or_on_a_public_bind_it_stays_down(world: World) 
     home, _log, _port = _start(world, [], {"MSGRAPH_WEBHOOK_ENABLED": "true"})
     assert "Refusing to start without extra.client_state configured" in log_says(home, "stays down")
     port = free_port()
-    config = f"platforms:\n  msgraph_webhook:\n    extra:\n      port: {port}\n      client_state: {STATE}\n"
+    config = (f"platforms:\n  msgraph_webhook:\n    enabled: true\n    extra:\n      port: {port}\n"
+              f"      client_state: {STATE}\n")
     other, _ = world.gateway([], config=config, env={}, name="public", strip=("MSGRAPH_",))
     assert "binding to None requires extra.allowed_source_cidrs" in log_says(other, "stays down")
