@@ -113,6 +113,35 @@ for (const shell of SHELLS) {
 
 const LONG = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
 
+const TALL = Array.from({ length: 150 }, (_, i) => `para${i}`).join('\n\n')
+
+/** How far the transcript sits from its end, in pixels. */
+const fromEnd = `(() => { const s = document.querySelector('.thread-scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight })()`
+
+// main's transcript follows a streaming reply only while the reader is at the end (use-stick-to-bottom);
+// scrolling up to read must not be undone by the next delta.
+run(
+  'scroll up while a reply streams and stay there',
+  [{ text: TALL, chunk_delay: 0.03 }],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'Write a tall answer')
+    await window.waitFor(has('para100'), 'the reply to fill the view')
+    // The transcript itself scrolls (the reply is taller than the view), and sits at its end.
+    expect(
+      await window.eval<number>(
+        `(() => { const s = document.querySelector('.thread-scroll'); return s.scrollHeight - s.clientHeight })()`,
+      ),
+    ).toBeGreaterThan(200)
+    expect(await window.eval<number>(fromEnd)).toBeLessThan(8)
+    await window.eval(
+      `(() => { const s = document.querySelector('.thread-scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000, bubbles: true })); s.scrollTop = 0; return true })()`,
+    )
+    await window.waitFor(has('para149'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    expect(await window.eval<number>(`document.querySelector('.thread-scroll').scrollTop`)).toBeLessThan(40)
+  },
+)
+
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window, shell) => {
   await sendPrompt(window, shell, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')

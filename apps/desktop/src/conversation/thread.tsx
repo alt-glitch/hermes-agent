@@ -8,6 +8,7 @@
 import type { MessageId, Prompt } from '@hermes/wire'
 import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
 import { derive } from '../core/store'
@@ -501,11 +502,9 @@ export const Thread = ({
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   const timings = useTimings(live, rows)
   const stop = (): void => void live.interrupt().catch(() => undefined)
-  const scroller = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = scroller.current
-    if (element !== null) element.scrollTop = element.scrollHeight
-  }, [blocks, questions])
+  // The one writer of the scroll position (main's library and settings): follow the end while the reader
+  // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
+  const { scrollRef, contentRef } = useStickToBottom({ initial: 'instant', resize: 'instant' })
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
@@ -520,9 +519,9 @@ export const Thread = ({
       data-pinned={pin?.pinned ?? true}
       data-running={status.running}
     >
-      <div className="thread-scroll" ref={scroller}>
+      <div className="thread-scroll" ref={scrollRef}>
         {header}
-        <div className="thread-body">
+        <div className="thread-body" ref={contentRef}>
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
               <AskedCalls value={asked}>

@@ -22,7 +22,8 @@
     "shiki": "4.5.0",
     "streamdown": "2.7.0",
     "tailwind-merge": "3.7.0",
-    "unist-util-visit-parents": "6.0.2"
+    "unist-util-visit-parents": "6.0.2",
+    "use-stick-to-bottom": "1.1.6"
   },
   "devDependencies": {
     "@babel/core": "8.0.7",

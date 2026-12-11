@@ -38,6 +38,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A grid item grows with its content unless told otherwise: the transcript must scroll inside. */
+  min-height: 0;
 }
 
 .classic-tabs {
