@@ -28,6 +28,7 @@ NODES = (
         A('--all', action='store_true', help='Include archived boards too'),
     )),
     C(('kanban', 'boards', 'create'),
+      handler='hermes.services.kanban.board_lifecycle:create_command',
       aliases=('new',),
       help='Create a new board',
       arguments=(
@@ -40,6 +41,7 @@ NODES = (
         A('--default-workdir', help='Default workspace path for tasks created on this board'),
     )),
     C(('kanban', 'boards', 'rm'),
+      handler='hermes.services.kanban.board_lifecycle:rm_command',
       aliases=('remove', 'delete'),
       help='Archive (default) or delete a board',
       arguments=(
@@ -332,6 +334,7 @@ NODES = (
         A('--rm', nargs='+', help='Permanently delete already-archived task ids from the board', dest='purge_ids'),
     )),
     C(('kanban', 'tail'),
+      handler='hermes.services.kanban.streams:tail_command',
       help="Follow a task's event stream",
       arguments=(
         A('task_id'),
@@ -358,6 +361,7 @@ NODES = (
         A('--force', action='store_true', help=SUPPRESS),
     )),
     C(('kanban', 'watch'),
+      handler='hermes.services.kanban.streams:watch_command',
       help='Live-stream task_events to the terminal (Ctrl+C to exit)',
       arguments=(
         A('--assignee', help='Only show events for tasks assigned to this profile'),
@@ -430,6 +434,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'context'),
+      handler='hermes.services.kanban.briefing:context_command',
       help='Print the full context a worker sees for a task (title + body + parent results + comments).',
       arguments=(
         A('task_id'),

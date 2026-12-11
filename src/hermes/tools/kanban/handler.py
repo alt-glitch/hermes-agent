@@ -15,10 +15,10 @@ from pathlib import Path
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.json import JsonMapping, JsonValue
-from hermes.core.units import EpochSeconds, epoch_seconds, seconds
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_claims import ClaimWriter
-from hermes.store.kanban_details import linked_ids
+from hermes.store.kanban_details import linked_ids, worker_context
 from hermes.store.kanban_transaction import Claim, ClaimLost, KanbanRefused, claim_of
 from hermes.store.kanban_workflow import SCRATCH, Directory, Start, Workspace, Worktree
 from hermes.store.kanban_writes import BoardWriter
@@ -229,6 +229,8 @@ def show(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     parents, children = linked_ids(store, task)
     waiting = BoardWriter(store.db).open_parents(task)
     events = sorted(store.events(task), key=lambda e: (e.created_at, e.id))[-50:]
+    raw_timeout = (ctx.environ.get("TERMINAL_TIMEOUT") or "").strip()
+    timeout: Seconds | None = seconds(int(raw_timeout)) if raw_timeout.isdigit() else None
     return json.dumps(
         {
             "task": _fields(found, TASK_FIELDS),
@@ -242,6 +244,8 @@ def show(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
                 {"kind": e.kind, "payload": e.payload, "created_at": e.created_at, "run_id": e.run_id} for e in events
             ],
             "runs": [{f: getattr(r, f) for f in RUN_FIELDS} for r in sorted(store.runs(task), key=lambda r: r.id)],
+            # The same briefing the worker is handed at spawn.
+            "worker_context": worker_context(store, task, _now(), timeout=timeout),
         },
         ensure_ascii=False,
     )
