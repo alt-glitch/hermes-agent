@@ -69,6 +69,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     'backend.status': () => ctx.backends.get(ctx.backends.primary).status,
     'backend.connect': ({ profile }) => ctx.backends.get(profileOf(profile)).connect(),
     'backend.startAnyway': () => ctx.startAnyway(),
+    'backend.recycle': ({ profile }) => ctx.backends.get(profileOf(profile)).recycle(),
     'backend.retry': async () => {
       const backend = ctx.backends.get(ctx.backends.primary)
       await backend.retry()

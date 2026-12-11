@@ -238,6 +238,7 @@ export async function start(
       forwardTimeoutS: config.sshForwardTimeoutS ?? SSH_DEFAULTS.forwardTimeoutS,
     },
     onStatus: status => windows.broadcast('backend.changed', status),
+    onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
     onConnections: view => windows.broadcast('connections.changed', view),
   })
   const installer = new RuntimeInstaller({
@@ -322,6 +323,7 @@ export async function start(
 
   lifecycle.onTeardown('windows', () => windows.destroyAll())
   lifecycle.onTeardown('look', () => look.flush())
+  lifecycle.onTeardown('backends', () => backends.stop())
   lifecycle.onTeardown(
     'ipc',
     registerHandlers(

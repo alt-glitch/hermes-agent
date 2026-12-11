@@ -129,9 +129,9 @@ export class Connections {
       case 'local':
         return this.#deps.local
       case 'ssh':
-        return async (profile, step) => {
+        return async (profile, step, options) => {
           step('ensure')
-          return this.#deps.ssh.open(target.id, target.ssh, profile)
+          return this.#deps.ssh.open(target.id, target.ssh, profile, options.recover)
         }
       case 'remote':
       case 'cloud':
@@ -232,7 +232,7 @@ export class Connections {
     const outcome =
       target.kind === 'ssh'
         ? await this.#deps.ssh.ensure(target.ssh, this.#deps.profile())
-        : await this.#dialer(target)(this.#deps.profile(), () => undefined)
+        : await this.#dialer(target)(this.#deps.profile(), () => undefined, { recover: false })
     return isFailure(outcome) ? { ok: false, failure: outcome } : { ok: true }
   }
 

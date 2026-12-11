@@ -132,7 +132,7 @@ export class SshTunnels {
   }
 
   /** Runs the host's `gateway attach --start`; the endpoint is the host's own (not forwarded). */
-  async ensure(target: SshTarget, profile: ProfileId): Promise<Endpoint | BackendFailure> {
+  async ensure(target: SshTarget, profile: ProfileId, recover = false): Promise<Endpoint | BackendFailure> {
     const remote = target.remoteProfile ?? profile
     const command = [
       target.remoteHermesPath ?? 'hermes',
@@ -140,7 +140,7 @@ export class SshTunnels {
       remote,
       'gateway',
       'attach',
-      '--start',
+      recover ? '--recover' : '--start',
       '--json',
     ]
     const run = await runCaptured(
@@ -180,8 +180,13 @@ export class SshTunnels {
   }
 
   /** Attach on the host, then forward its backend to a local port; the renderer dials that. */
-  async open(id: ConnectionId, target: SshTarget, profile: ProfileId): Promise<Endpoint | BackendFailure> {
-    const remote = await this.ensure(target, profile)
+  async open(
+    id: ConnectionId,
+    target: SshTarget,
+    profile: ProfileId,
+    recover = false,
+  ): Promise<Endpoint | BackendFailure> {
+    const remote = await this.ensure(target, profile, recover)
     if (isFailure(remote)) return remote
     const remoteBase = new URL(remote.httpOrigin)
     const key = `${id}\0${remoteBase.port}`

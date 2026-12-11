@@ -47,6 +47,39 @@ test.skipIf(!available)(
 )
 
 test.skipIf(!available)(
+  "a backend that stops is reported once (main's toast), and Restart Hermes brings it back",
+  async () => {
+    const backend = await RealBackend.create(['first answer', 'second answer', 'third answer'])
+    const app = await App.launch({ dir: backend.dir, env: { HERMES_DESKTOP_HERMES: HERMES } })
+    cleanups.push(
+      () => void app.kill(),
+      () => backend.close(),
+    )
+    const page = await app.firstPage()
+    await twoRoundTrips(page)
+    const first = backend.serverPid()
+    if (first === null) throw new Error('no server')
+    process.kill(first, 'SIGKILL')
+    const exited = await until(
+      () =>
+        page.eval<unknown[] | null>(
+          "(r => r.length > 0 ? r : null)(window.received.filter(p => p.channel === 'backend.exited').map(p => p.payload))",
+        ),
+      30_000,
+      'the backend-exited push',
+    )
+    expect(exited).toEqual([{ profile: 'default', code: null, signal: null }])
+    const recycled = await page.eval<{ ok: boolean }>("window.hermes.invoke('backend.recycle', {})")
+    expect(recycled.ok).toBe(true)
+    expect(backend.serverPid()).not.toBe(first)
+    const again = await page.eval<RoundTrip>(wireRoundTrip('third question'))
+    expect(again).toEqual({ ok: true, protocol: 1, reply: 'third answer' })
+    page.close()
+  },
+  120_000,
+)
+
+test.skipIf(!available)(
   'a remote backend is dialed at <base>/api/ws with its token as a subprotocol',
   async () => {
     const backend = await RealBackend.create(['first answer', 'second answer'])

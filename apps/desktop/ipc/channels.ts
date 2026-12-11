@@ -21,6 +21,7 @@ import type {
   AppCommand,
   NotificationClick,
   PickedFile,
+  ProfileId,
   UpdateStatus,
   WindowState,
 } from './types.ts'
@@ -50,6 +51,16 @@ export const coreChannels = {
   'backend.status': invoke(s.none, out<BackendStatus>()),
   'backend.connect': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
   'backend.retry': invoke(s.none, out<BackendStatus>()),
+  /**
+   * "Restart Hermes" (`main`'s backend-stopped toast, and after a code-skew answer): dial again,
+   * asking for the running server to be replaced (`gateway attach --recover`).
+   */
+  'backend.recycle': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
+  /** A ready backend stopped answering (three missed health probes, 5 s apart): `main`'s toast. */
+  'backend.exited':
+    push(
+      out<{ readonly profile: ProfileId; readonly code: number | null; readonly signal: string | null }>(),
+    ),
   /** While `held` by an update: start the local backend now (the user's choice, logged). */
   'backend.startAnyway': invoke(s.none, out<boolean>()),
   'backend.changed': push(out<BackendStatus>()),

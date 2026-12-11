@@ -30,6 +30,8 @@ export interface WireInput {
   readonly locate: () => Located | null
   readonly primary: ProfileId
   readonly onStatus: (status: BackendStatus) => void
+  /** A ready backend stopped answering. */
+  readonly onExit: (profile: ProfileId) => void
   readonly onConnections: (view: ConnectionsView) => void
   /** Holds local dials while a `hermes update` replaces the install. */
   readonly gate: UpdateGate
@@ -68,7 +70,11 @@ export function wireConnections(input: WireInput): {
     onChanged: input.onConnections,
     redial: () => backends.retarget(),
   })
-  const backends = new Backends(input.primary, { log, target: () => connections.target() }, input.onStatus)
+  const backends = new Backends(
+    input.primary,
+    { log, target: () => connections.target(), onExit: input.onExit },
+    input.onStatus,
+  )
   return { connections, backends, oauthWindows }
 }
 
