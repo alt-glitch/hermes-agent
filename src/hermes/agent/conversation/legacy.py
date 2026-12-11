@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import Detail, Earlier, Image, UserMessage
 from hermes.agent.notices import POLICY, REF_PATTERN, TAG, Intent, Kind, Notice, Source, Urgency, notice_ref, render
 
@@ -120,8 +121,9 @@ def decode(content: str, api_content: str | None = None) -> UserMessage:
     *content* (what clients show). A row that is exactly one envelope (stored by this tree before
     parts were kept) is that `Notice` again; anything else keeps its text as an `Earlier` part."""
     sent = api_content if api_content is not None else content
-    if sent == content and (notice := parse(sent)) is not None and render(notice) == sent:
-        return UserMessage((notice,))
+    if sent == content and (notice := parse(sent)) is not None and render(notice) == sent \
+            and wire.stored(as_notice := UserMessage((notice,))).content == content:
+        return as_notice
     hit = recognise(sent)
     frame = _DELEGATION_FRAME.match(sent.lstrip()) if hit is not None and hit.kind is Kind.DELEGATION else None
     unrecalled = _RECALLED.sub("", _FENCED.sub("", sent)).rstrip()
