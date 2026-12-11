@@ -2,11 +2,11 @@
 # Run main's own desktop Playwright specs (apps/desktop/e2e/*.spec.ts at 770108ef16) on this host,
 # against main's app and main's backend, and print one line per test: spec, title, result, seconds.
 #
-#   scripts/contracts/desktop/main-e2e/run.sh [spec.spec.ts | core/spec.spec.ts ...]
+#   scripts/contracts/desktop/main-e2e/run.sh [spec.spec.ts | core/spec.spec.ts ... | top | core]
 #
 # No spec: both of main's Electron suites, `e2e/playwright.config.ts`'s (apps/desktop/playwright.config.ts)
 # and the core lane's (`e2e/core/playwright.config.ts`); a `core/` spec runs under the core config. The
-# `e2e/update/` lane (its own GitHub-edge harness) is not run.
+# `top` or `core` alone runs that whole lane. The `e2e/update/` lane (its own GitHub-edge harness) is not run.
 #
 # From scratch when the copy is missing: `git archive` of main (all of it but its Python tests, the docs
 # app and the website) into $SCRATCH/main-<commit>, `pnpm install --frozen-lockfile` (store under
@@ -66,6 +66,9 @@ mkdir -p "$RUN/home" "$SCRATCH/t"
 # Chromium puts its singleton socket under TMPDIR, and a socket path has 107 bytes at most: the run's
 # TMPDIR is short (main's run-tmp.ts adds pw-XXXXXX/ under it and removes it when the runner exits).
 TMP=$(mktemp -d "$SCRATCH/t/XXXX")
+whole=
+if [[ $# -eq 0 ]]; then whole=top,core; fi
+if [[ $# -eq 1 && ($1 == top || $1 == core) ]]; then whole=$1; shift; fi
 top=() core=()
 for s in "$@"; do
   case $s in
@@ -73,9 +76,19 @@ for s in "$@"; do
     *) top+=("e2e/$(basename "$s")") ;;
   esac
 done
+# A spec main's Playwright cannot load fails the whole lane before any test runs; the whole-suite run
+# leaves these out and records each as one `fail` line (spec, why).
+declare -A UNLOADABLE=(
+  [desktop-plugin-contract-probe.spec.ts]='(file fails to load: ReferenceError: __dirname is not defined in ES module scope)'
+)
+if [[ $whole == *top* ]]; then
+  for f in "$COPY"/apps/desktop/e2e/*.spec.ts; do
+    [[ -n ${UNLOADABLE[$(basename "$f")]:-} ]] || top+=("e2e/$(basename "$f")")
+  done
+fi
 lanes=()
-if [[ $# -eq 0 || ${#top[@]} -gt 0 ]]; then lanes+=(top); fi
-if [[ $# -eq 0 || ${#core[@]} -gt 0 ]]; then lanes+=(core); fi
+if [[ ${#top[@]} -gt 0 ]]; then lanes+=(top); fi
+if [[ $whole == *core* || ${#core[@]} -gt 0 ]]; then lanes+=(core); fi
 
 # One Playwright run per lane: its config, its JSON report, its log.
 status=0
@@ -100,5 +113,10 @@ done
 rmdir "$TMP" 2>/dev/null || true
 
 python3 -I "$HERE/results.py" "$COMMIT" "${reports[@]}" >"$RUN/results.tsv"
+if [[ $whole == *top* ]]; then
+  for spec in "${!UNLOADABLE[@]}"; do
+    printf '%s\t%s\tfail\t0.0\t%s\n' "$spec" "${UNLOADABLE[$spec]}" "$COMMIT" >>"$RUN/results.tsv"
+  done
+fi
 cat "$RUN/results.tsv"
 echo "run.sh: playwright exit $status; $RUN" >&2
