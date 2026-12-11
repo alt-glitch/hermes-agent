@@ -15,7 +15,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec.backends._base import (
+    BackendDegraded,
+    BackendError,
+    Capabilities,
+    FileJob,
+    fetch_through,
+    put_through,
+)
 from hermes.tools.exec.policy import docker_binary, docker_host_access
 
 if TYPE_CHECKING:
@@ -57,6 +64,12 @@ class Docker:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         if not self._keep:

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, fetch_through, sdk
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -38,6 +38,14 @@ class Daytona:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        parent = path.rsplit("/", 1)[0] or "/"
+        self._sandbox.process.exec(f"mkdir -p -- {shlex.quote(parent)}")
+        self._sandbox.fs.upload_file(data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         if self._persistent:

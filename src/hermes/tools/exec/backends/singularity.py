@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob
+from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, fetch_through, put_through
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -40,6 +40,12 @@ class Singularity:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         with contextlib.suppress(OSError):

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, fetch_through, sdk
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
@@ -43,6 +43,12 @@ class Vercel:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        self._sandbox.write_files([{"path": path, "content": data}])
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         try:

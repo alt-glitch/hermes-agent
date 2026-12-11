@@ -14,8 +14,10 @@ from hermes.tools.exec.backends._base import (
     BackendError,
     BackendMissing,
     Capabilities,
+    FileFetchError,
     FileJob,
     Job,
 )
 
-__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileJob", "Job"]
+__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileFetchError", "FileJob",
+           "Job"]

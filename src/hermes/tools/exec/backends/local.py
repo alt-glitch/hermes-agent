@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from hermes.tools.exec import _spawn
-from hermes.tools.exec.backends._base import Capabilities
+from hermes.tools.exec.backends._base import Capabilities, FileFetchError
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -67,6 +67,27 @@ class Local:
             env.setdefault("PAGER", "cat")
         return LocalJob(_spawn.spawn([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=env,
                                      stdin=_spawn.Stdin.PTY if pty else _spawn.Stdin.NULL))
+
+    def put(self, data: bytes, path: str) -> None:
+        os.makedirs(os.path.dirname(path) or "/", exist_ok=True)
+        part = f"{path}.hermes-{os.getpid()}"
+        with open(part, "wb") as handle:
+            handle.write(data)
+        os.replace(part, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        try:
+            if not os.path.isfile(path):
+                raise FileFetchError(f"could not read {path!r} in the sandbox (missing, not a regular file, or "
+                                     "unreadable)")
+            with open(path, "rb") as handle:
+                data = handle.read(max_bytes + 1)
+        except OSError as exc:
+            raise FileFetchError(f"could not read {path!r} in the sandbox (missing, not a regular file, or "
+                                 "unreadable)") from exc
+        if len(data) > max_bytes:
+            raise FileFetchError(f"{path!r} exceeds the {max_bytes // (1024 * 1024)} MB delivery limit")
+        return data
 
     def close(self) -> None:
         pass

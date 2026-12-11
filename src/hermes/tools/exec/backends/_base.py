@@ -35,6 +35,10 @@ class BackendMissing(BackendError):
     """A package the backend needs is not installed and cannot be installed now."""
 
 
+class FileFetchError(BackendError):
+    """A file asked for is missing, not a regular file, unreadable, too large, or arrived corrupted."""
+
+
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     isolated: bool              # cannot read or write the host's files or signal its processes
@@ -81,6 +85,15 @@ class Backend(Protocol):
         ...
 
     def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
+
+    def put(self, data: bytes, path: str) -> None:
+        """Write *data* to the absolute *path* inside the environment, byte for byte (parents made)."""
+        ...
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        """The bytes of the regular file at the absolute *path* inside the environment. Raises
+        `FileFetchError` when it is missing, not a file, unreadable or longer than *max_bytes*."""
+        ...
 
     def close(self) -> None:
         """Tear down what this backend started (a kept container is left running)."""
@@ -199,3 +212,41 @@ def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callab
         raise BackendError(str(box["error"]))
     output, code = box["value"]
     return Finished(output, b"", code, timed_out=code == 124)
+
+
+_FILE_TIMEOUT = 300.0
+
+
+def put_through(backend: Backend, data: bytes, path: str) -> None:
+    """`Backend.put` over the command channel: base64 on standard input, written beside the target
+    and renamed over it."""
+    import base64
+
+    q, part = shlex.quote(path), shlex.quote(f"{path}.hermes-{uuid.uuid4().hex[:8]}")
+    script = f'mkdir -p -- "$(dirname -- {q})" && base64 -d > {part} && mv -f -- {part} {q}'
+    done = backend.run(script, cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False, stdin=base64.b64encode(data))
+    if done.returncode != 0:
+        backend.run(f"rm -f -- {part}", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        raise BackendError(f"could not write {path!r}: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
+
+
+def fetch_through(backend: Backend, path: str, max_bytes: int) -> bytes:
+    """`Backend.fetch` over the command channel: base64 between two markers, read at most one byte
+    past *max_bytes* inside the environment (so /dev/zero cannot flood the host), as `main` does."""
+    import base64
+    import binascii
+
+    q, mark = shlex.quote(path), f"__HERMES_FETCH_{uuid.uuid4().hex[:12]}__"
+    done = backend.run(f"[ -f {q} ] && [ -r {q} ] || exit 3; echo {mark}; head -c {max_bytes + 1} < {q} | base64; "
+                       f"echo {mark}", cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False)
+    text = done.output.decode("ascii", "replace")
+    first, last = text.find(mark), text.rfind(mark)
+    if done.returncode != 0 or first == -1 or last <= first:
+        raise FileFetchError(f"could not read {path!r} in the sandbox (missing, not a regular file, or unreadable)")
+    try:
+        data = base64.b64decode("".join(text[first + len(mark):last].split()), validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise FileFetchError(f"transfer of {path!r} was corrupted in transit: {exc}") from exc
+    if len(data) > max_bytes:
+        raise FileFetchError(f"{path!r} exceeds the {max_bytes // (1024 * 1024)} MB delivery limit")
+    return data

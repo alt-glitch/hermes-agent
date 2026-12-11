@@ -20,7 +20,15 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends._base import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    blocking,
+    fetch_through,
+    put_through,
+    sdk,
+)
 from hermes.tools.exec.policy import BACKENDS, modal_route
 
 if TYPE_CHECKING:
@@ -55,6 +63,12 @@ class ModalDirect:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         try:
@@ -94,6 +108,12 @@ class ModalManaged:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/terminate",
