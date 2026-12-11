@@ -158,7 +158,10 @@ def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) ->
     assert len(model_calls(log)) == 2
 
 
-def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gateway) -> None:
+def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -> None:
+    """`main`'s interrupt mode while the model is answering: the request in flight is cut and the same
+    turn asks again with the new message as the user's correction (`Session.redirect`), acknowledged
+    with "↪ Redirected current run"; the cut answer is never sent."""
     chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
     chat.send("first")
     deadline = time.monotonic() + 20
@@ -168,9 +171,11 @@ def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gatew
     chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
     chat.drain(4.5)
     said = chat.said()
-    assert "⚡ Interrupting current task. I'll respond to your message shortly." in said
+    assert "↪ Redirected current run. I'll adjust using your correction." in said
     assert "slow answer" not in said
-    assert last_user(model_calls(log)[-1]) == "actually, this"
+    calls = model_calls(log)
+    users = [m["content"] for m in calls[-1]["messages"] if m["role"] == "user"]
+    assert len(calls) == 2 and users[0] == "first" and users[-1].endswith("\n\nactually, this")
 
 
 def test_queue_mode_answers_both_in_order(gateway) -> None:
@@ -295,6 +300,23 @@ def test_files_and_replies_reach_the_model_in_mains_words(gateway, tmp_path: Pat
     audio = next((tmp_path / "home" / "cache" / "audio").iterdir())
     assert last_user(model_calls(log)[1]) == (
         f"[voice message could not be transcribed automatically; the audio is available at: {audio}]")
+
+
+def test_a_chat_photo_reaches_the_model_as_a_picture(gateway, tmp_path: Path) -> None:
+    """A photo a chat user sends is staged as the turn's attachment and reaches a vision route as an
+    image part of the user's message (`Session.run_turn(images=)`), the caption as its text."""
+    import base64
+
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    chat, log = gateway([{"text": "a red dot"}], "agent:\n  image_input_mode: native\n")
+    photo = {"kind": "image", "name": "dot.png", "mime": "image/png", "data": base64.b64encode(png).decode()}
+    chat.send("what is this?", files=[photo])
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "a red dot")
+    user = [m for m in model_calls(log)[0]["messages"] if m["role"] == "user"][-1]["content"]
+    assert isinstance(user, list), user
+    kinds = [part["type"] for part in user]
+    assert "image_url" in kinds and user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
+    assert any(part["type"] == "text" and "what is this?" in part["text"] for part in user)
 
 
 def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_path: Path) -> None:
