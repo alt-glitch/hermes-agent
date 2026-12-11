@@ -11,7 +11,6 @@ import { FieldRow, useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
-import type { PageViewProps } from './views'
 
 const METRICS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
 const MODES = ['smart', 'manual', 'off'] as const
@@ -72,7 +71,7 @@ const MetricsRow = () => {
   )
 }
 
-export const SafetyPage = (_: PageViewProps) => {
+export const SafetyPage = () => {
   const { t, navigate } = useServices()
   const ready = useConfigReady()
   const vault = t.t('features.agentSettingsLayout.rows.vault.title')
