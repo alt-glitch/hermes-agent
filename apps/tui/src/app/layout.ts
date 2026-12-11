@@ -177,7 +177,7 @@ export function draw(app: App, frame: Frame): void {
   if (app.selection !== null) {
     for (let y = 0; y < shown.length; y++) {
       const span = columnsOn(app.selection, start + y, cols - 3)
-      if (span !== null) frame.tint(y, Math.max(1, span[0]), span[1], selectionBg(app.theme))
+      if (span !== null) frame.tint(y, Math.max(1, span[0]), span[1], app.theme.selectionBg)
     }
   }
   const bar = scrollbar(app.theme, viewport, content.length, app.scroll)
@@ -199,11 +199,6 @@ export function draw(app: App, frame: Frame): void {
     placeLines(frame, top, 1, box.slice(0, Math.max(0, composerTop - top)), cols - 1)
   }
   frame.cursor = cursor
-}
-
-/** main's selection background per polarity (INVENTORY.md §11). */
-function selectionBg(theme: App['theme']): string {
-  return theme.name === 'light' ? '#D4E4F7' : '#3a3a55'
 }
 
 const indent = (lines: readonly Line[]): Line[] => lines.map(line => [{ text: ' ', style: {} }, ...line])

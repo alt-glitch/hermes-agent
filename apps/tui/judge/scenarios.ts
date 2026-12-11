@@ -1,6 +1,7 @@
 /** The scripted flows the judge runs. See `scenario.ts` for the step language. */
 
 import type { Scenario } from './scenario'
+import { VIEW_SCENARIOS } from './scenarios-views'
 import { INPUT_SCENARIOS } from './scenarios-input'
 
 /** The intro panel's last line: the backend answered and the tool and skill counts are in. */
@@ -342,4 +343,5 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   ...INPUT_SCENARIOS,
+  ...VIEW_SCENARIOS,
 ]

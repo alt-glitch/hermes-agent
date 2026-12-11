@@ -35,6 +35,7 @@ import type { Backend, Connection } from '../wire/backend'
 import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
 import { approvalChoices, type PaletteRow } from '../view/overlays'
+import { skinned } from '../view/skin'
 import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
 import { isLocalCommand, runSlash } from './commands'
@@ -325,6 +326,7 @@ export class App {
           'display.bell_on_complete',
           'display.bell_on_prompt',
           'display.busy_input_mode',
+          'display.skin',
         ],
       }),
     ])
@@ -365,6 +367,8 @@ export class App {
       }
       const theme = config.value.values['display.tui_theme']
       if (this.launch.theme === null && theme === 'light') this.theme = LIGHT
+      const skin = values['display.skin']
+      if (typeof skin === 'string' && skin !== '') this.theme = skinned(this.theme, skin)
       // `interrupt` is also what an unset key reads as (the config default every surface shares),
       // and an unset key means the TUI's own default, `queue`; config.get cannot tell them apart.
       const mode = config.value.values['display.busy_input_mode']

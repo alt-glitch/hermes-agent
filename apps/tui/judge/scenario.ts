@@ -51,7 +51,8 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/Try "[^"]*"( for commands)?|Try <placeholder>|Ask me anything…/g, '<placeholder>'],
   [/(Session:? +)[0-9a-f]{6,12}\b/g, '$1<id>'],
   // The version and its release date; the header is centred, so its padding moves with them.
-  [/ +Hermes Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' Hermes Agent <version> '],
+  // A skin names the agent itself (`Poseidon Agent`).
+  [/ +(\S+ )?Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' $1Agent <version> '],
   // The busy indicator is a random face and a random verb.
   [/─ \S.*? [a-z]+…(?= +·)/g, '─ <busy>…'],
   [/\b\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?\b/g, '<time>'],
@@ -62,6 +63,8 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // Main counts reasoning tokens from what had arrived when it drew the row.
   [/~(\d+|<n>) tokens {2,}/g, '~<n> tokens  '],
   [/~\d+ tokens/g, '~<n> tokens'],
+  // Tokens per second is a measurement of the run, like a duration.
+  [/↑ \d+ t\/s/g, '↑ <n> t/s'],
 ]
 
 export function normalize(row: string): string {
@@ -69,6 +72,8 @@ export function normalize(row: string): string {
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement)
   // The busy face has no fixed width, so the status rule's padding moves with it.
   if (out.includes('<busy>')) out = out.replace(/ {2,}/g, ' ')
+  // So does the rate's digit count, before the right-hand label's fixed column.
+  if (out.includes('<n> t/s')) out = out.replace(/ {2,}(?=─ )/g, ' ')
   return out
 }
 

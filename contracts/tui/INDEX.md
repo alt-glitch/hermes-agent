@@ -76,6 +76,17 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | undo | 100x30 | 02-undone |  |  |
 | undo | 100x30 | 03-redone |  |  |
 | undo | 100x30 | 04-undone-three |  |  |
+| skin-start | 120x34 | 01-ready |  |  |
+| skin-start | 120x34 | 02-current | "skin: poseidon" |  |
+| skin-start | 120x34 | 03-answered | "Fake title" |  |
+| skills-inspect | 100x30 | 01-inspect | "i reinspect" |  |
+| skills-inspect | 100x30 | 02-back | "skill(s)" |  |
+| model-steps | 100x30 | 01-global | "persist: global" |  |
+| model-steps | 100x30 | 02-step2 | "Select model" |  |
+| model-steps | 100x30 | 03-step3 | "Reasoning effort" |  |
+| model-steps | 100x30 | 04-back | "Select model" |  |
+| sessions-stored | 100x30 | 01-switcher | "Sessions" |  |
+| sessions-stored | 100x30 | 02-stored-row |  |  |
 
 ## Scenarios
 
@@ -106,3 +117,7 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 - **shell** (100x30): `!cmd` runs a shell command; `{!cmd}` splices its output into the message sent
 - **esc-esc** (100x30): Esc Esc discards a draft into history, Up recalls it; on an idle empty composer one Esc primes
 - **undo** (100x30): Ctrl+W deletes a word, Ctrl+Z puts it back, Ctrl+Y takes it out again, two more Ctrl+Z
+- **skin-start** (120x34): display.skin: poseidon in config: the banner, hero, colours, prompt glyph and tool prefix at start; /skin names it
+- **skills-inspect** (100x30): /skills, Enter on the first category, Enter on its first skill: the inspect view; Esc goes back
+- **model-steps** (100x30): /model: ^g toggles the persist scope, Enter on the current provider shows step 2, Enter on its model step 3, Esc back
+- **sessions-stored** (100x30): one turn, relaunch, Ctrl+X: the switcher; Ctrl+D on the earlier session leaves it resumable (main: its daemon still held it live); d d deletes it

@@ -6,6 +6,7 @@
 
 import { newRequestId, RpcError, type SessionId } from '@hermes/wire'
 import { helpSections } from '../view/help'
+import { skinned } from '../view/skin'
 import { DARK, LIGHT } from '../view/theme'
 import type { App } from './app'
 
@@ -116,7 +117,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       return
     }
     if (!(await setConfig(app, 'display.tui_theme', value))) return
-    app.theme = value === 'light' ? LIGHT : DARK
+    app.theme = skinned(value === 'light' ? LIGHT : DARK, app.theme.skin)
     say(app, `theme → ${value}`)
   },
   skin: async (app, args) => {
@@ -127,7 +128,10 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       say(app, `skin: ${typeof current === 'string' && current !== '' ? current : 'default'}`)
       return
     }
-    if (await setConfig(app, 'display.skin', value)) say(app, `skin → ${value}`)
+    if (!(await setConfig(app, 'display.skin', value))) return
+    // Every surface repaints in the new skin; an unknown name paints the default look, as main's.
+    app.theme = skinned(app.theme.name === 'light' ? LIGHT : DARK, value)
+    say(app, `skin → ${value}`)
   },
   model: async (app, args) => {
     if (args.trim() === '') {

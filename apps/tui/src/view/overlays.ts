@@ -140,7 +140,7 @@ export function palette(theme: Theme, rows: readonly PaletteRow[], selected: num
   shown.forEach((row, i) => {
     const current = start + i === selected
     const bg: Style = current ? { bg: theme.completionCurrentBg } : {}
-    const desc = wrap([s(row.description, { fg: theme.text, ...bg })], Math.max(8, inner - nameWidth - 1))
+    const desc = wrap([s(row.description, { fg: theme.statusFg, ...bg })], Math.max(8, inner - nameWidth - 1))
     desc.forEach((line, n) => {
       const head =
         n === 0

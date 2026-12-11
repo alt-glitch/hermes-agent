@@ -229,7 +229,7 @@ export class RowsView {
   }
 
   private keyOf(row: Row, ctx: RowContext, first: boolean, gap: boolean): string {
-    const base = `${ctx.theme.name}|${ctx.width}|${first}|${gap}|${ctx.showReasoning}`
+    const base = `${ctx.theme.name}/${ctx.theme.skin}|${ctx.width}|${first}|${gap}|${ctx.showReasoning}`
     if (row.kind !== 'assistant') return `${base}|${row.kind}|${row.text}`
     const running = row.tools.some(tool => tool.status === 'running')
     // Running tools show a clock and a spinner: their rows change with time.
