@@ -31,7 +31,7 @@
   height: 32px;
   padding: 0 12px 0 7px;
   border-radius: 8px;
-  background: #fff;
+  background: var(--portal-surface-floating, var(--ui-bg-elevated));
   box-shadow:
     rgba(0, 0, 0, 0.04) 0 1px 2px 0,
     rgba(0, 0, 0, 0.08) 0 8px 24px 0;
@@ -80,7 +80,7 @@
   gap: 6px;
   padding: 5px 9px;
   border-radius: 6px;
-  background: color-mix(in srgb, #171719 2%, transparent);
+  background: var(--portal-surface-field, var(--ui-row-hover-background));
   font-size: 14px;
   line-height: 22.4px;
   text-align: left;
@@ -223,7 +223,7 @@
 .scaffold-duration {
   font-size: 10px;
   line-height: 16px;
-  color: color-mix(in srgb, #171719 44%, transparent);
+  color: var(--conversation-scaffold-meta, var(--ui-text-quaternary));
 }
 
 .scaffold-chevron {
@@ -259,7 +259,7 @@
 .work-tool-elapsed {
   padding-left: 6px;
   font-size: 10px;
-  color: color-mix(in srgb, #171719 44%, transparent);
+  color: var(--conversation-scaffold-meta, var(--ui-text-quaternary));
 }
 
 .work-reasoning-body,
@@ -361,7 +361,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 3px;
-  background: color-mix(in srgb, #171719 2%, transparent);
+  background: var(--portal-surface-field, var(--ui-row-hover-background));
   color: var(--ui-text-tertiary);
   font-size: 14px;
   opacity: 0.5;
@@ -459,7 +459,7 @@
   font-size: 10px;
   line-height: 16px;
   letter-spacing: 0.2px;
-  color: color-mix(in srgb, #171719 44%, transparent);
+  color: var(--conversation-scaffold-meta, var(--ui-text-quaternary));
 }
 
 .work-dismiss-slot {

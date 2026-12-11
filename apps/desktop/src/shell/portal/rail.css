@@ -111,7 +111,7 @@
 }
 
 .portal-nav-row-count {
-  color: var(--portal-fg-muted);
+  color: var(--portal-nav-count-ink);
   font-size: var(--portal-type-meta-size);
 }
 

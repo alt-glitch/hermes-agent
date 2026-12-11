@@ -2,6 +2,8 @@
 
 .portal-chats-panel {
   width: 340px;
+  /* main: the panel's grain over its translucent fill, over the window's artwork. */
+  background: var(--artwork-panel-noise), linear-gradient(var(--portal-sidebar-panel-background));
   flex: none;
   display: flex;
   flex-direction: column;
@@ -46,7 +48,7 @@
 .portal-chats-header .portal-icon-button {
   width: 30px;
   height: 30px;
-  background: color-mix(in srgb, #171719 2%, transparent);
+  background: var(--portal-sidebar-action);
   color: var(--ui-text-secondary);
 }
 
@@ -146,7 +148,7 @@
 }
 
 .portal-chat-row[data-active='true'] {
-  background: var(--portal-row-active);
+  background: var(--portal-sidebar-row-selected);
 }
 
 .portal-chat-row-main {
@@ -202,7 +204,7 @@
   margin: 0 -5px;
   padding: 0 5px 5px;
   border-radius: 12px;
-  background: color-mix(in srgb, #171719 2%, transparent);
+  background: var(--portal-sidebar-action);
 }
 
 .portal-machine-header {
@@ -257,7 +259,7 @@
   height: 59px;
   padding: 12px 6px;
   border-radius: 9px;
-  background: color-mix(in srgb, #fff 99.6%, #000);
+  background: var(--portal-surface-elevated);
   box-shadow: inset 0 0 0 1px var(--portal-sidebar-agent-rule);
 }
 

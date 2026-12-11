@@ -16,7 +16,7 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 6px;
-  background: color-mix(in srgb, #fff 60%, transparent);
+  background: var(--portal-status-chip-fill);
   font-weight: 400;
   line-height: 18px;
 }

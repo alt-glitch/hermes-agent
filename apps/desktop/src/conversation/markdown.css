@@ -27,7 +27,7 @@
 .md-code {
   padding: 1px 4px;
   border-radius: 3px;
-  background: color-mix(in srgb, #171719 2%, transparent);
+  background: var(--portal-surface-field, var(--ui-row-hover-background));
   font-family: var(--font-mono);
   font-size: 12.6px;
   line-height: 20.16px;

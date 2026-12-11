@@ -16,15 +16,17 @@
   display: flex;
   min-width: 0;
   margin: 6px 6px 0 0;
-  border-radius: 12px;
-  background: var(--portal-surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  border: 1px solid var(--portal-stroke-edge);
+  border-radius: 15px;
+  /* main: the window's artwork under the panel and the stage, each of which veils it. */
+  background: var(--artwork-paint);
+  background-color: var(--portal-surface-canvas);
   overflow: hidden;
 }
 
 .portal-pane-resize {
   width: 1px;
-  background: var(--portal-line);
+  background: var(--portal-stroke-divider);
 }
 
 .portal-toasts {
