@@ -57,8 +57,8 @@ const Frame = ({
             )}
             <div className="sp-title" data-aside={aside !== undefined}>
               <h1>{title}</h1>
-              {aside}
               {lede !== undefined && lede !== null && <Lede className="sp-lede">{lede}</Lede>}
+              {aside}
             </div>
           </div>
         </header>

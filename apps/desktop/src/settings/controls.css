@@ -606,3 +606,128 @@
   border-color: transparent;
   box-shadow: none;
 }
+
+/* Short pages (simple.tsx) */
+
+.s-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.s-block-copy {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.s-block-title {
+  font-weight: 600;
+}
+
+.s-signin {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  justify-items: start;
+}
+
+.s-notice {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+}
+
+.s-summary {
+  display: flex;
+  gap: 32px;
+}
+
+.s-summary-item {
+  display: grid;
+}
+
+.s-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.s-empty-text {
+  padding: 12px 0;
+  color: var(--color-muted-foreground);
+}
+
+.s-empty-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.s-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.s-about h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.s-about-card {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  border-radius: 6px;
+}
+
+.s-about-head,
+.s-about-actions,
+.s-archive-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-hidden-icon {
+  opacity: 0;
+}
+
+.s-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+}
+
+.s-archive {
+  display: grid;
+  gap: 8px;
+}
+
+.s-archive-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.s-archive-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted-foreground);
+}

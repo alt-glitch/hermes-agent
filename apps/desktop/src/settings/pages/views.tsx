@@ -9,6 +9,15 @@ import type { SettingsTab } from '../tabs'
 import { AppearancePage } from './appearance'
 import { KeysPage } from './keys'
 import { ModelPage } from './model'
+import {
+  AboutPage,
+  BackupPage,
+  BillingPage,
+  PluginsPage,
+  SessionsPage,
+  VaultPage,
+  WebAccessPage,
+} from './simple'
 
 export interface PageViewProps {
   readonly page: string | null
@@ -19,4 +28,11 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
   'config:model': ModelPage,
   'config:appearance': AppearancePage,
   keys: KeysPage,
+  about: AboutPage,
+  backup: BackupPage,
+  billing: BillingPage,
+  plugins: PluginsPage,
+  vault: VaultPage,
+  'web-access': WebAccessPage,
+  sessions: SessionsPage,
 }
