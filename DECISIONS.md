@@ -9,7 +9,12 @@ frozen checkout of that commit.
 
 ## 1. Definition of done
 
-The rewrite is done when all of these hold on this host, checked by the commands named:
+The current [goal](GOAL.md) and [work specification](WORK_SPEC.md) define acceptance.
+The user clarified that idiomatic, maintainable code modeled on the reference projects
+comes before speed targets. Keep measuring equivalent workflows and investigate
+regressions. The earlier D2 and D3 targets are stretch goals.
+
+### Original checklist for historical context
 
 | # | Predicate | Check |
 |---|---|---|
@@ -20,7 +25,8 @@ The rewrite is done when all of these hold on this host, checked by the commands
 | D5 | Every modeled invariant passes TLC, and each counterexample found in the old code is replayed against it | `formal/run.sh` |
 | D6 | The product boots and its integration and end-to-end tests pass | `just test` |
 
-A predicate that is not met at hand-off is reported as not met, with the gap measured.
+Use the commands in [the current verification plan](WORK_SPEC.md#5-evidence-and-release-criteria)
+for this checkout. Report outstanding gaps with their evidence.
 
 ## 2. Baseline
 
