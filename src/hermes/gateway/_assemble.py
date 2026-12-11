@@ -70,7 +70,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             continue
         report(name, "connecting")
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
-    running.tasks.append(asyncio.create_task(runtime.replay(), name="replay"))
+    running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
     return running
 
 
@@ -106,7 +106,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
 
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
-    app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of)
+    app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of,
+                                  recover=False)
     sessions = (home.path / "sessions").resolve()
     scope = routing.scope or str(sessions)
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,
@@ -116,7 +117,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                       tree=tree)
     forward.bind(runtime)
     for spec in platforms.SPECS:
-        configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
+        configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
+                                       home_env=spec.home_env, home_default=spec.home_default)
         if configured is None:
             continue
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
@@ -151,16 +153,28 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
         log.exception("%s could not be set up", spec.label)
         return None
     store = PairingStore(home.path)
-    access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user))
+    access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user),
+                          fold=spec.fold_ids, trusted=spec.trusted)
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
                     stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
-                    label=spec.label,
+                    label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
+                    reactions=spec.reactions if _reactions_on(configured) else None,
                     display=_display.resolve(user, spec.name, spec.tier, spec.display))
 
 
+def _reactions_on(configured: Any) -> bool:
+    """`<PREFIX>_REACTIONS` over `reactions` in the platform's block; unset leaves it to the adapter
+    (its `caps.reactions` carries its own default, as `main`'s did per platform)."""
+    from hermes.core.scalars import parse_bool
+
+    raw = configured.env(f"{configured.name.upper()}_REACTIONS")
+    return parse_bool(raw if raw is not None else configured.extra.get("reactions"), default=True)
+
+
 def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access: Any) -> str:
-    """`unauthorized_dm_behavior`: the platform's own value, else a global one that is not `pair`,
-    else `ignore` where an allowlist silences pairing (Telegram), else `pair`."""
+    """`unauthorized_dm_behavior`: the platform's own value, else the platform's default (email
+    ignores strangers unless its own block opts in, as `main`'s adapter did), else a global one that
+    is not `pair`, else `ignore` where an allowlist silences pairing (Telegram), else `pair`."""
     def valid(value: Any) -> str | None:
         text = str(value or "").strip().lower()
         return text if text in ("pair", "decline", "ignore") else None
@@ -168,6 +182,8 @@ def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access
     own = valid(configured.extra.get("unauthorized_dm_behavior"))
     if own:
         return own
+    if spec.stranger:
+        return spec.stranger
     overall = valid(tree.get("unauthorized_dm_behavior"))
     if overall and overall != "pair":
         return overall
@@ -186,8 +202,9 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
     async def sink(inbound: Any) -> None:
         await runtime.receive(name, inbound)
 
-    failure = await supervise(name, served.adapter, sink, token=served.settings.token, locks=lock_dir(environ),
-                              commands=COMMANDS, connected=connected)
+    token = served.settings.env(served.lock_env) if served.lock_env else served.settings.token
+    failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ),
+                              commands=COMMANDS, connected=connected, lock=served.lock)
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)
         report(name, "fatal")
@@ -197,6 +214,7 @@ async def _rpc(runtime: Runtime, home: Home, port: int) -> None:
     from hermes.rpc.host import record, serve_ws
 
     token = secrets.token_urlsafe(24)
+    await runtime.recovered.wait()   # a client's input must queue behind what the last process left
 
     def ready(line: str) -> None:
         record(home, json.loads(line)["url"], token)

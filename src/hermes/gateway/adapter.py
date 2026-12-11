@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.gateway.types import (
     AdapterCaps,
@@ -139,6 +139,15 @@ class PlatformSpec:
     `tier` and `display` are `main`'s display tier (`high`: edits, personal use; `medium`: edits,
     customer-facing; `low`: no edits; `minimal`: batch delivery) and the display settings it
     overrides (`{"tool_progress": "off"}`), the platform's defaults under the user's config.
+
+    Run 3 additions, all optional: `home_default` names the variable whose value is the home when
+    none is set (IRC's `IRC_CHANNEL`); `stranger` is the platform's default `unauthorized_dm_behavior`
+    (email ignores unknown senders); `fold_ids` compares allowlist and pairing ids ASCII-lowercased
+    (email addresses, IRC nicks); `trusted` marks a platform whose adapter authenticates every inbound
+    itself (signed webhooks, Graph, A2A peers), so the allowlist does not apply; `lock` says what names
+    the bot for the one-holder lock: `token` (the token, or `lock_env`'s value), `identity` (the
+    `Identity.id` that `connect` found: no credential names the bot) or `none` (nothing to exclude);
+    `reactions` are the processing reactions `main` showed (👀, then ✅ or ❌).
     """
 
     name: str
@@ -152,6 +161,16 @@ class PlatformSpec:
     home_env: str | None = None
     allowlist_silences_pairing: bool = False
     """With an allowlist set, an unknown DM is ignored instead of answered with a pairing code."""
+    home_default: str | None = None
+    stranger: Literal["pair", "decline", "ignore"] | None = None
+    fold_ids: bool = False
+    trusted: bool = False
+    lock: Literal["token", "identity", "none"] = "token"
+    lock_env: str | None = None
+    reactions: tuple[str, str, str] | None = None
+    """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
+    the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.
+    An empty working emoji sets none at the start."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""

@@ -236,13 +236,21 @@ class SendResult:
 
 
 class Length(enum.StrEnum):
-    """How a platform counts a message's length."""
+    """How a platform counts a message's length. `utf8`: bytes (Matrix: a homeserver caps an event's
+    canonical JSON, so a CJK character costs three)."""
 
     CHARS = "chars"
     UTF16 = "utf16"
+    UTF8 = "utf8"
 
     def measure(self, text: str) -> int:
-        return utf16_len(text) if self is Length.UTF16 else len(text)
+        match self:
+            case Length.UTF16:
+                return utf16_len(text)
+            case Length.UTF8:
+                return len(text.encode("utf-8", "surrogatepass"))
+            case _:
+                return len(text)
 
 
 @dataclass(frozen=True, slots=True)

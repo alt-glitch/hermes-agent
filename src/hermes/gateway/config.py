@@ -65,10 +65,16 @@ def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
 
 
 def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
-                      env_names: tuple[str, ...], env_prefix: str) -> PlatformSettings | None:
+                      env_names: tuple[str, ...], env_prefix: str, *, home_env: str | None = None,
+                      home_default: str | None = None) -> PlatformSettings | None:
     """The settings of platform *name*, or None when nothing configures it. Only the user's own
     file (*user*) or a variable configures a platform; the defaults every profile has (a
-    `telegram:` block of display options) do not."""
+    `telegram:` block of display options) do not.
+
+    The home channel is `main`'s: the variable *home_env* (default `<PREFIX>_HOME_CHANNEL`) with
+    its `_THREAD_ID` and `_NAME` siblings wins over `home_channel` in config.yaml, and with neither
+    the value of *home_default* (IRC's channel, ntfy's topic) is the home. A chat id is never split:
+    `group:<id>` and `!room:server` are ids."""
     if _block(user, name) is None and not any(secrets.get(variable) for variable in env_names):
         return None
     block = _block(tree, name) or {}
@@ -81,7 +87,7 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         name=name,
         token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
         api_key=_text(block.get("api_key")),
-        home_channel=_home(block.get("home_channel"), secrets.get(f"{env_prefix}_HOME_CHANNEL")),
+        home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
         reply_to_mode=_reply_mode(block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
         typing=parse_bool(block.get("typing_indicator"), default=True),
@@ -107,15 +113,16 @@ def _reply_mode(value: Any) -> ReplyMode:
     return text if text in ("off", "first", "all") else "first"  # type: ignore[return-value]
 
 
-def _home(value: Any, env_value: str | None) -> HomeChannel | None:
+def _home(value: Any, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
+    if chat := _text(secrets.get(variable)):
+        return HomeChannel(chat_id=chat, thread_id=_text(secrets.get(f"{variable}_THREAD_ID")),
+                           name=_text(secrets.get(f"{variable}_NAME")) or "Home")
     if isinstance(value, Mapping) and _text(value.get("chat_id")):
         return HomeChannel(chat_id=str(value["chat_id"]).strip(), thread_id=_text(value.get("thread_id")),
                            name=_text(value.get("name")))
-    raw = _text(value) or _text(env_value)
-    if raw is None:
-        return None
-    chat, _, thread = raw.partition(":")
-    return HomeChannel(chat_id=chat, thread_id=thread or None)
+    if chat := _text(value) or (_text(secrets.get(default)) if default else None):
+        return HomeChannel(chat_id=chat, name="Home")
+    return None
 
 
 type BusyMode = Literal["interrupt", "queue", "steer"]

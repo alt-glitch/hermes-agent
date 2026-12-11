@@ -76,6 +76,9 @@ class Platform:
     home_env: str | None = None
     label: str = ""
     display: Display = field(default_factory=Display)
+    lock: str = "token"          # what names the bot for the one-holder lock (`PlatformSpec.lock`)
+    lock_env: str | None = None
+    reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
 
 
 @dataclass(slots=True)
@@ -125,12 +128,14 @@ class Runtime:
     platforms: dict[str, Platform] = field(default_factory=dict)
     feeds: dict[str, Feed] = field(default_factory=dict)
     targets: dict[str, ReplyTarget] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)   # request -> the platform message it came from
     pending: dict[str, Pending] = field(default_factory=dict)
     acked: dict[str, float] = field(default_factory=dict)
     order: dict[str, asyncio.Lock] = field(default_factory=dict)
     transcribe: Transcriber | None = None
     tree: Mapping[str, Any] = field(default_factory=dict)
     restart: Callable[[ChatRef], None] | None = None
+    recovered: asyncio.Event = field(default_factory=asyncio.Event)
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -160,6 +165,14 @@ class Runtime:
 
     def target_of(self, request: str) -> ReplyTarget | None:
         return self.targets.get(request) or self.ledger.target(request)
+
+    def source_of(self, request: str) -> str | None:
+        """The platform message *request* came from (where processing reactions go)."""
+        return self.sources.get(request) or self.ledger.source(request)
+
+    def reactions(self, platform: str) -> tuple[str, str, str] | None:
+        served = self.platforms.get(platform)
+        return served.reactions if served is not None and served.adapter.caps.reactions else None
 
     def lane(self, platform: str) -> Lane | None:
         served = self.platforms.get(platform)
@@ -209,6 +222,7 @@ class Runtime:
                      inbound.chat.chat_id)
             return
         self.targets[request] = target
+        self.sources[request] = inbound.message_id
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
         pressed = _pressed(text)
         if pressed is not None:
@@ -255,6 +269,19 @@ class Runtime:
         route = self.router.route(burst.head.chat, burst.head.sender, burst.head.message_id)
         await self._send(route, burst.head, burst.target, [burst.request, *burst.absorbed], burst.text,
                          self.settings.busy_mode, tuple(burst.attachments))
+
+    async def recover(self) -> None:
+        """At start, in arrival order: first the inputs this gateway kept because their session
+        could not yet (`replay`), then the session queues the last process left (rpc's
+        `Live.recover`). Within a session the first kind always precedes the second (a session
+        stores inputs once it exists), so a session's inputs run in the order they arrived; rpc
+        recovering first started a later input ahead of an earlier one (seed
+        65381854570146913467269819662698996158 of the session state machine)."""
+        try:
+            await self.replay()
+        finally:
+            await asyncio.to_thread(self.app.services.live.recover)
+            self.recovered.set()
 
     async def replay(self) -> None:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or

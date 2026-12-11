@@ -10,10 +10,16 @@ held by another live gateway) leaves the platform down and says why in the log.
 The lock lives per OS user, shared by every profile and every Hermes home:
 `$HERMES_GATEWAY_LOCK_DIR`, else `$XDG_STATE_HOME/hermes/gateway-locks`, else
 `~/.local/state/hermes/gateway-locks`, named `<platform>-<sha256(token)[:16]>.lock` as `main` named it.
+
+What names the bot is the platform's (`PlatformSpec.lock`): its token, taken before connecting; or,
+where no credential names it (an IRC nick on a server, a Signal account behind a shared daemon, a
+WhatsApp session directory), the `Identity.id` that `connect` found, taken before listening; or
+nothing (a webhook listens on a port, which the OS already gives one holder).
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import time
@@ -38,7 +44,7 @@ def lock_dir(environ: Mapping[str, str]) -> Path:
     return Path(state) / "hermes" / "gateway-locks"
 
 
-def take_token(directory: Path, platform: str, token: str) -> Lease:
+def take_token(directory: Path, platform: str, token: str, what: str = "bot token") -> Lease:
     """Hold the token's lock or raise `Fatal` naming the live holder."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{platform}-{hashlib.sha256(token.encode()).hexdigest()[:16]}.lock"
@@ -46,23 +52,28 @@ def take_token(directory: Path, platform: str, token: str) -> Lease:
     if isinstance(lease, Lease):
         return lease
     pid = lease.record.owner.pid if lease.record is not None else None
-    raise Fatal(f"another gateway (pid {pid or 'unknown'}) is already serving this {platform} bot token; stop it "
+    raise Fatal(f"another gateway (pid {pid or 'unknown'}) is already serving this {platform} {what}; stop it "
                 "or give this profile its own bot")
 
 
 async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | None, locks: Path,
                     commands: Sequence[Command], connected: Callable[[Identity], None],
-                    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> str | None:
-    """Run *adapter* until it is closed (returns None) or fails for good (returns why)."""
+                    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                    lock: str = "token") -> str | None:
+    """Run *adapter* until it is closed (returns None) or fails for good (returns why). *lock*:
+    `token` (hold *token*'s lock before connecting), `identity` (hold the lock of the identity
+    `connect` finds before listening) or `none`."""
     lease: Lease | None = None
     wait = FIRST_WAIT
     try:
-        if token:
+        if token and lock == "token":
             lease = await asyncio.to_thread(take_token, locks, name, token)
         while True:
             began = time.monotonic()
             try:
                 identity = await adapter.connect()
+                if lock == "identity" and lease is None:
+                    lease = await asyncio.to_thread(take_token, locks, name, f"identity:{identity.id}", "bot")
                 connected(identity)
                 log.info("%s connected as %s", name, identity.name or identity.id)
                 try:
@@ -83,6 +94,8 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 wait = min(wait * 2, MAX_WAIT)
     except Fatal as fatal:
         log.error("%s stays down: %s", name, fatal)
+        with contextlib.suppress(Exception):
+            await adapter.close()
         return str(fatal)
     finally:
         if lease is not None:

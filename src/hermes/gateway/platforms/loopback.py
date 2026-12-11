@@ -78,9 +78,10 @@ class Chat:
 class LoopbackAdapter:
     def __init__(self, *, max_len: int = 4096, edit: bool = True, fate: Fate | None = None,
                  port: int | None = None, home: Home | None = None, bot: str = "loopback",
-                 drafts: bool = False, inline_text_files: bool = False) -> None:
-        self.caps = AdapterCaps(max_len=max_len, length=Length.CHARS, edit=edit, delete=True, typing=True,
-                                typing_every=2.0, reactions=False, threads=True, buttons=True, drafts=drafts,
+                 drafts: bool = False, inline_text_files: bool = False, length: Length = Length.CHARS,
+                 reactions: bool = False) -> None:
+        self.caps = AdapterCaps(max_len=max_len, length=length, edit=edit, delete=True, typing=True,
+                                typing_every=2.0, reactions=reactions, threads=True, buttons=True, drafts=drafts,
                                 files=frozenset(MediaKind), inline_text_files=inline_text_files)
         self.chat = Chat()
         self.fate = fate

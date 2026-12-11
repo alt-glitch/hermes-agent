@@ -429,3 +429,21 @@ def test_interrupt_mode_redirects_the_running_turn() -> None:
     assert [text for _session, text in profile.world.started] == ["p0/a/1", "p0/a/2"]
     assert profile.shown() == ["echo:p0/a/1\np0/a/2"]
     machine.teardown()
+
+
+def test_inputs_kept_by_both_stores_run_in_arrival_order() -> None:
+    """Seed 65381854570146913467269819662698996158 (found by the platforms lead), shrunk: steer
+    mode; the second message of the first burst reaches the session before its row exists, so only
+    the gateway's ledger keeps it; the next bursts are queued by the session itself; the process
+    restarts while each is held. The session's own queue was recovered first at start, so message 3
+    ran before message 2. Now the gateway resends what it kept, in arrival order, before the
+    session's queue is run (`Runtime.recover`), and a resend adopts the queued input it names
+    (`Live.orphans`). Broken variant (the session queue recovered at start, as before):
+    `_refs/tmp/gateway/broken/run3/seed-recover-first.txt`."""
+    machine = GatewaySessions()
+    machine.boot(mode="steer")
+    machine.burst(profile="p0", chat="a", size=2, crash=False)
+    for _ in range(3):
+        machine.burst(profile="p0", chat="a", size=2, crash=True)
+        machine.chats_run_in_arrival_order()
+    machine.teardown()
