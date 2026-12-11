@@ -14,6 +14,7 @@ from hermes.agent.compaction._policy import texts
 from hermes.core.redact import Mode, Redactor
 
 Row = Mapping[str, Any]
+IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
 _PARAPHRASE_WINDOW = 400
 
 
@@ -161,7 +162,7 @@ def json_object(text: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _marker(omitted: int, total: int) -> str:
+def marker(omitted: int, total: int) -> str:
     return texts()["summarizer"]["marker"].format(omitted=omitted, total=total)
 
 
@@ -170,14 +171,14 @@ def elide(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     total = len(text)
-    room = limit - len(_marker(total, total))
+    room = limit - len(marker(total, total))
     if room <= 0:
-        return _marker(total, total)
+        return marker(total, total)
     kept = text[:room].rstrip()
-    return kept + _marker(total - len(kept), total)
+    return kept + marker(total - len(kept), total)
 
 
 def elide_middle(text: str, head: int, tail: int) -> str:
     if len(text) <= head + tail:
         return text
-    return text[:head] + _marker(len(text) - head - tail, len(text)) + text[len(text) - tail:]
+    return text[:head] + marker(len(text) - head - tail, len(text)) + text[len(text) - tail:]

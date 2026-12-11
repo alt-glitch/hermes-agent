@@ -139,10 +139,29 @@ def rough_rows(rows: Iterable[Mapping[str, Any]]) -> int:
 
 
 def row_price(row: Mapping[str, Any]) -> int:
-    """The tail walk's price of one row: its text, its calls, and a fixed overhead."""
+    """The tail walk's price of one row: its text, its calls, and a fixed overhead. A call is priced
+    as `main` holds it, with the Responses-style `call_id` and `response_item_id` beside its id, so
+    the walk stops where `main`'s does."""
     content = row.get("content")
     tokens = rough(content) if isinstance(content, str) else len(str(content or "")) // 4
-    return tokens + 10 + sum(rough(str(call)) for call in row.get("tool_calls") or () if isinstance(call, Mapping))
+    return tokens + 10 + sum(rough(str(_envelope(call))) for call in row.get("tool_calls") or ()
+                             if isinstance(call, Mapping))
+
+
+def _envelope(call: Mapping[str, Any]) -> Mapping[str, Any]:
+    if "call_id" in call or not isinstance(raw := call.get("id"), str):
+        return call
+    value = raw.strip()
+    head, item = (value.split("|", 1) if "|" in value else (None, value) if value.startswith("fc_") else (value, None))
+    call_id = (head or "").strip() or value
+    item = (item or "").strip()
+    if not item.startswith("fc_"):
+        clean = re.sub(r"[^A-Za-z0-9_-]", "", call_id)
+        named = next((c for c in (call_id, clean) if c.startswith("fc_") or (c.startswith("call_") and len(c) > 5)), "")
+        item = (named if named.startswith("fc_") else f"fc_{named[5:]}") if named else f"fc_{clean[:48]}" if clean \
+            else item
+    rest = {k: v for k, v in call.items() if k != "id"}
+    return {"id": call_id, "call_id": call_id, "response_item_id": item, **rest}
 
 
 def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]) -> int:
