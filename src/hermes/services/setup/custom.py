@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.secret import Secret
+from hermes.core.units import Seconds, seconds
 from hermes.services.setup import current
 from hermes.services.setup._files import Files
 from hermes.services.setup.changes import SaveEndpoint, SetKey, SetRoute
@@ -37,6 +38,7 @@ _MODES = (  # (value, label, description, answers)
      ("4", "anthropic", "anthropic_messages", "messages")),
 )
 _ANSWERS = {answer: value for value, _label, _what, answers in _MODES for answer in answers}
+PROBE_WAIT = seconds(5)
 _LOCAL = ("localhost", "127.0.0.1", "0.0.0.0", ":11434", ":8080", ":5000")
 
 
@@ -90,7 +92,7 @@ class Probe:
     suggested: str  # the other spelling, offered when nothing answered
 
 
-def probe(key: str, base_url: str, timeout: float = 5.0) -> Probe:
+def probe(key: str, base_url: str, wait: Seconds = PROBE_WAIT) -> Probe:
     """`GET <base>/models`, then the same with `/v1` added or dropped (`main`'s light heuristics)."""
     base = base_url.strip().rstrip("/")
     other = base[:-3].rstrip("/") if base.endswith("/v1") else base + "/v1"
@@ -98,7 +100,7 @@ def probe(key: str, base_url: str, timeout: float = 5.0) -> Probe:
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         request = urllib.request.Request(candidate + "/models", headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as reply:
+            with urllib.request.urlopen(request, timeout=wait) as reply:
                 data = json.loads(reply.read().decode("utf-8", "replace"))
         except (OSError, ValueError, urllib.error.URLError):
             continue
@@ -183,7 +185,7 @@ def _flow(ctx: Ctx, files: Files, now: current.Current) -> Flow[bool]:
         files.apply(SetKey(env_name(variable), Secret(key)))
         ctx.say(f"  API key saved to .env as {variable}")
     if name:
-        files.apply(SetRoute(provider_id("custom"), model_id(name), url, mode or None,
+        files.apply(SetRoute(provider_id("custom"), model_id(name), url, mode,
                              key_env=env_name(variable) if variable else None))
         ctx.say(f"Default model set to: {name} (via {url})")
     else:

@@ -292,7 +292,7 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
     if not picked:
         ctx.say("No change.")
         return False
-    files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None, None))
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
     yield from effort(ctx, files)
     files.finish()
@@ -322,7 +322,7 @@ def after_sign_in(ctx: Ctx, files: Files, known: Facts) -> Flow[bool]:
     if not picked:
         ctx.say("No change.")
         return False
-    files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None, known.api_mode))
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), known.base_url or None, known.api_mode or ""))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
     yield from effort(ctx, files)
     files.finish()
@@ -352,7 +352,7 @@ def _api_key_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) ->
     if not picked:
         ctx.say("No change.")
         return False
-    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, known.api_mode))
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, known.api_mode or ""))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
     return True
 
@@ -381,7 +381,7 @@ def _kimi(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bo
     if not picked:
         ctx.say("No change.")
         return False
-    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, None))
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base))
     ctx.say(f"Default model set to: {picked} (via {'Kimi Coding' if coding else 'Moonshot'})")
     return True
 
@@ -415,7 +415,7 @@ def _stepfun(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow
     if not picked:
         ctx.say("No change.")
         return False
-    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, None))
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
     return True
 

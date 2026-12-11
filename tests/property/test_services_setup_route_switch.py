@@ -48,7 +48,7 @@ PICK = st.tuples(st.sampled_from(_PICKABLE), st.sampled_from(["m-1", "m-2"]))
 
 def _pick(files: Files, slug: str, model: str) -> None:
     provider = picker()["providers"][slug]
-    files.apply(SetRoute(provider_id(slug), model_id(model), provider["base_url"], provider.get("api_mode")))
+    files.apply(SetRoute(provider_id(slug), model_id(model), provider["base_url"], provider.get("api_mode") or ""))
 
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])

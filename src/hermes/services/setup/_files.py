@@ -190,14 +190,14 @@ def _write_route(route: SetRoute, before: Mapping[str, object], doc: Document) -
             section["base_url"] = route.base_url
         if reference is not None:
             section["api_key"] = reference
-        if route.api_mode is not None:
+        if route.api_mode:
             section["api_mode"] = route.api_mode
         doc.set(("model",), section)
     doc.set(("model", "default"), route.model)
     doc.set(("model", "provider"), route.provider)
     if route.base_url is not None:
         doc.set(("model", "base_url"), route.base_url)
-    if route.api_mode is not None:
+    if route.api_mode:
         doc.set(("model", "api_mode"), route.api_mode)
     else:
         doc.delete(("model", "api_mode"))

@@ -21,12 +21,13 @@ Path = tuple[str, ...]
 
 @dataclass(frozen=True, slots=True)
 class SetRoute:
-    """`key_env`: the route's key is that `.env` variable (`api_key: ${VAR}`), as a custom endpoint's."""
+    """`api_mode` "": none written (the runtime detects it from the URL). `key_env`: the route's key is that
+    `.env` variable (`api_key: ${VAR}`), as a custom endpoint's."""
 
     provider: ProviderId
     model: ModelId
     base_url: str | None
-    api_mode: str | None
+    api_mode: str = ""
     key_env: EnvName | None = None
 
 
