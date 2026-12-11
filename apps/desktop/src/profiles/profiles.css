@@ -239,7 +239,7 @@
   color: var(--ui-text-secondary);
 }
 
-.agent-directory-chevron {
+.agent-directory-agent .agent-directory-chevron {
   color: var(--ui-text-tertiary);
 }
 

@@ -116,7 +116,7 @@
   margin: 0;
 }
 
-.kanban-empty-icon {
+.kanban-empty .kanban-empty-icon {
   font-size: 20px;
   color: var(--ui-text-quaternary);
 }

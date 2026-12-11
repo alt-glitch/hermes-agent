@@ -110,12 +110,15 @@
   min-height: 0;
   flex-direction: column;
   overflow: auto;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 19.5px;
 }
 
 .overlay-page-chrome {
   position: absolute;
   top: 8px;
-  right: 144px;
+  right: 145px;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -124,7 +127,13 @@
 
 .overlay-page-chrome .overlay-close,
 .overlay-page-chrome .overlay-tool {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: var(--portal-row-chrome);
+  height: var(--portal-row-chrome);
+  border-radius: var(--portal-radius-control);
+  background: var(--portal-surface-chrome);
+  color: var(--portal-text-chrome);
+}
+
+.overlay-page-chrome .codicon {
+  font-size: 16px;
 }

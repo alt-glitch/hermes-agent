@@ -31,7 +31,7 @@
   padding: 0 8px;
 }
 
-.cron-blueprint-icon {
+.panel-row .cron-blueprint-icon {
   flex-shrink: 0;
   width: 16px;
   font-size: 13.6px;

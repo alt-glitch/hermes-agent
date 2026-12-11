@@ -250,8 +250,10 @@
   gap: 8px;
 }
 
-.panel-empty-icon {
+.panel-empty-inner .panel-empty-icon {
+  display: block;
   font-size: 20px;
+  line-height: 20px;
   color: color-mix(in oklab, var(--color-muted-foreground) 50%, transparent);
 }
 
@@ -300,6 +302,37 @@
 
 .empty-state-action {
   margin-top: 12px;
+}
+
+/* The portal's empty card (main's `[data-page-surface] .panel-empty` over EmptyState). */
+.overlay-page .empty-state {
+  min-height: 0;
+  padding: 24px 16px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--color-foreground) 5%, transparent);
+}
+
+.overlay-page .empty-state > div {
+  max-width: 448px;
+}
+
+.overlay-page .empty-state-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+  color: var(--ui-text-primary);
+}
+
+.overlay-page .empty-state-description {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19.6px;
+  color: var(--portal-page-description-ink);
+}
+
+.overlay-page .empty-state-action {
+  margin-top: 16px;
 }
 
 .panel-section-label {
@@ -431,19 +464,20 @@
   align-items: center;
   column-gap: 16px;
   margin-bottom: 24px;
+  font-weight: 500;
 }
 
 .page-header h1 {
   grid-area: title;
   min-width: 0;
   margin: 0;
-  padding-inline-end: 0.12em;
-  overflow-x: clip;
-  font-family: var(--font-display);
-  font-size: var(--portal-type-display-xl-size);
-  font-weight: var(--portal-weight-display);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  padding-inline-end: 4.8px;
+  overflow: clip visible;
+  font-family: var(--portal-font-display);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 44px;
+  letter-spacing: -1px;
   white-space: nowrap;
   color: var(--ui-text-primary);
 }
@@ -452,8 +486,9 @@
   grid-area: description;
   min-width: 0;
   margin-top: 6px;
-  font-size: var(--portal-type-body-size);
-  color: var(--ui-text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--portal-page-description-ink);
 }
 
 .page-header-actions {
