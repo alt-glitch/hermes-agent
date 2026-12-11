@@ -11,7 +11,7 @@
 # From scratch when the copy is missing: `git archive` of main (all of it but its Python tests, the docs
 # app and the website) into $SCRATCH/main-<commit>, `pnpm install --frozen-lockfile` (store under
 # _refs/tmp), Electron's binary fetched into ELECTRON_CACHE, then main's own `pnpm run build` (what
-# e2e/fixtures.ts needs: dist/electron-main.mjs and dist/index.html). The copy is a source checkout of
+# e2e/fixtures.ts needs: dist/electron-main.mjs and dist/index.html) and `pnpm run build:webapp`. The copy is a source checkout of
 # main, so the app takes main's own first backend rung (HERMES_DESKTOP_HERMES_ROOT = the copy, as the
 # fixtures set it) with the frozen baseline environment's interpreter (HERMES_DESKTOP_PYTHON), and
 # RealSessionBuilder's `uv run --active` finds the same environment (VIRTUAL_ENV); the core lane's harness
@@ -43,7 +43,7 @@ BROWSERS=/home/dev/workspaces/_refs/tmp/cache/ms-playwright
 in_main() {
   local cwd=$1
   shift
-  BENCH_CWD=$cwd BENCH_HOME=$SCRATCH/home-build "$B" env PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" "$@"
+  BENCH_CWD=$cwd BENCH_HOME=$SCRATCH/home-build "$B" env PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" pnpm_config_store_dir="$STORE" "$@"
 }
 
 browsers() {
@@ -68,6 +68,8 @@ prepare() {
   in_main "$COPY" pnpm install --frozen-lockfile --prefer-offline --store-dir "$STORE" --filter 'hermes...' --filter @hermes/root-tests >&2
   in_main "$COPY/apps/desktop/node_modules/electron" node install.js >&2
   in_main "$COPY/apps/desktop" pnpm run build >&2
+  # The core lane's webapp-* specs drive the browser-hosted renderer (dist-webapp).
+  in_main "$COPY/apps/desktop" pnpm run build:webapp >&2
   browsers
   touch "$COPY/.prepared"
 }

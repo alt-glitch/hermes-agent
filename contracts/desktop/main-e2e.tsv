@@ -4,15 +4,164 @@ batch-clarify.spec.ts	renders exactly one card and completes via per-question lo
 chat.spec.ts	offers stop, steer, and queue actions while busy	fail	6.3	770108ef16
 chat.spec.ts	screenshot of chat with messages	pass	0.8	770108ef16
 chat.spec.ts	send a message and receive a response	pass	5.4	770108ef16
-core/boot-lifecycle.spec.ts	boot handshake, supervised respawn, and zero orphans on quit	pass	41.7	770108ef16
-core/boot-lifecycle.spec.ts	relaunching the same home: one gateway across every boot, transcript intact	pass	43.0	770108ef16
-core/interactive-prompts.spec.ts	clarify and approval prompts round-trip exactly once	pass	23.5	770108ef16
-core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate	pass	20.9	770108ef16
-core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate (tool turn)	pass	21.1	770108ef16
-core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete	pass	21.5	770108ef16
-core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete (tool turn)	pass	19.7	770108ef16
-core/transcript-image-frame.spec.ts	cold image replies stay inside their reserved frames	pass	19.4	770108ef16
-core/transcript-integrity.spec.ts	transcript oracle holds across every transition	pass	51.8	770108ef16
+core/behind-window-send.spec.ts	a window behind its chat still sends, and the model sees the other window’s turn	pass	24.6	770108ef16
+core/boot-lifecycle.spec.ts	boot handshake, supervised respawn, and zero orphans on quit	pass	36.9	770108ef16
+core/boot-lifecycle.spec.ts	relaunching the same home: one gateway across every boot, transcript intact	pass	42.6	770108ef16
+core/discovery-splash-smoke.spec.ts	Classic/legacy shell passes without guidance ledger and relaunch forbids any splash before Escape	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	Portal rename splash that misses the first Escape closes on the retry and reports rename once seen	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	SignInRecovery (data-splash="recovery") fails immediately without pressing Escape	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	blank document -> Portal composer attached -> delayed first-time splash dismisses once via Escape	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	keeps waiting while a covered route leaves chat inert	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	keeps waiting while something outside chat sits on the composer	fail	0.0	770108ef16
+core/discovery-splash-smoke.spec.ts	reports ready once chat is reachable	fail	0.0	770108ef16
+core/fleet-condensed-default.spec.ts	the condensed fleet menu lists the active gateway's default on both sides of a switch (#131632)	pass	93.4	770108ef16
+core/group-approval-mode.spec.ts	group approvals stay per profile and never offer the ambient profile mode as a room control	pass	19.0	770108ef16
+core/interactive-prompts.spec.ts	clarify and approval prompts round-trip exactly once	pass	23.8	770108ef16
+core/interrupted-reply.spec.ts	Stop mid-stream renders exactly the partial reply the session persisted	pass	21.7	770108ef16
+core/lineage-compaction-prompt.spec.ts	an acknowledged redirect prompt renders once after in-place compaction inside its turn (#121088)	pass	26.6	770108ef16
+core/lineage-rotation.spec.ts	lineage: a real compression rotation is one sidebar row per conversation (#121148)	pass	32.2	770108ef16
+core/lineage-sidebar.spec.ts	lineage: a branch child is its own titled row and switching never leaks turns	pass	22.8	770108ef16
+core/local-gateway-attach.spec.ts	Desktop attaches to the gateway already running and serves a turn	pass	26.0	770108ef16
+core/no-idle-reap.spec.ts	an idle local profile stays attached to its gateway	pass	201.8	770108ef16
+core/onboarding-first-chat.spec.ts	classic onboarding (custom endpoint) then first chat renders exactly once	pass	21.0	770108ef16
+core/onboarding-first-chat.spec.ts	onboarding (custom endpoint) then first chat renders exactly once	pass	24.6	770108ef16
+core/packaged-smoke.spec.ts	packaged binary boots against a scripted provider and completes a first chat	skip	0.0	770108ef16
+core/packaged-smoke.spec.ts	packaged build honours every declared asarUnpack pattern and ships its main entry	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	Engineer mode keeps right-panel toggle anchored near the right edge in open and closed states across Windows WCO, macOS, and Webapp	fail	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	Medium (900px), Compact (500px) and Ultrawide (2560px) layouts and Classic shell preserve right-edge geometry	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	RTL keeps the cluster on the physical right and clear of the sheet close	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	Simple mode clears the cluster when the panel is closed and keeps the floating Overview + on the row	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	caption buttons stay clickable over a real modal Sheet and Dialog after the Radix timeout flush	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	caption glyphs are rem-sized and follow the root font size	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	fullscreen hides the cluster and clears its published reservation, then restores it identically	skip	0.0	770108ef16
+core/portal-wco-right-panel-toggle.spec.ts	maximize swaps the glyph to restore, keeps the rem footprint, and works over a modal	skip	0.0	770108ef16
+core/reattach-running-turn.spec.ts	a narrated segment replayed after a message.start renders once	pass	19.8	770108ef16
+core/reattach-running-turn.spec.ts	a tool completion redelivered under a newer seq renders one tool row	pass	18.9	770108ef16
+core/reattach-running-turn.spec.ts	re-attaching to a running tool turn renders each segment once	pass	32.3	770108ef16
+core/reconnect-turn-state.spec.ts	gateway SIGKILL mid-turn: the lost turn is offered for Discard, and a follow-up never hangs behind it	pass	33.7	770108ef16
+core/reconnect-turn-state.spec.ts	socket drop mid-turn: the finished reply shows once on reconnect, and a follow-up right after runs	pass	30.5	770108ef16
+core/redesign-responsive.spec.ts	redesigned web app stays usable on touch screens and restores the classic interface	fail	0.0	770108ef16
+core/relay-managed-steer.spec.ts	steer and queue stay live under Relay managed execution	pass	25.4	770108ef16
+core/remote-agent-gated-card.spec.ts	a long display name keeps another machine's agent card and its Open agent button in place	pass	15.1	770108ef16
+core/remote-secondary.spec.ts	bot on a remote secondary connection: a client-only image reaches it as bytes, not a client path (#120730)	fail	19.6	770108ef16
+core/remote-topology.spec.ts	remote backend: first chat, image bytes not client paths, rename across a backend restart	fail	12.2	770108ef16
+core/reply-painted-once.spec.ts	a reply already streamed before the last tool renders once (interim seal off)	pass	22.8	770108ef16
+core/reply-painted-once.spec.ts	a reply already streamed before the last tool renders once (interim seal on)	pass	24.2	770108ef16
+core/reply-settle-paths.spec.ts	a steer at every point of a tool turn, then reload and switch back	pass	37.1	770108ef16
+core/reply-settle-paths.spec.ts	an answer repeated as the final reply renders once, with or without a row between	pass	19.6	770108ef16
+core/reply-tail-after-reconnect.spec.ts	a reply that commits between the reconnect replay and the resume renders in full	pass	22.4	770108ef16
+core/statusbar-viewport.spec.ts	context usage stays anchored and Compact conversation remains reachable at browser UI scales	fail	0.0	770108ef16
+core/statusbar-viewport.spec.ts	statusbar visibility menu scrolls to its final command in a scaled short viewport	skip	0.0	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate	pass	20.2	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate (tool turn)	pass	17.8	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete	pass	17.4	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete (tool turn)	pass	17.5	770108ef16
+core/tail-resync-merge.spec.ts	a long chat keeps a steered tool turn once, in order, after the newest page merges	pass	72.1	770108ef16
+core/tail-resync-merge.spec.ts	a long chat keeps a stopped turn and its resend once after the newest page merges	pass	111.9	770108ef16
+core/tail-resync-merge.spec.ts	a long chat keeps each finished tool turn once, in order, after the newest page merges	pass	67.3	770108ef16
+core/tool-group-grid-containment.spec.ts	settled tool group expands when its chevron edge is clicked on a narrow mobile viewport	skip	0.0	770108ef16
+core/tool-group-grid-containment.spec.ts	tool groups, tickers, search lists, and delegate cards stay within card bounds across viewports and themes	fail	0.0	770108ef16
+core/transcript-image-frame.spec.ts	cold image replies stay inside their reserved frames	pass	18.0	770108ef16
+core/transcript-integrity.spec.ts	transcript oracle holds across every transition	pass	44.5	770108ef16
+core/transcript-text-scale.spec.ts	a /usage plan gauge grows with the chat text	skip	0.0	770108ef16
+core/transcript-text-scale.spec.ts	a file edit's +/- counts grow with the chat text	skip	0.0	770108ef16
+core/transcript-text-scale.spec.ts	a group room's author, notice and typing lines grow with the chat text	fail	0.0	770108ef16
+core/transcript-text-scale.spec.ts	a paused or continued discussion's line grows with the chat text	skip	0.0	770108ef16
+core/transcript-text-scale.spec.ts	a single call's count and duration, and a live run's row count, grow with the chat text	skip	0.0	770108ef16
+core/transcript-text-scale.spec.ts	a tool's diff, command and exit badge grow with the chat text	skip	0.0	770108ef16
+core/webapp-agent-artwork-row.spec.ts	Agent Settings artwork actions stay aligned without right-aligned wrapping across desktop and compact widths (HADESK-394)	fail	0.0	770108ef16
+core/webapp-agent-dialog-width.spec.ts	New agent and Edit agent keep their width when Advanced opens	fail	0.0	770108ef16
+core/webapp-agent-pin-order.spec.ts	HADESK-257: agent Pin to top reorders the Portal sidebar immediately and persists across reload	fail	0.0	770108ef16
+core/webapp-agent-screenshot-display.spec.ts	Webapp renders file://, ~/, spaced-path markdown screenshots and tool screenshot_path inline without blocking	fail	0.0	770108ef16
+core/webapp-ambient-cue-dedupe.spec.ts	two Webapp tabs deduplicate turn-end sound and ambient cue claims across IndexedDB and fallback paths	fail	0.0	770108ef16
+core/webapp-backend-update-track.spec.ts	Classic About page shows backend update track across tracks and themes	fail	0.0	770108ef16
+core/webapp-backend-update-track.spec.ts	Portal Redesign About page shows backend update track across tracks and themes	fail	0.0	770108ef16
+core/webapp-backend-update-track.spec.ts	Webapp About page switches remote backend between Every commit, Canary, and Stable releases	fail	0.0	770108ef16
+core/webapp-backend-update-wait.spec.ts	Portal Webapp backend update wait flow: pre-flight, waiting, open chat, tray/reload rejoin, cancel, force	fail	0.0	770108ef16
+core/webapp-backend-update-wait.spec.ts	Portal Webapp backend update waiting pill stays visible when /api/status reports version "unknown"	fail	0.0	770108ef16
+core/webapp-backend-update-wait.spec.ts	long active chat titles truncate without pushing Open chat buttons past dialog bounds (Portal & Classic)	fail	0.0	770108ef16
+core/webapp-boot-mint-retry.spec.ts	Webapp fails fast on 401 ticket-mint rejection without looping	fail	0.0	770108ef16
+core/webapp-boot-mint-retry.spec.ts	Webapp recovery overlay hides native-only actions after retry exhaustion and retries boot in place	fail	0.0	770108ef16
+core/webapp-boot-mint-retry.spec.ts	Webapp retries transient 502 ticket-mint failures and reaches ready without showing the failure overlay	fail	0.0	770108ef16
+core/webapp-browser-client-logs.spec.ts	Webapp boot failure overlay reveals redacted captured browser logs on separate lines	fail	0.0	770108ef16
+core/webapp-browser-client-logs.spec.ts	Webapp captures redacted browser client logs for getRecentLogs and Send Diagnostics while keeping revealLogs disabled	fail	0.0	770108ef16
+core/webapp-browser-local-models.spec.ts	Webapp shows and selects configured Local models in Portal and Classic while hiding desktop local-runtime controls	fail	0.0	770108ef16
+core/webapp-browser-scanned-repos.spec.ts	Webapp discovers server-scanned git repositories in Portal and Classic while preserving explicit/session repos and Settings	fail	0.0	770108ef16
+core/webapp-browser-tab-shortcuts.spec.ts	Ctrl+1..9 in a Webapp browser tab never cancels browser tab switching or opens a new session	fail	0.0	770108ef16
+core/webapp-card-accent-invariance.spec.ts	Portal cards and sidebar agent slabs stay navy across all Appearance accents	fail	0.0	770108ef16
+core/webapp-card-bleed.spec.ts	HADESK-379: shared bleeding borderless cards and one text edge across widths and modes	fail	0.0	770108ef16
+core/webapp-chat-cursor-paging.spec.ts	Webapp pages older messages by before_cursor without drift under live appends across compacted segments and preserves C1 previews	fail	0.0	770108ef16
+core/webapp-compact-sticky-prompt.spec.ts	a compact RTL prompt in an LTR UI fades at the end of its own line	fail	0.0	770108ef16
+core/webapp-compact-sticky-prompt.spec.ts	a compact prompt that opens with a fence shows its first code line whole	fail	0.0	770108ef16
+core/webapp-compact-sticky-prompt.spec.ts	a mouse at the compact width reaches the prompt pin in the bubble	fail	0.0	770108ef16
+core/webapp-compact-sticky-prompt.spec.ts	compact sticky prompt preserves visibility while keeping >=640px desktop DESIGN.md contract unchanged	fail	0.0	770108ef16
+core/webapp-composer-output-tray.spec.ts	redesign composer: + stays still with a whole focus ring; outputs join the card and leave one at a time (docked)	fail	0.0	770108ef16
+core/webapp-composer-output-tray.spec.ts	redesign composer: + stays still with a whole focus ring; outputs join the card and leave one at a time (floating composer on)	fail	0.0	770108ef16
+core/webapp-composer-output-tray.spec.ts	redesign composer: + stays still with a whole focus ring; outputs join the card and leave one at a time (floating composer popped out)	fail	0.0	770108ef16
+core/webapp-composer-single-row-alignment.spec.ts	single-row composer: every control shares one centre at every chat-text scale	fail	0.0	770108ef16
+core/webapp-composer-status-bg.spec.ts	Portal composer status stack keeps a solid fill matching the composer across themes, states, and layouts	fail	0.0	770108ef16
+core/webapp-default-agent-badge.spec.ts	Agents DEFAULT marker and header role follow the saved default agent across reload	fail	0.0	770108ef16
+core/webapp-file-browser-rename.spec.ts	HADESK-147: browser File Browser renames files/folders via /api/fs/rename, retargets preview, and preserves older-gateway guard	fail	0.0	770108ef16
+core/webapp-gateway-attach.spec.ts	a Webapp tab opened on a named profile runs and reads that profile	fail	0.0	770108ef16
+core/webapp-gateway-attach.spec.ts	signing out of a Webapp behind sign-in signs the browser out	fail	0.0	770108ef16
+core/webapp-gateway-attach.spec.ts	the Webapp and Electron Desktop answer and stop each other's turns on one gateway	fail	0.0	770108ef16
+core/webapp-gateway-attach.spec.ts	the gateway serves the Webapp and runs every turn its browser sends	fail	0.0	770108ef16
+core/webapp-generated-image-sizing.spec.ts	generated and inline images fit inside the chat viewport across viewports and expand in the lightbox	fail	0.0	770108ef16
+core/webapp-hidden-agent-unread-clear.spec.ts	HADESK-460: Hidden agents unread clears after opening canonical Bot Chat or clicking Mark all as read	fail	0.0	770108ef16
+core/webapp-library-all-overlap.spec.ts	HADESK-423: Library All tab sections keep full content height without Files header overlapping image cards	fail	0.0	770108ef16
+core/webapp-local-project-reload.spec.ts	collapsed local-only project counts older chats without fetching, reconciles 404s, and keeps detached older chats across reload	fail	0.0	770108ef16
+core/webapp-long-turn-duplicate-prompt.spec.ts	a single running turn exceeding one page never duplicates its user prompt on reopen, reload, or backfill	fail	0.0	770108ef16
+core/webapp-market-skill-lock-edit.spec.ts	Hermes Market skill detail toggles lock and opens SKILL.md editor visibly across themes, Agent Settings, and Classic	fail	0.0	770108ef16
+core/webapp-mcp-oauth.spec.ts	Webapp MCP OAuth completes through the serving gateway public callback on a non-loopback origin	fail	0.0	770108ef16
+core/webapp-mobile-compact-chats-sidebar.spec.ts	compact & touch Portal Chats sheet fits under UI scale, avoids collisions, exposes project actions, and dismisses on tap	fail	0.0	770108ef16
+core/webapp-mobile-compact-composer.spec.ts	Portal shell replaces the compact sheet with the simplified single-row composer	fail	0.0	770108ef16
+core/webapp-mobile-compact-header.spec.ts	compact Engineer header puts Menu on the left and /kanban exposes navigation back to Chats	fail	0.0	770108ef16
+core/webapp-mobile-keyboard-viewport.spec.ts	tall resizes-content phone keyboard keeps Portal draft and compact dialog in view while desktop resize stays unaffected	fail	0.0	770108ef16
+core/webapp-mobile-turn-resume.spec.ts	390px mobile Webapp resumes an active turn across background suspension and tab close-and-reopen	fail	0.0	770108ef16
+core/webapp-model-pill-speed-tier.spec.ts	Webapp model pill omits Ultrafast on an unsupported model with agent.service_tier: ultrafast	fail	0.0	770108ef16
+core/webapp-narrow-composer-model-name.spec.ts	the composer keeps the model name visible from wide down to a 320px card, both ways	fail	0.0	770108ef16
+core/webapp-nav-drag-pill.spec.ts	global nav Release to collapse pill tracks pointer Y beside the dragged rail edge	fail	0.0	770108ef16
+core/webapp-nav-resize-overlay.spec.ts	global nav resize handle stays grabbable across full 6px width over route overlays without bleeding above sheets, menus, or dialogs	fail	0.0	770108ef16
+core/webapp-notifications.spec.ts	a Webapp notification shows through its worker where the constructor throws, and its click opens the chat	fail	0.0	770108ef16
+core/webapp-page-project-context-menu.spec.ts	HADESK-331: Portal full pages omit Toggle tabs, project rows open project menu, Classic keeps tab toggle	fail	0.0	770108ef16
+core/webapp-preload-ui-prefs.spec.ts	Webapp preloads main bundle during ui-preferences boot, downloads assets once, hydrates before eval, and sends one GET /api/ui-preferences	fail	0.0	770108ef16
+core/webapp-preview-file-refresh.spec.ts	HADESK-152: browser-hosted HTML and Markdown file previews auto-refresh on disk edits and stop polling on close	fail	0.0	770108ef16
+core/webapp-preview-html-styles.spec.ts	HADESK-610: Webapp HTML file preview preserves inline styles with tag-like CSS tokens while keeping scripts and links stripped	fail	0.0	770108ef16
+core/webapp-profile-export-download.spec.ts	browser Webapp exports a profile as a scrubbed tar.gz download and falls back cleanly on older gateways	fail	0.0	770108ef16
+core/webapp-project-owner-model.spec.ts	New chat in another agent’s folder-backed project updates the composer model in both directions	fail	0.0	770108ef16
+core/webapp-rail-plugin-alignment.spec.ts	rail plugin icons stay on the core axis across scrollbar modes, overflow, direction, theme, and viewport height	fail	0.0	770108ef16
+core/webapp-redesign-skins-appearance.spec.ts	Portal custom skin keeps split-pane backdrops uniform, scales composer text, and hides dead Tab Strip setting	fail	0.0	770108ef16
+core/webapp-relayed-session-popout.spec.ts	popping out a relayed session in Webapp boots directly on the relayed gateway and fails closed after removal	skip	0.0	770108ef16
+core/webapp-relayed-session-popout.spec.ts	remote chat URLs stay portable without stale ?profile= and remote Open in new window boots onto Mini (HADESK-577, HADESK-578)	skip	0.0	770108ef16
+core/webapp-remote-profile-card.spec.ts	remote-only profile card shows unpinned chats at rest while This device is primary and routes mutations to its owning gateway	skip	0.0	770108ef16
+core/webapp-right-sidebar-placement.spec.ts	Portal right sidebar self-heals a persisted tree whose tools were trapped in sessions	fail	0.0	770108ef16
+core/webapp-right-sidebar-placement.spec.ts	Portal right sidebar stays right of chat after applying Quad layout preset	fail	0.0	770108ef16
+core/webapp-running-turn-reopen.spec.ts	a long Webapp chat reopened mid-turn draws the running turn once	fail	0.0	770108ef16
+core/webapp-saved-connections.spec.ts	a Webapp reaches a saved gateway through its own, with that gateway's saved token	fail	0.0	770108ef16
+core/webapp-saved-ssh-connections.spec.ts	a Windows serving host unsupported-platform refusal surfaces cleanly in the browser roster	fail	0.0	770108ef16
+core/webapp-saved-ssh-connections.spec.ts	a cold saved SSH machine lists and opens profiles end to end in the Webapp	fail	0.0	770108ef16
+core/webapp-scaled-chat.spec.ts	sticky-prompt clip, edge fade, and jump button stay aligned across Webapp UI scales	fail	0.0	770108ef16
+core/webapp-scaled-poppers.spec.ts	Dialog-nested, BootFailureModal-nested, and mobile Sheet poppers stay aligned and interactive at 125% scale	skip	0.0	770108ef16
+core/webapp-scaled-poppers.spec.ts	Select width, Popover and Tooltip arrows, and click-anchored AppContextMenu stay aligned at every scale	skip	0.0	770108ef16
+core/webapp-scaled-poppers.spec.ts	custom fixed-position portals stay anchored and inside the viewport across Webapp UI scales	skip	0.0	770108ef16
+core/webapp-scaled-poppers.spec.ts	model picker aligns to its right-edge trigger, scrolls, and keeps submenus inside the viewport	skip	0.0	770108ef16
+core/webapp-scaled-poppers.spec.ts	profile dropdown stays inside the viewport and scrolls via mouse wheel and touch at scaled Webapp UI	fail	0.0	770108ef16
+core/webapp-scaled-sash-drag.spec.ts	main-window pane dividers track the pointer 1:1 without snapping across Webapp UI scales	fail	0.0	770108ef16
+core/webapp-scaled-screen.spec.ts	Bot Screen fits stage and maps pointer coordinates 1:1 across live Webapp UI scales	fail	0.0	770108ef16
+core/webapp-scaled-screen.spec.ts	touch fallback cursor tracks pointer 1:1 under non-100% Webapp UI scales	skip	0.0	770108ef16
+core/webapp-scaled-terminal.spec.ts	terminal overlay, WebGL viewport, and pointer selection stay aligned across Webapp UI scales	fail	0.0	770108ef16
+core/webapp-sheet-motion.spec.ts	HADESK-408: Routine and Connections sheets slide+fade, reveal line by line, sweep, draw/erase ×, interrupt smoothly, and respect reduced motion	fail	0.0	770108ef16
+core/webapp-sidebar-active-indicator.spec.ts	HADESK-308: keyboard PageDown/PageUp scrolls an overflowing subagent popover from the focused row	fail	0.0	770108ef16
+core/webapp-sidebar-active-indicator.spec.ts	Portal sidebar renders HADESK-284 glyphs, labels, zero border arcs, hover swap, and collapsed roll-up	fail	0.0	770108ef16
+core/webapp-sidebar-project-paging.spec.ts	Webapp sidebar pages 25 chats per project with stable cursors, shelf preservation, and legacy fallback	fail	0.0	770108ef16
+core/webapp-sidebar-split-drag-reorder.spec.ts	HADESK-403: split drag keeps sidebar order while padding drift, edge overshoot, scrolled clip, and diagonal Pinned clearance stay exact	fail	0.0	770108ef16
+core/webapp-stale-journal.spec.ts	a Webapp tab that died mid-turn does not replay that turn after the newest reply	fail	0.0	770108ef16
+core/webapp-stale-journal.spec.ts	a Webapp tab whose gateway died mid-turn still shows the streamed reply after a restart	fail	0.0	770108ef16
+core/webapp-startup-no-onboarding.spec.ts	Webapp startup skips onboarding.state, omits desktop_local, and clears the connecting overlay after WS open	fail	0.0	770108ef16
+core/webapp-tab-wake-recovery.spec.ts	Webapp reconnect retains a wake nudge without superseding the active mint and refreshes config + sessions in parallel	fail	0.0	770108ef16
+core/webapp-tab-wake-recovery.spec.ts	paired visibilitychange + focus fires one gateway.ping on the real Webapp socket	fail	0.0	770108ef16
+core/webapp-terminal-deck-preset.spec.ts	Terminal deck opens and preserves the bottom terminal in Redesigned UI and Classic (HADESK-461)	fail	0.0	770108ef16
+core/webapp-tool-output-previews.spec.ts	Webapp loads 2 KB previews on initial transcript open, keeps patch diffs whole, and expands on Show all	fail	0.0	770108ef16
 correction-session-switch.spec.ts	keeps a live correction in place and does not duplicate its original prompt after switching sessions	fail	69.6	770108ef16
 correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch	pass	35.9	770108ef16
 group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)	fail	57.2	770108ef16
