@@ -12,8 +12,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config.read import load
+from hermes.cli.commands.config.write import set_key
 from hermes.cli.context import NotBuilt
+from hermes.cli.repl.display import skins
 from hermes.cli.table.skin import Skin, SkinSet, SkinUse
+from hermes.core import fs, paths
+from hermes.core.config import yaml
 from hermes.core.config.views import DisplaySection
 
 if TYPE_CHECKING:
@@ -47,8 +52,6 @@ def _list(ctx: Context[object]) -> int:
 def listed(home: Path) -> list[tuple[str, str, str]]:
     """(name, source, description): the built-ins in main's order, then the profile's own skin
     files (in file-name order) whose name no skin listed before has."""
-    from hermes.cli.repl.display import skins
-
     found = [(name, "builtin", skins.load(name).description) for name in skins.builtin_order()]
     folder = home / "skins"
     for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else ():
@@ -62,8 +65,6 @@ def listed(home: Path) -> list[tuple[str, str, str]]:
 
 def _skin_file(path: Path) -> Mapping[str, Any] | None:
     """A skin file's data; None for one that does not parse or names no skin (main skips those)."""
-    from hermes.core.config import yaml
-
     try:
         data = yaml.parse(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -72,22 +73,14 @@ def _skin_file(path: Path) -> Mapping[str, Any] | None:
 
 
 def _active(ctx: Context[object]) -> str:
-    from hermes.cli.commands.config.read import load
-
     return DisplaySection.of(load(ctx).config).skin or "default"
 
 
 def _use(ctx: Context[object], name: str) -> None:
-    from hermes.cli.commands.config.write import set_key
-
     set_key(ctx, "display.skin", name)
 
 
 def _set(ctx: Context[object], key: str, value: str, skin: str | None) -> int:
-    from hermes.cli.repl.display import skins
-    from hermes.core import fs
-    from hermes.core.config import yaml
-
     if not HEX.fullmatch(value):
         print(f"✗ {value!r} is not a #rrggbb hex color", file=sys.stderr)
         return 1
@@ -121,8 +114,6 @@ def _set(ctx: Context[object], key: str, value: str, skin: str | None) -> int:
 
 
 def _shown(ctx: Context[object]) -> str:
-    from hermes.core import paths
-
     account = paths.user_home(ctx.environ)
     try:
         return "~/" + ctx.home.path.relative_to(account).as_posix() if account else str(ctx.home.path)

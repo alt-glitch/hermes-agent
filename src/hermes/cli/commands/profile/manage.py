@@ -4,10 +4,13 @@ Each refusal reads and lands where the old command put it (most on stdout, exit 
 
 import contextlib
 import os
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands import profile as listing
+from hermes.cli.commands.profile import identity as identity
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.profile import (
@@ -19,6 +22,9 @@ from hermes.cli.table.profile import (
     ProfileUse,
 )
 from hermes.core import home as homes
+from hermes.core import paths
+from hermes.core.config import yaml
+from hermes.tools.knowledge.skills import EXCLUDED_DIRS, SUPPORT_DIRS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,8 +56,6 @@ def use_profile(ctx: Context[ProfileUse]) -> int:
 
 def model_of(home: Path) -> tuple[str | None, str | None]:
     """(model, provider) as config.yaml writes them; (None, None) when unreadable."""
-    from hermes.core.config import yaml
-
     try:
         tree = yaml.parse((home / "config.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -68,7 +72,6 @@ def model_of(home: Path) -> tuple[str | None, str | None]:
 def distribution_of(home: Path) -> tuple[Any, Any, Any]:
     if not (home / "distribution.yaml").is_file():
         return None, None, None
-    from hermes.core.config import yaml
 
     try:
         data = yaml.parse((home / "distribution.yaml").read_bytes().decode("utf-8-sig"))
@@ -80,8 +83,6 @@ def distribution_of(home: Path) -> tuple[Any, Any, Any]:
 def skill_count(home: Path) -> int:
     """SKILL.md files under skills/, skipping VCS, dependency and cache trees, a skill's own support
     folders, and link loops."""
-    from hermes.tools.knowledge.skills import EXCLUDED_DIRS, SUPPORT_DIRS
-
     count, seen = 0, set()
     for root, dirs, files in os.walk(home / "skills", followlinks=True):
         real = os.path.realpath(root)
@@ -96,8 +97,6 @@ def skill_count(home: Path) -> int:
 
 
 def gateway_running(ctx: Context[object], profile: homes.ProfileId, home: Path) -> bool:
-    from hermes.cli.commands import profile as listing
-
     if listing.gateway_pid(home) is not None:
         return True
     if profile.is_default:
@@ -112,15 +111,12 @@ def gateway_running(ctx: Context[object], profile: homes.ProfileId, home: Path) 
 
 def _stop_needed(ctx: Context[object], action: str, profile: homes.ProfileId, home: Path) -> None:
     """A delete or rename that would have to stop or rewire something not rebuilt yet says so first."""
-    from hermes.cli.commands import profile as listing
-
     if listing.gateway_pid(home) is not None or listing.gateway_pid(ctx.home.root) is not None:
         raise NotBuilt(f"hermes profile {action} (with a running gateway)")
     if _gateway_unit(ctx.environ, profile):
         raise NotBuilt(f"hermes profile {action} (a profile with a gateway service)")
     if _backends(profile, home):
         raise NotBuilt(f"hermes profile {action} (a profile with running backends)")
-    from hermes.cli.commands.profile import identity as identity
 
     # A delete settles the root's file only: the profile's own goes with its directory.
     identity.check_stores(action, ctx.home.root,
@@ -131,8 +127,6 @@ def _stop_needed(ctx: Context[object], action: str, profile: homes.ProfileId, ho
 
 
 def _config_of(home: Path) -> Mapping[str, Any]:
-    from hermes.core.config import yaml
-
     try:
         return yaml.parse((home / "config.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -140,8 +134,6 @@ def _config_of(home: Path) -> Mapping[str, Any]:
 
 
 def _gateway_unit(environ: Mapping[str, str], profile: homes.ProfileId) -> bool:
-    from hermes.core import paths
-
     config = environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(config) if config else Path(paths.user_home(environ) or os.path.expanduser("~")) / ".config"
     units = [base / "systemd" / "user" / f"hermes-gateway-{profile.name}.service"]
@@ -192,7 +184,6 @@ def _is_hermes(argv: list[str]) -> bool:
     joined, exe = " ".join(argv), os.path.basename(argv[0]).lower()
     if any(m in joined for m in ("hermes_cli.main", "hermes-gateway", "tui_gateway")) or exe.startswith("hermes"):
         return True
-    import re
 
     return (len(argv) >= 2 and re.match(r"^python[\d.]*w?(\.exe)?$", exe) is not None
             and os.path.basename(argv[1]).lower().rsplit(".", 1)[0] in {"hermes", "hermes-agent", "hermes-acp"})
@@ -244,8 +235,6 @@ def delete_profile(ctx: Context[ProfileDelete]) -> int:
     sticky, settled = store.read_sticky(), [True]
 
     def prepare(_home: homes.Home) -> None:
-        from hermes.cli.commands.profile import identity as identity
-
         if sticky is not None and names.canonical(sticky) == profile.name:
             print("✓ Active profile reset to default")
         settled[0] = identity.purge_deleted(ctx.home.root, profile.name)
@@ -466,7 +455,6 @@ def rename_profile(ctx: Context[ProfileRename]) -> int:
     _move_wrapper(ctx, old, new)
     if sticky is not None and names.canonical(sticky) == old.name:
         print(f"✓ Active profile updated: {new}")
-    from hermes.cli.commands.profile import identity as identity
 
     identity.migrate_renamed(ctx.home.root, old.name, new.name, source, target)
     print(f"\nProfile renamed: {args.old_name} → {args.new_name}\nPath: {target}\n")

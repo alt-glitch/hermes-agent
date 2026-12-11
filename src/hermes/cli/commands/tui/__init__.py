@@ -12,18 +12,23 @@ config parser and no subprocess machinery.
 """
 
 import contextlib
+import json
 import os
+import shutil
+import signal
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands.tui import sessions as sessions
 from hermes.cli.context import NotBuilt
 from hermes.cli.table import Root
 from hermes.cli.table.chat import Chat
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from typing import Any
 
     from hermes.cli.context import Context
     from hermes.core.home import Home
@@ -67,19 +72,9 @@ def _interface(home: Path, environ: Mapping[str, str]) -> str:
         return "cli"
     if "interface" not in text:
         return "cli"
-    value = _config(home, environ).get("display", {})
+    value = sessions.profile_config(home, environ).get("display", {})
     value = value.get("interface", "cli") if isinstance(value, dict) else "cli"
     return value.strip().lower() if isinstance(value, str) else "cli"
-
-
-def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
-    from hermes.core.config.layers import effective
-    from hermes.core.config.store import ConfigStore, Unreadable
-
-    try:
-        return ConfigStore(home).load(lookup=environ.get).data
-    except (Unreadable, OSError, ValueError):
-        return effective({}, lookup=environ.get)
 
 
 def _unforwarded(args: Root | Chat) -> list[str]:
@@ -170,7 +165,6 @@ def _session(ctx: Context[Root] | Context[Chat]) -> tuple[bool, str | None]:
         return True, None
     if resume is None and named is True and isinstance(args, Chat) and args.create_if_missing:
         sys.stderr.write("--create-if-missing requires a session name: `-c <name> --create-if-missing`\n")
-    from hermes.cli.commands.tui import sessions as sessions
 
     latest = resume is not None and resume.strip().lower() == "latest"
     if latest or (resume is None and named is True):
@@ -196,8 +190,6 @@ def _session(ctx: Context[Root] | Context[Chat]) -> tuple[bool, str | None]:
 
 
 def _launch(ctx: Context[object], session: str | None, *, dev: bool) -> int:
-    import tempfile
-
     env = _environment(ctx, session)
     command = _command(ctx.environ, env, dev=dev)
     if command is None:
@@ -208,8 +200,6 @@ def _launch(ctx: Context[object], session: str | None, *, dev: bool) -> int:
     try:
         code = _run(command, env)
         if code in (0, 130):
-            from hermes.cli.commands.tui import sessions as sessions
-
             sessions.epilogue(ctx.home, ctx.environ, _shown(active) or session)
     finally:
         with contextlib.suppress(OSError):
@@ -246,8 +236,6 @@ def _runtime_env(home: Home, env: dict[str, str]) -> dict[str, str]:
 
 def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> list[str] | None:
     """`node <bundle>` (or the UI's sources under `--dev`), or None after saying what is missing."""
-    import shutil
-
     checkout = Path(__file__).resolve().parents[5] / "apps" / "tui"
     if dev:
         bun = shutil.which("bun", path=env.get("PATH"))
@@ -285,7 +273,6 @@ def _node(environ: Mapping[str, str], env: Mapping[str, str]) -> str | None:
             return str(tool.executable)
     except (ImportError, OSError, ValueError):
         pass
-    import shutil
 
     return shutil.which("node", path=env.get("PATH"))
 
@@ -294,8 +281,6 @@ def _run(command: list[str], env: dict[str, str]) -> int:
     """Run the UI in this terminal until it exits; its exit code (128+N when a signal ended it).
     Ctrl+C reaches the UI as a key, and a SIGINT or a hangup sent to the whole foreground group
     reaches the UI too: the launcher outlives it to print the epilogue and remove its file."""
-    import signal
-
     caught = [s for s in (signal.SIGINT, getattr(signal, "SIGHUP", None)) if s is not None]
     previous = {sig: signal.signal(sig, _ignore) for sig in caught}
     try:
@@ -303,7 +288,6 @@ def _run(command: list[str], env: dict[str, str]) -> int:
             pid = os.posix_spawn(command[0], command, env)
             status = os.waitpid(pid, 0)[1]
             return os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
-        import subprocess
 
         return subprocess.call(command, env=env)
     finally:
@@ -317,8 +301,6 @@ def _ignore(_signum: int, _frame: object) -> None:
 
 def _shown(path: str) -> str | None:
     """The session the UI last showed (`{"session_id": ...}`, written by the UI), or None."""
-    import json
-
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):

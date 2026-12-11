@@ -9,6 +9,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.box_table import console_width, table, wrap
+from hermes.tools.knowledge.skills import TIER_CREATE_DIR, TIER_EXTERNAL, read_manifest_file
+from hermes.core.config.store import Config, ConfigStore, Unreadable
+import logging
+from hermes.tools.knowledge.skills import load_catalog
+from hermes.tools.knowledge.skills import TIER_CREATE_DIR
+import os
+from hermes.tools.knowledge.skills import bundled_skills_dir, modified_bundled
+from hermes.tools.knowledge.skills import bundled_by_name, bundled_skills_dir
+import difflib
+from hermes.tools.knowledge.skills import package_files
+from hermes.cli.box_table import console_width, table
+from hermes.cli.box_table import console_width, wrap
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -36,9 +49,6 @@ _HUB_FILES = (("lock.json", '{"version": 1, "installed": {}}\n'), ("audit.log", 
 
 
 def list_skills(ctx: Context[SkillsList]) -> int:
-    from hermes.cli.box_table import console_width, table, wrap
-    from hermes.tools.knowledge.skills import TIER_CREATE_DIR, TIER_EXTERNAL, read_manifest_file
-
     source_filter = ctx.args.source or "all"
     enabled_only = ctx.args.enabled_only
     settings = _settings(ctx)
@@ -87,8 +97,6 @@ def slash_slug(name: str) -> str:
 
 
 def _settings(ctx: Context[object]) -> SkillSettings:
-    from hermes.tools.knowledge.skills import SkillSettings
-
     config = _config(ctx)
     settings = SkillSettings.parse(ctx.home, config, ctx.environ)
     _refuse_project_skills(settings, config)
@@ -97,8 +105,6 @@ def _settings(ctx: Context[object]) -> SkillSettings:
 
 
 def _config(ctx: Context[object]) -> Config:
-    from hermes.core.config.store import Config, ConfigStore, Unreadable
-
     try:
         return ConfigStore(ctx.home.path).load(lookup=ctx.environ.get)
     except Unreadable:
@@ -109,10 +115,6 @@ def _config(ctx: Context[object]) -> Config:
 
 def _listed(settings: SkillSettings) -> list[SkillEntry]:
     """What skill_view loads, minus what this host cannot offer: shadowed copies left out."""
-    import logging
-
-    from hermes.tools.knowledge.skills import load_catalog
-
     # The catalog's warnings (a shadowed copy) belong in the log, never on a listing's stderr.
     logging.getLogger("hermes").addHandler(logging.NullHandler())
 
@@ -121,8 +123,6 @@ def _listed(settings: SkillSettings) -> list[SkillEntry]:
 
 def _category(entry: SkillEntry, settings: SkillSettings) -> str | None:
     """The top directory above the skill, under the profile's skills dir or an external dir."""
-    from hermes.tools.knowledge.skills import TIER_CREATE_DIR
-
     return None if entry.root.tier == TIER_CREATE_DIR else entry.list_category
 
 
@@ -147,8 +147,6 @@ def _ensure_hub_dirs(local: Path) -> None:
 
 def _refuse_project_skills(settings: SkillSettings, config: Config) -> None:
     """A trusted project's own skills (./.hermes/skills, ./.agents/skills) are not in this catalog yet."""
-    import os
-
     skills = config.get("skills")
     trusted = skills.get("trusted_project_dirs") if isinstance(skills, dict) else None
     if not trusted or (isinstance(skills, dict) and skills.get("project_discovery") is False):
@@ -171,8 +169,6 @@ def usage(ctx: Context[object]) -> int:
 
 
 def list_modified(ctx: Context[SkillsListModified]) -> int:
-    from hermes.tools.knowledge.skills import bundled_skills_dir, modified_bundled
-
     modified = modified_bundled(ctx.home.path / "skills", bundled_skills_dir(ctx.environ))
     if ctx.args.json:
         _say(ctx, json.dumps([name for name, _, _ in modified]))
@@ -191,8 +187,6 @@ def list_modified(ctx: Context[SkillsListModified]) -> int:
 
 
 def diff(ctx: Context[SkillsDiff]) -> int:
-    from hermes.tools.knowledge.skills import bundled_by_name, bundled_skills_dir
-
     name = ctx.args.name
     bundled = bundled_skills_dir(ctx.environ)
     stock = bundled_by_name(bundled).get(name)
@@ -219,10 +213,6 @@ def diff(ctx: Context[SkillsDiff]) -> int:
 def _package_diff(mine: Path, stock: Path) -> list[list[str]]:
     """The lines of each differing file of two skill packages: a unified diff per changed text file,
     one line per file only one side has or per differing binary file."""
-    import difflib
-
-    from hermes.tools.knowledge.skills import package_files
-
     ours, theirs = set(package_files(mine)), set(package_files(stock))
     lines: list[list[str]] = []
     for rel in sorted(ours | theirs):
@@ -255,8 +245,6 @@ def _readable(path: Path) -> tuple[bytes | None, str | None]:
 
 
 def tap_list(ctx: Context[object]) -> int:
-    from hermes.cli.box_table import console_width, table
-
     try:
         data = json.loads((ctx.home.path / "skills" / ".hub" / "taps.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
@@ -275,8 +263,6 @@ def tap_list(ctx: Context[object]) -> int:
 
 def _say(ctx: Context[object], text: str) -> None:
     """One message, wrapped at the console width as main's console wraps it."""
-    from hermes.cli.box_table import console_width, wrap
-
     for line in wrap(text, console_width(ctx.environ)):
         print(line)
 

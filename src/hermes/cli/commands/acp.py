@@ -8,8 +8,11 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+from hermes.cli import install
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.acp import Acp
+from hermes.rpc import claim_stdout
+from hermes.rpc.acp import serve
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -17,8 +20,6 @@ if TYPE_CHECKING:
 def main(ctx: Context[Acp]) -> int:
     args = ctx.args
     if args.acp_version:
-        from hermes.cli import install
-
         facts, _stamp = install.read(_root(), ctx.home, ctx.environ)
         print(install.version(facts)[0])
         return 0
@@ -38,8 +39,6 @@ def main(ctx: Context[Acp]) -> int:
     for name, value in launch:
         if value:
             os.environ[name] = value
-    from hermes.rpc import claim_stdout
-    from hermes.rpc.acp import serve
 
     return serve(ctx.home, sys.stdin.buffer, claim_stdout())
 

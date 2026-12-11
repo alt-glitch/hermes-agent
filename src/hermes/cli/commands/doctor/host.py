@@ -6,8 +6,10 @@ not main's: the package rows are this build's own dependencies, the TLS rows its
 import os
 import sqlite3
 import ssl
+import subprocess
 import sys
 from collections.abc import Mapping
+from importlib.metadata import PackageNotFoundError, requires, version
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -15,6 +17,9 @@ from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
 from hermes.core import tls
+from hermes.core.platform import Search, is_container, is_termux, which
+from hermes.tools.exec.policy import docker_binary
+from pm import Layout, find_tool
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -62,7 +67,6 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (on Windows: the gateway autostart rows)")
     if _wal_reset_vulnerable(sqlite3.sqlite_version_info):
         raise NotBuilt("hermes doctor (with a SQLite that has the WAL-reset bug: its repair hint)")
-    from hermes.core.platform import is_container
 
     if is_container():
         raise NotBuilt("hermes doctor (in a container: the image's install rows)")
@@ -102,8 +106,6 @@ def _s6() -> bool:
 
 
 def security_advisories(r: Report, f: Facts) -> None:
-    from importlib.metadata import PackageNotFoundError, version
-
     r.section("Security Advisories")
     a = ADVISORY
     try:
@@ -244,8 +246,6 @@ def certificates(r: Report, f: Facts) -> None:
 
 def required_packages(r: Report, f: Facts) -> None:
     """This build's own runtime dependencies (main's rows name main's)."""
-    from importlib.metadata import PackageNotFoundError, requires, version
-
     r.section("Required Packages")
     try:
         declared = requires("hermes-agent") or []
@@ -307,8 +307,6 @@ def _on_path(r: Report, f: Facts, link: tuple[Path, str], entry: Path, termux: b
     """A new terminal finds `hermes`: its directory is on PATH, or PATH's `hermes` is this one; else
     main's advice for the user's shell. Only startup files that never name the directory are read
     here: whether a line that does name it really sets PATH needs main's shell-word reading."""
-    from hermes.core.platform import Search, which
-
     link_dir, display = link
     path = f.environ.get("PATH", "")
     target = _resolved(link_dir)
@@ -361,8 +359,6 @@ def _resolved(path: Path) -> Path:
 
 
 def external_tools(r: Report, f: Facts) -> None:
-    from hermes.core.platform import Search, which
-
     r.section("External Tools")
     search = Search.parse(f.environ.get("PATH", ""), f.environ.get("PATHEXT"))
     git = _pm_tool(f, "git")
@@ -388,9 +384,6 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
     """The container runtime the docker backend would use. With that backend chosen, main asks the
     runtime `<cli> version` (the request the backend itself makes; socket proxies allow it where they
     refuse `info`): read-only, bounded, and answered by a local socket, so it works offline."""
-    from hermes.core.platform import which
-    from hermes.tools.exec.policy import docker_binary
-
     binary = docker_binary(f.env, lambda name: which(name, search))
     runtime = "Podman" if binary and "podman" in os.path.basename(binary).lower() else "Docker"
     if terminal_backend(f) != "docker":
@@ -415,8 +408,6 @@ def _docker(r: Report, f: Facts, search: Search) -> None:
 
 
 def _answers(binary: str, env: Mapping[str, str]) -> bool:
-    import subprocess
-
     try:
         return subprocess.run([binary, "version"], env=dict(env), stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=10, check=False).returncode == 0
@@ -425,15 +416,11 @@ def _answers(binary: str, env: Mapping[str, str]) -> bool:
 
 
 def _termux(f: Facts) -> bool:
-    from hermes.core.platform import is_termux
-
     return is_termux(f.environ)
 
 
 def _pm_tool(f: Facts, name: str) -> str | None:
     """The binary pm has selected for *name* in this install, read from its records only."""
-    from pm import Layout, find_tool
-
     try:
         tool = find_tool(Layout.resolve(environ={**f.environ, "HERMES_HOME": str(f.path)}), name)
     except (OSError, ValueError, KeyError):
@@ -445,8 +432,6 @@ def _chromium(r: Report, f: Facts, search: Search) -> None:
     """The Chromium browser_exec would launch, in the launcher's order: `browser.executable_path`
     (a file, or a name on PATH), else pm's. main shows the pin without looking at it; a pin that is
     not on this machine is named instead, as the launcher names it."""
-    from hermes.core.platform import which
-
     browser = f.section("browser")
     pin = browser.get("executable_path")
     pin = os.path.expanduser(pin.strip()) if isinstance(pin, str) else ""

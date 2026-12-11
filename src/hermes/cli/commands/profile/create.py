@@ -20,12 +20,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.prompt import DEFAULT_IDENTITY
+from hermes.cli.commands import profile as listing
+from hermes.cli.commands.profile import clone as clone
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.profile import ProfileCreate
 from hermes.core import home as homes
+from hermes.core import paths
+from hermes.core.config import migrations, schema, yaml
+from hermes.core.config.env import EnvFile
 from hermes.core.profiles import channels
 from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS
+from hermes.tools.knowledge.skills import ensure_bundled
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -69,8 +76,6 @@ def create_profile(ctx: Context[ProfileCreate]) -> int:
 
 
 def _create_clone(ctx: Context[ProfileCreate], profile: homes.ProfileId) -> int:
-    from hermes.cli.commands.profile import clone as clone
-
     store = ctx.home.store
     made = _Made(store.home(profile).path)
     taken = (homes.ProfileState.LIVE, homes.ProfileState.DELETE_INCOMPLETE, homes.ProfileState.SHELL)
@@ -125,8 +130,6 @@ def _refuse(ctx: Context[ProfileCreate]) -> homes.ProfileId:
 
 def _not_built_anywhere(ctx: Context[object]) -> None:
     """What no create builds yet, fresh or cloned; checked before anything is written."""
-    from hermes.cli.commands import profile as listing
-
     launch, root, environ = ctx.home.path, ctx.home.root, ctx.environ
     if environ.get("HERMES_TUI_GATEWAY_URL", "").strip():
         raise NotBuilt("hermes profile create (through the gateway serving this terminal)")
@@ -168,14 +171,10 @@ def _same(a: Path, b: Path) -> bool:
 
 
 def _lock_held(home: Path) -> bool:
-    from hermes.cli.commands import profile as listing
-
     return (home / "gateway.lock").exists() and listing.lock_held(home / "gateway.lock")
 
 
 def _launch_tree(launch: Path) -> Mapping[str, Any]:
-    from hermes.core.config import yaml
-
     try:
         return yaml.parse((launch / "config.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -200,7 +199,6 @@ def _build(staging: Path, ctx: Context[ProfileCreate], seed: dict[str, Any] | No
     made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
     if not made.env_copied:
         write_private(staging / ".env", PLACEHOLDER_ENV)
-    from hermes.agent.prompt import DEFAULT_IDENTITY
 
     (staging / "SOUL.md").write_text(DEFAULT_IDENTITY, encoding="utf-8")
     if args.no_skills:
@@ -214,8 +212,6 @@ def _build(staging: Path, ctx: Context[ProfileCreate], seed: dict[str, Any] | No
 
 def _write_config(path: Path, seed: dict[str, Any]) -> None:
     """The seed, migrated to the current schema (which stamps `_config_version`)."""
-    from hermes.core.config import migrations, schema, yaml
-
     migrated = migrations.migrate(seed, migrations.Context(defaults=schema.defaults(), home_label=str(path.parent)))
     if migrated.effects or migrated.refusal:
         raise NotBuilt("hermes profile create (a launch model that needs migrating)")
@@ -235,8 +231,6 @@ def write_private_bytes(path: Path, data: bytes) -> None:
 
 def _copy_env(source: Path, target: Path) -> bool:
     """The launch `.env` without its messaging-channel lines, when it assigns anything."""
-    from hermes.core.config.env import EnvFile
-
     try:
         raw = source.read_bytes()
     except OSError:
@@ -250,8 +244,6 @@ def _copy_env(source: Path, target: Path) -> bool:
 
 
 def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
-    from hermes.tools.knowledge.skills import ensure_bundled
-
     # The repo's skills/ beside src/ (sync's own default looks one level too deep), unless a wrapper names one.
     override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
     bundled = Path(override) if override else Path(__file__).resolve().parents[5] / "skills"
@@ -314,14 +306,10 @@ def _alias_lines(ctx: Context[ProfileCreate], profile: homes.ProfileId) -> list[
 
 
 def _launch_label(home: homes.Home) -> str:
-    from hermes.cli.commands import profile as listing
-
     return listing.active_name(home)
 
 
 def _display(path: Path, environ: Mapping[str, str]) -> str:
-    from hermes.core import paths
-
     account = paths.user_home(environ) or os.path.expanduser("~")
     try:
         return "~/" + path.relative_to(account).as_posix()

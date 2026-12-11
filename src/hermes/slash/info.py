@@ -4,7 +4,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config import yaml
 from hermes.core.config.views import ConfigRoot
+from hermes.core.scalars import parse_bool
+from hermes.slash import skills as _skills
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import Call, Line, Reply, Span, Tone, indent
 
@@ -30,8 +33,6 @@ def help_(call: Call) -> Reply:
     """Bare: every command by section, skill commands as one count line, bundles, quick commands,
     then hints. `/help skills`: every skill command. `/help <text>`: rows whose name or description
     holds the text, matching skill commands included."""
-    from hermes.slash import skills as _skills
-
     if call.host.surface is Surface.GATEWAY:
         return _gateway_help(call)
     t, arg = call.host.strings, call.args.strip()
@@ -69,8 +70,6 @@ def help_(call: Call) -> Reply:
 
 
 def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
-    from hermes.slash import skills as _skills
-
     t = call.host.strings
     if commands:
         lines: list[Line] = [(), (Span("  ⚡ "), Span(t("cli.help.skill_commands"), Tone.BOLD),
@@ -83,8 +82,6 @@ def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
 
 
 def _bundle_rows(call: Call) -> list[Line]:
-    from hermes.slash import skills as _skills
-
     t = call.host.strings
     found = _skills.bundles(call.host.home.path)
     if not found:
@@ -158,8 +155,6 @@ def profile(call: Call) -> Reply:
 
 
 def _display_name(path: Path) -> str:
-    from hermes.core.config import yaml
-
     try:
         meta = yaml.parse(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -177,8 +172,6 @@ def _gateway_help(call: Call) -> Reply:
     """A chat's `/help`: every command messaging runs, one line each with its aliases, then the first
     ten skill commands. `/help <page>`: commands and every skill command, `page_size` lines a page
     (the surface's setting: Telegram's messages are shorter). Markdown, as main sends it."""
-    from hermes.slash import skills as _skills
-
     t, arg = call.host.strings, call.args.strip()
     skills = _skills.skill_commands(call.host)
     if arg.isdigit():
@@ -196,8 +189,6 @@ def _gateway_help(call: Call) -> Reply:
 def _gateway_lines(call: Call) -> list[str]:
     """`/name args -- description (alias: /a)` for each command messaging runs: its own, the shared
     ones, and a terminal command whose `gateway_gate` config key is on."""
-    from hermes.core.scalars import parse_bool
-
     t, lines = call.host.strings, []
     for command in registry().commands:
         gate = (command.extra or {}).get("gateway_gate")

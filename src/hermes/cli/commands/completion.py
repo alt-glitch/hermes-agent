@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from hermes.cli import completion
+from hermes.cli.entry import placeholders
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -10,8 +11,6 @@ if TYPE_CHECKING:
 
 
 def main(ctx: Context[Completion]) -> int:
-    from hermes.cli.entry import placeholders
-
     text = completion.renderer(lambda: placeholders(ctx.home, ctx.environ))
     print(completion.SHELLS.get(ctx.args.shell, completion.bash)(completion.commands(text)))
     return 0

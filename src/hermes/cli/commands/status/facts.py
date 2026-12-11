@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.core import fs, paths, proc
+from hermes.core.config import yaml
 from hermes.core.config.views import ModelCatalogSection
+from hermes.core.home import ProfileId
+from hermes.core.scalars import parse_bool
+from hermes.gateway.config import platform_settings
+from hermes.gateway.platforms import SPECS
+from hermes.model import borrowed, inventory, providers
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -34,15 +41,26 @@ _UNIT_DIRS = ("~/.config/systemd/user", "/etc/systemd/user", "/etc/systemd/syste
 _UNIT_WORDS = ("hermes-serve", "hermes-dashboard", "hermes-backend")
 
 
+# main's `provider_label` where it differs from the provider's picker name (the catalog's `display`).
+STATUS_LABELS = {"openai-codex": "ChatGPT or Codex Subscription", "qwen-oauth": "Qwen OAuth (Portal)",
+                 "kimi-coding": "Kimi / Kimi Coding Plan", "minimax-oauth": "MiniMax (OAuth)",
+                 "meta-ai": "Meta Model API", "gemini": "gemini", "custom": "custom", "auto": "Auto"}
+
+
+def provider_label(provider: str) -> str:
+    """main's name for a provider id on the Provider line."""
+    if provider in STATUS_LABELS:
+        return STATUS_LABELS[provider]
+    row = next((row for row in providers() if row.id == provider), None)
+    return (row.display or row.id) if row is not None else provider
+
+
 def connected_providers(home: Home, config: Config, environ: Mapping[str, str], current: str) -> list[str]:
     """The providers `/model` would offer: every provider the model package's read-only inventory
     finds a credential for (keys, pool rows, sign-ins), logins borrowed from other programs, the
     user's `providers:` and `custom_providers` entries, and a bare custom endpoint. *current* (the
     provider id a turn resolves to) leads; the rest keep the catalog's order (`main` sorts by the size
     of each provider's model catalog, which it fetches; see REASONS.md)."""
-    from hermes.cli.commands.status import provider_label
-    from hermes.model import borrowed, inventory
-
     refuse_cloud(environ)
     user = config.user
     hidden = {str(p).strip().lower() for p in config.view(ModelCatalogSection).excluded_providers}
@@ -73,8 +91,6 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
 def refuse_cloud(environ: Mapping[str, str]) -> None:
     """Cloud credentials in the environment, or the AWS, gcloud or Codex CLI files under the account
     home: main counts what they sign in to, which the model package does not read yet."""
-    from hermes.core import paths
-
     account = paths.user_home(environ)
     if any(environ.get(name, "").strip() for name in _CLOUD_ENV) or (
             account and any(Path(account, *parts).exists() for parts in _BORROWED)):
@@ -86,17 +102,12 @@ def gateway(home: Home) -> tuple[bool, str]:
     and that process's identity (pid and start time): no lock is taken to ask."""
     if _live(home.path / "gateway.lock"):
         return True, "running"
-    if not home.profile.is_default:
-        from hermes.core.home import ProfileId
-
-        if _live(home.store.home(ProfileId.DEFAULT).path / "gateway.lock"):
-            raise NotBuilt("hermes status (a profile the default profile's gateway may serve)")
+    if not home.profile.is_default and _live(home.store.home(ProfileId.DEFAULT).path / "gateway.lock"):
+        raise NotBuilt("hermes status (a profile the default profile's gateway may serve)")
     return False, "stopped"
 
 
 def _live(lock: Path) -> bool:
-    from hermes.core import fs, proc
-
     record = fs.read_state(lock, proc.LeaseRecord.parse)
     if not isinstance(record, proc.LeaseRecord):
         return False
@@ -111,9 +122,6 @@ def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
     of the settings (`platform_settings`), in `main`'s order (by platform id), connected as `main`
     judges it (`gateway/config.py` `_is_platform_connected`): a token or API key; the webhook
     platform once enabled; Graph webhooks with a client state; email with its four settings."""
-    from hermes.gateway.config import platform_settings
-    from hermes.gateway.platforms import SPECS
-
     labels = []
     for spec in sorted(SPECS, key=lambda spec: spec.name):
         found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix,
@@ -144,8 +152,6 @@ def _connected(found: Any, name: str, environ: Mapping[str, str]) -> bool:
 
 def _configured_platforms(tree: Mapping[str, Any], user: Mapping[str, Any]) -> set[str]:
     """The names under the user's `platforms:` blocks (top level and `gateway.`) not turned off."""
-    from hermes.core.scalars import parse_bool
-
     gateway_raw = user.get("gateway")
 
     gateway = gateway_raw if isinstance(gateway_raw, Mapping) else {}
@@ -165,8 +171,6 @@ def web_row(home: Home, config: Config, environ: Mapping[str, str]) -> str | Non
     say. A Webapp turned on (`webapp.enabled`, the profile's own or else the root's) is named with
     the fact that this build's gateway does not serve one yet. A standalone serve/dashboard or
     `dashboard.sessions` set to legacy is not stated (this build has neither)."""
-    from hermes.core.scalars import parse_bool
-
     if environ.get("HERMES_HOSTING", "").strip().lower() == "nous-cloud":
         return None
     dashboard = config.user.get("dashboard")
@@ -175,8 +179,6 @@ def web_row(home: Home, config: Config, environ: Mapping[str, str]) -> str | Non
         raise NotBuilt("hermes status (the Web row: standalone serve/dashboard)")
     webapp = config.user.get("webapp")
     if not isinstance(webapp, Mapping) and not home.profile.is_default:
-        from hermes.core.home import ProfileId
-
         root = _yaml_mapping(home.store.home(ProfileId.DEFAULT).path / "config.yaml")
         webapp = root.get("webapp")
     enabled = webapp.get("enabled") if isinstance(webapp, Mapping) else None
@@ -186,8 +188,6 @@ def web_row(home: Home, config: Config, environ: Mapping[str, str]) -> str | Non
 
 
 def _yaml_mapping(config_file: Path) -> Mapping[str, Any]:
-    from hermes.core.config import yaml
-
     try:
         found = yaml.parse(config_file.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError, yaml.NotAMapping):
@@ -196,8 +196,6 @@ def _yaml_mapping(config_file: Path) -> Mapping[str, Any]:
 
 
 def _backend_units(environ: Mapping[str, str]) -> bool:
-    from hermes.core import paths
-
     account = paths.user_home(environ) or ""
     for folder in _UNIT_DIRS:
         place = account + folder[1:] if folder.startswith("~") else folder

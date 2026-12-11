@@ -3,6 +3,7 @@
 Secrets are masked unless `config get --raw` (or the profile turned redaction off).
 """
 
+import ast
 import contextlib
 import os
 import re
@@ -30,6 +31,7 @@ from hermes.cli.commands.config.keys import (
 from hermes.cli.commands.config.read import BOLD, CYAN, DIM, YELLOW, Profile, install_root, load
 from hermes.core import paths
 from hermes.core.config import layers, schema
+from hermes.core.config.yaml import YamlError, parse
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -349,8 +351,6 @@ def _skill_files(root: Path) -> list[str]:
 
 
 def _frontmatter(text: str) -> dict[str, Any]:
-    from hermes.core.config.yaml import YamlError, parse
-
     text = text.removeprefix("\ufeff")
     end = re.search(r"\n---\s*\n", text[3:]) if text.startswith("---") else None
     if end is None:
@@ -393,8 +393,6 @@ def _skill_vars(p: Profile) -> list[dict[str, Any]]:
 
 def _names(value: Any) -> set[str]:
     if isinstance(value, str) and value.strip().startswith("["):
-        import ast
-
         with contextlib.suppress(ValueError, SyntaxError):
             value = ast.literal_eval(value.strip())
     items = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple, set)) else []

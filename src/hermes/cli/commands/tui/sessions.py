@@ -4,8 +4,15 @@ recorded directory, and the resume epilogue printed after the UI exits."""
 
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from hermes.cli.repl.launch import Launch, Mode, Options, Target, resolve
+from hermes.core.config.layers import effective
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.i18n import Strings
+from hermes.store.sessions import SessionFilter, SessionReader, open_state_reader, resolve_id
 
 if TYPE_CHECKING:
     import sqlite3
@@ -17,6 +24,13 @@ if TYPE_CHECKING:
 # A `local-` + 64 hex id prints as its first 22 characters when that prefix names only it.
 _SHORT = 22
 _TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
+
+
+def profile_config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
+    try:
+        return ConfigStore(home).load(lookup=environ.get).data
+    except (Unreadable, OSError, ValueError):
+        return effective({}, lookup=environ.get)
 
 
 def latest(home: Path, cwd: Path) -> str | None:
@@ -58,10 +72,8 @@ def epilogue(home: Home, environ: Mapping[str, str], session_id: str | None) -> 
     if facts is None:
         return
     shown, title, count, tokens = facts
-    from hermes.cli.commands.tui import _config
-    from hermes.core.i18n import Strings
 
-    t = Strings.for_profile(home.path, _config(home.path, environ), environ)
+    t = Strings.for_profile(home.path, profile_config(home.path, environ), environ)
     flag = "" if home.profile.is_default else f" -p {home.profile.name}"
     lines = ["", t("cli.session.exit_resume_hint"), f"  hermes --tui --resume {shown}{flag}"]
     if title:
@@ -76,8 +88,6 @@ def epilogue(home: Home, environ: Mapping[str, str], session_id: str | None) -> 
 
 
 def latest_tui(home: Path, cwd: Path) -> str | None:
-    from hermes.store.sessions import SessionFilter
-
     def newest(reader: SessionReader) -> str | None:
         listed = reader.list_conversations(SessionFilter(sources=("tui",)), -1)
         workspace = _workspace(cwd)
@@ -117,15 +127,12 @@ def _branched_from(model_config: str | None) -> str | None:
 def _short(conn: sqlite3.Connection, session_id: str) -> str:
     if not session_id.startswith("local-") or len(session_id) <= _SHORT:
         return session_id
-    from hermes.store.sessions import resolve_id
 
     short = session_id[:_SHORT]
     return short if resolve_id(conn, short) == session_id else session_id
 
 
 def _resolved(home: Path, *, cwd: Path, resume: str | None = None, continue_name: str | bool = False) -> str | None:
-    from hermes.cli.repl.launch import Launch, Mode, Options, Target, resolve
-
     launch = Launch(mode=Mode.REPL, query=None, resume=resume, continue_name=continue_name,
                     create_if_missing=False, options=Options())
     found = resolve(home, launch, cwd)
@@ -133,8 +140,6 @@ def _resolved(home: Path, *, cwd: Path, resume: str | None = None, continue_name
 
 
 def _with_reader[T](home: Path, use: Callable[[SessionReader], T]) -> T | None:
-    from hermes.store.sessions import SessionReader, open_state_reader
-
     db = open_state_reader(home)
     if db is None:
         return None
@@ -145,8 +150,6 @@ def _with_reader[T](home: Path, use: Callable[[SessionReader], T]) -> T | None:
 
 
 def _query[T](home: Path, query: Callable[[sqlite3.Connection], T]) -> T | None:
-    from hermes.store.sessions import open_state_reader
-
     db = open_state_reader(home)
     if db is None:
         return None

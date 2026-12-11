@@ -5,14 +5,21 @@ key wins (`models.grok-4.6.ctx` reads the `grok-4.6` entry); creating a mapping 
 sibling it would shadow (`grok-4` next to `grok-4.5`) is refused. Lists are indexed, never grown.
 """
 
+import hashlib
 import json
 import re
+import textwrap
 from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
-from hermes.cli.commands.config.keys import DISPLAY_KEYS, MISSING, nested, split_key, validate
+from hermes.cli.commands.config.keys import DISPLAY_KEYS, MISSING, _env_data, nested, split_key, validate
+from hermes.cli.context import NotBuilt
 from hermes.core.config import schema
+from hermes.core.config.yaml import YamlError, parse
+from hermes.core.redact import Mode, Redactor
+from hermes.model import providers
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -127,10 +134,6 @@ def coerce(key: str, segs: list[str], text: str) -> Any:
     schema's reading of the text."""
     path = tuple(segs)
     if _structured(text) and (schema.kind(path) not in (schema.Kind.TEXT, schema.Kind.STR) or path == ("model",)):
-        import textwrap
-
-        from hermes.core.config.yaml import YamlError, parse
-
         try:
             parsed = parse("value:\n" + textwrap.indent(text, "  ", lambda _line: True)).get("value")
         except YamlError as error:
@@ -180,8 +183,6 @@ def plan_set(
             writes.deletes.append(shadow)
             writes.notes.append(f"  (removed the shadowed {legacy} duplicate)")
     if path == ("api_base",):
-        from hermes.cli.context import NotBuilt
-
         raise NotBuilt("hermes config set api_base")
     if path == ("model", "api_base") and value is not None:
         path = ("model", "base_url")
@@ -307,10 +308,6 @@ def _owns_route(provider: str, base_url: str, user: dict[str, Any]) -> bool | No
     """Whether *base_url* is *provider*'s own endpoint (main's `provider_owns_route`): True for bare
     custom/local (the URL is the route), a user entry's endpoint, or the provider table's host; False
     when the host is another known provider's; None for an unknown host."""
-    from urllib.parse import urlsplit
-
-    from hermes.model import providers
-
     def host(url: str) -> str:
         try:
             return (urlsplit(url if "://" in url else f"//{url}").hostname or "").lower()
@@ -342,8 +339,6 @@ def _owns_route(provider: str, base_url: str, user: dict[str, Any]) -> bool | No
 
 
 def _safe(value: Any) -> str:
-    from hermes.core.redact import Mode, Redactor
-
     return str(Redactor().redact(str(value), Mode(force=True, urls=True)))
 
 
@@ -474,8 +469,6 @@ class Stored:
 
 
 def _digest(text: str) -> str:
-    import hashlib
-
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8].upper()
 
 
@@ -500,8 +493,6 @@ def secret_env_name(path: Path, user: dict[str, Any]) -> str | None:
     if len(head) == 2 and head[0] == "providers":
         return f"HERMES_PROVIDER_{_slug(head[1]) or 'CUSTOM'}_{_digest(head[1])}_API_KEY"
     if len(head) == 2 and head[0] == "custom_providers":
-        from hermes.cli.context import NotBuilt
-
         raise NotBuilt("hermes config set custom_providers.<n>.api_key")
     return None
 
@@ -529,8 +520,6 @@ def env_text(value: Any) -> str:
 
 @cache
 def _denied() -> tuple[frozenset[str], tuple[str, ...]]:
-    from hermes.cli.commands.config.keys import _env_data
-
     data = _env_data()
     return frozenset(data["write_denied"]), tuple(data["write_denied_prefixes"])
 

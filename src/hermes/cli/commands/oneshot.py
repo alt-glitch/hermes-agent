@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from hermes.agent import SessionOptions, run_oneshot
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 from hermes.cli.context import NotBuilt
+from hermes.cli.gateway_demand import ensure_behind
 from hermes.cli.table import Root
 from hermes.core.home import initialize
 
@@ -35,7 +36,6 @@ def main(ctx: Context[Root]) -> int:
         pass_session_id=args.pass_session_id, checkpoints=args.checkpoints,
         ignore_user_config=ctx.ignores_user_config, ignore_rules=safe or args.ignore_rules)
     initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
-    from hermes.cli.gateway_demand import ensure_behind
 
     ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
     return run_oneshot(args.oneshot, ctx.home, options, environ=ctx.environ, cwd=Path.cwd())

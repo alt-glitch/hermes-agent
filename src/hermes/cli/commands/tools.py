@@ -10,8 +10,12 @@ toolsets are not listed, and the listing says which plugins those are.
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config.read import load
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.tools import Tools
+from hermes.core.config.store import ConfigStore
+from hermes.plugins import Plugins, State, has_any, plugin_toolsets
+from hermes.tools.toolsets import Facts, Table, change, list_text, platform_error
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -30,9 +34,6 @@ def main(ctx: Context[Tools]) -> int:
 
 
 def list_toolsets(ctx: Context[ToolsList]) -> int:
-    from hermes.cli.commands.config.read import load
-    from hermes.tools.toolsets import Facts, list_text, platform_error
-
     p = load(ctx)
     table = plugin_table(ctx)
     platform = ctx.args.platform
@@ -58,10 +59,6 @@ def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) 
     """`hermes tools enable|disable NAME... [--platform P]`: one locked write of the keys `main` writes
     (`hermes.tools.toolsets.change`); names it refuses are said first, then what it did. Exit 0 as `main`
     (`tools_disable_enable_command` returns None), also after refusing an unknown platform."""
-    from hermes.cli.commands.config.read import load
-    from hermes.core.config.store import ConfigStore
-    from hermes.tools.toolsets import Facts, change, platform_error
-
     p = load(ctx)
     table = plugin_table(ctx)
     platform = ctx.args.platform
@@ -75,9 +72,6 @@ def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) 
 
 def plugin_table(ctx: Context[object]) -> Any:
     """The toolset table with the bundled plugin toolsets and the profile's enabled plugins' toolsets."""
-    from hermes.plugins import Plugins, has_any, plugin_toolsets
-    from hermes.tools.toolsets import Table
-
     table = Table.load()
     if not has_any(ctx.home):
         return table
@@ -87,8 +81,6 @@ def plugin_table(ctx: Context[object]) -> Any:
 
 
 def previous_api_plugins(ctx: Context[object]) -> list[str]:
-    from hermes.plugins import Plugins, State, has_any
-
     if not has_any(ctx.home):
         return []
     return [e.id for e in Plugins.open(ctx.home, ctx.environ).entries if e.state is State.PREVIOUS_API]

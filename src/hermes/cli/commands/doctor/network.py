@@ -16,10 +16,13 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
+from importlib.metadata import PackageNotFoundError, version
 
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Kind, Line, Probed, Report
 from hermes.cli.context import NotBuilt
+from hermes.model.credentials.singletons import usable_secret
+from hermes.model.routing import USER_AGENT
 
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 GITHUB_PROBE = "https://api.github.com/rate_limit"
@@ -167,10 +170,6 @@ class Http:
 
 
 def _agent() -> str:
-    from importlib.metadata import PackageNotFoundError, version
-
-    from hermes.model.routing import USER_AGENT
-
     try:
         return f"{USER_AGENT}/{version('hermes-agent')}"
     except PackageNotFoundError:
@@ -206,8 +205,6 @@ def _ipv6(force_ipv4: bool) -> Probed:
 def _openrouter(f: Facts, http: Http) -> Probed:
     """A key not of OpenRouter's shape (`sk-or-`) counts as none and never shadows a pooled one
     (main's resolution, a87d314e44)."""
-    from hermes.model.credentials.singletons import usable_secret
-
     name = "OpenRouter API"
     candidates = (f.env_value("OPENROUTER_API_KEY"), *(row.secret.reveal() for row in f.auth.rows("openrouter")))
     key = next((k.strip() for k in candidates if usable_secret(k) and k.strip().startswith("sk-or-")), "")

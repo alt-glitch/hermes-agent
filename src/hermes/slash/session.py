@@ -4,11 +4,25 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
+import math
+import sqlite3
+import time
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from hermes.core.config.views import DisplaySection
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
+from hermes.store import StoreError
+from hermes.store.sessions import (
+    SessionFilter,
+    SessionReader,
+    SessionStore,
+    TitleRefused,
+    Unsupported,
+    clean_title,
+    open_state,
+    open_state_reader,
+)
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
@@ -73,8 +87,6 @@ def new(call: Call) -> Reply:
 def _clean_title(host: Host, title: str, own: str | None) -> tuple[str | None, str]:
     """(the stored form, "") or (None, what to say): too long, nothing printable, or held by another
     conversation."""
-    from hermes.store.sessions import TitleRefused, clean_title
-
     t = host.strings
     try:
         cleaned = clean_title(title)
@@ -175,7 +187,6 @@ def _stamper(host: Host) -> Any:
 def relative_time(ts: float | None, now: float) -> str:
     """`just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, else the local date; `?` when unknown."""
     import datetime
-    import math
 
     if not ts or not isinstance(ts, (int, float)) or math.isnan(ts) or not 0.0 <= ts <= 4_200_000_000.0:
         return "?"
@@ -194,11 +205,6 @@ def relative_time(ts: float | None, now: float) -> str:
 
 def _reader_do(host: Host, use: Any, empty: Any) -> Any:
     """*use*(SessionReader) over state.db opened read-only; *empty* when there is none to read."""
-    import sqlite3
-
-    from hermes.store import StoreError
-    from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
-
     try:
         db = open_state_reader(host.home.path)
     except (sqlite3.Error, StoreError):
@@ -215,16 +221,12 @@ def _reader_do(host: Host, use: Any, empty: Any) -> Any:
 
 def _recent(host: Host) -> list[ListedSession]:
     """The conversations /resume offers by number: this surface's, newest started first, not this one."""
-    from hermes.store.sessions import SessionFilter
-
     admit = SessionFilter(sources=("cli",), exclude_sources=_INTERNAL_SOURCES)
     listed = _reader_do(host, lambda reader: reader.list_conversations(admit, _RECENT * 4, by_start=True), [])
     return [row for row in listed if row.id != host.session_id][:_RECENT]
 
 
 def _recent_lines(host: Host, reason: str) -> list[Line]:
-    import time
-
     rows = _recent(host)
     if not rows:
         return []
@@ -241,8 +243,6 @@ def _recent_lines(host: Host, reason: str) -> list[Line]:
 
 
 def _title_holder(host: Host, title: str) -> str | None:
-    from hermes.store.sessions import SessionFilter
-
     def find(reader: Any) -> str | None:
         rows = reader.list_conversations(SessionFilter(listable_only=False, include_archived=True), -1)
         return next((row.id for row in rows if row.title == title), None)
@@ -252,8 +252,6 @@ def _title_holder(host: Host, title: str) -> str | None:
 
 def _stored_title(host: Host, session_id: str) -> tuple[bool, str | None]:
     """(whether the conversation is stored yet, its title)."""
-    from hermes.store.sessions import SessionStore
-
     found = _reader_do(host, lambda reader: SessionStore(reader.db).row(session_id), None)
     return (found is not None, found[0] if found else None)
 
@@ -269,7 +267,6 @@ def title(call: Call) -> Reply:
         current = current or host.setting("pending_title")
         line = t("cli.title.current", title=current) if current else t("cli.title.none_set_usage")
         return Reply.indented(t("cli.title.session_id", session_id=session_id), line)
-    from hermes.store.sessions import TitleRefused, clean_title
 
     try:
         cleaned = clean_title(call.args)
@@ -288,8 +285,6 @@ def title(call: Call) -> Reply:
 
 
 def _rename(host: Host, session_id: str, cleaned: str) -> str:
-    from hermes.store.sessions import SessionStore, TitleRefused, open_state
-
     db = open_state(host.home.path)
     try:
         renamed = SessionStore(db).rename(session_id, cleaned)
@@ -379,8 +374,6 @@ def resume(call: Call) -> Reply:
 
 
 def _by_name(host: Host, name: str) -> str | None:
-    from hermes.store.sessions import SessionFilter
-
     def find(reader: Any) -> str | None:
         exact = reader.resolve_id(name)
         if exact:
@@ -392,8 +385,6 @@ def _by_name(host: Host, name: str) -> str | None:
 
 
 def _resumed_line(host: Host, session_id: str) -> str:
-    from hermes.store.sessions import SessionStore
-
     def facts(reader: Any) -> tuple[str | None, Sequence[Any]]:
         store = SessionStore(reader.db)
         row = store.row(session_id)

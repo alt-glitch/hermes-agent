@@ -17,16 +17,21 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.profile import names as names
+from hermes.cli.commands.profile.manage import skill_count
 from hermes.cli.context import NotBuilt
+from hermes.core import fs, paths, proc
 from hermes.core import home as homes
-from hermes.core import paths, proc
+from hermes.core.config import yaml
+from hermes.core.config.env import EnvFile
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -88,8 +93,6 @@ def list_profiles(ctx: Context[object]) -> int:
 def profile_status(ctx: Context[object]) -> int:
     """Bare `hermes profile`: the active profile, its home, and (for a profile of the root) its
     model, gateway, skill count and alias, as the list computes them."""
-    from hermes.cli.commands.profile.manage import skill_count
-
     home, environ = ctx.home, ctx.environ
     active = active_name(home)
     try:
@@ -173,8 +176,6 @@ def active_name(home: homes.Home) -> str:
 def _yaml(path: Path) -> Mapping[str, Any] | None:
     """A YAML file's mapping: `{}` when absent or empty, `_NOT_A_MAPPING` when its top level is
     something else, None when unreadable or invalid."""
-    from hermes.core.config import yaml
-
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -193,8 +194,6 @@ def _warn_if_broken(path: Path) -> None:
     """The old startup's notice when the process home's config.yaml is not settings: one line for
     the log handler and one for the user, both on stderr, and for a malformed file a `corrupt` copy
     under backups/config. The details repeat the old reader's own error text."""
-    from hermes.core.config import yaml
-
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -242,8 +241,6 @@ def _config_notice(message: str, details: str) -> None:
 def _backup_corrupt(path: Path, raw: bytes) -> Path | None:
     """`backups/config/config.yaml.corrupt.<stamp>` holding *raw* (0600), unless the newest such copy
     already does; only the newest five are kept. None when skipped or not writable."""
-    import time
-
     folder, prefix = path.parent / "backups" / "config", f"{path.name}.corrupt."
     if not raw:
         return None
@@ -359,8 +356,6 @@ def gateway_pid(home: Path) -> int | None:
 
 
 def lock_held(lock: Path) -> bool:
-    from hermes.core import fs
-
     try:
         fd = os.open(lock, os.O_RDWR | os.O_APPEND)
     except PermissionError:
@@ -445,7 +440,6 @@ def _cmdline(pid: int) -> str | None:
         return raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip() or None
     if sys.platform == "win32":
         return None
-    import subprocess
 
     try:  # a kernel thread (empty cmdline) or no /proc: ps prints `[name]` or the command
         result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
@@ -642,8 +636,6 @@ def _run_elsewhere(root: Path):
 
 
 def _env_credentials(home: Path, marked) -> dict[str, str]:
-    from hermes.core.config.env import EnvFile
-
     path = home / ".env"
     if marked(home) or not path.is_file():
         return {}

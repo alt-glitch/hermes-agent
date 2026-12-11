@@ -24,9 +24,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.profile import names as names
+from hermes.cli.install import managed_system
 from hermes.cli.table.profile import ProfileExport, ProfileImport
-from hermes.core import fs, paths
+from hermes.core import fs, paths, platform
 from hermes.core import home as homes
+from hermes.core.redact import Mode
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -212,16 +214,12 @@ def _default_skip(root: Path) -> Callable[[str, list[str]], set[str]]:
 
 
 def _redactor() -> Redactor:
-    from hermes.core.redact import Redactor
-
     return Redactor()
 
 
 def _scrub(staged: Path, redactor: Redactor) -> None:
     """Mask secret-shaped text in the staged copy. A link whose target's text changes is replaced
     by the masked text, so the masking never writes back through it into the live home."""
-    from hermes.core.redact import Mode
-
     forced = Mode(force=True)
     for folder, _dirs, files in os.walk(staged):
         for name in files:
@@ -464,9 +462,6 @@ def _settle(tree: Path, ctx: Context[object]) -> None:
 
 def _keeps_modes(ctx: Context[object]) -> bool:
     """Managed installs and containers keep their deliberate file modes."""
-    from hermes.cli.install import managed_system
-    from hermes.core import platform
-
     if managed_system(ctx.home, ctx.environ) is not None:
         return True
     if ctx.environ.get("HERMES_CONTAINER") or ctx.environ.get("HERMES_SKIP_CHMOD"):

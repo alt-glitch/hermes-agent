@@ -17,6 +17,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+from hermes.cli.box_table import console_width, table, wrap
+from hermes.tools.knowledge.skills import EXCLUDED_DIRS, SUPPORT_DIRS
+from hermes.tools.knowledge.skills.manifest import Manifest, read_manifest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -36,8 +39,6 @@ class Checked:
 
 
 def check(ctx: Context[SkillsCheck]) -> int:
-    from hermes.cli.box_table import console_width, table, wrap
-
     width = console_width(ctx.environ)
     results = checked(ctx.home.path / "skills", optional_skills_dir(ctx.environ), ctx.args.name)
     if not results:
@@ -166,8 +167,6 @@ def _by_name(optional: Path, name: str) -> Path | None:
 
 
 def _skill_files(optional: Path) -> Iterator[Path]:
-    from hermes.tools.knowledge.skills import EXCLUDED_DIRS, SUPPORT_DIRS
-
     if not optional.is_dir():
         return
     for md in sorted(optional.rglob("SKILL.md")):
@@ -182,8 +181,6 @@ def _skill_files(optional: Path) -> Iterator[Path]:
 def _points_upstream(skill_md: Path) -> bool:
     """`metadata.hermes.upstream: {repo: owner/name, path: ...}`: a catalog stub for content kept in
     another repository."""
-    from hermes.tools.knowledge.skills.manifest import Manifest, read_manifest
-
     manifest = read_manifest(skill_md, lenient=True) if skill_md.is_file() else None
     upstream = manifest.hermes.get("upstream") if isinstance(manifest, Manifest) else None
     if not isinstance(upstream, dict):

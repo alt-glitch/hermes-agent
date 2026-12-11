@@ -11,8 +11,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+from hermes.cli.context import NotBuilt
+from hermes.core import fs, paths
 from hermes.core import home as homes
-from hermes.core import paths
+from hermes.core.config import yaml
+from hermes.core.home import initialize
 
 # The `hermes` subcommands an alias may not shadow (the old fixed list, a user-visible rule).
 SUBCOMMANDS = frozenset({
@@ -205,8 +209,6 @@ _WIDTH = 80  # the old writer folds a plain scalar past this column, as its YAML
 
 def read_meta(home: Path) -> dict[str, Any]:
     """profile.yaml as a mapping ({} when absent, unreadable or not a mapping)."""
-    from hermes.core.config import yaml
-
     try:
         return yaml.parse((home / "profile.yaml").read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
@@ -215,15 +217,10 @@ def read_meta(home: Path) -> dict[str, Any]:
 
 def write_meta(home: Path, meta: Mapping[str, Any]) -> None:
     """Replace profile.yaml with *meta*, keys in order, laid out as the old writer laid it out."""
-    from hermes.core import fs
-
     fs.atomic_write(home / "profile.yaml", render_meta(meta))
 
 
 def render_meta(meta: Mapping[str, Any]) -> str:
-    from hermes.cli.context import NotBuilt
-    from hermes.core.config import yaml
-
     out = []
     for key, value in meta.items():
         line = yaml.render({key: value})
@@ -263,7 +260,4 @@ def _folded(key: str, text: str, indent: int = 2) -> str:
 
 def initialize_home(home: Path) -> None:
     """The layout every Hermes home has once something ran in it (`hermes.core.home.initialize`)."""
-    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
-    from hermes.core.home import initialize
-
     initialize(home, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)

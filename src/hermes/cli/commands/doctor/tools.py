@@ -9,6 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Report
+from hermes.tools import SurfaceContext, toolsets
+from hermes.tools.registry import load
+from hermes.tools.registry.types import resolve_ref
+from hermes.tools.web import Ring, WebSettings, extract_vendor, search_vendor
 
 if TYPE_CHECKING:
     from hermes.tools.toolsets import Table
@@ -22,10 +26,6 @@ def refuse_unbuilt(f: Facts) -> None:
 
 
 def tool_availability(r: Report, f: Facts) -> None:
-    from hermes.tools import SurfaceContext, toolsets
-    from hermes.tools.registry import load
-    from hermes.tools.registry.types import resolve_ref
-
     r.section("Tool Availability")
     route = f.view.route
     model: Any = f.section("model")
@@ -61,8 +61,6 @@ def tool_availability(r: Report, f: Facts) -> None:
 def _partly_disabled(r: Report, f: Facts, table: Table, enabled: frozenset[str]) -> None:
     """An enabled CLI toolset that `agent.disabled_toolsets` cuts down still reads as available
     above: name the tools it lost and the entries removing them."""
-    from hermes.tools import toolsets
-
     for name, cut in toolsets.stripped(table, f.view.config.data, enabled).items():
         tools = ", ".join(cut.tools)
         r.warn(f"{name} (partly disabled)", f"({tools} removed by agent.disabled_toolsets: {', '.join(cut.by)})")
@@ -73,8 +71,6 @@ def _web_rows(f: Facts, ready: bool) -> list[tuple[bool, str, str]]:
     """`(ok, capability, detail)`: the vendor the web tools' own ladder picks for each capability (main
     names the provider each would use). The keyless ring is read from its first vendor: a
     conversation starts it anywhere, as main's process does."""
-    from hermes.tools.web import Ring, WebSettings, extract_vendor, search_vendor
-
     raw = f.written.get("web")
     settings = WebSettings(f.section("web"), raw if isinstance(raw, Mapping) else None, f.env, f.path)
     rows = []

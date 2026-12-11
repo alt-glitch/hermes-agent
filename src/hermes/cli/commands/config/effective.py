@@ -5,6 +5,9 @@ Nothing is written: no migration, no lock, no backup."""
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.core.config.env import EnvFile
+from hermes.core.config.layers import effective
+from hermes.core.config.store import Config, ConfigStore, Unreadable
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -13,8 +16,6 @@ if TYPE_CHECKING:
 
 def secrets(ctx: Context[object]) -> dict[str, str]:
     """The launch environment with the profile's `.env` over it."""
-    from hermes.core.config.env import EnvFile
-
     try:
         dotenv = EnvFile.parse((ctx.home.path / ".env").read_bytes()).resolve(ctx.environ)
     except (FileNotFoundError, NotADirectoryError):
@@ -24,9 +25,6 @@ def secrets(ctx: Context[object]) -> dict[str, str]:
 
 def config(ctx: Context[object], what: str, seen: dict[str, str] | None = None) -> Config:
     """*what* names the command in the refusal for a config.yaml that does not parse."""
-    from hermes.core.config.layers import effective
-    from hermes.core.config.store import Config, ConfigStore, Unreadable
-
     lookup = (seen if seen is not None else secrets(ctx)).get
     if ctx.ignores_user_config:
         return Config(effective({}, lookup=lookup), {})

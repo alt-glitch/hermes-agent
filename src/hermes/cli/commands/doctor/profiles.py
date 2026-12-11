@@ -9,9 +9,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from hermes.cli.commands import profile as listing
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Report
+from hermes.cli.commands.profile import _gateways, _yaml
 from hermes.cli.context import NotBuilt
+from hermes.core import home as homes
+from hermes.core.scalars import parse_bool
 
 WRAPPER = re.compile(r"hermes -p (\S+)")
 MIGRATE = "hermes gateway migrate --multiplex"
@@ -19,7 +23,6 @@ HEAD = 8192  # characters: a wrapper names its profile near the top, and ~/.loca
 
 
 def profiles(r: Report, f: Facts) -> None:
-    from hermes.cli.commands.profile import _gateways, _yaml
     from hermes.cli.commands.profile import names as names
 
     store = f.home.store
@@ -59,7 +62,6 @@ def _model(tree: Mapping[str, Any] | None) -> str:
 def _orphans(r: Report, f: Facts) -> None:
     """A `hermes -p NAME` wrapper whose profile is gone."""
     from hermes.cli.commands.profile import names as names
-    from hermes.core import home as homes
 
     folder = names.wrapper_dir(f.environ)
     try:
@@ -83,8 +85,6 @@ def _orphans(r: Report, f: Facts) -> None:
 
 
 def _exists(f: Facts, raw: str) -> bool:
-    from hermes.core import home as homes
-
     try:
         profile = homes.ProfileId.parse(raw.lower())
     except ValueError:
@@ -95,8 +95,6 @@ def _exists(f: Facts, raw: str) -> bool:
 def _duplicates(f: Facts, names: list[str]) -> list[str]:
     """One line per bot credential a later profile holds that an earlier one already claimed (the
     default first, as the gateway claims them at startup): profile and key names, never a value."""
-    from hermes.cli.commands import profile as listing
-
     store = f.home.store
     marked = listing._run_elsewhere(store.root)
     holders: dict[tuple[str, tuple[tuple[str, str], ...]], str] = {}
@@ -124,8 +122,6 @@ def _duplicates(f: Facts, names: list[str]) -> list[str]:
 
 
 def _turned_off(tree: Mapping[str, Any] | None, platform: str) -> bool:
-    from hermes.core.scalars import parse_bool
-
     gateway = (tree or {}).get("gateway")
     for section in ((tree or {}).get("platforms"), gateway.get("platforms") if isinstance(gateway, dict) else None):
         block = section.get(platform) if isinstance(section, dict) else None

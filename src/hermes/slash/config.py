@@ -3,14 +3,14 @@ choice saved earlier in this chat counts, the config the session started with do
 
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import ConfigStore, Unreadable
+
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
 
 
 def save(host: Host, path: tuple[str, ...], value: Any) -> bool:
     """Write *value* at *path* in config.yaml; False when the file cannot be written."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     try:
         ConfigStore(host.home.path).set(path, value)
     except (OSError, ValueError, Unreadable):
@@ -20,8 +20,6 @@ def save(host: Host, path: tuple[str, ...], value: Any) -> bool:
 
 def current(host: Host, path: tuple[str, ...], default: Any) -> Any:
     """The value at *path* as config.yaml holds it now, else *default*."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     try:
         node: Any = ConfigStore(host.home.path).user()
     except (OSError, ValueError, Unreadable):

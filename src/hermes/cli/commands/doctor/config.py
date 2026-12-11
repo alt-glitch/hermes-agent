@@ -9,12 +9,23 @@ claim; contracts/intended/REASONS.md lists each such row.
 """
 
 import datetime
+import os
+import zoneinfo
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.context import NotBuilt
+from hermes.cli.install import install_id
+from hermes.core.config import migrations, schema
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.endpoint import Endpoint, ProviderId
+from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_request, providers, resolve
+from hermes.model.routing import NO_KEY
+from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
 
 # Every name main's `model.provider` check accepts (its provider registry, aliases included), as it
 # lists them in the "known:" detail.
@@ -96,8 +107,6 @@ def refuse_unbuilt(f: Facts) -> None:
 
 
 def _defaults() -> Mapping[str, Any]:
-    from hermes.core.config import schema
-
     return schema.defaults()
 
 
@@ -128,10 +137,6 @@ def mcp_security(r: Report, f: Facts) -> None:
 
 
 def _suspicious_servers(f: Facts) -> list[tuple[str, str]]:
-    import os
-
-    from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
-
     if not isinstance(f.config.get("mcp_servers"), Mapping):
         return []
     # Safe mode keeps every server from starting; the screen still answers for the entries as written.
@@ -175,8 +180,6 @@ def configuration(r: Report, f: Facts) -> None:
 def credential_source(f: Facts) -> str:
     """Where a turn of the configured provider finds its credential, in main's words; `""` for none.
     A custom endpoint is a working setup without a key (a local server)."""
-    from hermes.model.routing import NO_KEY
-
     model = f.section("model")
     provider_raw = str(model.get("provider") or "").strip()
     key_env = str(model.get("key_env") or "").strip()
@@ -199,16 +202,12 @@ def credential_source(f: Facts) -> str:
 def _signed_in(f: Facts, provider: str) -> bool:
     """A login a turn can use: as stored, due for the refresh the next turn makes, or benched for a
     while (still signed in). A spent or revoked one is not (main asks the same of its login status)."""
-    from hermes.model import CredentialState
-
     view = f.inventory.get(provider)
     return view is not None and view.state in (CredentialState.READY, CredentialState.REFRESH_DUE,
                                                CredentialState.COOLING)
 
 
 def _loopback(url: str) -> bool:
-    from hermes.core.endpoint import Endpoint
-
     try:
         endpoint = Endpoint.parse(url)
     except ValueError:
@@ -252,8 +251,6 @@ def _validate_model(r: Report, f: Facts) -> None:
 
 
 def _canonical(provider: str) -> str:
-    from hermes.core.endpoint import ProviderId
-
     try:
         return str(ProviderId.parse(provider))
     except ValueError:
@@ -261,8 +258,6 @@ def _canonical(provider: str) -> str:
 
 
 def _host_is(url: str, host: str) -> bool:
-    from hermes.core.endpoint import Endpoint
-
     try:
         found = Endpoint.parse(url).host
     except ValueError:
@@ -272,8 +267,6 @@ def _host_is(url: str, host: str) -> bool:
 
 def _has_key(f: Facts, provider: str) -> bool:
     """main checks only API-key providers (and OpenRouter): an env key, or a pooled one."""
-    from hermes.model import providers
-
     row = next((p for p in providers() if p.id == provider), None)
     if provider == "openrouter":
         return bool(f.env_value("OPENROUTER_API_KEY") or f.env_value("OPENAI_API_KEY").startswith("sk-or-")
@@ -388,8 +381,6 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
     """Each `auxiliary.<task>` block that names a provider, resolved as the task resolves it. Offline
     by design: the stored credential is read, never exchanged, so the row says what the next call
     would be sent with; whether the endpoint answers is API Connectivity's row."""
-    from hermes.model import RouteError, RouteRequest, auxiliary_request, resolve
-
     aux = f.written.get("auxiliary")
     routed = sorted((str(task), block) for task, block in (aux.items() if isinstance(aux, Mapping) else ())
                     if isinstance(block, Mapping) and str(block.get("provider") or "").strip().lower()
@@ -418,8 +409,6 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
 
 
 def _version(r: Report, f: Facts) -> None:
-    from hermes.core.config import migrations, schema
-
     stamp = f.written.get("_config_version")
     current = stamp if isinstance(stamp, int) and not isinstance(stamp, bool) else 0
     latest = schema.CONFIG_VERSION
@@ -578,7 +567,6 @@ def _timezone(config: Mapping[str, Any]) -> list[tuple[bool, str, str]]:
         return [(True, f"timezone must be an IANA zone name string, got {tz!r}", hint)]
     if not (isinstance(tz, str) and tz.strip()):
         return []
-    import zoneinfo
 
     try:
         zoneinfo.ZoneInfo("UTC")
@@ -595,8 +583,6 @@ def _channel_records(r: Report, f: Facts) -> None:
     """`update.installs.<id>` records in the root's config.yaml that name no live install, and
     records a named profile carries that nothing reads (channels are install-wide). Reported, never
     removed: a record can hold the only copy of a chosen channel."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     root_config = f.home.root / "config.yaml"
     try:
         records = _records(ConfigStore(f.home.root).user())
@@ -628,10 +614,6 @@ def _records(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 def _staleness(root: Any, sha16: str, record: Mapping[str, Any]) -> str:
     """`missing` (nothing at the recorded path), `replaced` (another install lives there now),
     `unclaimed` (no install state under `<root>/installs/<id>`), else `""`."""
-    from pathlib import Path
-
-    from hermes.cli.install import install_id
-
     path = record.get("path")
     if isinstance(path, str) and path:
         if not Path(path).exists():
@@ -644,9 +626,6 @@ def _staleness(root: Any, sha16: str, record: Mapping[str, Any]) -> str:
 
 
 def _ignored_profile_records(r: Report, f: Facts, root_config: Any) -> None:
-    from hermes.cli.commands.config.read import install_root
-    from hermes.cli.install import install_id
-
     profile_config = f.path / "config.yaml"
     try:
         if profile_config.resolve() == root_config.resolve():

@@ -16,7 +16,11 @@ from hermes.cli.commands.auth import logins
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
 from hermes.cli.table.auth import AuthDisconnect, AuthLogout, AuthRefresh, AuthStatus, AuthUpgrade
+from hermes.core import units
+from hermes.core.config.store import ConfigStore
 from hermes.model.credentials import providers as known
+from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
+from hermes.model.credentials.signin import store_nous
 from hermes.model.credentials.store import PoolRow
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -116,8 +120,6 @@ def status(auth: pool.Auth, args: AuthStatus) -> None:
 
 
 def config_provider(auth: pool.Auth) -> str | None:
-    from hermes.core.config.store import ConfigStore
-
     try:
         user = ConfigStore(auth.home).user()
     except Exception:  # an unreadable config selects nothing, as in main
@@ -128,8 +130,6 @@ def config_provider(auth: pool.Auth) -> str | None:
 
 
 def _reset_config(auth: pool.Auth) -> None:
-    from hermes.core.config.store import ConfigStore
-
     store = ConfigStore(auth.home)
     if not store.config_path.exists():
         return
@@ -227,10 +227,6 @@ def upgrade(auth: pool.Auth, args: AuthUpgrade) -> None:
     """`hermes auth upgrade`: sign in with a Nous account (from the free tier, or from nothing), in `main`'s words
     (`hermes_cli/anon_sign_in_cli.py`); nothing is saved before the token is granted. Exit 0 signed in (or already),
     1 not, 130 interrupted."""
-    from hermes.core import units
-    from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
-    from hermes.model.credentials.signin import store_nous
-
     if free_tier.signed_in_account(auth.store.read().provider_state("nous"), units.epoch_seconds(time.time())):
         print(free_tier.ALREADY_SIGNED_IN)
         return
@@ -262,8 +258,6 @@ Step = Callable[[pool.Auth, str, PoolRow], None]
 
 
 def _remove_env(auth: pool.Auth, provider: str, row: PoolRow) -> None:
-    from hermes.core.config.store import ConfigStore
-
     name = row.source[4:]
     if not name:
         return

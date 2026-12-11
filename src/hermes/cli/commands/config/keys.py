@@ -1,10 +1,16 @@
 """What a `config` key names: its segments, whether it is an environment setting or a credential,
 whether the schema knows it, and how its value prints."""
 
+import difflib
+import io
 import json
 import re
 from functools import cache
+from importlib.resources import files
 from typing import Any, NamedTuple
+
+from ruamel.yaml import YAML
+from ruamel.yaml.resolver import VersionedResolver
 
 from hermes.core.config import schema
 
@@ -261,11 +267,6 @@ def format_value(value: Any, *, as_json: bool) -> str:
 
 def _yaml_block(value: Any) -> str:
     """Block YAML as users read it (ruamel's safe emitter, YAML 1.1 quoting, no sort)."""
-    import io
-
-    from ruamel.yaml import YAML
-    from ruamel.yaml.resolver import VersionedResolver
-
     class Yaml11(VersionedResolver):
         @property
         def processing_version(self) -> tuple[int, int]:
@@ -305,8 +306,6 @@ def validate(key: str) -> tuple[bool, str | None]:
 
 
 def _schema_knows(key: str) -> tuple[bool, str | None]:
-    import difflib
-
     def closest(word: str, names: set[str]) -> str | None:
         return next(iter(difflib.get_close_matches(word, sorted(names), n=1, cutoff=0.6)), None)
 
@@ -369,8 +368,6 @@ class EnvSetting(NamedTuple):
 
 @cache
 def _env_data() -> dict[str, Any]:
-    from importlib.resources import files
-
     return json.loads(files("hermes.cli").joinpath("data", "env_settings.json").read_text(encoding="utf-8"))
 
 

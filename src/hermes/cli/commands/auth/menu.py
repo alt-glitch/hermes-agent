@@ -1,10 +1,13 @@
 """`hermes auth` with no action: every pool, then a menu to add, remove, reset or pick a strategy."""
 
+import time
+
 from hermes.cli.commands.auth import add, manage
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.add import ask
 from hermes.cli.commands.auth.pool import Exit
 from hermes.cli.table.auth import AuthAdd, AuthList, AuthRemove, AuthReset
+from hermes.core.config.store import ConfigStore
 from hermes.model.credentials import providers as known
 
 STRATEGIES = {
@@ -74,8 +77,6 @@ def _add(auth: pool.Auth) -> None:
 
 
 def _remove(auth: pool.Auth) -> None:
-    import time
-
     provider = _pick(auth, "Provider to remove credential from", stored=True)
     rows = pool.load(auth, provider)
     if not rows:
@@ -97,8 +98,6 @@ def _reset(auth: pool.Auth) -> None:
 
 
 def _strategy(auth: pool.Auth) -> None:
-    from hermes.core.config.store import ConfigStore
-
     provider = _pick(auth, "Provider to set strategy for")
     current = known.strategy(auth.config, provider)
     names = list(STRATEGIES)

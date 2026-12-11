@@ -13,7 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config.read import load
+from hermes.cli.commands.status import turn_view
 from hermes.cli.context import NotBuilt
+from hermes.core import paths
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.model import AuthStore, RouteError, RouteProblem, RouteRequest, inventory, resolve
 
 if TYPE_CHECKING:
     from hermes.cli.commands.status import TurnView
@@ -52,11 +57,6 @@ class Facts:
 
 
 def gather(ctx: Context[object]) -> Facts:
-    from hermes.cli.commands.config.read import load
-    from hermes.cli.commands.status import turn_view
-    from hermes.core.config.store import ConfigStore, Unreadable
-    from hermes.model import AuthStore, inventory
-
     home = ctx.home
     try:
         ConfigStore(home.path).user()
@@ -75,8 +75,6 @@ def gather(ctx: Context[object]) -> Facts:
 
 
 def _account(environ: Mapping[str, str]) -> str:
-    from hermes.core import paths
-
     return paths.user_home(environ) or os.path.expanduser("~")
 
 
@@ -93,8 +91,6 @@ def credential_route(f: Facts) -> Route | None:
     `model.default` is missing, the same request with a stand-in model (provider and key do not
     depend on it). None when no provider resolves at all, a provider this build does not serve
     included (`unserved` names it)."""
-    from hermes.model import RouteError, RouteRequest, resolve
-
     if f.view.route is not None:
         return f.view.route
     section: Any = f.config.get("model")
@@ -111,8 +107,6 @@ def credential_route(f: Facts) -> Route | None:
 def unserved(f: Facts) -> str:
     """The provider a turn names that this build has no row for (main served it, often through a
     plugin), as the user wrote it; `""` when the turn's provider is served or none is named."""
-    from hermes.model import RouteProblem
-
     failure = f.view.failure
     if failure is None or failure.problem is not RouteProblem.UNSUPPORTED:
         return ""

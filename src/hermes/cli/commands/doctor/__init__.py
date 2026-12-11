@@ -13,8 +13,13 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
+from hermes.cli.commands.doctor.facts import gather
+from hermes.cli.commands.doctor.report import Painter, Report, render
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.doctor import Doctor
+from hermes.core import paths
+from hermes.core.config.store import ConfigStore, Unreadable
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -36,10 +41,6 @@ def main(ctx: Context[Doctor]) -> int:
 
 
 def run(ctx: Context[object]) -> int:
-    from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
-    from hermes.cli.commands.doctor.facts import gather
-    from hermes.cli.commands.doctor.report import Painter, Report, render
-
     facts = gather(ctx)
     for module in (host, config, home, network, tools):
         module.refuse_unbuilt(facts)
@@ -61,8 +62,6 @@ def run(ctx: Context[object]) -> int:
 
 def ack(ctx: Context[object], advisory: str) -> int:
     """Add *advisory* to `security.acked_advisories` (a list; anything else there is replaced)."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     if advisory not in ADVISORIES:
         _say(ctx, f"Unknown advisory ID: {advisory!r}. Known IDs: {', '.join(sorted(ADVISORIES))}", RED)
         return 2
@@ -91,8 +90,6 @@ def _say(ctx: Context[object], text: str, colour: str) -> None:
 
 
 def _shown(ctx: Context[object]) -> str:
-    from hermes.core import paths
-
     account = paths.user_home(ctx.environ) or os.path.expanduser("~")
     try:
         return "~/" + ctx.home.path.relative_to(account).as_posix()

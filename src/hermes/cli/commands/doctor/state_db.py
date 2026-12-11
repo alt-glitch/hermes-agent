@@ -23,6 +23,7 @@ from typing import Any
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.host import human_bytes
 from hermes.cli.commands.doctor.report import Report
+from hermes.core.scalars import parse_bool
 
 FTS = ("messages_fts", "messages_fts_trigram")
 LARGE = 1 << 30           # main's STATE_DB_SIZE_WARN_BYTES, and its write-probe snapshot limit
@@ -317,8 +318,6 @@ def _describe(pid: int) -> str:
 
 def checkpoint_notice(r: Report, f: Facts) -> None:
     """main's `/rollback` footprint row: checkpoints on and their store at or above its cap."""
-    from hermes.core.scalars import parse_bool
-
     section = f.section("checkpoints")
     if not parse_bool(section.get("enabled", False), False):
         return

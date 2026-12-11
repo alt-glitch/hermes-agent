@@ -5,12 +5,18 @@ when the chat started, the context the last request used); the stored row says t
 created and last activity, the tokens and calls summed over the conversation's lineage).
 """
 
+import sqlite3
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
+from hermes.slash.dispatch import not_built
 from hermes.slash.reply import Call, Reply
+from hermes.store import StoreError
+from hermes.store.catalog import Catalog
+from hermes.store.sessions import open_state_reader
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
@@ -51,12 +57,6 @@ def _facts(call: Call) -> Facts:
 
 def _row(call: Call) -> SessionRow | None:
     """The stored conversation, or None before its first message."""
-    import sqlite3
-
-    from hermes.store import StoreError
-    from hermes.store.catalog import Catalog
-    from hermes.store.sessions import open_state_reader
-
     session_id = call.host.session_id
     if not session_id:
         return None
@@ -182,8 +182,6 @@ def _masked(key: str, t: Any) -> str:
 def usage(call: Call) -> Reply:
     """The conversation's tokens and calls, its duration, and the context the last request used.
     `/usage reset` redeems a Codex reset credit: not in this build."""
-    from hermes.slash.dispatch import not_built
-
     t, words = call.host.strings, call.args.split()
     if words and words[0].lower() == "reset":
         return not_built("usage reset")
@@ -192,7 +190,6 @@ def usage(call: Call) -> Reply:
     row, facts = _row(call), _facts(call)
     if row is None or not row.api_calls:
         return Reply.say(t("cli.usage.no_api_calls"))
-    import time
 
     prompt = row.input_tokens + row.cache_read_tokens
     lines = [f"  {t('cli.usage.header_session')}", f"  {'─' * 40}"]
@@ -253,8 +250,6 @@ def context(call: Call) -> Reply:
     """`/context`: a 5x20 grid of the window (a cell per percent), the estimated tokens per category,
     the window's occupancy and where that number comes from, in `main`'s words. `/context all` (the
     per-skill and per-toolset costs) is not in this build."""
-    from hermes.slash.dispatch import not_built
-
     t = call.host.strings
     if call.args.strip().lower() in ("all", "full", "details"):
         return not_built("context all")

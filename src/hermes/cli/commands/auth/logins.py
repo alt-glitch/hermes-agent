@@ -17,11 +17,14 @@ from hermes.cli.table.auth import AuthAdd
 from hermes.core import units
 from hermes.core.config.views import ModelSection
 from hermes.model.credentials import providers as known
-from hermes.model.credentials.login import Cancelled, Console, LoginFailed, transport
-from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
-from hermes.model.credentials.signin import SignInOptions, Tls, grant_expiring
+from hermes.model.credentials import signin
+from hermes.model.credentials.login import Cancelled, Console, LoginFailed, nous, qwen, transport
+from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, jwt_expiry, refresh
+from hermes.model.credentials.providers import auth_row
+from hermes.model.credentials.signin import SignInOptions, Tls, failure_of, grant_expiring
+from hermes.model.credentials.singletons import usable_secret
 from hermes.model.credentials.specs import SPECS
-from hermes.model.credentials.store import PoolRow, RowStatus
+from hermes.model.credentials.store import PoolRow, RowStatus, epoch, pool_rows
 
 if TYPE_CHECKING:
     pass
@@ -42,8 +45,6 @@ def places(auth: pool.Auth) -> Places:
 
 def auth_error_text(auth: pool.Auth, error: LoginFailed) -> str:
     """`main`'s wording of a failed sign-in (without the "Login failed: " lead)."""
-    from hermes.model.credentials.signin import failure_of
-
     words = failure_of(error, error.provider, auth.home.name, in_profile=auth.home.parent.name == "profiles")
     return words.message.removeprefix("Login failed: ")
 
@@ -64,9 +65,6 @@ def options(args: AuthAdd) -> SignInOptions:
 
 def add_login(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[PoolRow]) -> PoolRow | None:
     """Run the provider's sign-in on this terminal and store it (`hermes.model.credentials.signin`)."""
-    from hermes.model.credentials import signin
-    from hermes.model.credentials.login import nous
-
     if provider not in signin.providers():
         raise Exit(f"`hermes auth add {provider}` is not implemented for auth type oauth yet.")
     try:
@@ -88,8 +86,6 @@ def add_login(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[PoolRow]
 
 
 def forget_shared_nous(auth: pool.Auth) -> None:
-    from hermes.model.credentials.login import nous
-
     nous.forget_shared(places(auth))
 
 
@@ -97,8 +93,6 @@ def forget_shared_nous(auth: pool.Auth) -> None:
 
 
 def status_of(auth: pool.Auth, provider: str) -> dict[str, Any]:
-    from hermes.model.credentials.providers import auth_row
-
     readers = {
         "nous": _nous_status,
         "openai-codex": _codex_status,
@@ -115,8 +109,6 @@ def status_of(auth: pool.Auth, provider: str) -> dict[str, Any]:
 
 
 def _nous_status(auth: pool.Auth) -> dict[str, Any]:
-    from hermes.model.credentials.login import nous
-
     state = auth.store.read().provider_state("nous")
     if state is None:
         return {"logged_in": False}
@@ -136,8 +128,6 @@ def _nous_status(auth: pool.Auth) -> dict[str, Any]:
         state = auth.store.read().provider_state("nous") or state
     report: dict[str, Any] = {"logged_in": True}
     if grant_expiring(state, now):
-        from hermes.model.credentials.store import epoch
-
         deadline = epoch(state.get("refresh_expires_at"))
         approved = state.get("grant_obtained_at")
         approved_at = epoch(approved)
@@ -152,8 +142,6 @@ def _nous_status(auth: pool.Auth) -> dict[str, Any]:
 
 
 def _pool_login(auth: pool.Auth, provider: str) -> bool:
-    from hermes.model.credentials.oauth import jwt_expiry
-
     first = pool.peek(pool.load(auth, provider), time.time())
     if first is None or not first.secret:
         return False
@@ -196,8 +184,6 @@ def _xai_status(auth: pool.Auth) -> dict[str, Any]:
 
 
 def _qwen_status(auth: pool.Auth) -> dict[str, Any]:
-    from hermes.model.credentials.login import qwen
-
     try:
         creds = qwen.adopt(auth.sources.user_home or auth.home, auth.sources.environ)
     except LoginFailed as error:
@@ -215,8 +201,6 @@ def _qwen_status(auth: pool.Auth) -> dict[str, Any]:
 
 
 def _minimax_status(auth: pool.Auth) -> dict[str, Any]:
-    from hermes.model.credentials.store import epoch
-
     state = auth.store.read().provider_state("minimax-oauth")
     if not state or not state.get("access_token"):
         return {"logged_in": False}
@@ -239,8 +223,6 @@ def refresh_row(auth: pool.Auth, provider: str, row: PoolRow) -> PoolRow | None:
         return None
 
     def healthy(document: dict[str, Any]) -> None:
-        from hermes.model.credentials.store import pool_rows
-
         for held in pool_rows(document, provider):
             if isinstance(held, dict) and held.get("id") == row.id:
                 held.update(
@@ -263,8 +245,6 @@ def refresh_row(auth: pool.Auth, provider: str, row: PoolRow) -> PoolRow | None:
 
 def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
     """Logged in when a usable key is set for the provider or held by its pool."""
-    from hermes.model.credentials.singletons import usable_secret
-
     row = known.auth_row(provider)
     if row is None or (row.auth != "api_key" and provider != "openrouter"):
         return {"logged_in": False}

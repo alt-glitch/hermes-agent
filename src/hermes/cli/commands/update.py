@@ -11,6 +11,9 @@ from typing import TYPE_CHECKING
 from hermes.cli import install
 from hermes.cli.table.update import Update
 from hermes.core import fs
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.services import update as service
+from hermes.services.backup import take_snapshot
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -49,8 +52,6 @@ EXIT_REFUSED = 2
 
 
 def main(ctx: Context[Update]) -> int:
-    from hermes.services import update as service
-
     args, home, environ = ctx.args, ctx.home, ctx.environ
     root = str(Path(__file__).resolve().parents[4])  # src/hermes/cli/commands/update.py
     facts, stamp = install.read(root, home, environ)
@@ -123,8 +124,6 @@ def _refusal(facts: install.Install, home: Home, environ: Mapping[str, str]) -> 
 
 
 def _set_channel(facts: install.Install, home: Home, channel: str) -> int:
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     if install.package_channel(facts.packaged):
         steward = facts.packaged.get("distribution") or "an external steward"
         print(f"channels don't apply here; updates are owned by {steward}")
@@ -171,7 +170,6 @@ def _snapshot(args: Update, home: Home) -> Callable[[], str | None] | None:
     `--no-backup` / `--backup`: the quick state snapshot of this home, or None when off."""
     if args.no_backup:
         return None
-    from hermes.core.config.store import ConfigStore
 
     try:
         updates = ConfigStore(home.path).user().get("updates") or {}
@@ -188,8 +186,6 @@ def _snapshot(args: Update, home: Home) -> Callable[[], str | None] | None:
         )
 
     def take() -> str | None:
-        from hermes.services.backup import take_snapshot
-
         taken = take_snapshot(home.path, "pre-update", keep=1, max_file_size=PRE_UPDATE_MAX_FILE, prune_label_only=True)
         return taken.id if taken is not None else None
 

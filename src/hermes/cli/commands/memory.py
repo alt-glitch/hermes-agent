@@ -11,7 +11,19 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands.config import effective
+from hermes.cli.entry import placeholders
 from hermes.cli.table.memory import Memory, MemoryReset, MemorySetup
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import ProfileStore
+from hermes.core.scalars import parse_bool
+from hermes.plugins import catalog_entry
+from hermes.services.memory import MemorySettings, Target, installed
+from hermes.services.memory import off as turn_off
+from hermes.services.memory import reset as erase
+from hermes.services.memory import setup as choose
+from hermes.services.memory import status as show
+from hermes.tools.toolsets import Table, platform_toolsets
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -24,11 +36,6 @@ def main(ctx: Context[Memory]) -> int:
 
 
 def status(ctx: Context[object]) -> int:
-    from hermes.cli.commands.config import effective
-    from hermes.services.memory import MemorySettings
-    from hermes.services.memory import status as show
-    from hermes.tools.toolsets import Table, platform_toolsets
-
     config = effective.config(ctx, "hermes memory status")
     settings = MemorySettings.parse(config.data)
     toolsets = platform_toolsets(Table.load(), config.data, "cli", include_default_mcp=False)
@@ -37,32 +44,20 @@ def status(ctx: Context[object]) -> int:
 
 
 def setup(ctx: Context[MemorySetup]) -> int:
-    from hermes.services.memory import setup as choose
-
     return choose(ctx.args.provider, _plugins(ctx), lambda name: _install_hint(ctx, name), print)
 
 
 def off(ctx: Context[object]) -> int:
-    from hermes.core.config.store import ConfigStore
-    from hermes.services.memory import off as turn_off
-
     return turn_off(ConfigStore(ctx.home.path), print)
 
 
 def reset(ctx: Context[MemoryReset]) -> int:
-    from hermes.cli.entry import placeholders
-    from hermes.services.memory import Target
-    from hermes.services.memory import reset as erase
-
     shown = placeholders(ctx.home, ctx.environ)["home"]
     return erase(ctx.home.path / "memories", shown, Target(ctx.args.target), ctx.args.yes, input, print)
 
 
 def _plugins(ctx: Context[object]) -> list[ProviderPlugin]:
     """Where `main` looks: the profile's plugins, and the project's when `HERMES_ENABLE_PROJECT_PLUGINS` is on."""
-    from hermes.core.scalars import parse_bool
-    from hermes.services.memory import installed
-
     roots = [ctx.home.path / "plugins"]
     if parse_bool(ctx.environ.get("HERMES_ENABLE_PROJECT_PLUGINS"), False):
         roots.append(Path(os.getcwd()) / ".hermes" / "plugins")
@@ -72,9 +67,6 @@ def _plugins(ctx: Context[object]) -> list[ProviderPlugin]:
 def _install_hint(ctx: Context[object], name: str) -> str | None:
     """`hermes [-p <profile>] plugins install <name>` when the shipped catalog has *name* as a memory
     provider; `-p` is left out only for the default profile while no other one is sticky."""
-    from hermes.core.home import ProfileStore
-    from hermes.plugins import catalog_entry
-
     entry = catalog_entry(name)
     if entry is None or entry.category != "memory":
         return None

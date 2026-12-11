@@ -9,7 +9,11 @@ import sys
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config import effective
 from hermes.cli.table.mcp import McpList
+from hermes.core.redact import Mode
+from hermes.tools.mcp.config import Context as McpContext
+from hermes.tools.mcp.config import parse, server_enabled
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -19,11 +23,6 @@ CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\
 
 
 def list_servers(ctx: Context[McpList]) -> int:
-    from hermes.cli.commands.config import effective
-    from hermes.core.redact import Redactor
-    from hermes.tools.mcp.config import Context as McpContext
-    from hermes.tools.mcp.config import parse, server_enabled
-
     seen = effective.secrets(ctx)
     tree = effective.config(ctx, "hermes mcp list", seen).data
     raw = tree.get("mcp_servers")
@@ -61,8 +60,6 @@ def list_servers(ctx: Context[McpList]) -> int:
 
 
 def _hide(redactor: Redactor, text: str) -> str:
-    from hermes.core.redact import Mode
-
     return str(redactor.redact(text, Mode(force=True, urls=True)))
 
 

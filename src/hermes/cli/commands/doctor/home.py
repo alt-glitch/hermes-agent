@@ -16,6 +16,10 @@ from hermes.cli.commands.doctor.host import human_bytes
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.commands.doctor.state_db import checkpoint_notice, state_db
 from hermes.cli.context import NotBuilt
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.platform import Search, which
+from hermes.core.scalars import parse_bool
+from hermes.model import CredentialState, inventory
 
 SIGN_INS = (("nous", "Nous Portal auth"), ("openai-codex", "OpenAI Codex auth"), ("minimax-oauth", "MiniMax OAuth"),
             ("xai-oauth", "xAI OAuth"))
@@ -52,7 +56,6 @@ def _gateway_config(f: Facts) -> dict:
     """config.yaml of the home whose gateway serves this one (the root's, for a named profile)."""
     if f.home.root == f.path:
         return dict(f.written)
-    from hermes.core.config.store import ConfigStore, Unreadable
 
     try:
         return dict(ConfigStore(f.home.root).user())
@@ -75,9 +78,6 @@ def _unit_files(f: Facts) -> bool:
 def auth_providers(r: Report, f: Facts) -> None:
     """One row per sign-in provider, from the model package's read-only view: a login a turn would
     send (or refresh first, or that is only benched for now) is logged in."""
-    from hermes.core.platform import Search, which
-    from hermes.model import CredentialState, inventory
-
     r.section("Auth Providers")
     try:
         views = inventory(f.path, f.config, f.env)
@@ -115,8 +115,6 @@ def _logged_in_detail(f: Facts, provider: str) -> str:
 
 
 def directory_structure(r: Report, f: Facts) -> None:
-    from hermes.core.scalars import parse_bool
-
     r.section("Directory Structure")
     shown = f.shown
     _exists(r, f.path, f"{shown} directory exists", f"{shown} not found")
@@ -264,8 +262,6 @@ def skills_hub(r: Report, f: Facts) -> None:
 
 
 def _gh_signed_in(f: Facts) -> bool:
-    from hermes.core.platform import Search, which
-
     gh = which("gh", Search.parse(f.env.get("PATH", ""), f.env.get("PATHEXT")))
     if not gh:
         return False

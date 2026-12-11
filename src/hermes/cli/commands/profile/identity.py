@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.cli.context import NotBuilt
+from hermes.store import IdentityCollision, StoreError, open_existing_state, purge_profile, rekey_profile
+from hermes.store.sessions import open_state_reader
 
 _LEDGER_LIMIT = 2000
 
@@ -30,9 +32,6 @@ _LEDGER_LIMIT = 2000
 def check_stores(action: str, *homes: Path) -> None:
     """Refuse, before anything is written, a `state.db` this build cannot write (another schema
     version, not SQLite): the old code would migrate or repair it on the way."""
-    from hermes.store import StoreError
-    from hermes.store.sessions import open_state_reader
-
     for home in homes:
         try:
             db = open_state_reader(home)
@@ -43,16 +42,12 @@ def check_stores(action: str, *homes: Path) -> None:
 
 
 def _error_text(error: Exception) -> str:
-    from hermes.store import IdentityCollision
-
     kind = "ValueError" if isinstance(error, IdentityCollision) else type(error).__name__
     return f"{kind}: {error}"
 
 
 def purge_deleted(root: Path, name: str) -> bool:
     """Settle deleted profile *name*'s identity in the root's `state.db`. False when it failed."""
-    from hermes.store import StoreError, open_existing_state, purge_profile
-
     try:
         db = open_existing_state(root)
         if db is None:
@@ -70,8 +65,6 @@ def purge_deleted(root: Path, name: str) -> bool:
 
 def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path) -> None:
     """Move the renamed profile's identity: checkpoint projects, then the root's and its own `state.db`."""
-    from hermes.store import StoreError, open_existing_state, rekey_profile
-
     migrated, errors = _rekey_checkpoints(old_dir, new_dir)
     if migrated:
         print(f"✓ Checkpoint identity updated: {migrated} project(s)")

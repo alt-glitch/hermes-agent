@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config import yaml
+from hermes.core.config.store import Config
+from hermes.slash.registry import registry
+from hermes.tools.knowledge.skills import load_catalog
+
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
     from hermes.tools.knowledge.skills import SkillSettings
@@ -34,8 +39,6 @@ def slug(name: str) -> str:
 
 
 def _taken(name: str) -> bool:
-    from hermes.slash.registry import registry
-
     table, key = registry(), slug(name)
     return bool(key) and (table.resolve(key) is not None or table.replacement(key) is not None)
 
@@ -48,17 +51,12 @@ def collision_note(name: str) -> str | None:
 
 
 def _settings(host: Host) -> SkillSettings:
-    from hermes.core.config.store import Config
-    from hermes.tools.knowledge.skills import SkillSettings
-
     return SkillSettings.parse(host.home, Config(host.config), host.environ)
 
 
 def skill_commands(host: Host) -> dict[str, SkillCommand]:
     """`/slug` -> the skill it loads: unique skills this host can offer and has not disabled, first
     name wins, a slug a built-in command holds is skipped."""
-    from hermes.tools.knowledge.skills import load_catalog
-
     settings = _settings(host)
     disabled = settings.disabled_for(host.surface.value)
     found: dict[str, SkillCommand] = {}
@@ -80,8 +78,6 @@ def skill_commands(host: Host) -> dict[str, SkillCommand]:
 
 def collision_notes(host: Host) -> list[str]:
     """The note for every skill a built-in command shadows."""
-    from hermes.tools.knowledge.skills import load_catalog
-
     settings = _settings(host)
     names = sorted({entry.name for entry in load_catalog(settings).entries})
     return [note for name in names if (note := collision_note(name))]
@@ -101,8 +97,6 @@ def bundles(home: Path) -> dict[str, Bundle]:
 
 
 def _bundle(path: Path) -> Bundle | None:
-    from hermes.core.config import yaml
-
     try:
         data = yaml.parse(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):

@@ -5,6 +5,7 @@ A change is one locked read-modify-write of `auth.json` (`AuthStore.transact`) o
 file holds at that moment; nothing is written back from an earlier read.
 """
 
+import difflib
 import math
 import sys
 import time
@@ -13,11 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.core.home import account_home
+from hermes.cli.commands.config import read
+from hermes.core.home import Home, account_home
 from hermes.model.credentials import providers as known
 from hermes.model.credentials import seed
+from hermes.model.credentials.oauth import system_keychain
 from hermes.model.credentials.pool import cooldown_until
+from hermes.model.credentials.signin import NotSaved
+from hermes.model.credentials.signin import add_row as append
 from hermes.model.credentials.store import AuthStore, PoolRow, RowStatus, pool_rows
+from hermes.plugins import signin
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -54,12 +60,9 @@ class Auth:
 
 
 def open_auth(ctx: Context[object]) -> Auth:
-    from hermes.cli.commands.config import read
-
     profile = read.load(ctx)
     ctx.home.mkdir()  # the store's lock lives beside it; `main` makes the home on every start
     user_home = str(account_home(ctx.environ))
-    from hermes.model.credentials.oauth import system_keychain
 
     sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home), system_keychain())
     return Auth(AuthStore.at(ctx.home.path), sources, ctx.home.path, ctx.home.root)
@@ -100,8 +103,6 @@ def typed(auth: Auth, raw: str, *, listed: bool = False) -> str:
 
 
 def unknown_provider(auth: Auth, provider: str) -> Exit:
-    import difflib
-
     names = {*known.auth_ids(), "openrouter", *(e["name"].strip() for e in known.custom_entries(auth.config))}
     close = difflib.get_close_matches(provider, sorted(names), n=3, cutoff=0.5)
     hint = f" Did you mean {', '.join(close)}?" if close else ""
@@ -118,9 +119,6 @@ def is_known_pool(auth: Auth, provider: str) -> bool:
 
 def plugin_pool(auth: Auth, provider: str) -> bool:
     """Whether an enabled plugin of the profile declares *provider* (its pool is managed like any other)."""
-    from hermes.core.home import Home
-    from hermes.plugins import signin
-
     return bool(provider) and signin.provider(Home.at(auth.home), auth.sources.environ, provider) is not None
 
 
@@ -343,9 +341,6 @@ def reset_rows(auth: Auth, provider: str, row_ids: set[str] | None) -> list[str]
 
 def add_row(auth: Auth, provider: str, fields: Mapping[str, Any]) -> tuple[PoolRow, int]:
     """Append a row; returns it and the pool's size after the add."""
-    from hermes.model.credentials.signin import NotSaved
-    from hermes.model.credentials.signin import add_row as append
-
     try:
         return append(auth.store, provider, fields)
     except NotSaved as error:

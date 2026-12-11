@@ -5,6 +5,7 @@ replaces the first. The pool is loaded first, as `main` does, so seeded rows cou
 printed, and re-adding a credential lifts every suppression the user set for the provider.
 """
 
+import getpass
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +13,12 @@ from hermes.cli.commands.auth import logins, manage, status
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
 from hermes.cli.table.auth import AuthAdd
+from hermes.core.home import Home
+from hermes.model import sign_in
 from hermes.model.credentials import providers as known
+from hermes.model.credentials.login import LoginFailed
+from hermes.model.credentials.signin import NotSaved, Unfinished
+from hermes.plugins import signin
 
 if TYPE_CHECKING:
     from hermes.model.credentials.login import Console
@@ -33,8 +39,6 @@ def ask(prompt: str, reader: Any = None) -> str | None:
 
 
 def secret_prompt(prompt: str) -> str:
-    import getpass
-
     return getpass.getpass(prompt)
 
 
@@ -80,8 +84,6 @@ def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
     """The enabled plugin provider *provider* names (`hermes.plugins.signin.Found`), when no built-in does."""
     if not provider or known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX):
         return None
-    from hermes.core.home import Home
-    from hermes.plugins import signin
 
     return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
 
@@ -89,10 +91,6 @@ def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
 def _add_plugin_login(auth: pool.Auth, args: AuthAdd, plugin: Found) -> None:
     """The plugin's own sign-in, run as every sign-in is (`hermes.model.sign_in` with the plugin's flow); what it
     returns is stored as a row of the provider's pool (`auth.json`)."""
-    from hermes.model import sign_in
-    from hermes.model.credentials.signin import NotSaved, Unfinished
-    from hermes.plugins import signin
-
     try:
         sign_in(plugin.declared.id, auth.store, auth.sources, _plugin_console(auth, args), logins.options(args),
                 flow=signin.flow(plugin))
@@ -105,10 +103,6 @@ def _add_plugin_login(auth: pool.Auth, args: AuthAdd, plugin: Found) -> None:
 def _plugin_console(auth: pool.Auth, args: AuthAdd) -> Console:
     """This terminal, answering the first secret prompt from `--api-key` when it was given; end of input
     cancels."""
-    import getpass
-
-    from hermes.model.credentials.login import Console
-
     given = [(args.api_key or "").strip()]
 
     def secret(prompt: str) -> str:
@@ -149,8 +143,6 @@ def _add_key(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[pool.Pool
 
 
 def _add_login(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow | None:
-    from hermes.model.credentials.login import LoginFailed
-
     try:
         return logins.add_login(auth, args, provider, rows)
     except LoginFailed as failed:

@@ -8,8 +8,12 @@ from typing import Any
 
 from hermes.cli.commands.config.keys import env_settings
 from hermes.cli.commands.config.read import BOLD, CYAN, DIM, GREEN, YELLOW, Profile, load
+from hermes.cli.commands.tools import plugin_table, previous_api_plugins
 from hermes.cli.context import NotBuilt
 from hermes.core.config import migrations, schema
+from hermes.core.config.store import ConfigStore
+from hermes.gateway.platforms import BY_NAME
+from hermes.tools.toolsets import saved_warnings
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -54,8 +58,6 @@ def _toolset_warnings(ctx: Context[object], written: Mapping[str, Any]) -> list[
     toolsets = written.get("platform_toolsets")
     if not (isinstance(toolsets, dict) and toolsets):
         return []
-    from hermes.cli.commands.tools import plugin_table, previous_api_plugins
-    from hermes.tools.toolsets import saved_warnings
 
     return saved_warnings(plugin_table(ctx), written, unloaded=frozenset(previous_api_plugins(ctx)))
 
@@ -90,8 +92,6 @@ def missing_options(config: Mapping[str, Any]) -> list[str]:
 def _disabled_platforms(p: Profile) -> list[str]:
     """`plugins.disabled` naming a platform (`platforms/<name>`, main's platform plugins) while the
     platform is configured by one of its variables: worth a mention, since disabling may have been on purpose."""
-    from hermes.gateway.platforms import BY_NAME
-
     plugins = p.written.get("plugins")
     disabled = plugins.get("disabled") if isinstance(plugins, dict) else None
     lines = []
@@ -200,8 +200,6 @@ def _ladder(p: Profile) -> migrations.Migrated:
 
 
 def _write(p: Profile, doc: Mapping[str, Any]) -> None:
-    from hermes.core.config.store import ConfigStore
-
     if p.managed or p.managed_env:
         raise NotBuilt("hermes config migrate (under an administrator's managed settings)")
     ConfigStore(p.home.path).save(p.written, doc)

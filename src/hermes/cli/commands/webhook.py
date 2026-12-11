@@ -11,7 +11,13 @@ import json
 import shlex
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.config import effective
+from hermes.cli.entry import placeholders
 from hermes.cli.table.webhook import WebhookRemove
+from hermes.core.scalars import parse_int
+from hermes.gateway.config import platform_settings
+from hermes.gateway.platforms import BY_NAME
+from hermes.services import webhooks
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,11 +58,6 @@ _REPAIR_TEXT = (("prompt", "--prompt"), ("description", "--description"), ("scri
 
 
 def list_routes(ctx: Context[object]) -> int:
-    from hermes.cli.commands.config import effective
-    from hermes.cli.entry import placeholders
-    from hermes.gateway.config import platform_settings
-    from hermes.gateway.platforms import BY_NAME
-
     seen = effective.secrets(ctx)
     config = effective.config(ctx, "hermes webhook list", seen)
     spec = BY_NAME["webhook"]
@@ -79,8 +80,6 @@ def list_routes(ctx: Context[object]) -> int:
 
 def remove_route(ctx: Context[WebhookRemove]) -> int:
     """`hermes webhook remove NAME`: drop one dynamic route under the subscriptions lock (`main`'s words)."""
-    from hermes.services import webhooks
-
     if (code := _off(ctx, "hermes webhook remove")) is not None:
         return code
     name = ctx.args.name.strip().lower()
@@ -94,11 +93,6 @@ def remove_route(ctx: Context[WebhookRemove]) -> int:
 
 def _off(ctx: Context[object], command: str) -> int | None:
     """The setup hint and exit 1 while the gateway would not serve the webhook platform."""
-    from hermes.cli.commands.config import effective
-    from hermes.cli.entry import placeholders
-    from hermes.gateway.config import platform_settings
-    from hermes.gateway.platforms import BY_NAME
-
     seen = effective.secrets(ctx)
     config = effective.config(ctx, command, seen)
     spec = BY_NAME["webhook"]
@@ -118,8 +112,6 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def _base_url(settings: PlatformSettings) -> str:
-    from hermes.core.scalars import parse_int
-
     host = str(settings.extra.get("host") or "")
     shown = "localhost" if host in ("", "0.0.0.0", "::") else host
     if ":" in shown and not shown.startswith("["):

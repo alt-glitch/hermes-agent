@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+from hermes.cli.commands import profile as listing
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.profile import ProfileCreate
@@ -40,8 +42,6 @@ class Source:
 
 def prepare(ctx: Context[ProfileCreate]) -> Source:
     """Read the source and decide every refusal, in the old words, before anything is written."""
-    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
-
     args, raw = ctx.args, ctx.args.clone_from
     if raw is None:
         source, label = ctx.home, _launch_label(ctx)
@@ -99,7 +99,6 @@ def lines(ctx: Context[ProfileCreate], source: Source, path: Path) -> list[str]:
                     f"  Configure this profile's own bots:  hermes -p {raw} setup   (or the dashboard Messaging page)",
                     f"  To copy the source's channels anyway:  hermes profile create {raw} {flag} --clone-channels"]
         return out
-    from hermes.cli.commands import profile as listing
 
     origin = source.prepared.request.source.path
     shared = listing.shared_credentials(path, origin, ctx.home.root)
@@ -112,6 +111,4 @@ def lines(ctx: Context[ProfileCreate], source: Source, path: Path) -> list[str]:
 
 
 def _launch_label(ctx: Context[object]) -> str:
-    from hermes.cli.commands import profile as listing
-
     return listing.active_name(ctx.home)

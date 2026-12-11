@@ -12,6 +12,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.cli.entry import placeholders
+from hermes.core.log import COMPONENT_PREFIXES
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -94,8 +97,6 @@ def path_of(name: str, home: Home) -> Path:
 
 
 def shown_home(ctx: Context[object]) -> str:
-    from hermes.cli.entry import placeholders
-
     return placeholders(ctx.home, ctx.environ)["home"]
 
 
@@ -154,8 +155,6 @@ def _filters(args: Logs) -> tuple[Filters, str | None]:
         return Filters(), f"Invalid --level: {args.level!r}. Use DEBUG, INFO, WARNING, ERROR, or CRITICAL."
     components = None
     if args.component:
-        from hermes.core.log import COMPONENT_PREFIXES
-
         wanted = args.component.lower()
         if wanted not in COMPONENT_PREFIXES:
             return Filters(), (

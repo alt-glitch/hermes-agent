@@ -15,14 +15,13 @@ from collections.abc import Mapping
 
 from hermes.core.home import Home
 from hermes.core.layout import cron_jobs
+from hermes.cron.jobs import runnable
 
 log = logging.getLogger(__name__)
 
 
 def wanted(home: Home) -> bool:
     """A runnable job is stored in `cron/jobs.json` (read only; a missing or unreadable file: no)."""
-    from hermes.cron.jobs import runnable
-
     try:
         data = json.loads(cron_jobs(home.path).read_bytes().decode("utf-8-sig"), strict=False)
     except (OSError, ValueError):

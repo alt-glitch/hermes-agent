@@ -15,8 +15,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.status import facts as facts
+from hermes.cli.commands.status.facts import provider_label
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.status import Status
+from hermes.core.config.env import EnvFile
+from hermes.core.config.layers import effective
+from hermes.core.config.store import Config, ConfigStore, Unreadable
+from hermes.model import AuthStore, RouteError, RouteRequest, providers, resolve
+from hermes.plugins import Plugins, has_any, unloaded
+from hermes.plugins.providers import catalog
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -24,10 +32,6 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.model import Route, RouteError
 
-# main's `provider_label` where it differs from the provider's picker name (the catalog's `display`).
-STATUS_LABELS = {"openai-codex": "ChatGPT or Codex Subscription", "qwen-oauth": "Qwen OAuth (Portal)",
-                 "kimi-coding": "Kimi / Kimi Coding Plan", "minimax-oauth": "MiniMax (OAuth)",
-                 "meta-ai": "Meta Model API", "gemini": "gemini", "custom": "custom", "auto": "Auto"}
 HEADER = ("┌─────────────────────────────────────────────────────────┐",
           "│                 ☤ Hermes Agent Status                  │",
           "└─────────────────────────────────────────────────────────┘")
@@ -50,11 +54,6 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     """The route `Session.open` would resolve for *home*, by the same steps (`hermes.agent.setup.setup`):
     the launch environment with the home's `.env` over it, the effective config (defaults only when
     user config is ignored), `model` and `agent` handed to `hermes.model.resolve`."""
-    from hermes.core.config.env import EnvFile
-    from hermes.core.config.layers import effective
-    from hermes.core.config.store import Config, ConfigStore, Unreadable
-    from hermes.model import AuthStore, RouteError, RouteRequest, resolve
-
     try:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except FileNotFoundError:
@@ -82,12 +81,8 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
 def _plugin_table(home: Home, environ: Mapping[str, str]) -> Any:
     """The provider table a session of *home* resolves against: the shipped one with the profile's plugin
     providers (manifests only), as `hermes.agent.setup` builds it; None when the profile has no plugin."""
-    from hermes.plugins import has_any
-
     if not has_any(home):
         return None
-    from hermes.plugins import Plugins
-    from hermes.plugins.providers import catalog
 
     return catalog(Plugins.open(home, environ))[0]
 
@@ -98,16 +93,6 @@ def model_line(view: TurnView) -> str:
     section = view.config.get("model")
     name = (section.get("default") or section.get("name") or "") if isinstance(section, dict) else section
     return (name.strip() if isinstance(name, str) else "") or "(not set)"
-
-
-def provider_label(provider: str) -> str:
-    """main's name for a provider id on the Provider line."""
-    from hermes.model import providers
-
-    if provider in STATUS_LABELS:
-        return STATUS_LABELS[provider]
-    row = next((row for row in providers() if row.id == provider), None)
-    return (row.display or row.id) if row is not None else provider
 
 
 def provider_line(view: TurnView, home: Home) -> str:
@@ -134,9 +119,6 @@ def provider_line(view: TurnView, home: Home) -> str:
 def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> str:
     """A note when the provider asked for is a plugin of this profile written for `main`'s plugin API,
     which this build finds but does not load: the user learns why no turn can reach it."""
-    from hermes.model import providers
-    from hermes.plugins import unloaded
-
     if not provider or any(row.id == provider for row in providers()):
         return ""
     note = unloaded(home, provider)
@@ -144,8 +126,6 @@ def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> s
 
 
 def main(ctx: Context[Status]) -> int:
-    from hermes.cli.commands.status import facts as facts
-
     if ctx.args.full or ctx.args.deep:
         raise NotBuilt("hermes status --full")  # API key and login rows: the model package's credential store
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)

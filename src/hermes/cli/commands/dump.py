@@ -9,6 +9,7 @@ other tools' files, a running gateway (its manager and pid), a gateway service u
 containers, macOS and Windows.
 """
 
+import json
 import os
 import platform
 import re
@@ -16,11 +17,22 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli import install
+from hermes.cli.commands.config.read import load
+from hermes.cli.commands.profile import active_name
+from hermes.cli.commands.profile.manage import skill_count
+from hermes.cli.commands.status import facts as _status_facts
 from hermes.cli.context import NotBuilt
 from hermes.cli.table.dump import Dump
+from hermes.core import paths
+from hermes.core.config.layers import effective
+from hermes.core.platform import is_container, is_termux, is_wsl
+from hermes.core.redact import Mode, Redactor, mask_secret
+from hermes.model import AuthStore, providers
 
 if TYPE_CHECKING:
     from hermes.cli.commands.config.read import Profile
@@ -54,9 +66,6 @@ OVERRIDES = (
 
 
 def main(ctx: Context[Dump]) -> int:
-    from hermes.cli.commands.config.read import load
-    from hermes.cli.commands.profile import active_name
-
     p = load(ctx)
     config = p.config
     keys = _key_rows(p, show=ctx.args.show_keys)
@@ -115,10 +124,6 @@ def _terminal(p: Profile) -> str:
 
 
 def _key_rows(p: Profile, *, show: bool) -> list[str]:
-    from hermes.cli.commands.status import facts as _status_facts
-    from hermes.core.redact import mask_secret
-    from hermes.model import AuthStore
-
     try:
         _status_facts.refuse_cloud(p.env)
     except NotBuilt:
@@ -145,8 +150,6 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
     """Whether the pool of the provider *var* names holds a row with a secret in it: an `env:` row
     only while its variable is set, a sign-in row while its login has a token (`hermes auth add` keys
     and OAuth logins live there, not in the environment: main #42130, #20675)."""
-    from hermes.model import providers
-
     pid = _POOL_OF.get(var) or next((row.id for row in providers() if var in row.keys), "")
     for row in snapshot.rows(pid) if pid else ():
         if row.source.startswith("env:"):
@@ -164,9 +167,6 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
 
 
 def _gateway(ctx: Context[object]) -> str:
-    from hermes.cli.commands.status import facts as _status_facts
-    from hermes.core.platform import is_container, is_termux, is_wsl
-
     try:
         running, _ = _status_facts.gateway(ctx.home)
     except NotBuilt:
@@ -197,8 +197,6 @@ def _systemd_running(systemctl: str) -> bool:
 
 
 def _cron(home: Path) -> str:
-    import json
-
     jobs_file = home / "cron" / "jobs.json"
     if not jobs_file.exists():
         return "0"
@@ -210,14 +208,10 @@ def _cron(home: Path) -> str:
 
 
 def _skills(home: Path) -> int:
-    from hermes.cli.commands.profile.manage import skill_count
-
     return skill_count(home)
 
 
 def _overrides(config: Mapping[str, Any]) -> dict[str, str]:
-    from hermes.core.config.layers import effective
-
     defaults = effective({}, lookup=lambda _name: None)
     found: dict[str, str] = {}
     for section, key in OVERRIDES:
@@ -261,14 +255,10 @@ def _fallback_projection(value: Any) -> list[dict[str, Any]]:
 def _support_text(text: str) -> str:
     """Text leaving the machine for a support thread: every secret shape, URL credentials and e-mail
     addresses masked (main's `redact_debug_support_text`)."""
-    from hermes.core.redact import Mode, Redactor
-
     return _EMAIL.sub("[REDACTED_EMAIL]", str(Redactor().redact(text, Mode(force=True, urls=True, egress=True))))
 
 
 def _version(ctx: Context[object]) -> str:
-    from hermes.cli import install
-
     root = str(Path(__file__).resolve().parents[4])
     facts, _stamp = install.read(root, ctx.home, ctx.environ)
     derived, commit = install.version(facts)
@@ -289,8 +279,6 @@ def _git(root: str, *args: str) -> str:
 
 
 def _openai() -> str:
-    from importlib.metadata import PackageNotFoundError, version
-
     try:
         return version("openai")
     except PackageNotFoundError:
@@ -298,8 +286,6 @@ def _openai() -> str:
 
 
 def _account(ctx: Context[object]) -> str:
-    from hermes.core import paths
-
     return paths.user_home(ctx.environ) or os.path.expanduser("~")
 
 
