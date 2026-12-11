@@ -1,0 +1,274 @@
+"""The scheduler: a loop that owns nothing the stores do not hold.
+
+Each pass reads the job file and the ledger, decides per job what is due (`policy.decide`), books
+missed occurrences, claims the one to run, and hands each claim to `execute`, which starts it with a
+compare-and-set, renews its lease while it runs, and finishes it with another. Any number of
+schedulers may serve one home: the ledger admits one claim per occurrence, and a stale holder is
+fenced out by the reclaim's new row id. The loop sleeps until the earliest next occurrence, never
+longer than a minute, and recomputes from the wall clock after every wake, so a clock jump or a
+suspended machine is noticed within a minute and handled by policy.
+
+Derived fields (`next_run_at`, `last_run_at`, `last_status`, `repeat.completed`, ...) are written
+back to `jobs.json` for display and for `main`; nothing here reads them as truth except
+`next_run_at` as the lower bound of what is owed and an interval's phase.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import tzinfo
+from typing import Any
+
+from hermes.core import proc
+from hermes.core.clock import Instant
+from hermes.cron import jobs as jobfile
+from hermes.cron.ledger import Claimed, Execution, Ledger, Owner, Source, Status
+from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
+from hermes.cron.record import Job, Loaded, decode_all
+from hermes.cron.schedule import Once, next_after, occurrences
+
+log = logging.getLogger("hermes.cron")
+
+MAX_SLEEP = 60.0
+MAX_COUNTED = 1000
+UNKNOWN_REASON = ("Scheduler restarted after this execution's owner exited before a durable terminal state; "
+                  "whether side effects ran is unknown.")
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    catch_up_missed: bool = True
+    lease_ttl: float = 300.0       # a holder silent this long has lapsed, alive or not
+    beat_every: float = 30.0
+    dead_after: float = 60.0       # a holder whose process is gone has lapsed after this much silence
+    silent_ceiling: float = 7200.0  # a running holder silent this long is settled unknown even if alive
+
+
+Liveness = Callable[[Owner], proc.Verdict]
+
+
+def host_liveness(owner: Owner) -> proc.Verdict:
+    """Same host: the pid with the recorded start time is this owner; any other process is not."""
+    if owner.started is None or owner.pid <= 0:
+        return proc.Verdict.UNKNOWN
+    live = proc.ProcessId.read(owner.pid)
+    if live is None:
+        return proc.Verdict.OTHER
+    return proc.Verdict.SAME if live.start_ticks == owner.started else proc.Verdict.OTHER
+
+
+def this_process() -> Owner:
+    me = proc.ProcessId.current()
+    return Owner(uuid.uuid4().hex, os.getpid(), me.start_ticks)
+
+
+@dataclass(frozen=True, slots=True)
+class Fire:
+    job: Job
+    execution: Execution
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    status: Status            # COMPLETED or FAILED
+    error: str | None = None
+    delivery: str | None = None
+
+
+Runner = Callable[[Job, Execution, threading.Event], Outcome]
+
+
+@dataclass
+class Scheduler:
+    store: jobfile.Store
+    ledger: Ledger
+    owner: Owner
+    zone: tzinfo
+    settings: Settings = field(default_factory=Settings)
+    alive: Liveness = host_liveness
+    clock: Callable[[], Instant] = Instant.now
+
+    # --- liveness ---------------------------------------------------------------------------------
+
+    def lapsed(self, row: Execution, now: Instant) -> bool:
+        silent = now - row.heard
+        if row.owner.process_id == self.owner.process_id:
+            return False
+        if silent > (self.settings.silent_ceiling if row.status is Status.RUNNING else self.settings.lease_ttl):
+            return True
+        return silent > self.settings.dead_after and self.alive(row.owner) is proc.Verdict.OTHER
+
+    def sweep(self, now: Instant) -> None:
+        """A running occurrence whose holder is gone is settled unknown; it is never run again."""
+        for row in self.ledger.open_rows():
+            settled = row.status is Status.RUNNING and self.lapsed(row, now) and self.ledger.settle(
+                row, UNKNOWN_REASON, now)
+            if settled:
+                log.warning("cron: execution %s of job %s settled unknown (holder gone)", row.id, row.job_id)
+
+    # --- one pass ---------------------------------------------------------------------------------
+
+    def load(self) -> Loaded:
+        return decode_all(self.store.read().entries, self.zone)
+
+    def tick(self, now: Instant) -> tuple[list[Fire], Instant | None]:
+        """Book what was missed, claim what is due; the claims to run and the next wake."""
+        self.sweep(now)
+        loaded = self.load()
+        for bad in loaded.quarantined:
+            log.warning("cron: jobs.json entry %d (%s) not scheduled: %s", bad.index, bad.id or "no id", bad.reason)
+        open_by_job: dict[str, list[Execution]] = {}
+        for row in self.ledger.open_rows():
+            open_by_job.setdefault(row.job_id, []).append(row)
+        fires: list[Fire] = []
+        wake: Instant | None = None
+        for job in loaded.jobs.values():
+            if not job.runnable:
+                continue
+            fire, nxt = self._plan_job(job, now, open_by_job.get(job.id, []))
+            if fire is not None:
+                fires.append(fire)
+            if nxt is not None and (wake is None or nxt < wake):
+                wake = nxt
+        return fires, wake
+
+    def _owed(self, job: Job, now: Instant) -> tuple[list[Instant], Instant | None]:
+        """Occurrences owed up to *now* (oldest first) and the first one after *now*."""
+        last = self.ledger.last_scheduled(job.id)
+        if isinstance(job.schedule, Once):
+            at = job.schedule.at
+            if job.state.value == "completed" or (last is not None and last >= at):
+                return [], None
+            return ([at], None) if at <= now else ([], at)
+        floor = job.next_run_at if job.next_run_at is not None else (job.created_at or now)
+        cursor = floor + -1e-6 if job.next_run_at is not None else floor
+        if last is not None and last > cursor:
+            cursor = last
+        due: list[Instant] = []
+        for at in occurrences(job.schedule, job.zone, cursor, now, job.phase):
+            due.append(at)
+            if len(due) >= MAX_COUNTED:
+                tail = list(occurrences(job.schedule, job.zone, max(at, now + -3 * 86400.0), now, job.phase))
+                due += tail[-1:]
+                break
+        return due, next_after(job.schedule, job.zone, max(now, cursor), job.phase)
+
+    def _plan_job(self, job: Job, now: Instant, open_rows: list[Execution]) -> tuple[Fire | None, Instant | None]:
+        due, upcoming = self._owed(job, now)
+        stale = [r for r in open_rows if r.status is Status.CLAIMED and r.scheduled is not None
+                 and self.lapsed(r, now)]
+        live = [r for r in open_rows if r not in stale and not self.lapsed(r, now)]
+        due = sorted({*due, *(r.scheduled for r in stale if r.scheduled is not None)})
+        if not due:
+            return None, upcoming
+        grace = grace_seconds(job.schedule, job.zone, now, job.grace_minutes)
+        catch_up = catches_up(job.schedule, job.catch_up, job.grace_minutes, self.settings.catch_up_missed)
+        decision = decide(due, now, grace, catch_up, busy=bool(live), next_run=upcoming)
+        stale_at = {r.scheduled: r for r in stale}
+        fresh_missed = [at for at in decision.missed if at not in stale_at]
+        for at in decision.missed:
+            if at in stale_at:
+                self.ledger.abandon(stale_at[at], decision.reason or f"{MISSED}1 (claim abandoned)", now)
+        if fresh_missed:
+            self.ledger.miss(job.id, fresh_missed[-1], decision.reason, self.owner, now)
+        fire = None
+        if decision.run is not None:
+            got = self.ledger.claim(job.id, decision.run, Source.TICK.value, self.owner, now, self.lapsed)
+            fire = Fire(job, got.execution) if isinstance(got, Claimed) else None
+        self._advance(job, upcoming)
+        return fire, upcoming
+
+    def _advance(self, job: Job, upcoming: Instant | None) -> None:
+        if isinstance(job.schedule, Once):
+            if upcoming is None and job.state.value != "completed":
+                self._patch(job, {"next_run_at": None})
+            return
+        text = None if upcoming is None else upcoming.at(job.zone).isoformat()
+        if job.record.get("next_run_at") != text:
+            self._patch(job, {"next_run_at": text})
+
+    def _patch(self, job: Job, updates: Mapping[str, Any]) -> bool:
+        """Write derived fields, unless the user changed the job's schedule meanwhile."""
+        with self.store.editing() as entries:
+            current = entries.find(job.id)
+            if current is None or current.get("schedule") != job.record.get("schedule"):
+                return False
+            merged = {**current, **updates}
+            if merged != current:
+                entries.put(merged)
+            return True
+
+    # --- running a claim --------------------------------------------------------------------------
+
+    def execute(self, fire: Fire, runner: Runner) -> Outcome | None:
+        """Start the claimed occurrence, run it while renewing the lease, finish it. None when the
+        claim was lost before it started (fenced) or the job was paused or removed meanwhile."""
+        row = fire.execution
+        now = self.clock()
+        current = self.load().jobs.get(fire.job.id)
+        if current is None or not current.runnable:
+            self.ledger.cancel(row.id, "job paused or removed before the run started", now)
+            return None
+        if not self.ledger.start(row.id, now):
+            log.info("cron: claim %s for job %s was taken over before it started", row.id, fire.job.id)
+            return None
+        lost = threading.Event()
+        done = threading.Event()
+        beat = threading.Thread(target=self._renew, args=(row.id, done, lost), daemon=True)
+        beat.start()
+        try:
+            outcome = runner(current, row, lost)
+        except Exception as error:  # a runner bug must still end the occurrence
+            log.exception("cron: job %s crashed", fire.job.id)
+            outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}")
+        finally:
+            done.set()
+            beat.join()
+        if not self.ledger.finish(row.id, outcome.status, outcome.error, outcome.delivery, self.clock()):
+            log.warning("cron: execution %s of job %s lost its claim while running", row.id, fire.job.id)
+        self._record(current, row, outcome)
+        return outcome
+
+    def _renew(self, execution_id: str, done: threading.Event, lost: threading.Event) -> None:
+        while not done.wait(self.settings.beat_every):
+            if not self.ledger.beat(execution_id, self.clock()):
+                lost.set()
+                return
+
+    def _record(self, job: Job, row: Execution, outcome: Outcome) -> None:
+        now = self.clock()
+        ok = outcome.status is Status.COMPLETED
+        updates: dict[str, Any] = {"last_run_at": now.at(job.zone).isoformat(),
+                                   "last_status": "ok" if ok else "error", "last_error": outcome.error}
+        streak = job.record.get("failure_streak")
+        updates["failure_streak"] = 0 if ok else (streak if type(streak) is int else 0) + 1
+        if not ok:
+            updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.error}
+        if row.scheduled is not None:
+            done = max(job.repeat_done + 1, self.ledger.scheduled_runs(job.id, job.created_at))
+            updates["repeat"] = {**(job.record.get("repeat") or {}), "completed": done}
+            if isinstance(job.schedule, Once) or (job.repeat_times is not None and done >= job.repeat_times):
+                updates |= {"enabled": False, "state": "completed", "next_run_at": None}
+        self._patch(job, updates)
+
+    # --- the loop ---------------------------------------------------------------------------------
+
+    def serve(self, runner: Runner, stop: threading.Event, wake: threading.Event | None = None) -> None:
+        """Run passes until *stop*; *wake* (set when a job changes) cuts a sleep short."""
+        wake = wake or threading.Event()
+        while not stop.is_set():
+            try:
+                fires, nxt = self.tick(self.clock())
+            except Exception:
+                log.exception("cron: tick failed")
+                fires, nxt = [], None
+            for fire in fires:
+                threading.Thread(target=self.execute, args=(fire, runner), daemon=True,
+                                 name=f"cron-{fire.job.id}").start()
+            delay = MAX_SLEEP if nxt is None else min(MAX_SLEEP, max(0.0, nxt - self.clock()) + 0.01)
+            wake.wait(delay)
+            wake.clear()

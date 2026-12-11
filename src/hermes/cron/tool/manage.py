@@ -16,11 +16,12 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from hermes.cron import jobs as _store
+from hermes.cron.jobs import AmbiguousReference, StoreError
 from hermes.cron.schedule import kind, to_stored
-from hermes.cron.tool import _checks, _ledger, _scan, _schedule, _store, _view
+from hermes.cron.tool import _checks, _ledger, _scan, _schedule, _view
 from hermes.cron.tool import _update as _update_mod
 from hermes.cron.tool._call import Call
-from hermes.cron.tool._store import AmbiguousReference, StoreError
 from hermes.tools.dispatch import tool_error
 from hermes.tools.types import ToolContext
 
