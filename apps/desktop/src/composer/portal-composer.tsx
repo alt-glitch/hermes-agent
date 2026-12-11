@@ -35,7 +35,7 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
     if (busy) setSaid(true)
   }, [busy])
   return (
-    <span className="sr-only" role="status">
+    <span aria-live="polite" className="sr-only" role="status">
       {busy || said ? t.t('composer.hermesWorking') : ''}
     </span>
   )

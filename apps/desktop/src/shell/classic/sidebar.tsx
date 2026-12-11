@@ -15,6 +15,7 @@ import { useOpenSession } from '../../sessions/open'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
+import { SessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
@@ -79,13 +80,15 @@ const SessionRow = ({
       <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>
         {rowAge(t, now, session.last_active_at * 1000)}
       </time>
-      <button
-        aria-label={t.t('sidebar.row.sessionActions')}
+      <SessionMenu
+        chat={{ profile: backends.home(), session: session.id }}
         className="classic-session-actions"
-        type="button"
+        label={t.t('sidebar.row.sessionActions')}
+        pinned={session.pinned}
+        title={title}
       >
         <Codicon name="ellipsis" />
-      </button>
+      </SessionMenu>
     </div>
   )
 }
@@ -162,7 +165,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
             </div>
           ),
         )}
-        <span className="sr-only" role="status" />
+        <span aria-live="polite" className="sr-only" role="status" />
       </div>
     </div>
   )
@@ -192,7 +195,7 @@ const ProfileRail = () => {
           {profile.name.charAt(0).toUpperCase()}
         </button>
       ))}
-      <span className="sr-only" role="status" />
+      <span aria-live="polite" className="sr-only" role="status" />
       <span className="classic-profile-spacer" />
       <button aria-label={t.t('profiles.newProfile')} className="classic-section-tool" type="button">
         <Codicon name="add" />
