@@ -115,7 +115,7 @@
   "background": 6,
   "broad_except": 8,
   "environ": 11,
-  "late_import": 115,
+  "late_import": 117,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 10,
