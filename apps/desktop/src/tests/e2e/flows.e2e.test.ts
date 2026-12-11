@@ -6,7 +6,7 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
@@ -136,6 +136,24 @@ run(
     await window.waitFor(has('The folder is gone.'), 'the reply after approving')
     await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave')
   },
+)
+
+run(
+  'an approval nobody answers expires and its card leaves',
+  [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+    { text: 'The command was not run.' },
+  ],
+  async (w, window, shell) => {
+    await sendPrompt(window, shell, 'Clean the build folder.')
+    await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
+    // The server closes it at `expires_at` (`prompt.closed{expired}`); nobody clicks.
+    await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave', 30_000)
+    await window.waitFor(has('The command was not run.'), 'the reply after the expiry')
+    const last = w.requests().findLast(r => r.body['stream'] === true)
+    expect(JSON.stringify(last?.body['messages'])).toContain('rm -rf build-output/')
+  },
+  w => appendFileSync(join(w.home, 'config.yaml'), 'approvals:\n  timeout: 3\n'),
 )
 
 run(
