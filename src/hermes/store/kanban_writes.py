@@ -13,13 +13,11 @@ every board UI keep reading a board this module wrote.
 
 from __future__ import annotations
 
-import enum
 import json
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Final, Literal, assert_never
+from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
@@ -28,14 +26,20 @@ from hermes.store.kanban import Task, TaskStatus
 from hermes.store.kanban_workflow import (
     MANUAL,
     PARENT_DONE,
+    SCRATCH,
     ClaimLock,
+    Goal,
     Landing,
+    ModelPin,
     Move,
     RunId,
+    Start,
+    Workspace,
     can_move,
     landing,
     rule,
     waiting,
+    workspace_columns,
 )
 
 S = TaskStatus
@@ -83,68 +87,6 @@ def claim_of(task: Task) -> Claim | None:
     )
 
 
-class Start(enum.Enum):
-    """Where a new task starts."""
-
-    LAND = "land"  # `ready`, or `todo` while a parent is not done
-    TRIAGE = "triage"  # `--triage`: a specifier fleshes it out first
-    BLOCKED = "blocked"  # `--initial-status blocked`: parked for a person
-
-
-@dataclass(frozen=True, slots=True)
-class Scratch:
-    """A fresh scratch directory per run (`main`'s default)."""
-
-    kind: Literal["scratch"] = "scratch"
-
-
-@dataclass(frozen=True, slots=True)
-class Directory:
-    """An existing directory the worker runs in."""
-
-    path: Path
-    kind: Literal["dir"] = "dir"
-
-
-@dataclass(frozen=True, slots=True)
-class Worktree:
-    """A git worktree; path and branch are derived by the dispatcher when not given."""
-
-    path: Path | None = None
-    branch: str | None = None
-    kind: Literal["worktree"] = "worktree"
-
-
-type Workspace = Scratch | Directory | Worktree
-
-
-@dataclass(frozen=True, slots=True)
-class ModelPin:
-    """The model a worker runs with instead of its profile's (a provider only ever comes with a model)."""
-
-    model: str
-    provider: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Goal:
-    """Goal mode: the worker keeps going until its goal is judged met, within `max_turns`."""
-
-    max_turns: int | None = None
-
-
-def _workspace_columns(workspace: Workspace) -> tuple[str, str | None, str | None]:
-    match workspace:
-        case Scratch():
-            return "scratch", None, None
-        case Directory(path=path):
-            return "dir", str(path), None
-        case Worktree(path=path, branch=branch):
-            return "worktree", str(path) if path is not None else None, branch
-        case _:
-            assert_never(workspace)
-
-
 @dataclass(slots=True)
 class _Tx:
     """One write transaction: the connection, the time it runs at, and the tasks it changed."""
@@ -154,12 +96,15 @@ class _Tx:
     changed: list[TaskId] = field(default_factory=list)
 
     def row(self, task: TaskId) -> sqlite3.Row:
+        found = self.find(task)
+        if found is None:
+            raise UnknownTask(f"unknown task {task}")
+        return found
+
+    def find(self, task: TaskId) -> sqlite3.Row | None:
         cursor = self.conn.cursor()
         cursor.row_factory = sqlite3.Row
-        found = cursor.execute("SELECT * FROM tasks WHERE id = ?", (task,)).fetchone()
-        if found is None:
-            raise UnknownTask(f"unknown task: {task}")
-        return found
+        return cursor.execute("SELECT * FROM tasks WHERE id = ?", (task,)).fetchone()
 
     def status(self, task: TaskId) -> str:
         return str(self.row(task)["status"])
@@ -246,6 +191,68 @@ def _land(tx: _Tx, task: TaskId, how: Landing, target: TaskStatus | None) -> str
             if not _claimed_from_review(tx, task):
                 return landing(not tx.open_parents(task))
             return S.REVIEW if not tx.open_parents(task) else S.TODO
+        case Landing.RESUME:
+            if tx.open_parents(task):
+                return S.TODO
+            return S.REVIEW if _resumes_review(tx, task) else S.READY
+        case _:
+            assert_never(how)
+
+
+# The events that say where a task left off (`main`'s `_resume_status_from_events`).
+_LIFECYCLE = (
+    "blocked",
+    "block_loop_detected",
+    "dependency_wait",
+    "gave_up",
+    "unblocked",
+    "changes_requested",
+    "review_reopened",
+    "status",
+    "reclaimed",
+    "stale",
+    "timed_out",
+    "crashed",
+    "spawn_failed",
+    "rate_limited",
+)
+
+
+def _payload(text: object) -> dict[str, object]:
+    try:
+        found = json.loads(text) if isinstance(text, str) and text else None
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _resumes_review(tx: _Tx, task: TaskId) -> bool:
+    """The newest lifecycle event says the task was in review (`resume_status`, `retry_status` or
+    `source_status`), so it goes back there rather than to `ready`."""
+    row = tx.conn.execute(
+        f"SELECT payload FROM task_events WHERE task_id = ? AND kind IN ({_marks(_LIFECYCLE)})"
+        " ORDER BY id DESC LIMIT 1",
+        (task, *_LIFECYCLE),
+    ).fetchone()
+    payload = _payload(row[0]) if row else {}
+    return any(payload.get(key) == "review" for key in ("resume_status", "retry_status", "source_status"))
+
+
+def _sticky(tx: _Tx, task: TaskId) -> bool:
+    """A block only a person may lift: the newest block event is an explicit `blocked`, or the breaker
+    tripped with `sticky` after the last unblock (`main`'s `_has_sticky_block`)."""
+    row = tx.conn.execute(
+        "SELECT kind FROM task_events WHERE task_id = ? AND kind IN ('blocked', 'unblocked') ORDER BY id DESC LIMIT 1",
+        (task,),
+    ).fetchone()
+    if row and row[0] == "blocked":
+        return True
+    trip = tx.conn.execute(
+        "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'gave_up' AND id > COALESCE("
+        " (SELECT MAX(id) FROM task_events WHERE task_id = ? AND kind = 'unblocked'), 0) ORDER BY id DESC LIMIT 1",
+        (task, task),
+    ).fetchone()
+    return bool(trip) and bool(_payload(trip[0]).get("sticky"))
 
 
 def _claimed_from_review(tx: _Tx, task: TaskId) -> bool:
@@ -275,8 +282,8 @@ def _settle_children(tx: _Tx, parents: Sequence[TaskId]) -> None:
 def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
     status, open_parents = tx.status(task), tx.open_parents(task)
     if status == S.TODO and not open_parents:
-        tx.move(task, Move.PROMOTE)
-        tx.event(task, "promoted")
+        to = tx.move(task, Move.PROMOTE)
+        tx.event(task, "promoted", {"status": to} if to != S.READY else None)
     elif status == S.READY and open_parents:
         tx.move(task, Move.DEMOTE)
         tx.event(
@@ -319,7 +326,7 @@ class BoardWriter:
         max_runtime: Seconds | None = None,
         max_retries: int | None = None,
         skills: Sequence[str] | None = None,
-        workspace: Workspace = Scratch(),
+        workspace: Workspace = SCRATCH,
         pin: ModelPin | None = None,
         goal: Goal | None = None,
         session: SessionId | None = None,
@@ -329,7 +336,7 @@ class BoardWriter:
         returned instead of a duplicate)."""
         if not title.strip():
             raise KanbanRefused("title is required")
-        kind, path, branch = _workspace_columns(workspace)
+        kind, path, branch = workspace_columns(workspace)
         columns: dict[str, object] = {
             "title": title.strip(),
             "body": body,
@@ -406,25 +413,40 @@ class BoardWriter:
         return self._write(now, change)
 
     def comment(self, task: TaskId, author: str, body: str, now: EpochSeconds) -> int:
+        if not body.strip():
+            raise KanbanRefused("comment body is required")
+        if not author.strip():
+            raise KanbanRefused("comment author is required")
+
         def change(tx: _Tx) -> int:
             tx.row(task)
             cursor = tx.conn.execute(
                 "INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?, ?, ?, ?)",
-                (task, author, body, tx.now),
+                (task, author.strip(), body.strip(), tx.now),
             )
             tx.event(task, "commented", {"author": author, "len": len(body)})
             return int(cursor.lastrowid or 0)
 
         return self._write(now, change)
 
-    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> None:
-        def change(tx: _Tx) -> None:
-            if tx.status(task) == S.RUNNING:
-                raise MoveRefused(f"cannot reassign {task}: currently running (claim active)")
-            tx.conn.execute("UPDATE tasks SET assignee = ? WHERE id = ?", (profile, task))
-            tx.event(task, "assigned", {"assignee": profile})
+    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> bool:
+        """Assign or unassign; False for an unknown task. A new profile starts a fresh failure streak."""
 
-        self._write(now, change)
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None:
+                return False
+            if row["claim_lock"] is not None and row["status"] == S.RUNNING:
+                raise MoveRefused(
+                    f"cannot reassign {task}: currently running (claimed). "
+                    "Wait for completion or reclaim the stale lock first."
+                )
+            fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
+            tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
+            tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
+            return True
+
+        return self._write(now, change)
 
     def approve(self, task: TaskId, result: str | None, summary: str | None, now: EpochSeconds) -> None:
         """A person completes a task by hand (`kanban complete` without a claim; review approval)."""
@@ -444,24 +466,63 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def unblock(self, task: TaskId, now: EpochSeconds) -> str:
-        def change(tx: _Tx) -> str:
+    def unblock(self, task: TaskId, now: EpochSeconds) -> bool:
+        """`blocked`/`scheduled` -> where it left off (`review` or `ready`), parents permitting. The
+        failure streak starts again; the block kind and its recurrence count stay (only a completion
+        clears them: `main` found resetting them let unblock/re-block loop forever)."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] not in (S.BLOCKED, S.SCHEDULED):
+                return False
+            resume = S.REVIEW if row["status"] == S.BLOCKED and _resumes_review(tx, task) else S.READY
+            _close_dangling(tx, task, "invariant recovery on unblock")
             to = tx.move(
-                task, Move.UNBLOCK, sets=", consecutive_failures = 0, block_kind = NULL, block_recurrences = 0"
+                task,
+                Move.UNBLOCK,
+                target=S.TODO if tx.open_parents(task) else resume,
+                sets=", current_run_id = NULL, scheduled_until = NULL, consecutive_failures = 0,"
+                " last_failure_error = NULL",
             )
-            tx.event(task, "unblocked", None if to == S.READY else {"status": to})
-            return to
+            plain = to == S.READY and resume == S.READY
+            tx.event(task, "unblocked", None if plain else {"status": to, "resume_status": resume})
+            return True
 
         return self._write(now, change)
 
-    def archive(self, task: TaskId, now: EpochSeconds) -> None:
-        def change(tx: _Tx) -> None:
-            if tx.status(task) == S.RUNNING:
-                tx.end_run(task, "reclaimed", error="archived")
-            tx.move(task, Move.ARCHIVE, sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL")
-            tx.event(task, "archived")
+    def archive(self, task: TaskId, now: EpochSeconds) -> bool:
+        """Archive (from any status); False for an unknown or already archived task. A running task's
+        run ends as reclaimed; stopping its worker is the caller's business."""
 
-        self._write(now, change)
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] == S.ARCHIVED:
+                return False
+            tx.move(
+                task,
+                Move.ARCHIVE,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL",
+            )
+            run = tx.end_run(task, "reclaimed", status="reclaimed", summary="task archived with run still active")
+            tx.event(task, "archived", None, run)
+            return True
+
+        return self._write(now, change)
+
+    def delete_archived(self, task: TaskId, now: EpochSeconds) -> bool:
+        """Delete an archived task and every row about it; anything else must be archived first, so losing
+        data takes two deliberate steps."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] != S.ARCHIVED:
+                return False
+            tx.conn.execute("DELETE FROM task_links WHERE parent_id = ? OR child_id = ?", (task, task))
+            for table in ("task_comments", "task_events", "task_runs", "kanban_notify_subs"):
+                tx.conn.execute(f"DELETE FROM {table} WHERE task_id = ?", (task,))
+            return tx.conn.execute("DELETE FROM tasks WHERE id = ?", (task,)).rowcount == 1
+
+        return self._write(now, change)
 
     def move_by_hand(self, task: TaskId, to: TaskStatus, now: EpochSeconds) -> str:
         """A person's drag or `kanban.move`, as `main`'s matrix allows; a running task's run ends."""
@@ -505,21 +566,39 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def settle(self, now: EpochSeconds) -> int:
-        """Land every waiting task (a board `main` left with promotions pending; `kanban list` first does
-        this, as `main`'s `recompute_ready`); returns how many moved."""
+    def settle(self, now: EpochSeconds, limit: int = DEFAULT_FAILURE_LIMIT) -> int:
+        """`main`'s `recompute_ready`, run by every dispatcher tick and before `kanban list`: wake parks
+        whose time came, land every waiting task, and let a breaker block whose limit now allows it
+        return; returns how many moved."""
 
         def change(tx: _Tx) -> int:
             woke = tx.conn.execute(
-                "SELECT id FROM tasks WHERE status = 'scheduled' AND scheduled_until IS NOT NULL"
+                "SELECT id, scheduled_until FROM tasks WHERE status = 'scheduled' AND scheduled_until IS NOT NULL"
                 " AND scheduled_until <= ?",
                 (tx.now,),
             ).fetchall()
-            for (task,) in woke:
-                to = tx.move(TaskId(task), Move.WAKE, sets=", scheduled_until = NULL")
-                tx.event(TaskId(task), "woke", {"status": to})
-            for (task,) in tx.conn.execute("SELECT id FROM tasks WHERE status IN ('todo', 'ready')").fetchall():
-                _settle(tx, TaskId(task))
+            for raw, deadline in woke:
+                task = TaskId(raw)
+                _close_dangling(tx, task, "invariant recovery on scheduled wake")
+                to = tx.move(
+                    task,
+                    Move.WAKE,
+                    sets=", scheduled_until = NULL, current_run_id = NULL, consecutive_failures = 0,"
+                    " last_failure_error = NULL",
+                )
+                reason = "scheduled deadline elapsed"
+                tx.event(task, "unblocked", {"reason": reason, "status": to, "deadline": deadline})
+            for (raw,) in tx.conn.execute("SELECT id FROM tasks WHERE status IN ('todo', 'ready')").fetchall():
+                _settle(tx, TaskId(raw))
+            for raw, failures, retries in tx.conn.execute(
+                "SELECT id, consecutive_failures, max_retries FROM tasks WHERE status = 'blocked'"
+            ).fetchall():
+                task = TaskId(raw)
+                allowed = int(retries) if retries is not None else limit
+                if tx.open_parents(task) or _sticky(tx, task) or int(failures or 0) >= allowed:
+                    continue
+                to = tx.move(task, Move.RECOVER)
+                tx.event(task, "promoted", {"status": to} if to != S.READY else None)
             return len(tx.changed)
 
         return self._write(now, change)
@@ -704,6 +783,19 @@ def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], st
     return task
 
 
+def _close_dangling(tx: _Tx, task: TaskId, note: str) -> None:
+    """A run left open on a task that is not running (a board an older writer left so) is closed before
+    the task moves, so an open run always means a running task."""
+    found = tx.conn.execute("SELECT current_run_id FROM tasks WHERE id = ?", (task,)).fetchone()
+    if found and found[0]:
+        tx.conn.execute(
+            "UPDATE task_runs SET status = 'reclaimed', outcome = 'reclaimed', summary = COALESCE(summary, ?),"
+            " ended_at = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL"
+            " WHERE id = ? AND ended_at IS NULL",
+            (note, tx.now, int(found[0])),
+        )
+
+
 def _reaches(conn: sqlite3.Connection, start: str, goal: str) -> bool:
     """`goal` is `start` or one of its descendants."""
     seen: set[str] = set()
@@ -807,16 +899,9 @@ __all__ = [
     "BoardWriter",
     "Claim",
     "ClaimLost",
-    "Directory",
-    "Goal",
     "GraphRefused",
     "KanbanRefused",
-    "ModelPin",
     "MoveRefused",
-    "Scratch",
-    "Start",
     "UnknownTask",
-    "Workspace",
-    "Worktree",
     "claim_of",
 ]

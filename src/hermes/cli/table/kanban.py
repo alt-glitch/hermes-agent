@@ -86,6 +86,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'create'),
+      handler='hermes.services.kanban:create_command',
       help='Create a new task',
       arguments=(
         A('title', help='Task title'),
@@ -150,6 +151,7 @@ NODES = (
         A('--state-name', help='With --state-type: keep runs whose column equals this value', metavar='VALUE'),
     )),
     C(('kanban', 'assign'),
+      handler='hermes.services.kanban:assign_command',
       help='Assign or reassign a task',
       arguments=(
         A('task_id'),
@@ -185,12 +187,14 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON (structured) instead of the default human table'),
     )),
     C(('kanban', 'link'),
+      handler='hermes.services.kanban:link_command',
       help='Add a parent->child dependency',
       arguments=(
         A('parent_id'),
         A('child_id'),
     )),
     C(('kanban', 'unlink'),
+      handler='hermes.services.kanban:unlink_command',
       help='Remove a parent->child dependency',
       arguments=(
         A('parent_id'),
@@ -203,6 +207,7 @@ NODES = (
         A('--ttl', default=900, type=int, help='Claim TTL in seconds (default: 900)'),
     )),
     C(('kanban', 'comment'),
+      handler='hermes.services.kanban:comment_command',
       help='Append a comment',
       arguments=(
         A('task_id'),
@@ -267,6 +272,7 @@ NODES = (
         A('--ids', nargs='+', help='Additional task ids to schedule with the same reason (bulk mode)'),
     )),
     C(('kanban', 'unblock'),
+      handler='hermes.services.kanban:unblock_command',
       help='Return blocked/scheduled tasks to ready, or todo while parents remain open',
       arguments=(
         A('--reason', help='Optional reason/note — recorded as a comment before unblocking. Quote multi-word reasons.'),
@@ -303,6 +309,7 @@ NODES = (
         A('--json', action='store_true', help='Emit machine-readable JSON result'),
     )),
     C(('kanban', 'archive'),
+      handler='hermes.services.kanban:archive_command',
       help='Archive one or more tasks',
       arguments=(
         A('task_ids', nargs='*', help='Task ids to archive (default mode)'),

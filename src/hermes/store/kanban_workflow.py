@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
-from typing import NewType, assert_never
+from typing import Literal, NewType, assert_never
 
 from hermes.store.kanban import TaskStatus
 
@@ -37,6 +38,7 @@ class Landing(enum.Enum):
     FIXED = "fixed"  # the rule's `target`
     PARENTS = "parents"  # `ready` when every parent is done, else `todo`
     RETRY = "retry"  # back to the phase the run was claimed from (`review` or `ready`), parents permitting
+    RESUME = "resume"  # where the task left off by its newest lifecycle event (`review` or `ready`), parents permitting
 
 
 class Move(enum.Enum):
@@ -54,6 +56,7 @@ class Move(enum.Enum):
     EXPIRE = "expire"  # the sweep ends a claim past its expiry
     RECLAIM = "reclaim"  # a person ends the run regardless of expiry
     UNBLOCK = "unblock"
+    RECOVER = "recover"  # a breaker block whose limit was raised (or counter reset) returns on its own
     SCHEDULE = "schedule"
     WAKE = "wake"
     ARCHIVE = "archive"
@@ -77,7 +80,7 @@ def rule(move: Move) -> Rule:
         case Move.CREATE:
             return Rule(Actor.OPERATOR, frozenset(), Landing.PARENTS)
         case Move.PROMOTE:
-            return Rule(Actor.KERNEL, frozenset({S.TODO}), Landing.FIXED, S.READY)
+            return Rule(Actor.KERNEL, frozenset({S.TODO}), Landing.RESUME)
         case Move.DEMOTE:
             return Rule(Actor.KERNEL, frozenset({S.READY}), Landing.FIXED, S.TODO)
         case Move.CLAIM:
@@ -98,7 +101,9 @@ def rule(move: Move) -> Rule:
         case Move.TRIP:
             return Rule(Actor.DISPATCHER, frozenset({S.RUNNING}), Landing.FIXED, S.BLOCKED)
         case Move.UNBLOCK:
-            return Rule(Actor.OPERATOR, frozenset({S.BLOCKED}), Landing.PARENTS)
+            return Rule(Actor.OPERATOR, frozenset({S.BLOCKED, S.SCHEDULED}), Landing.RESUME)
+        case Move.RECOVER:
+            return Rule(Actor.KERNEL, frozenset({S.BLOCKED}), Landing.RESUME)
         case Move.SCHEDULE:
             return Rule(Actor.OPERATOR, frozenset({S.TRIAGE, S.TODO, S.READY}), Landing.FIXED, S.SCHEDULED)
         case Move.WAKE:
@@ -142,3 +147,69 @@ def landing(parents_done: bool) -> TaskStatus:
 def waiting(status: str) -> bool:
     """A task whose place is decided by its parents (`formal/kanban_dispatch` `PromotionExact`)."""
     return status in _WAITING
+
+
+# --- what a new task is made with -------------------------------------------------------------------
+
+
+class Start(enum.Enum):
+    """Where a new task starts."""
+
+    LAND = "land"  # `ready`, or `todo` while a parent is not done
+    TRIAGE = "triage"  # `--triage`: a specifier fleshes it out first
+    BLOCKED = "blocked"  # `--initial-status blocked`: parked for a person
+
+
+@dataclass(frozen=True, slots=True)
+class Scratch:
+    """A fresh scratch directory per run (`main`'s default)."""
+
+    kind: Literal["scratch"] = "scratch"
+
+
+@dataclass(frozen=True, slots=True)
+class Directory:
+    """An existing directory the worker runs in."""
+
+    path: Path
+    kind: Literal["dir"] = "dir"
+
+
+@dataclass(frozen=True, slots=True)
+class Worktree:
+    """A git worktree; path and branch are derived by the dispatcher when not given."""
+
+    path: Path | None = None
+    branch: str | None = None
+    kind: Literal["worktree"] = "worktree"
+
+
+type Workspace = Scratch | Directory | Worktree
+SCRATCH = Scratch()
+
+
+@dataclass(frozen=True, slots=True)
+class ModelPin:
+    """The model a worker runs with instead of its profile's (a provider only ever comes with a model)."""
+
+    model: str
+    provider: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Goal:
+    """Goal mode: the worker keeps going until its goal is judged met, within `max_turns`."""
+
+    max_turns: int | None = None
+
+
+def workspace_columns(workspace: Workspace) -> tuple[str, str | None, str | None]:
+    match workspace:
+        case Scratch():
+            return "scratch", None, None
+        case Directory(path=path):
+            return "dir", str(path), None
+        case Worktree(path=path, branch=branch):
+            return "worktree", str(path) if path is not None else None, branch
+        case _:
+            assert_never(workspace)

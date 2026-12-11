@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,3 +112,33 @@ class Boards:
             found.append(board)
             seen.add(slug)
         return found
+
+    def write_meta(self, slug: str, *, default_workdir: str | None) -> Path:
+        """Update `board.json` as `main`'s `write_board_metadata` does: the file holds the merged entry
+        (defaults, what was there, the change), `created_at` set on the first write, `db_path` never
+        stored. `default_workdir=""` clears it."""
+        meta: dict[str, object] = {
+            "slug": slug,
+            "name": " ".join(p.capitalize() for p in slug.replace("_", "-").split("-") if p) or slug,
+            "description": "",
+            "icon": "",
+            "color": "",
+            "default_workdir": None,
+            "project_id": None,
+            "created_at": None,
+            "archived": False,
+        }
+        path = self.directory(slug) / "board.json"
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                meta.update({str(k): v for k, v in raw.items()}, slug=slug)
+        except OSError, ValueError:
+            pass
+        meta.pop("db_path", None)
+        meta["default_workdir"] = default_workdir or None
+        if not meta.get("created_at"):
+            meta["created_at"] = int(time.time())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return path

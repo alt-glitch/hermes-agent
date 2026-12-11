@@ -4,6 +4,9 @@
 - ``_boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
+- ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
+  `unblock`), `main`'s screens and exit codes.
+- ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from hermes.core.home import Home
 
@@ -47,4 +51,56 @@ def boards_list_command(ctx: Invocation) -> int:
     return list_boards(_request(ctx), print)
 
 
-__all__ = ["Invocation", "boards_list_command", "list_command"]
+def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, workdir: str) -> bool:
+    """`hermes project bind-board`: the bound board's `default_workdir` becomes the project's primary
+    folder when the board exists (best effort, as `main`: False when nothing was written)."""
+    from hermes.services.kanban._boards import DEFAULT, BoardError, Boards, slug_of
+
+    boards = Boards.at(data_root, environ)
+    try:
+        slug = slug_of(board)
+    except BoardError:
+        return False
+    if not slug or not (slug == DEFAULT or boards.exists(slug)):
+        return False
+    try:
+        boards.write_meta(slug, default_workdir=workdir)
+    except OSError:
+        return False
+    return True
+
+
+def _verb(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import verbs
+
+        handler = getattr(verbs, f"{name}_command")
+        return int(handler(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name}`."
+    return command
+
+
+create_command = _verb("create")
+comment_command = _verb("comment")
+assign_command = _verb("assign")
+link_command = _verb("link")
+unlink_command = _verb("unlink")
+archive_command = _verb("archive")
+unblock_command = _verb("unblock")
+
+
+__all__ = [
+    "Invocation",
+    "archive_command",
+    "assign_command",
+    "boards_list_command",
+    "comment_command",
+    "create_command",
+    "link_command",
+    "list_command",
+    "point_board_at",
+    "unblock_command",
+    "unlink_command",
+]

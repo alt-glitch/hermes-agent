@@ -49,6 +49,17 @@ class Processes(Protocol):
     def stop(self, worker: Worker) -> None: ...
 
 
+class Hold(Protocol):
+    """The emergency stop as the tick sees it (`hermes.core.estop.Gate`): True while paused."""
+
+    def held(self) -> bool: ...
+
+
+class NeverHeld:
+    def held(self) -> bool:
+        return False
+
+
 class Spawner(Protocol):
     """Starts the worker that runs `task` under `claim`; raises `OSError` when it cannot."""
 
@@ -80,6 +91,7 @@ class Caps:
 class TickResult:
     """What one tick did, as `main`'s `DispatchResult` reports it."""
 
+    paused: bool = False  # the emergency stop held: nothing was spawned
     renewed: list[TaskId] = field(default_factory=list)
     reclaimed: list[TaskId] = field(default_factory=list)
     promoted: int = 0
@@ -104,6 +116,7 @@ def recorded_worker(task: Task) -> Worker | None:
 
 
 NO_CAPS = Caps()
+NEVER_HELD = NeverHeld()
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,13 +129,20 @@ class Dispatcher:
     ttl: Seconds = DEFAULT_CLAIM_TTL
     failure_limit: int = DEFAULT_FAILURE_LIMIT
     worker_of: Callable[[Task], Worker | None] = recorded_worker
+    pause: Hold = NEVER_HELD
 
     def tick(self, now: EpochSeconds, caps: Caps = NO_CAPS, *, dry_run: bool = False) -> TickResult:
+        """While the emergency stop is held the tick still keeps live workers' claims and ends dead
+        ones (in-flight work is never touched, and a live worker's claim must not lapse during the
+        pause), but starts nothing."""
         result = TickResult()
         if not dry_run:
             self._keep_or_end(now, result)
             result.reclaimed += self.writer.expire(now, self.failure_limit)
-            result.promoted = self.writer.settle(now)
+            result.promoted = self.writer.settle(now, self.failure_limit)
+        if self.pause.held():
+            result.paused = True
+            return result
         self._spawn(now, caps, result, dry_run=dry_run)
         return result
 
