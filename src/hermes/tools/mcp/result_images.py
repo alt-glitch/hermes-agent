@@ -11,6 +11,10 @@ downscale note and each refusal follow the text.
 import json
 from pathlib import Path
 
+from hermes.tools.media.vision import MAX_SIDE, embed, reserve
+from hermes.tools.media.vision.in_conversation import embed_target
+from hermes.tools.media.vision.pixels import MAX_BASE64, ImageError, decodes, longest_side, normalize, scale_note
+from hermes.tools.media.vision.source import sniff
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 MAX_ATTACHED = 4
@@ -20,9 +24,6 @@ HEADER = "The image(s) from this call are attached — inspect them with your na
 
 def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
     """*text* as it is, or with this call's images beside it."""
-    from hermes.tools.media.vision import MAX_SIDE, reserve
-    from hermes.tools.media.vision.pixels import MAX_BASE64
-
     attached: list[ImagePart] = []
     notes = ""
     for path in paths[:CANDIDATES]:
@@ -44,11 +45,6 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
 
 
 def _part(saved: Path, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:
-    from hermes.tools.media.vision import embed
-    from hermes.tools.media.vision.in_conversation import embed_target
-    from hermes.tools.media.vision.pixels import ImageError, decodes, longest_side, normalize, scale_note
-    from hermes.tools.media.vision.source import sniff
-
     try:
         raw = saved.read_bytes()
         mime = sniff(raw)

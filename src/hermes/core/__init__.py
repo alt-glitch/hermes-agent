@@ -1,4 +1,4 @@
-"""Layer 0: the parsed types every layer shares. Stdlib only; importing a module does no I/O,
+"""Layer 0: the parsed types every layer shares. Stdlib only (but `tls`, on truststore); importing a module does no I/O,
 reads no environment and starts no thread.
 
 - `home`: `ProfileId`, `Home`, `ProfileStore`, `resolve()`, `bind()`/`current()`, the one `Binding`
@@ -26,6 +26,7 @@ reads no environment and starts no thread.
 - `layout`: `HomePath` and every named path of a home.
 - `environ`: typed environment variables (`EnvVar[T]`, `read`).
 - `profiles`: a profile made from another (`clone`) without its messaging channels (`channels`).
+- `tls`: TLS trust from the machine's certificate store (truststore, as `main`); `context()` per endpoint.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
@@ -53,5 +54,6 @@ __all__ = [
     "scope",
     "secret",
     "text",
+    "tls",
     "units",
 ]

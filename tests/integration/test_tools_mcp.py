@@ -363,15 +363,15 @@ def test_untrusted_server_asks_before_each_tool(profile: Any) -> None:
     assert len(p.asked) == 2
 
 
-def test_building_tools_imports_no_sdk_and_waits_at_most_the_discovery_timeout(profile: Any, tmp_path: Path) -> None:
-    """A server that never answers costs a surface build the discovery window, not more."""
+def test_building_tools_waits_at_most_the_discovery_timeout(profile: Any, tmp_path: Path) -> None:
+    """A server that never answers costs a surface build the discovery window, not more. (That the SDK loads
+    only to connect is `test_tools_import_cost.test_the_mcp_package_loads_the_sdk_only_to_connect`.)"""
     hang = tmp_path / "hang.py"
     hang.write_text("import time\ntime.sleep(60)\n")
     p = profile(f"  slow:\n    command: {sys.executable}\n    args: [\"{hang}\"]\n")
     began = time.monotonic()
     surface = p.surface()
     assert time.monotonic() - began < 2.5 and not deferred_names(surface)
-    assert "mcp" not in {m.split(".")[0] for m in sys.modules if m == "mcp" or m.startswith("mcp.")}
 
 
 def test_child_killed_by_a_signal_respawns_for_the_next_call(profile: Any) -> None:

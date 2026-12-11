@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.listener.server import Request, Response, serve
+from hermes.gateway.listener.server import Request, Response, Served, serve
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -147,7 +147,7 @@ class RaftAdapter:
         self.max_body = int(extra.get("max_body_bytes") or 16_384)
         self.activity = Activity()
         self._sink: Sink | None = None
-        self._server: asyncio.Server | None = None
+        self._server: Served | None = None
         self._bridge: subprocess.Popen[bytes] | None = None
         self._closed = asyncio.Event()
 
@@ -157,7 +157,7 @@ class RaftAdapter:
             self._server = await serve(self._handle, self.host, self.port)
         except OSError as error:
             raise Fatal(f"Raft: cannot listen on {self.host}:{self.port} ({error}); set platforms.raft.port") from None
-        port = self._server.sockets[0].getsockname()[1]
+        port = self._server.port
         log.info("raft: Raft channel listening on %s:%d%s", self.host, port, self.path)
         self._start_bridge(port)
         return Identity(self.profile or self.session, f"raft/{self.profile or self.session}")

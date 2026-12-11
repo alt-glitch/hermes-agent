@@ -11,7 +11,6 @@ Baseline counterexample (`formal/cache_prefix`, reproduced on `main`): a server 
 the first request appends to `tools[]` at the next turn. `test_a_late_server_leaves_tools_alone` is
 that sequence.
 """
-
 import itertools
 import json
 import tempfile
@@ -43,8 +42,8 @@ class Worlds:
     def __init__(self) -> None:
         self.by_name: dict[str, World] = {}
 
-    def transport(self, cfg: Any) -> Any:
-        return self.by_name.setdefault(cfg.name, World()).transport(cfg)
+    def transport(self, plan: Any, live: Any = None) -> Any:
+        return self.by_name.setdefault(plan.config.name, World()).transport(plan, live)
 
 
 def _surface(hub: Hub, tree: dict[str, Any]) -> ToolSurface:

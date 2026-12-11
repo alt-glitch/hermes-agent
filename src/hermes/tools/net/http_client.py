@@ -14,7 +14,6 @@ import contextlib
 import http.client
 import json
 import socket
-import ssl
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit
 
+from hermes.core import tls
 from hermes.model import Cancel
 from hermes.tools.net.ssrf import Blocked, UrlPolicy
 
@@ -128,14 +128,6 @@ def multipart(fields: Mapping[str, str], files: Iterable[Part] = ()) -> tuple[by
     return bytes(out), f"multipart/form-data; boundary={boundary}"
 
 
-def _tls() -> ssl.SSLContext:
-    try:
-        import certifi
-    except ImportError:
-        return ssl.create_default_context()
-    return ssl.create_default_context(cafile=certifi.where())
-
-
 def _is_loopback(host: str) -> bool:
     return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
 
@@ -220,7 +212,7 @@ class Http:
         connection: http.client.HTTPConnection
         if scheme == "https":
             connection = http.client.HTTPSConnection(proxy[0] if proxy else host, proxy[1] if proxy else port,
-                                                     timeout=timeout, context=_tls())
+                                                     timeout=timeout, context=tls.context(self.environ))
             if proxy:
                 connection.set_tunnel(host, port)
         else:

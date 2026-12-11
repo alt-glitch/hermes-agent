@@ -5,7 +5,6 @@ Every write goes through `ConfigStore` (one locked read-modify-write of `config.
 security screen refuses is never saved. `probe()` connects once with a private connection, lists
 the tools and closes it, so it never disturbs a running session's servers.
 """
-
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -15,6 +14,10 @@ from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.tools.mcp.client.attempt import sdk
+from hermes.tools.mcp.client.connection import Connection, Hooks
+from hermes.tools.mcp.client.lifecycle import State
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
 from hermes.tools.mcp.screening import problems
 
@@ -68,8 +71,6 @@ def add(home: Home, name: str, *, url: str | None = None, command: str | None = 
 
 def remove(home: Home, name: str) -> None:
     """Delete the entry and the server's OAuth token files."""
-    from hermes.tools.mcp.client.oauth import Tokens
-
     def change(doc: Any) -> None:
         current = doc.data.get("mcp_servers")
         if not isinstance(current, Mapping) or name not in current:
@@ -97,8 +98,6 @@ def set_enabled(home: Home, name: str, enabled: bool) -> None:
 
 
 def logout(home: Home, name: str) -> None:
-    from hermes.tools.mcp.client.oauth import Tokens
-
     Tokens(home.path, name).clear()
 
 
@@ -190,13 +189,8 @@ def launch(entry: Mapping[str, Any]) -> str:
 def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
           timeout: float | None = None) -> Probe:
     """Connect once, list the tools, close."""
-    from hermes.tools.mcp.client.connection import Connection, Hooks
-    from hermes.tools.mcp.client.lifecycle import State
-    from hermes.tools.mcp.client.oauth import Tokens
-
     tokens = Tokens(home.path, cfg.name, cfg.url or "")
-    hooks = Hooks(server_request=lambda _c, _m, _p: {}, bearer=lambda c: tokens.bearer() if c.oauth else None,
-                  refresh=lambda c: c.oauth and tokens.refresh())
+    hooks = Hooks(auth=lambda c: tokens if c.oauth else None)
     conn = Connection(cfg, environ={**environ, "HERMES_HOME": str(home.path)}, cwd=cwd,
                       stderr_log=home.path / "logs" / "mcp-stderr.log", hooks=hooks)
     began = time.monotonic()
@@ -240,7 +234,5 @@ def get(home: Home, name: str) -> dict[str, Any]:
 def login(home: Home, name: str) -> Any:
     """`hermes mcp login <name>`: start the browser sign-in; returns `Started` (`url` to open, `done`
     to wait on, `error` when it failed). Raises `NotConfigured`, or `ValueError` with the reason."""
-    from hermes.tools.mcp.client.oauth import authorize
-
     entry = _entry(home, name)
-    return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))
+    return sdk().authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))

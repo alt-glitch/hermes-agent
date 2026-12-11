@@ -10,12 +10,11 @@ off; the first answer that is not 404 is the answer, and a profile without a han
 gets a 404, never another profile's adapter.
 """
 
-import asyncio
 import dataclasses
 import logging
 from collections.abc import Callable
 
-from hermes.gateway.listener.server import Handler, Request, Response, Stream, serve
+from hermes.gateway.listener.server import Handler, Request, Response, Served, Stream, serve
 
 log = logging.getLogger("hermes.gateway")
 
@@ -71,7 +70,7 @@ class ProfileListener:
     profile: str
     shared: bool
 
-    async def serve(self, handler: Handler, host: str, port: int) -> Mounted | asyncio.Server:
+    async def serve(self, handler: Handler, host: str, port: int) -> Mounted | Served:
         if self.shared:
             log.info("profile '%s': a webhook is served on the gateway's listener under /p/%s/ (the API "
                      "server's port: it needs API_SERVER_KEY in the default profile)", self.profile, self.profile)

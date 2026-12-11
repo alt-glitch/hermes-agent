@@ -10,7 +10,6 @@ import base64
 import hashlib
 import json
 import os
-import ssl
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -19,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from hermes.core import tls
 from hermes.model.credentials.login.callback_page import HEADERS as PAGE_HEADERS
 from hermes.model.credentials.login.callback_page import provider_page
 from hermes.model.credentials.oauth import NotSent, Post, TokenReply, TokenRequest
@@ -137,11 +137,8 @@ def transport(verify: bool | str = True) -> Post:
     import urllib.error
     import urllib.request
 
-    context = None
-    if verify is False:
-        context = ssl._create_unverified_context()
-    elif isinstance(verify, str) and verify:
-        context = ssl.create_default_context(cafile=verify)
+    context = tls.context(os.environ, verify=verify is not False,
+                          ca_bundle=verify if isinstance(verify, str) and verify else None)
 
     def post(request: TokenRequest) -> TokenReply:
         body = request.body if request.method != "GET" else None
