@@ -47,6 +47,7 @@ __all__ = [
     "paths",
     "platform",
     "proc",
+    "profiles",
     "redact",
     "scalars",
     "scope",
