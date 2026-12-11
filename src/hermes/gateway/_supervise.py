@@ -58,10 +58,10 @@ def take_token(directory: Path, platform: str, token: str, what: str = "bot toke
 async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | None, locks: Path,
                     commands: Sequence[Command], connected: Callable[[Identity], None],
                     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                    lock: str = "token") -> str | None:
+                    lock: str = "token", retrying: Callable[[str], None] = lambda _why: None) -> str | None:
     """Run *adapter* until it is closed (returns None) or fails for good (returns why). *lock*:
     `token` (hold *token*'s lock before connecting), `identity` (hold the lock of the identity
-    `connect` finds before listening) or `none`."""
+    `connect` finds before listening) or `none`. *retrying* hears each failure that a reconnect follows."""
     lease: Lease | None = None
     wait = FIRST_WAIT
     try:
@@ -89,6 +89,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 if time.monotonic() - began > STABLE:
                     wait = FIRST_WAIT
                 log.warning("%s disconnected (%s); reconnecting in %.0f s", name, error, wait)
+                retrying(str(error) or type(error).__name__)
                 await sleep(wait)
                 wait = min(wait * 2, MAX_WAIT)
     except Fatal as fatal:

@@ -48,6 +48,10 @@ SINGLE = "only one profile exists (nothing to multiplex)"
 _UNKNOWN = {"error": "Unknown or unconfigured profile", "code": "profile_unknown"}
 
 
+type PlatformState = tuple[str, str | None]
+"""A platform's state and why (the last error while `retrying`, the reason while `fatal`)."""
+
+
 @dataclass(slots=True)
 class Scope:
     name: str
@@ -56,7 +60,7 @@ class Scope:
     lease: Lease | None                 # None: the launch profile, whose lock the process holds
     signature: tuple[float, ...]
     restart_seen: float
-    states: dict[str, str] = field(default_factory=dict)
+    states: dict[str, PlatformState] = field(default_factory=dict)
 
 
 def signature(home: Home) -> tuple[float, ...]:
@@ -251,14 +255,14 @@ class Host:
             lease = held
         environ = profile_environ(home, self.environ)
         tree, user = load_config(home, environ, quiet=not launch)
-        states: dict[str, str] = {}
+        states: dict[str, PlatformState] = {}
         sign, restart_seen = signature(home), _mtime(home.path / RESTART)
         launch_scope = self.scopes.get(self.launch.profile.name)
         routing = Routing() if launch_scope is None else Routing(
             launch_scope.running.runtime.app.services.state, str((self.launch.path / "sessions").resolve()))
 
-        def report(platform: str, state: str) -> None:
-            states[platform] = state
+        def report(platform: str, state: str, why: str | None) -> None:
+            states[platform] = (state, why)
             if name in self.scopes:
                 self.publish(self)
 
@@ -340,9 +344,9 @@ class Host:
 
     # --- what the process reports and serves -----------------------------------------------------
 
-    def platform_states(self) -> dict[str, str]:
+    def platform_states(self) -> dict[str, PlatformState]:
         launch = self.launch.profile.name
-        states: dict[str, str] = {}
+        states: dict[str, PlatformState] = {}
         for name, scope in self.scopes.items():
             for platform, state in scope.states.items():
                 states[platform if name == launch else f"{name}:{platform}"] = state

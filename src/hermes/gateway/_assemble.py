@@ -49,29 +49,35 @@ class Routing:
 type Skip = Callable[[str, Any], str | None]
 """(platform, settings) -> why this profile must not start that adapter, or None."""
 
+type Report = Callable[[str, str, str | None], None]
+"""(platform, state, why) -> None: `connecting`, `connected`, `retrying` (why: the last error) or
+`fatal` (why it stays down), as `main`'s `gateway_state.json` `platforms` entries say it."""
+
 
 async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any], *,
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
-                report: Callable[[str, str], None] = lambda _name, _state: None, routing: Routing | None = None,
+                report: Report = lambda _name, _state, _why: None, routing: Routing | None = None,
                 skip: Skip = lambda _name, _settings: None, listener: Listener | None = None) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
     these instead of building the configured platforms' (a test's in-process adapters). *listener*:
     where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports)."""
     from hermes.gateway._api import Api, ApiSettings
 
-    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener)
+    runtime, down = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener)
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, Api(runtime, settings) if settings is not None else None)
     if port is not None:
         running.tasks.append(asyncio.create_task(_rpc(runtime, home, port), name="rpc"))
+    for name, why in down.items():
+        report(name, "fatal", why)
     for name, served in list(runtime.platforms.items()):
         why = skip(name, served.settings)
         if why is not None:
             del runtime.platforms[name]
-            report(name, "fatal")
+            report(name, "fatal", why)
             log.error("%s", why)
             continue
-        report(name, "connecting")
+        report(name, "connecting", None)
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
     running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
     from hermes.gateway._cron import host as cron_host
@@ -104,7 +110,8 @@ async def stop(running: Running) -> None:
 
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
                  engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
-                 listener: Listener | None = None) -> Runtime:
+                 listener: Listener | None = None) -> tuple[Runtime, dict[str, str]]:
+    """The runtime with its platforms, and the configured platforms that stay down with why."""
     from hermes.gateway import platforms
     from hermes.gateway._ledger import Ledger
     from hermes.gateway._routing import Router
@@ -126,6 +133,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       tree=tree, transcribe=_transcriber(home, environ))
     forward.bind(runtime)
+    down: dict[str, str] = {}
     for spec in (*platforms.SPECS, *_plugin_platforms(home, environ, runtime)):
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
@@ -137,9 +145,11 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             continue
         configured = dataclasses.replace(configured, listener=listener)
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
-        if served is not None:
+        if isinstance(served, str):
+            down[spec.name] = served
+        else:
             runtime.platforms[spec.name] = served
-    return runtime
+    return runtime, down
 
 
 def _plugin_platforms(home: Home, environ: Mapping[str, str], runtime: Runtime) -> tuple[Any, ...]:
@@ -185,7 +195,8 @@ def _platform_of(source: str) -> str | None:
 
 
 def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
-             user: Mapping[str, Any]) -> Platform | None:
+             user: Mapping[str, Any]) -> Platform | str:
+    """The platform ready to connect, or why it stays down."""
     from hermes.gateway import _display
     from hermes.gateway._access import Access
     from hermes.gateway._egress import Lane
@@ -197,10 +208,10 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
         adapter = given if given is not None else spec.load()(configured, home)
     except Fatal as fatal:
         log.error("%s stays down: %s", spec.label, fatal)
-        return None
-    except Exception:
+        return str(fatal)
+    except Exception as error:
         log.exception("%s could not be set up", spec.label)
-        return None
+        return f"{spec.label} could not be set up: {error}"
     store = PairingStore(home.path)
     access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user),
                           fold=spec.fold_ids, trusted=spec.trusted)
@@ -241,23 +252,24 @@ def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access
 
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
-                    report: Callable[[str, str], None]) -> None:
+                    report: Report) -> None:
     from hermes.gateway._runtime import COMMANDS
     from hermes.gateway._supervise import lock_dir, supervise
 
     def connected(identity: Any) -> None:
         served.identity = identity
-        report(name, "connected")
+        report(name, "connected", None)
 
     async def sink(inbound: Any) -> None:
         await runtime.receive(name, inbound)
 
     token = served.settings.env(served.lock_env) if served.lock_env else served.settings.token
     failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ),
-                              commands=COMMANDS, connected=connected, lock=served.lock)
+                              commands=COMMANDS, connected=connected, lock=served.lock,
+                              retrying=lambda why: report(name, "retrying", why))
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)
-        report(name, "fatal")
+        report(name, "fatal", failure)
         with contextlib.suppress(Exception):   # a bot refused after connecting (its identity is held) lets go
             await asyncio.wait_for(served.adapter.close(), 5)
 
