@@ -1572,3 +1572,80 @@
   font-weight: 600;
   line-height: 16px;
 }
+
+/* Classic Machines (gateway-settings): four equal tiles in a row, the chosen one in the accent. */
+
+:root[data-shell='classic'] .s-mode-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 2.4px;
+  background: var(--ui-bg-quinary);
+}
+
+:root[data-shell='classic'] .s-mode-card[data-pressed='true'] {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+.s-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-shell='classic'] .s-mode-head .s-block-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-mode-head .s-mode-help {
+  margin-top: 0;
+  margin-inline-start: 0;
+}
+
+.s-mode-go {
+  margin-inline-start: auto;
+}
+
+:root[data-shell='classic'] .s-mode-card p {
+  flex: 1;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-mode-classic {
+  display: grid;
+  gap: 8px;
+}
+
+.s-mode-title {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ui-text-secondary);
+}
+
+:root[data-shell='classic'] .s-mode-save {
+  gap: 16px;
+}
+
+/* A text button (main's textStrong): underlined, no box. */
+:root[data-shell='classic'] .s-button[data-tone='ghost'] {
+  height: 24px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 2.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}

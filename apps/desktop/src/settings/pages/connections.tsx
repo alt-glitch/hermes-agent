@@ -183,10 +183,18 @@ const ModeCard = ({
       <span className="s-mode-desc">{description}</span>
     </button>
   ) : (
-    <button className="s-mode-card" onClick={onPick} type="button">
-      {icon}
-      <span className="s-block-title">{title}</span>
-      {more && <IconChevronRight size={14} />}
+    <button className="s-mode-card" data-pressed={pressed} onClick={onPick} type="button">
+      <span className="s-mode-head">
+        {icon}
+        <span className="s-block-title">{title}</span>
+        {kind === 'remote' || kind === 'ssh' ? (
+          <span className="s-mode-help">
+            <IconHelpCircle size={14} />
+          </span>
+        ) : (
+          more && <IconChevronRight className="s-mode-go" size={14} />
+        )}
+      </span>
       <p>{description}</p>
     </button>
   )
@@ -240,36 +248,36 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
           kind: 'local',
           title: t.t('settings.gateway.localTitle'),
           description: t.t('settings.gateway.localDesc'),
-          icon: <IconDeviceDesktop size={16} />,
+          icon: <IconDeviceDesktop size={14} />,
         },
         {
           kind: 'cloud',
           title: t.t('settings.gateway.cloudTitle'),
           description: t.t('settings.gateway.cloudDesc'),
-          icon: <IconCloud size={16} />,
+          icon: <IconCloud size={14} />,
         },
         {
           kind: 'remote',
           title: t.t('settings.gateway.remoteTitle'),
           description: t.t('settings.gateway.remoteDesc'),
-          icon: <IconServer size={16} />,
+          icon: <IconServer size={14} />,
         },
         {
           kind: 'ssh',
           title: t.t('settings.gateway.sshTitle'),
           description: t.t('settings.gateway.sshDesc'),
-          icon: <IconTerminal2 size={16} />,
+          icon: <IconTerminal2 size={14} />,
         },
       ]
   return (
     <div className="s-stack">
-      <section className="s-section">
+      <section className={portal ? 's-section' : 's-mode-classic'}>
         {portal ? (
           <div className="s-section-head">
             <h3>{t.t('settings.gateway.modeTitle')}</h3>
           </div>
         ) : (
-          <span className="s-block-title">{t.t('settings.gateway.modeTitle')}</span>
+          <span className="s-mode-title">{t.t('settings.gateway.modeTitle')}</span>
         )}
         <div className="s-mode-cards">
           {cards.map(card => (
@@ -288,7 +296,7 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
         </div>
       </section>
       <div className="s-toolbar s-mode-save">
-        <Button onClick={() => save(false)} tone={portal ? 'ghost' : 'default'}>
+        <Button onClick={() => save(false)} tone="ghost">
           {t.t('settings.gateway.saveForRestart')}
         </Button>
         <Button onClick={() => save(true)} size="sm" tone="primary">
@@ -298,7 +306,12 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
       {!portal && (
         <SettingRow
           control={
-            <button className="s-button" onClick={() => bridge.send('log.reveal')} type="button">
+            <button
+              className="s-button"
+              data-tone="ghost"
+              onClick={() => bridge.send('log.reveal')}
+              type="button"
+            >
               <IconFileText size={14} />
               {t.t('settings.gateway.openLogs')}
             </button>
