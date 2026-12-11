@@ -32,7 +32,6 @@ from hermes.gateway.platforms.google_chat.auth import Tokens, UserTokens
 from hermes.gateway.platforms.google_chat.chat import Chat
 from hermes.gateway.platforms.google_chat.id_token import CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
-from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "header": ""}
@@ -63,9 +62,8 @@ def adapter() -> Iterator[GoogleChatAdapter]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     home = Path(tempfile.mkdtemp(prefix="gchat-wait-"))
-    web = Web(timeout=5.0)
     bot = google.oauth2.credentials.Credentials(token="t")   # a token with no expiry: never refreshed
-    yield GoogleChatAdapter(web, Chat(url), Tokens(bot), UserTokens(home),
+    yield GoogleChatAdapter(Chat(url), Tokens(bot), UserTokens(home),
                             ThreadCounts(home / "counts.json"), home=home, subscription="projects/p/subscriptions/s",
                             pubsub_url=url, max_messages=1, thinking="…",
                             verifier=Verifier(CertsRequest(), audience="", emails=""))

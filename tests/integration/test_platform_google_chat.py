@@ -47,7 +47,7 @@ def _start(world: World, standin: StandIn, steps: list[dict[str, Any]], *, accou
     env = {"GOOGLE_CHAT_SUBSCRIPTION_NAME": SUBSCRIPTION, "GOOGLE_CHAT_PROJECT_ID": "hermes-test",
            "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON": str(key), "GOOGLE_CHAT_ALLOWED_USERS": "ada@example.com,bob@example.com"}
     config = (f"platforms:\n  google_chat:\n    home_channel: 'spaces/DM1'\n{extra}    extra:\n"
-              f"      chat_url: {standin.url}\n      pubsub_url: {standin.url}\n"
+              f"      chat_url: {standin.url}\n      pubsub_url: {standin.pubsub_url}\n"
               f"      token_url: {standin.url}/token\n")
     standin.gate.clear()
     home, log = world.gateway(steps, config=config, env=env, strip=("GOOGLE_",))
