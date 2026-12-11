@@ -73,7 +73,10 @@ def _declared() -> tuple[dict[str, list[tuple[str, str]]], dict[str, tuple[str, 
             if statement.startswith("CREATE TABLE "):
                 scratch.execute(statement)
         columns = {}
-        tables = scratch.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE TABLE %'")
+        # SQLite's own tables (`sqlite_sequence`, made by the first AUTOINCREMENT table) are not declared:
+        # a file that lacks one gets it from SQLite when its table is created.
+        tables = scratch.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE TABLE %'"
+                                 " AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
         for (table,) in tables.fetchall():
             if table.startswith(_FTS_PREFIX):
                 continue
