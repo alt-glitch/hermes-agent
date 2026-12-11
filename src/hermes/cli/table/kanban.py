@@ -165,12 +165,14 @@ NODES = (
         A('--provider', help='Provider the model belongs to (worker is spawned with --provider <name>). Cleared together with the model.'),
     )),
     C(('kanban', 'reclaim'),
+      handler='hermes.services.kanban:reclaim_command',
       help='Release an active worker claim on a running task',
       arguments=(
         A('task_id'),
         A('--reason', help='Human-readable reason (recorded on the reclaimed event)'),
     )),
     C(('kanban', 'reassign'),
+      handler='hermes.services.kanban:reassign_command',
       help='Reassign a task to a different profile, optionally reclaiming first',
       arguments=(
         A('task_id'),
@@ -390,6 +392,7 @@ NODES = (
         A('--tail', type=int, help='Only print the last N bytes'),
     )),
     C(('kanban', 'runs'),
+      handler='hermes.services.kanban:runs_command',
       help='Show attempt history for a task (one row per run: profile, outcome, elapsed, summary)',
       arguments=(
         A('task_id'),

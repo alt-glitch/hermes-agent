@@ -5,8 +5,9 @@
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
-  `unblock`, `complete`, `block`), `main`'s screens and exit codes.
+  `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
 - ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
+- ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
@@ -98,6 +99,9 @@ archive_command = _verb("archive")
 unblock_command = _verb("unblock")
 complete_command = _verb("complete")
 block_command = _verb("block")
+reclaim_command = _verb("reclaim")
+reassign_command = _verb("reassign")
+runs_command = _verb("runs")
 
 
 __all__ = [
@@ -112,6 +116,9 @@ __all__ = [
     "link_command",
     "list_command",
     "point_board_at",
+    "reassign_command",
+    "reclaim_command",
+    "runs_command",
     "unblock_command",
     "unlink_command",
 ]

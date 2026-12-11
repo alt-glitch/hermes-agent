@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -433,15 +434,11 @@ def _scoped(raw: str) -> None:
 
 
 def _alive(pid: int, fingerprint: str | None) -> bool:
-    """The worker process still exists (its fingerprint is not compared yet: a reused pid reads alive,
-    which only makes `complete` ask for `--force` when it need not)."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    """The worker still runs and is not a reused pid (an unverifiable one counts as running: completing
+    under it would orphan it)."""
+    from hermes.services.kanban import workers
+
+    return workers.alive(pid) and workers.same_process(pid, fingerprint) is not False
 
 
 def _metadata(raw: str | None) -> dict[str, object] | None:
@@ -554,6 +551,113 @@ def block_command(request: Request) -> int:
     return _run(request, lambda board, flags: _block(board, flags, request.profile))
 
 
+def _reclaim(board: Board, flags: Flags) -> int:
+    from hermes.services.kanban.workers import terminate
+
+    raw = flags.text("task_id") or ""
+    task = _id(raw)
+    found = board.store.task(task)
+    report = terminate(found.worker_pid, found.claim_lock, _fingerprint(board, task)) if found else None
+    if not board.writer.reclaim(task, flags.text("reason"), _now(), report):
+        return _err(f"cannot reclaim {raw} (not running or unknown id)")
+    print(f"Reclaimed {raw}")
+    return 0
+
+
+def _fingerprint(board: Board, task: TaskId) -> str | None:
+    """The spawn fingerprint the row recorded (the store's task record does not carry it)."""
+
+    def query(conn: sqlite3.Connection) -> str | None:
+        row = conn.execute("SELECT worker_started_at FROM tasks WHERE id = ?", (task,)).fetchone()
+        return str(row[0]) if row and row[0] is not None else None
+
+    return board.store.db.read(query)
+
+
+def reclaim_command(request: Request) -> int:
+    """`hermes kanban reclaim`."""
+    return _run(request, _reclaim)
+
+
+def _reassign(board: Board, flags: Flags) -> int:
+    from hermes.services.kanban.workers import terminate
+
+    raw, wanted = flags.text("task_id") or "", flags.text("profile") or ""
+    profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
+    task, reclaim = _id(raw), flags.flag("reclaim")
+    if reclaim:
+        found = board.store.task(task)
+        if found is not None and found.status == TaskStatus.RUNNING:
+            report = terminate(found.worker_pid, found.claim_lock, _fingerprint(board, task))
+            board.writer.reclaim(task, flags.text("reason") or "reassign", _now(), report)
+    try:
+        done = board.writer.assign(task, profile, _now())
+    except KanbanRefused:
+        done = False
+    if not done:
+        return _err(f"cannot reassign {raw} (unknown id, or still running — pass --reclaim to release first)")
+    print(f"Reassigned {raw} to {wanted if profile else '(unassigned)'}" + (" (claim reclaimed)" if reclaim else ""))
+    return 0
+
+
+def reassign_command(request: Request) -> int:
+    """`hermes kanban reassign`."""
+    return _run(request, _reassign)
+
+
+RUN_FIELDS = (
+    "id",
+    "profile",
+    "status",
+    "outcome",
+    "started_at",
+    "ended_at",
+    "summary",
+    "error",
+    "metadata",
+    "worker_pid",
+    "step_key",
+)
+
+
+def _fmt_ts(stamp: int | None) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp)) if stamp else ""
+
+
+def _runs(board: Board, flags: Flags) -> int:
+    kind, name = flags.text("state_type"), flags.text("state_name")
+    if (kind is None) != (name is None):
+        return _err("kanban runs: pass both --state-type and --state-name, or omit both", 2)
+    if kind is not None and kind not in ("status", "outcome"):
+        raise KanbanRefused("state_type must be 'status' or 'outcome'")
+    raw = flags.text("task_id") or ""
+    runs = sorted(board.store.runs(_id(raw)), key=lambda r: (r.started_at, r.id))
+    if kind is not None:
+        runs = [r for r in runs if (r.status if kind == "status" else r.outcome) == name]
+    if flags.flag("json"):
+        print(json.dumps([{f: getattr(r, f) for f in RUN_FIELDS} for r in runs], indent=2, ensure_ascii=False))
+        return 0
+    if not runs:
+        print(f"(no runs yet for {raw})")
+        return 0
+    print(f"{'#':3s}  {'OUTCOME':12s}  {'PROFILE':16s}  {'ELAPSED':>8s}  STARTED")
+    for number, run in enumerate(runs, 1):
+        elapsed = max(0, (run.ended_at or int(time.time())) - run.started_at)
+        shown = f"{elapsed}s" if elapsed < 60 else f"{elapsed // 60}m" if elapsed < 3600 else f"{elapsed / 3600:.1f}h"
+        outcome = run.outcome or ("(running)" if not run.ended_at else run.status)
+        print(f"{number:3d}  {outcome:12s}  {(run.profile or '-'):16s}  {shown:>8s}  {_fmt_ts(run.started_at)}")
+        if run.summary:
+            print(f"     → {run.summary.splitlines()[0][:100]}")
+        if run.error:
+            print(f"     ✖ {run.error[:100]}")
+    return 0
+
+
+def runs_command(request: Request) -> int:
+    """`hermes kanban runs`."""
+    return _run(request, _runs)
+
+
 def list_settle(store: KanbanStore) -> int:
     """`main`'s `kanban list` runs a cheap promotion pass first, so the list shows tasks whose parents
     finished since the last dispatcher tick as ready."""
@@ -570,6 +674,9 @@ __all__ = [
     "duration",
     "link_command",
     "list_settle",
+    "reassign_command",
+    "reclaim_command",
+    "runs_command",
     "unblock_command",
     "unlink_command",
 ]

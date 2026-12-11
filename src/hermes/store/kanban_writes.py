@@ -662,24 +662,36 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def reclaim(self, task: TaskId, reason: str | None, now: EpochSeconds) -> str:
-        """A person ends the run regardless of expiry; the failure count starts again."""
+    def reclaim(
+        self, task: TaskId, reason: str | None, now: EpochSeconds, termination: dict[str, object] | None = None
+    ) -> bool:
+        """A person ends the run regardless of expiry (`kanban reclaim`); the task goes back to where the run
+        was claimed from and the failure streak starts again. `termination` is what stopping the worker
+        came to (recorded on the run and the event, as `main` does); False when nothing runs."""
 
-        def change(tx: _Tx) -> str:
-            lock = tx.row(task)["claim_lock"]
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] != S.RUNNING:
+                return False
+            lock = row["claim_lock"]
             retry = _land(tx, task, Landing.RETRY, None)
+            report = dict(termination or {})
             run = tx.end_run(
-                task, "reclaimed", error=f"manual_reclaim: {reason}" if reason else f"manual_reclaim lock={lock}"
+                task,
+                "reclaimed",
+                error=f"manual_reclaim: {reason}" if reason else f"manual_reclaim lock={lock}",
+                metadata=report or None,
             )
             to = tx.move(
                 task,
                 Move.RECLAIM,
                 target=S(retry),
-                sets=", claim_lock = NULL, claim_expires = NULL,"
-                " worker_pid = NULL, worker_started_at = NULL, consecutive_failures = 0",
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL,"
+                " consecutive_failures = 0, last_failure_error = NULL",
             )
-            tx.event(task, "reclaimed", {"manual": True, "reason": reason, "prev_lock": lock, "retry_status": to}, run)
-            return to
+            payload: dict[str, object] = {"manual": True, "reason": reason, "prev_lock": lock, "retry_status": to}
+            tx.event(task, "reclaimed", {**payload, **report}, run)
+            return True
 
         return self._write(now, change)
 
