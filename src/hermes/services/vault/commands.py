@@ -103,7 +103,7 @@ def list_command(ctx: Invocation[object]) -> int:
             for column in ("Handle", "Source", "Kind", "Label", "Identifier", "Origin"):
                 table.add_column(column, style="bold" if column == "Handle" else None)
             for item in items:
-                table.add_row(item.id, "Local", item.kind, item.label, item.identifier or "-", item.origin or "-")
+                table.add_row(item.id, "Hermes vault", item.kind, item.label, item.identifier or "-", item.origin or "-")
             c.print(table)
             c.print("[dim]Passwords are never shown; the agent fills them server-side from the handle.[/]")
         for manager in detected:
