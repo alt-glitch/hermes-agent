@@ -1,0 +1,131 @@
+- button "サイドバーを非表示"
+- button "設定を開く"
+- button "Layout editor"
+- button "HUD mode"
+- button "サイドバーの向きを切り替え"
+- button "右サイドバーを表示"
+- tablist:
+  - tab "セッション" [selected]
+  - tab "ボット"
+- button "最小化"
+- list:
+  - listitem:
+    - button "新しいセッション Ctrl N"
+  - listitem:
+    - button "スキルとツール"
+  - listitem:
+    - button "メッセージング"
+  - listitem:
+    - button "受信トレイ"
+  - listitem:
+    - button "アーティファクト"
+  - listitem:
+    - button "スケジュール済みジョブ"
+- img
+- textbox "セッションを検索":
+  - /placeholder: セッションを検索…
+- button "ピン留め" [expanded]
+- button "Fix the flaky upload test"
+- time: 6日
+- button "セッションアクション"
+- button "セッション" [expanded]
+- button "新しいセッション"
+- button "フィルター"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20分
+- button "セッションアクション"
+- button "Hide 今週 sessions" [expanded]: 今週
+- button "新しいセッション"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1日
+- button "セッションアクション"
+- status
+- group "プロファイル":
+  - button "すべてのプロファイルを表示" [pressed]
+  - button "Research": R
+  - status
+  - button "新しいプロファイル"
+  - button "プロファイルをインポート…"
+  - button "プロファイルを管理…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "閉じる"
+  - button "新しいセッションタブ"
+- button "メッセージを編集": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "チェックポイントを復元"
+- button "20s 作業"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "新しいチャットでブランチ":
+  - img
+- button "コピー":
+  - img
+- button "読み上げ":
+  - img
+- button "更新":
+  - img
+- button "メッセージを編集": Here is the current installer screen.
+- time: 11:39 AM
+- button "チェックポイントを復元"
+- button "画像を開く":
+  - img "/home/user/project/shots/installer.png"
+- button "画像をダウンロード":
+  - img
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "新しいチャットでブランチ":
+  - img
+- button "コピー":
+  - img
+- button "読み上げ":
+  - img
+- button "更新":
+  - img
+- region "承認が必要"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Add context"
+- textbox "メッセージ": 目標から始める
+- 'button "モデル · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "努力度: Med"':
+  - text: Med
+  - img
+- button "音声口述"
+- button "音声会話を開始":
+  - img
+- button "Voice chat engine":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "バックエンド 準備完了":
+    - img
+    - text: バックエンド 準備完了
+  - button "project":
+    - img
+    - text: project
+  - button "スマート":
+    - img
+    - text: スマート
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "通知"
+- region "通知"

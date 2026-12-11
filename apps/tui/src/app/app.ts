@@ -8,33 +8,42 @@ import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  newRequestId,
   newSessionId,
-  RpcError,
   type ApprovalDecision,
   type Command,
   type Event,
   type NewSession,
   type Prompt,
+  type RequestId,
   type SessionId,
+  type Skill,
   type Usage,
 } from '@hermes/wire'
 import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
 import { Prompts } from '../model/prompts'
+import { lineAt, selectedText, wordAt, type Point, type Selection } from '../model/selection'
+import { Speed } from '../model/speed'
 import { Transcript } from '../model/transcript'
 import { busy, step, type Turn, type TurnMove } from '../model/turn'
-import type { InputEvent, Key } from '../term/input'
+import type { InputEvent, Key, Mouse } from '../term/input'
+import { InlineWriter } from '../term/inline'
 import { Frame, paint } from '../term/screen'
 import type { Terminal } from '../term/terminal'
 import type { Backend, Connection } from '../wire/backend'
+import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
-import { approvalChoices, type PaletteRow } from '../view/overlays'
+import { approvalChoices, type ConfirmState, type PaletteRow, type SwitcherRow } from '../view/overlays'
+import { skinned } from '../view/skin'
 import { DARK, LIGHT, type Theme } from '../view/theme'
-import { lookup, type Action, type Context } from './bindings'
-import { runSlash } from './commands'
-import { draw } from './layout'
+import { lookup, spec, type Action, type Context } from './bindings'
+import { deleteStored, isLocalCommand, runSlash } from './commands'
+import { editInEditor } from './editor'
+import { draw, drawInline } from './layout'
+import { offered, paletteItems, type Item } from './palette'
+import { Inputs } from './queue'
+import { Reports, type Outcome, type ReportState } from './reports'
 import { PLACEHOLDERS } from '../view/chrome'
 
 export interface Facts {
@@ -65,15 +74,38 @@ export interface Picker {
   readonly hint: string
   readonly values: readonly string[]
   selected: number
+  /** What Enter does on each row, instead of running the row's `values` line. */
+  readonly actions?: readonly (() => void | Promise<void>)[]
+  /** What Esc does instead of closing: a step back. */
+  readonly back?: () => void | Promise<void>
+  /** main's fixed-height list (the model picker's steps). */
+  readonly slots?: boolean
+  /** The model picker's save scope (^g toggles it). */
+  scope?: 'session' | 'global'
+  /** The session switcher's rows, drawn in its own columns; `armed`: the stored row a `d` armed. */
+  readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[]; armed: string | null }
+}
+
+/** main's danger confirmation in the prompt zone (`/new`, `/clear`): Enter, y or n answers. */
+export interface Confirm extends ConfirmState {
+  selected: 0 | 1
+  readonly run: () => void
 }
 
 const DEFAULT_CONTEXT = 256_000
+/** Main's double-Esc and double-Enter windows (`src/config/timing.ts`, `useSubmission.ts`). */
+const DOUBLE_ESC_MS = 500
+const DOUBLE_ENTER_MS = 450
 
 export class App {
   readonly transcript = new Transcript()
   readonly prompts = new Prompts()
   readonly draft = new Draft()
+  /** The model's recent latency and tokens per second (main's agent keeps it per session). */
+  readonly speed = new Speed()
   readonly history: History
+  /** What was sent and waits: the journal, the queued strip, busy modes, `!cmd`. */
+  readonly inputs: Inputs
   readonly startedAt = Date.now()
   readonly facts: Facts = {
     version: null,
@@ -92,8 +124,14 @@ export class App {
   sessionLabel: string | null = null
   status = 'summoning hermes…'
   commands: readonly Command[] = []
+  /** The skills the backend lists (the palette offers the ones not bundled when browsing). */
+  skillList: readonly Skill[] = []
+  private paletteItems: Item[] | null = null
   promptUi: PromptUi | null = null
   picker: Picker | null = null
+  confirm: Confirm | null = null
+  /** `approvals.destructive_slash_confirm` (and not `HERMES_TUI_NO_CONFIRM`): `/new` asks first. */
+  private confirmDestructive = true
   paletteSelected = 0
   scroll = 0
   lastTurnEnded: number | null = null
@@ -103,7 +141,25 @@ export class App {
   provisionalTitle: string | null = null
   readonly placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)] ?? ''
   busyTick = Math.floor(Math.random() * 15)
+  /** Title, program status and resume records, bells. */
+  readonly reports: Reports
+  /** How the last turn ended (program status), until the next one starts. */
+  private outcome: Outcome = null
+  /** Sessions the backend has stored (a resume record names only those). */
+  private readonly stored = new Set<string>()
+  /** An Esc on an idle, empty composer primes the next one (main's backtrack prime). */
+  escPrimed = false
+  private escAt = 0
+  private emptyEnterAt = 0
   private previous: Frame | null = null
+  /** The transcript as last drawn: which content line is at the top and how many show. */
+  view: { start: number; rows: number; content: readonly Line[]; cols: number } | null = null
+  /** The transcript text the mouse selected, if any. */
+  selection: Selection | null = null
+  private pressed: Point | null = null
+  private clicks = { at: 0, line: -1, col: -1, count: 0 }
+  /** Inline mode's writer (the normal screen and its scrollback), or null for the full screen. */
+  private readonly inline: InlineWriter | null
   private scheduled = false
   private ticker: ReturnType<typeof setInterval> | null = null
   private unfollow: (() => void) | null = null
@@ -116,7 +172,10 @@ export class App {
     private readonly exit: (code: number) => void,
   ) {
     this.history = new History(join(launch.home, '.hermes_history'))
+    this.reports = new Reports(launch, bytes => this.term.write(bytes))
+    this.inline = launch.inline ? new InlineWriter() : null
     this.theme = launch.theme === 'light' ? LIGHT : DARK
+    this.inputs = new Inputs(this)
   }
 
   start(): void {
@@ -141,11 +200,30 @@ export class App {
     this.scheduled = true
     setImmediate(() => {
       this.scheduled = false
-      const frame = new Frame(this.term.cols, this.term.rows)
-      draw(this, frame)
-      this.term.write(paint(this.previous, frame))
-      this.previous = frame
+      if (this.inline !== null) {
+        this.term.write(this.inline.draw(drawInline(this, this.term.cols), this.term.cols, this.term.rows))
+      } else {
+        const frame = new Frame(this.term.cols, this.term.rows)
+        draw(this, frame)
+        this.term.write(paint(this.previous, frame))
+        this.previous = frame
+      }
+      this.reports.update(this.reportState())
     })
+  }
+
+  private reportState(): ReportState {
+    const prompt = this.prompts.current()
+    return {
+      model: this.session === null ? null : this.facts.model,
+      title: this.facts.title,
+      cwd: this.launch.cwd,
+      prompt,
+      answered: new Set(prompt?.kind === 'clarify' ? (this.promptUi?.answers.keys() ?? []) : []),
+      busy: busy(this.turn),
+      outcome: this.outcome,
+      stored: this.session !== null && this.stored.has(this.session) ? this.session : null,
+    }
   }
 
   // ---- backend -----------------------------------------------------------------------------------
@@ -176,8 +254,18 @@ export class App {
       this.unfollow = await client.follow(session, event => this.onEvent(event)).catch(() => null)
     }
     await Promise.all([this.loadFacts(), this.loadCommands()])
+    this.inputs.reload(request => this.delivered(request))
     this.status = 'ready'
     this.render()
+  }
+
+  /** The server has this request: stored, running, or waiting in the queue. */
+  private delivered(request: RequestId): boolean {
+    return (
+      this.inputs.queue.server.some(q => q.request === request) ||
+      this.transcript.turns().some(t => t.request === request) ||
+      this.transcript.rows().some(r => r.kind === 'user' && r.id === request && !r.pending)
+    )
   }
 
   private useSession(id: SessionId): void {
@@ -211,6 +299,7 @@ export class App {
         client.call('sessions.messages', { session: id as SessionId }),
       ])
       this.useSession(info.id)
+      this.stored.add(info.id)
       this.facts.title = info.title
       this.facts.usage = info.usage
       this.facts.systemPromptChars = info.system_prompt_chars ?? 0
@@ -222,8 +311,20 @@ export class App {
   }
 
   /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
-  private create(): NewSession {
+  create(): NewSession {
     return { source: 'tui', cwd: this.launch.cwd }
+  }
+
+  /** An idle send: the turn is the user's from Enter on, titled by the prompt until named. */
+  startSending(request: RequestId, text: string): void {
+    this.move({ m: 'send', request, at: Date.now() })
+    this.provisionalTitle = text.split('\n')[0] ?? text
+  }
+
+  /** The send of `request` failed before admission: its row goes and the turn is idle again. */
+  refused(request: RequestId): void {
+    this.transcript.retract(request)
+    this.move({ m: 'refused', request })
   }
 
   private async loadFacts(): Promise<void> {
@@ -235,7 +336,19 @@ export class App {
         : client.call('session.info', { session, create: this.create() }),
       client.call('skills.list'),
       client.call('models.list'),
-      client.call('config.get', { keys: ['display.show_reasoning', 'display.tui_theme'] }),
+      client.call('config.get', {
+        keys: [
+          'display.show_reasoning',
+          'display.tui_theme',
+          'display.program_status',
+          'display.program_resume',
+          'display.bell_on_complete',
+          'display.bell_on_prompt',
+          'display.busy_input_mode',
+          'display.skin',
+          'approvals.destructive_slash_confirm',
+        ],
+      }),
     ])
     if (tools.status === 'fulfilled') {
       this.facts.toolsets = tools.value.tools
@@ -244,6 +357,8 @@ export class App {
       this.facts.contextMax = tools.value.context_window
     }
     if (skills.status === 'fulfilled') {
+      this.skillList = skills.value.skills
+      this.paletteItems = null
       const byCategory = new Map<string, string[]>()
       for (const skill of skills.value.skills) {
         if (!skill.enabled || !skill.available) continue
@@ -263,8 +378,22 @@ export class App {
     }
     if (config.status === 'fulfilled') {
       this.facts.showReasoning = config.value.values['display.show_reasoning'] === true
+      const values = config.value.values
+      this.reports.config = {
+        programStatus: values['display.program_status'] !== false,
+        programResume: values['display.program_resume'] !== false,
+        bellOnComplete: values['display.bell_on_complete'] === true,
+        bellOnPrompt: values['display.bell_on_prompt'] === true,
+      }
       const theme = config.value.values['display.tui_theme']
       if (this.launch.theme === null && theme === 'light') this.theme = LIGHT
+      this.confirmDestructive = values['approvals.destructive_slash_confirm'] !== false
+      const skin = values['display.skin']
+      if (typeof skin === 'string' && skin !== '') this.theme = skinned(this.theme, skin)
+      // `interrupt` is also what an unset key reads as (the config default every surface shares),
+      // and an unset key means the TUI's own default, `queue`; config.get cannot tell them apart.
+      const mode = config.value.values['display.busy_input_mode']
+      if (mode === 'steer' || mode === 'queue') this.inputs.mode = mode
     }
   }
 
@@ -274,9 +403,10 @@ export class App {
     } catch {
       this.commands = []
     }
+    this.paletteItems = null
   }
 
-  private move(move: TurnMove): void {
+  move(move: TurnMove): void {
     this.turn = step(this.turn, move)
   }
 
@@ -287,6 +417,12 @@ export class App {
     switch (event.kind) {
       case 'turn.started':
         this.move({ m: 'started', turn: event.turn, at: now })
+        this.outcome = null
+        if (this.session !== null) this.stored.add(this.session)
+        this.escPrimed = false
+        break
+      case 'queue.changed':
+        this.inputs.queue.server = event.queue
         break
       case 'turn.stopping':
         this.move({ m: 'stopping', turn: event.turn })
@@ -295,6 +431,17 @@ export class App {
         this.move({ m: 'finished', turn: event.turn })
         this.lastTurnEnded = now
         this.facts.usage = event.usage
+        this.speed.add(event.usage)
+        // A cancelled turn reports idle (the program status rule for user interrupts).
+        this.outcome =
+          event.outcome === 'interrupted'
+            ? { state: 'idle' }
+            : event.outcome === 'failed'
+              ? event.error === null || event.error.trim() === ''
+                ? { state: 'error' }
+                : { state: 'error', msg: event.error }
+              : { state: 'done' }
+        this.reports.turnEnded(event.outcome !== 'interrupted' && event.outcome !== 'failed')
         if (event.outcome === 'answered') {
           this.liveSessions = 0
           this.provisionalTitle = null
@@ -304,6 +451,7 @@ export class App {
         break
       case 'reset':
         this.move({ m: 'reset', turn: event.state?.turn?.id ?? null, at: now })
+        this.inputs.queue.server = event.state?.queue ?? []
         break
       case 'session.updated':
         this.facts.title = event.session.title
@@ -342,28 +490,119 @@ export class App {
     const prompt = this.prompts.current()
     if (prompt?.kind === 'approval') return 'approval'
     if (prompt?.kind === 'clarify') return 'clarify'
+    if (this.confirm !== null) return 'confirm'
     if (this.picker !== null) return 'picker'
     if (this.paletteRows().length > 0) return 'palette'
     return 'composer'
   }
 
   private input(events: readonly InputEvent[]): void {
+    // Characters typed in one read are one edit, so one undo step (main commits a key burst once).
+    let typed = ''
+    const flush = (): void => {
+      if (typed !== '') this.typeText(typed, false)
+      typed = ''
+    }
     for (const event of events) {
+      if (event.kind === 'key' && this.plainChar(event)) {
+        this.escPrimed = false
+        typed += event.text
+        continue
+      }
+      flush()
       if (event.kind === 'paste') {
+        this.escPrimed = false
         this.typeText(event.text, true)
       } else if (event.kind === 'key') {
         this.key(event)
       } else if (event.kind === 'mouse') {
-        if (event.action === 'wheel-up') this.scrollBy(3)
-        if (event.action === 'wheel-down') this.scrollBy(-3)
+        this.mouse(event)
       }
     }
+    flush()
     this.render()
+  }
+
+  /** Where a mouse event lands in the transcript's content, or null outside the transcript. */
+  private pointAt(x: number, y: number, clamp: boolean): Point | null {
+    const view = this.view
+    if (view === null || view.rows === 0) return null
+    const maxCol = view.cols - 4
+    if (!clamp && (y < 0 || y >= view.rows || x < 1 || x > maxCol)) return null
+    const row = Math.max(0, Math.min(view.rows - 1, y))
+    return { line: view.start + row, col: Math.max(1, Math.min(maxCol, x)) }
+  }
+
+  /** A transcript line's cells as drawn (selection reads text from the cells, like a terminal). */
+  private cellsOf(line: number): string[] {
+    const view = this.view
+    if (view === null) return []
+    const frame = new Frame(view.cols, 1)
+    frame.put(0, 1, view.content[line] ?? [], view.cols - 3)
+    const cells = frame.rowCells(0)
+    cells[0] = '' // the transcript's left padding column holds no text
+    return cells
+  }
+
+  private mouse(event: Mouse): void {
+    if (event.action === 'wheel-up') this.scrollBy(3)
+    else if (event.action === 'wheel-down') this.scrollBy(-3)
+    else if (event.action === 'press' && event.button === 2) {
+      if (this.selection !== null) this.copySelection()
+    } else if (event.action === 'press' && event.button === 0) {
+      const point = this.pointAt(event.x, event.y, false)
+      this.selection = null
+      this.pressed = point
+      if (point === null) return
+      // Clicks on one cell within 500 ms count up: a word, then the line (main's multi-click).
+      const now = Date.now()
+      const again =
+        now - this.clicks.at <= 500 && this.clicks.line === point.line && this.clicks.col === point.col
+      this.clicks = { at: now, line: point.line, col: point.col, count: again ? this.clicks.count + 1 : 1 }
+      if (this.clicks.count === 2) this.selection = wordAt(this.cellsOf(point.line), point.line, point.col)
+      if (this.clicks.count >= 3) this.selection = lineAt(this.cellsOf(point.line), point.line)
+    } else if (event.action === 'drag' && event.button === 0 && this.pressed !== null) {
+      const focus = this.pointAt(event.x, event.y, true)
+      if (focus !== null) this.selection = { anchor: this.pressed, focus }
+    } else if (event.action === 'release') {
+      this.pressed = null
+    }
+  }
+
+  /** Put the selection on the clipboard (OSC 52; tmux needs it passed through) and drop it. */
+  private copySelection(): void {
+    const selection = this.selection
+    if (selection === null) return
+    const text = selectedText(selection, line => this.cellsOf(line))
+    const osc = `\x1b]52;c;${Buffer.from(text, 'utf8').toString('base64')}\x07`
+    this.term.write(this.launch.tmux ? `\x1bPtmux;${osc.replaceAll('\x1b', '\x1b\x1b')}\x1b\\` : osc)
+    this.selection = null
+  }
+
+  /** A printable key with no binding, typed into the composer. */
+  private plainChar(key: Key): boolean {
+    const context = this.context()
+    return (
+      (context === 'composer' || context === 'palette') &&
+      key.name === 'char' &&
+      !key.ctrl &&
+      !key.alt &&
+      !key.meta &&
+      lookup(context, key) === null
+    )
   }
 
   private key(key: Key): void {
     const context = this.context()
+    const armed = context === 'picker' ? (this.picker?.switcher?.armed ?? null) : null
+    if (armed !== null && this.picker?.switcher !== undefined) {
+      // Once armed, only a second `d` deletes; any other key takes the question back (main).
+      this.picker.switcher.armed = null
+      if (spec(key) === 'd') void deleteStored(this, armed).then(() => this.render())
+      return
+    }
     const action = lookup(context, key)
+    if (action !== 'escape') this.escPrimed = false
     if (action !== null) {
       this.act(action, context, key)
       return
@@ -402,7 +641,15 @@ export class App {
       ui.typing = (ui.typing ?? '') + text
       return
     }
-    if (context === 'picker') return
+    if (context === 'confirm') {
+      const answer = text.toLowerCase()
+      if (answer === 'y' || answer === 'n') this.answerConfirm(answer === 'y')
+      return
+    }
+    if (context === 'picker') {
+      this.armDelete(text)
+      return
+    }
     this.typeText(text, false)
   }
 
@@ -472,8 +719,35 @@ export class App {
       case 'close':
         this.picker = null
         return
+      case 'scope':
+        if (this.picker?.scope !== undefined)
+          this.picker.scope = this.picker.scope === 'session' ? 'global' : 'session'
+        return
       case 'model-picker':
         void runSlash(this, '/model')
+        return
+      case 'undo':
+        this.draft.undo()
+        return
+      case 'redo':
+        this.draft.redo()
+        return
+      case 'kill-end':
+        this.draft.killToLineEnd()
+        this.inputs.retry()
+        return
+      case 'retry':
+        this.inputs.retry()
+        return
+      case 'queue-delete':
+        // Ctrl+X deletes the queued row being edited, else opens the session switcher (main).
+        if (this.inputs.queue.editing !== null) {
+          this.inputs.remove(this.inputs.queue.editing)
+          this.draft.clear()
+        } else void runSlash(this, '/resume', { echo: false })
+        return
+      case 'editor':
+        void this.openEditor()
         return
       case 'backspace':
         if (context === 'clarify' && this.promptUi !== null && this.promptUi.typing !== null)
@@ -504,6 +778,10 @@ export class App {
   }
 
   private cancel(context: Context): void {
+    if (this.selection !== null) {
+      this.copySelection()
+      return
+    }
     if (context === 'approval') {
       this.answerApproval('deny')
       return
@@ -512,12 +790,14 @@ export class App {
       void this.answerClarify(true)
       return
     }
-    if (context === 'picker') {
+    if (context === 'confirm' || context === 'picker') {
+      this.confirm = null
       this.picker = null
       return
     }
     if (!this.draft.empty) {
       this.draft.clear()
+      this.inputs.queue.editing = null
       return
     }
     if (busy(this.turn)) {
@@ -528,15 +808,66 @@ export class App {
   }
 
   private escape(context: Context): void {
-    if (context === 'picker') this.picker = null
-    else if (context === 'approval') this.answerApproval('deny')
+    if (this.selection !== null) this.selection = null
+    else if (context === 'composer' || context === 'palette') this.composerEscape()
+    else if (context === 'confirm') this.confirm = null
+    else if (context === 'picker') {
+      const back = this.picker?.back
+      if (back === undefined) this.picker = null
+      else void Promise.resolve(back()).then(() => this.render())
+    } else if (context === 'approval') this.answerApproval('deny')
     else if (context === 'clarify') {
       if (this.promptUi !== null && this.promptUi.typing !== null) this.promptUi.typing = null
       else void this.answerClarify(true)
     }
   }
 
+  /**
+   * Esc in the composer (`INVENTORY.md` §5.1): cancels a queue edit; twice within 500 ms discards
+   * the draft into history, or interrupts a running turn when there is no draft; on an idle, empty
+   * composer one Esc primes `esc again to edit previous message`.
+   */
+  private composerEscape(): void {
+    if (this.inputs.queue.editing !== null) {
+      this.inputs.queue.editing = null
+      this.draft.clear()
+      return
+    }
+    const now = Date.now()
+    const double = now - this.escAt <= DOUBLE_ESC_MS
+    this.escAt = now
+    if (double && !this.draft.empty) {
+      const text = this.draft.text()
+      if (text.trim() !== '') this.history.add(text)
+      this.draft.clear()
+      this.escAt = 0
+      this.escPrimed = false
+      return
+    }
+    if (double && busy(this.turn)) {
+      void this.interrupt()
+      this.escAt = 0
+      this.escPrimed = false
+      return
+    }
+    // The second Esc of a prime opens main's rewind browser, which needs a rewind verb on the
+    // wire (none yet): it only takes the hint down.
+    const eligible = !busy(this.turn) && this.draft.empty && this.session !== null
+    this.escPrimed = eligible && !this.escPrimed
+  }
+
+  /** The hint row's text, when it has one. */
+  hint(): string | null {
+    return this.escPrimed && this.transcript.rows().some(r => r.kind === 'user')
+      ? 'esc again to edit previous message'
+      : null
+  }
+
   private vertical(context: Context, direction: -1 | 1): void {
+    if (context === 'confirm' && this.confirm !== null) {
+      this.confirm.selected = direction < 0 ? 0 : 1
+      return
+    }
     if (context === 'picker' && this.picker !== null) {
       const n = this.picker.rows.length
       this.picker.selected = (this.picker.selected + direction + n) % Math.max(1, n)
@@ -553,6 +884,12 @@ export class App {
       return
     }
     if (this.draft.vertical(direction)) return
+    // The queue comes before history: Up selects its first row, Down its last (main's order).
+    const row = this.inputs.queue.cycle(direction < 0 ? 1 : -1)
+    if (row !== null) {
+      this.draft.set(row.text)
+      return
+    }
     const entry = this.history.step(direction, this.draft.text())
     if (entry !== null) this.draft.set(entry)
   }
@@ -571,27 +908,14 @@ export class App {
   paletteRows(): PaletteRow[] {
     const text = this.draft.text()
     if (!/^\/[\w-]*$/.test(text)) return []
-    const word = text.slice(1).toLowerCase()
-    const rows: { row: PaletteRow; rank: number }[] = []
-    for (const command of this.commands) {
-      const usage = command.args === '' ? '' : ` (usage: /${command.name} ${command.args})`
-      const names = [command.name, ...command.aliases]
-      names.forEach((name, i) => {
-        const rank = name.startsWith(word) ? 0 : name.includes(word) ? 1 : -1
-        if (rank < 0) return
-        rows.push({
-          row: {
-            name: `/${name}`,
-            description:
-              i === 0
-                ? `${command.description}${usage}`
-                : `${command.description} (alias for /${command.name})`,
-          },
-          rank,
-        })
-      })
-    }
-    return rows.toSorted((a, b) => a.rank - b.rank).map(r => r.row)
+    // `Command.shared` (rw/cli 906 of contract.ts) is read when the server sends it; a server that
+    // does not counts every command as shared. Either wire version compiles against this line.
+    this.paletteItems ??= paletteItems(
+      this.commands,
+      this.skillList,
+      command => !('shared' in command) || command.shared !== false,
+    )
+    return offered(this.paletteItems, text)
   }
 
   private completePalette(): void {
@@ -614,63 +938,77 @@ export class App {
       void this.pick()
       return
     }
+    if (context === 'confirm') {
+      this.answerConfirm(this.confirm?.selected === 1)
+      return
+    }
     if (context === 'palette') {
       const rows = this.paletteRows()
       const typed = this.draft.text()
-      const exact = rows.some(r => r.name === typed)
+      // A fully typed command name runs as typed; only a partial word takes the selected row.
+      const word = typed.slice(1).toLowerCase()
+      const exact =
+        rows.some(r => r.name === typed) ||
+        isLocalCommand(word) ||
+        this.commands.some(c => c.name === word || c.aliases.includes(word))
       const row = rows[this.paletteSelected]
       if (!exact && row !== undefined) this.draft.set(row.name)
     }
     const text = this.draft.text()
-    if (text.trim() === '') return
+    if (text.trim() === '') {
+      this.emptyEnter()
+      return
+    }
+    this.emptyEnterAt = 0
+    if (this.inputs.queue.editing !== null) {
+      void this.inputs.commitEdit(text)
+      return
+    }
+    this.dispatch(text)
+  }
+
+  /** A submitted line: a slash command runs at once (never queued), `!cmd` runs here, the rest is sent. */
+  private dispatch(text: string): void {
     const shown = [...this.draft.view()]
     const display = shown.map(u => (typeof u === 'string' ? u : u.label)).join('')
     const pastes = shown.flatMap(u => (typeof u === 'string' ? [] : [u.text]))
-    this.draft.clear()
     this.history.add(text)
     this.scroll = 0
     if (text.startsWith('/')) {
-      void runSlash(this, text)
+      this.draft.clear()
+      if (!this.inputs.command(text)) void runSlash(this, text)
       return
     }
-    void this.send(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
+    if (text.startsWith('!')) {
+      this.draft.clear()
+      void this.inputs.shell(text.slice(1).trim())
+      return
+    }
+    // The journal clears the composer once the input is on disk.
+    void this.inputs.submit(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
   }
 
-  private async send(
-    text: string,
-    display: string | null = null,
-    pastes: readonly string[] = [],
-  ): Promise<void> {
-    const session = this.session
-    if (session === null) {
-      this.transcript.note(
-        'warn',
-        'Hermes is still starting; your message was not sent. Try again in a moment.',
-      )
-      this.draft.set(text)
-      return
-    }
-    const request = newRequestId()
-    const running = busy(this.turn)
-    this.transcript.submit(request, text, display, pastes)
-    if (!running) {
-      this.move({ m: 'send', request, at: Date.now() })
-      this.provisionalTitle = text.split('\n')[0] ?? text
-    }
-    this.render()
+  /** Enter twice on an empty composer: interrupts a running turn, else resends an unconfirmed input. */
+  private emptyEnter(): void {
+    const now = Date.now()
+    const double = now - this.emptyEnterAt < DOUBLE_ENTER_MS
+    this.emptyEnterAt = now
+    if (!double) return
+    if (busy(this.turn)) void this.interrupt()
+    else this.inputs.retry()
+  }
+
+  /** Ctrl+G / Alt+G: the draft in `$EDITOR`; what it saves is submitted. */
+  private async openEditor(): Promise<void> {
+    let edited: string | null = null
     try {
-      await this.backend.client.call('turn.send', {
-        session,
-        request,
-        text,
-        mode: 'queue',
-        create: this.create(),
-      })
+      edited = await this.term.suspend(() => editInEditor(this.draft.text()))
     } catch (error) {
-      this.transcript.retract(request)
-      this.move({ m: 'refused', request })
-      this.draft.set(text)
-      this.transcript.note('error', `error: ${error instanceof RpcError ? error.message : String(error)}`)
+      this.transcript.note('system', `failed to open editor: ${(error as Error).message}`)
+    }
+    if (edited !== null) {
+      this.draft.set(edited)
+      this.dispatch(edited)
     }
     this.render()
   }
@@ -774,25 +1112,95 @@ export class App {
   private async pick(): Promise<void> {
     const picker = this.picker
     if (picker === null) return
+    // A view with nothing to choose (the skill inspect view): Enter goes back, as Esc does.
+    if (picker.rows.length === 0 && picker.back !== undefined) {
+      await picker.back()
+      this.render()
+      return
+    }
+    const action = picker.actions?.[picker.selected]
+    if (action !== undefined) {
+      await action()
+      this.render()
+      return
+    }
     const value = picker.values[picker.selected]
     this.picker = null
-    if (value === undefined) return
+    // The switcher's current row is this session: Enter just closes it.
+    if (value === undefined || value === '') return
     await runSlash(this, value, { echo: false })
   }
 
   // ---- exit --------------------------------------------------------------------------------------
 
   quit(): void {
+    this.stop(0, true)
+  }
+
+  /** Leave with `code`; `userQuit` (quit, Ctrl+C/D, SIGINT) also removes the resume record. */
+  stop(code: number, userQuit: boolean): void {
     if (this.exiting) return
     this.exiting = true
     if (this.ticker !== null) clearInterval(this.ticker)
     this.unfollow?.()
+    this.reports.close(userQuit)
+    if (this.inline !== null) this.term.write(this.inline.finish())
     this.term.leave()
     this.backend.stop()
-    this.exit(0)
+    this.exit(code)
+  }
+
+  /** A `d` on a stored row of the session switcher arms its delete. */
+  private armDelete(text: string): void {
+    const open = this.picker?.switcher
+    const row = open?.rows[this.picker?.selected ?? -1]
+    if (open !== undefined && text.toLowerCase() === 'd' && row?.kind === 'stored') open.armed = row.id
+  }
+
+  private answerConfirm(yes: boolean): void {
+    const open = this.confirm
+    this.confirm = null
+    if (yes) open?.run()
+  }
+
+  /**
+   * `/new` (`fresh`) and `/clear`: main asks before it ends a conversation. `/new` during a turn
+   * starts the new session at once (the running one is not ended); `/clear` then refuses.
+   */
+  startOver(fresh: boolean): void {
+    if (busy(this.turn)) {
+      if (!fresh) {
+        this.transcript.note('system', 'interrupt the current turn before trying to switch sessions')
+        return
+      }
+      this.newConversation()
+      this.transcript.note(
+        'system',
+        'new session started · the previous one keeps running in the background (Ctrl+X to switch)',
+      )
+      return
+    }
+    const run = (): void => {
+      this.newConversation()
+      if (fresh) this.transcript.note('system', 'new session started')
+    }
+    if (!this.confirmDestructive || this.launch.noConfirm) {
+      run()
+      return
+    }
+    this.confirm = {
+      title: fresh ? 'Start a new session?' : 'Clear the current session?',
+      detail: 'This ends the current conversation and clears the transcript.',
+      cancelLabel: 'No, keep going',
+      confirmLabel: fresh ? 'Yes, start a new session' : 'Yes, clear the session',
+      selected: 0,
+      run,
+    }
   }
 
   newConversation(): void {
+    this.inputs.reset()
+    this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
     this.unfollow?.()
@@ -801,12 +1209,15 @@ export class App {
     this.facts.title = null
     this.facts.usage = null
     this.facts.systemPromptChars = 0
-    this.lastTurnEnded = null
+    // The rule keeps the time since the last turn ended, and counts main's spare session again.
+    this.liveSessions = 1
     this.useSession(newSessionId())
     void this.boot()
   }
 
   async switchTo(id: string): Promise<void> {
+    this.inputs.reset()
+    this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
     this.unfollow?.()

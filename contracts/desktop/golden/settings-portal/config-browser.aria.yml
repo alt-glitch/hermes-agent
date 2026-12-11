@@ -1,0 +1,39 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Browser
+  - heading "Browser" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "browser":
+    - tab "Browser profile" [selected]
+    - tab "Local & private URLs"
+  - text: "Use My Real Browser Profile Not available: the machine running Hermes has no Chrome, Edge, Brave or Chromium set as its default browser, so there is no profile to copy. Cloud agents never have one."
+  - switch "Use My Real Browser Profile" [disabled]
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

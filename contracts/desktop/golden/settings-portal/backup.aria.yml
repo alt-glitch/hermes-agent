@@ -1,0 +1,40 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Backup & Transfer
+  - heading "Backup & Transfer" [level=1]
+  - paragraph: Save this agent to a file, or carry it over to a Hermes Cloud agent.
+  - text: Back up this agent
+  - paragraph: "One file with everything: every agent, settings, memory, skills, routines, chat history and keys. Keep it private."
+  - button "Back up"
+  - text: Transfer to Hermes Cloud
+  - paragraph: Replace a Hermes Cloud agent with this one. Nothing on this computer changes.
+  - paragraph: Sign in to Hermes Cloud
+  - paragraph: Use the Nous account your cloud agents belong to.
+  - button "Sign in"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

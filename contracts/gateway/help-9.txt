@@ -1,0 +1,9 @@
+📚 **Commands** (104 total, page 6/6)
+
+`/test-driven-development` — TDD: enforce RED-GREEN-REFACTOR, tests before code.
+`/weekly-review-planning` — Weekly reset: commitments, stalled work, next-week plan.
+`/xurl` — X/Twitter via xurl CLI: raw post search, posting, DM, media.
+`/youtube-content` — YouTube transcripts to summaries, threads, blogs.
+
+`/help 5` ← prev
+_(Requested page 9 was out of range, showing page 6.)_

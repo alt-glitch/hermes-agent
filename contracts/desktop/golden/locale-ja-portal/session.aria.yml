@@ -1,0 +1,110 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "検索"
+  - button "チャット" [expanded]
+  - button "エージェント"
+  - button "接続"
+  - button "Hermes Market"
+  - button "ライブラリ"
+  - button "ルーティン"
+  - button "受信トレイ"
+  - button "通知"
+  - button "設定"
+  - separator "Resize or collapse sidebar"
+- text: チャット
+- button "フィルター"
+- button "チャットを検索"
+- button "新しいチャット"
+- 'combobox "新しいチャットの開始先: Hermes · Hermes マシン"'
+- region "ピン留め":
+  - button "ピン留め" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "チャットの操作: Fix the flaky upload test"'
+  - status
+- region "エージェント":
+  - text: エージェント
+  - button "新しいグループチャット"
+  - group "Hermes マシン":
+    - button "Hermes マシン のエージェントを折りたたむ" [expanded]: Hermes マシン
+    - button "Hermes マシン のデバイス詳細と操作"
+    - text: 接続済み
+    - 'button "新しいエージェント: Hermes マシン"'
+    - button "Hermes マシン のエージェントを折りたたむ" [expanded]
+  - group "Hermes · Hermes マシン":
+    - button "Hermes": Hermes 3 件のチャット
+    - 'button "エージェントの操作: Hermes · Hermes マシン"'
+    - 'button "このエージェントと新しいチャット: Hermes"'
+    - 'button "折りたたむ: Hermes" [expanded]'
+    - button "Release checklist"
+    - time
+    - 'button "チャットの操作: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "チャットの操作: Weekend trip ideas"'
+    - status
+  - group "Research · Hermes マシン":
+    - button "Research": Research チャットはまだありません
+    - 'button "エージェントの操作: Research · Hermes マシン"'
+    - 'button "このエージェントと新しいチャット: Research"'
+- separator "ペインのサイズを変更"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "閉じる"
+- button "チャットを隠す" [expanded]
+- button "右サイドバーを表示"
+- button "View"
+- button "Hermes"
+- button "メッセージを編集": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "チェックポイントを復元"
+- button "20s 作業"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "新しいチャットでブランチ"
+- button "コピー"
+- button "読み上げ"
+- button "更新"
+- button "メッセージを編集": Here is the current installer screen.
+- time: 11:39 AM
+- button "チェックポイントを復元"
+- button "画像を開く":
+  - img "/home/user/project/shots/installer.png"
+- button "画像をダウンロード"
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "新しいチャットでブランチ"
+- button "コピー"
+- button "読み上げ"
+- button "更新"
+- region "承認が必要"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "ファイルまたはリンクを追加"
+- textbox "Hermes へのメッセージ"
+- 'button "モデル · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "努力度: Med"': Med
+- button "音声入力"
+- button "音声オプション"
+- button "Hermes と話す"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "スマート"
+- status
+- button "v0.0.0-judge"
+- button "ステータスバーを折りたたむ" [expanded]
+- region "通知"

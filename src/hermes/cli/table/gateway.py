@@ -4,6 +4,7 @@ from hermes.cli.spec import SUPPRESS, A, C, S
 
 NODES = (
     C(('gateway',),
+      handler='hermes.gateway.commands:run',
       help='Messaging gateway management',
       description='Manage the messaging gateway (Telegram, Discord, WhatsApp, Weixin, and more)',
       arguments=(

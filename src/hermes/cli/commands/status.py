@@ -3,15 +3,16 @@
 The Model and Provider lines are the route a turn resolves: `hermes.model.resolve` over the config
 and the environment with the home's `.env` applied, read the way `Session.open` reads them, never
 a resolver of its own (READ-SURFACE-DIVERGENCE). Nothing here opens a store, takes a lock, makes a
-directory or refreshes a credential.
+directory or refreshes a credential. The other lines come from `_status_facts`.
 
-Lines that need parts not rebuilt yet raise `NotBuilt` for the whole form before anything prints:
-`Providers:` (every provider with usable credentials: the model package's credential store),
-`Gateway:`/`Web:`/`Platforms:` (the gateway), and `--full`/`--deep` (key and login rows).
+Every fact is gathered before the first line prints, so a line this build cannot state honestly
+raises `NotBuilt` for the whole run. `--full`/`--deep` (key, login, terminal, session and service
+sections) are not built.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -24,14 +25,26 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.model import Route, RouteError
 
+# main's `provider_label` where it differs from the provider's picker name (the catalog's `display`).
+STATUS_LABELS = {"openai-codex": "ChatGPT or Codex Subscription", "qwen-oauth": "Qwen OAuth (Portal)",
+                 "kimi-coding": "Kimi / Kimi Coding Plan", "minimax-oauth": "MiniMax (OAuth)",
+                 "meta-ai": "Meta Model API", "gemini": "gemini", "custom": "custom", "auto": "Auto"}
+HEADER = ("┌─────────────────────────────────────────────────────────┐",
+          "│                 ☤ Hermes Agent Status                  │",
+          "└─────────────────────────────────────────────────────────┘")
+CYAN, GREEN, RED, YELLOW, BOLD, DIM, RESET = ("\033[36m", "\033[32m", "\033[31m", "\033[33m", "\033[1m", "\033[2m",
+                                              "\033[0m")
+
 
 @dataclass(frozen=True, slots=True)
 class TurnView:
-    """What a turn started now would resolve: its route, or why resolving fails."""
+    """What a turn started now would resolve: its route, or why resolving fails; and the
+    environment it would see (the launch environment with the home's `.env` over it)."""
 
     config: Config
     route: Route | None
     failure: RouteError | None
+    environ: Mapping[str, str]
 
 
 def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: bool = False) -> TurnView:
@@ -59,9 +72,9 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
         request = RouteRequest.from_section(section, dict(config.get("agent") or {}))
-        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read()), None)
+        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read()), None, seen)
     except RouteError as failure:
-        return TurnView(config, None, failure)
+        return TurnView(config, None, failure, seen)
     except ValueError:  # an unparsable provider or base_url: the turn fails with a traceback today
         raise NotBuilt("hermes status (with a model section the resolver refuses)") from None
 
@@ -74,21 +87,65 @@ def model_line(view: TurnView) -> str:
     return (name.strip() if isinstance(name, str) else "") or "(not set)"
 
 
-def provider_line(view: TurnView) -> str:
-    """The provider a turn would call. Only `custom` resolves in this build, and main labels it by its id."""
-    from hermes.model import RouteProblem
+def provider_label(provider: str) -> str:
+    """main's name for a provider id on the Provider line."""
+    from hermes.model import providers
 
+    if provider in STATUS_LABELS:
+        return STATUS_LABELS[provider]
+    row = next((row for row in providers() if row.id == provider), None)
+    return (row.display or row.id) if row is not None else provider
+
+
+def provider_line(view: TurnView) -> str:
+    """The provider a turn would call; when none resolves, the one asked for (config `model.provider`,
+    else `HERMES_INFERENCE_PROVIDER`), else `Auto`. An OpenRouter route over a configured base URL
+    is a custom endpoint, as main labels it."""
     if view.route is not None:
-        return view.route.provider
-    assert view.failure is not None
-    if view.failure.problem is RouteProblem.MISSING:  # a known provider short of a value: still that provider
-        return "custom"
-    raise NotBuilt("hermes status (a provider other than custom)")
+        provider = view.route.provider
+        section = view.config.get("model")
+        base_url = section.get("base_url") if isinstance(section, dict) else None
+        if provider == "openrouter" and ((isinstance(base_url, str) and base_url.strip())
+                                         or view.environ.get("OPENAI_BASE_URL")):
+            provider = "custom"
+        return provider_label(provider)
+    section = view.config.get("model")
+    asked = section.get("provider") if isinstance(section, dict) else None
+    if not (isinstance(asked, str) and asked.strip()):
+        asked = view.environ.get("HERMES_INFERENCE_PROVIDER", "")
+    return provider_label(asked.strip().lower() or "auto")
 
 
 def main(ctx: Context) -> int:
+    from hermes.cli.commands import _status_facts as facts
+
     if ctx.args.full or ctx.args.deep:
         raise NotBuilt("hermes status --full")  # API key and login rows: the model package's credential store
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
-    provider_line(view)
-    raise NotBuilt("hermes status (the Providers line: credential discovery)")
+    paint = _painter(ctx.environ)
+    rows = [("Model:", model_line(view)), ("Provider:", provider_line(view)),
+            ("Providers:", ", ".join(facts.connected_providers(ctx.home, view.config, view.environ))
+             or "none connected")]
+    running, words = facts.gateway(ctx.home)
+    rows.append(("Gateway:", f"{paint('✓', GREEN) if running else paint('✗', RED)} {words}"))
+    facts.refuse_web_row(ctx.home, view.config, view.environ)
+    rows.append(("Platforms:", ", ".join(facts.platforms(view.config, view.environ)) or "none configured"))
+    rows.append(("Jobs:", facts.jobs(ctx.home)))
+    paused = facts.paused(ctx.home)
+    facts.refuse_run_elsewhere(ctx.home)
+    out = ["", *(paint(line, CYAN) for line in HEADER)]
+    if paused is not None:
+        out += ["", paint(paused, YELLOW, BOLD)]
+    out += ["", *(f"  {label:<14}{value}" for label, value in rows)]
+    out += ["", paint("  Run 'hermes status --full' for every section", DIM), ""]
+    sys.stdout.write("\n".join(out) + "\n")
+    return 0
+
+
+def _painter(environ: Mapping[str, str]) -> Any:
+    on = environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb" and sys.stdout.isatty()
+
+    def paint(text: str, *codes: str) -> str:
+        return "".join(codes) + text + RESET if on else text
+
+    return paint

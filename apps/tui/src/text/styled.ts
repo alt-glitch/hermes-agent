@@ -16,6 +16,8 @@ export interface Style {
   readonly link?: string
   /** Text from a code span or block: drawn as is, never rewritten (bug class T21). */
   readonly code?: boolean
+  /** A gutter (the `┊`/`❯` column and its indent): drawn, never copied by a mouse selection. */
+  readonly noSelect?: boolean
 }
 
 export interface Span {

@@ -1,0 +1,22 @@
+{
+  "name": "window-browser-portal",
+  "description": "The popped-out in-app Browser window. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "window": "browser"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "browser",
+      "description": "The popped-out in-app Browser window."
+    }
+  ]
+}

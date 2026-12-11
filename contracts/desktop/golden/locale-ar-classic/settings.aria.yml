@@ -1,0 +1,198 @@
+- tablist:
+  - tab "الجلسات" [selected]
+  - tab "الروبوتات"
+- button "تصغير"
+- list:
+  - listitem:
+    - button "جلسة جديدة Ctrl N"
+  - listitem:
+    - button "المهارات"
+  - listitem:
+    - button "المراسلة"
+  - listitem:
+    - button "صندوق الوارد"
+  - listitem:
+    - button "العناصر"
+  - listitem:
+    - button "المهام المجدولة"
+- img
+- textbox "البحث في الجلسات":
+  - /placeholder: البحث في الجلسات...
+- button "المثبتة" [expanded]
+- button "Fix the flaky upload test"
+- time: 6يوم
+- button "إجراءات الجلسة"
+- button "الجلسات" [expanded]
+- button "جلسة جديدة"
+- button "تصفية"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20دقيقة
+- button "إجراءات الجلسة"
+- button "إخفاء جلسات Earlier this week" [expanded]: Earlier this week
+- button "جلسة جديدة"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1يوم
+- button "إجراءات الجلسة"
+- status
+- group "الملفات الشخصية":
+  - button "إظهار كل الملفات الشخصية" [pressed]
+  - button "Research": R
+  - status
+  - button "ملف شخصي جديد"
+  - button "استيراد ملف شخصي…"
+  - button "إدارة الملفات الشخصية"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "إغلاق"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "الخلفية جاهز":
+    - img
+    - text: الخلفية جاهز
+  - button "project":
+    - img
+    - text: project
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "إغلاق الإعدادات"
+- complementary:
+  - button "النموذج":
+    - img
+    - text: النموذج
+  - 'button "طي: النموذج" [expanded]'
+  - button "النموذج الرئيسي":
+    - img
+    - text: النموذج الرئيسي
+  - button "النماذج المساعدة":
+    - img
+    - text: النماذج المساعدة
+  - button "الوكلاء الفرعيون":
+    - img
+    - text: الوكلاء الفرعيون
+  - button "مزيج الوكلاء":
+    - img
+    - text: مزيج الوكلاء
+  - button "المحادثة":
+    - img
+    - text: المحادثة
+  - 'button "Expand: المحادثة"'
+  - button "المظهر":
+    - img
+    - text: المظهر
+  - 'button "Expand: المظهر"'
+  - button "مساحة العمل":
+    - img
+    - text: مساحة العمل
+  - 'button "Expand: مساحة العمل"'
+  - button "الأمان":
+    - img
+    - text: الأمان
+  - 'button "Expand: الأمان"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "كلمات المرور وتسجيلات الدخول":
+    - img
+    - text: كلمات المرور وتسجيلات الدخول
+  - 'button "Expand: كلمات المرور وتسجيلات الدخول"'
+  - button "الذاكرة والسياق":
+    - img
+    - text: الذاكرة والسياق
+  - 'button "Expand: الذاكرة والسياق"'
+  - button "الصوت":
+    - img
+    - text: الصوت
+  - 'button "Expand: الصوت"'
+  - button "متقدم":
+    - img
+    - text: متقدم
+  - 'button "Expand: متقدم"'
+  - button "الإشعارات":
+    - img
+    - text: الإشعارات
+  - 'button "Expand: الإشعارات"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "المزودون":
+    - img
+    - text: المزودون
+  - 'button "Expand: المزودون"'
+  - button "البوابة":
+    - img
+    - text: البوابة
+  - 'button "Expand: البوابة"'
+  - button "الوصول عبر الويب":
+    - img
+    - text: الوصول عبر الويب
+  - button "اختصارات لوحة المفاتيح":
+    - img
+    - text: اختصارات لوحة المفاتيح
+  - 'button "Expand: اختصارات لوحة المفاتيح"'
+  - button "الأدوات والمفاتيح":
+    - img
+    - text: الأدوات والمفاتيح
+  - 'button "Expand: الأدوات والمفاتيح"'
+  - button "الجلسات":
+    - img
+    - text: الجلسات
+  - 'button "Expand: الجلسات"'
+  - button "النسخ الاحتياطي والنقل":
+    - img
+    - text: النسخ الاحتياطي والنقل
+  - button "الإضافات"
+  - button "حول":
+    - img
+    - text: حول
+  - 'button "Expand: حول"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "النموذج":
+    - button "الإعدادات"
+    - text: النموذج النموذج الرئيسي
+  - text: ينطبق على
+  - button "Hermes" [pressed]
+  - button "Research"
+  - paragraph: ينطبق على الجلسات الجديدة. استخدم منتقي النموذج في صندوق الإنشاء لتبديل المحادثة النشطة فورا.
+  - text: المزوّد
+  - combobox "المزوّد": Anthropic
+  - text: النموذج
+  - combobox "النموذج": claude-sonnet-5
+  - button "تطبيق"
+  - paragraph: الافتراضيات
+  - text: الاستدلال
+  - combobox "الاستدلال": متوسط
+  - text: يتجاوز نافذة السياق المكتشفة لنموذج المحادثة الرئيسي فقط (بالرموز). اتركه 0 لاستخدام القيمة المكتشفة للنموذج المحدد. لا يؤثر على النماذج المساعدة أو نماذج MoA. اتركه 0 لاستخدام نافذة السياق المكتشفة للنموذج المحدد.
+  - spinbutton "غير مضبوط"
+  - text: النماذج الاحتياطية إدخالات احتياطية بصيغة provider:model لتجربتها إذا فشل النموذج الافتراضي.
+  - paragraph: No fallback models — the main model is used unless it fails.
+  - button "Add fallback":
+    - img
+    - text: Add fallback
+- button "بحث Ctrl K":
+  - img
+  - text: بحث Ctrl K
+- region "الإشعارات"
+- region "الإشعارات"

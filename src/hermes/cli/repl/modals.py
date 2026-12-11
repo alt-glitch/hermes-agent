@@ -10,7 +10,7 @@ scrollback when a prompt closes; the caller prints them.
 
 The agent's question and reply types (`hermes.tools.ask`) are read structurally (the Protocols
 below), and replies are built through `agent_reply`, which imports that module only when the
-first answer is given, so this module imports on a tree that does not have it yet.
+first answer is given: the chat's first frame never pays for the tools package.
 """
 
 from __future__ import annotations
@@ -25,14 +25,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from hermes.cli.repl.chrome import prompt_styles as style
+
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
-    from hermes.cli.i18n import Strings
     from hermes.cli.repl.skins import Skin
+    from hermes.core.i18n import Strings
 
 Answer = str | tuple[str, ...] | None
-_RESERVED_BELOW = 6  # rows under a panel: hint, rules, composer, status bar
+RESERVED_BELOW = 6  # rows under a panel: hint, rules, composer, status bar
 _NUMBER_KEYS = "1234567890"
 CURSOR = "\u276f"  # the highlighted row's mark, and the default prompt glyph
 
@@ -68,8 +70,11 @@ class SecretShape(Protocol):
 class OpenQuestionShape(Protocol):
     """`hermes.agent.OpenQuestion`: the first `answer` settles it."""
 
-    id: str
-    question: object
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def question(self) -> object: ...
 
     def answer(self, reply: Any) -> bool: ...
 
@@ -95,7 +100,7 @@ class Revealed:
 
 @dataclass(frozen=True, slots=True)
 class Unanswered:
-    outcome: str                       # an `Outcome` value: "timed_out" | "undelivered"
+    outcome: str                       # an `Outcome` value: "timed_out" | "cancelled" | "undelivered"
     notice: str
 
 
@@ -104,7 +109,7 @@ Finished = Decided | Answered | Revealed | Unanswered
 
 def agent_reply(finished: Finished) -> object:
     """The agent's `Reply` for *finished*. `hermes.tools.ask` is imported here, at the first answer,
-    because the tree this module was written on does not have it yet."""
+    so the module costs nothing at start-up."""
     ask: Any = importlib.import_module("hermes.tools.ask")
     match finished:
         case Decided(decision):
@@ -350,7 +355,7 @@ def _cells(text: str) -> int:
     return get_cwidth(text)
 
 
-def _wrap(text: str, width: int, indent: str = "", *, keep_ws: bool = False) -> list[str]:
+def wrap(text: str, width: int, indent: str = "", *, keep_ws: bool = False) -> list[str]:
     """*text* in rows of at most *width* terminal cells; each source line on its own when
     *keep_ws* (a command keeps its spacing), else whitespace collapses as in prose."""
     width = max(8, width)
@@ -389,7 +394,7 @@ def _wrap_cells(part: str, width: int, indent: str, keep_ws: bool) -> list[str]:
     return rows
 
 
-def _box_width(title: str, lines: list[str], columns: int, *, low: int = 46, high: int = 76) -> int:
+def box_width(title: str, lines: list[str], columns: int, *, low: int = 46, high: int = 76) -> int:
     """A panel's width inside its side borders: wide enough for the title and content, within the
     terminal."""
     longest = max([len(title), low - 4, *(len(line) for line in lines)])
@@ -397,14 +402,14 @@ def _box_width(title: str, lines: list[str], columns: int, *, low: int = 46, hig
 
 
 @dataclass(slots=True)
-class _Box:
+class Box:
     """A bordered panel as fragments, one row at a time."""
 
     border: str
     width: int
     out: Fragments = field(default_factory=list)
 
-    def top(self, title: str = "", style: str = "") -> _Box:
+    def top(self, title: str = "", style: str = "") -> Box:
         if title:
             self.out += [(self.border, "╭─ "), (style, title),
                          (self.border, " " + "─" * max(0, self.width - _cells(title) - 3) + "╮\n")]
@@ -450,27 +455,27 @@ def _approval_panel(state: ApprovalState, strings: Strings, columns: int, rows: 
     so a short terminal never loses the command or the choices."""
     title = strings("cli.tui.approval_title")
     labels = [_approval_label(c, strings) for c in state.choices]
-    preview = _wrap(state.description, 60, keep_ws=True) + _wrap(state.command, 60, keep_ws=True)
+    preview = wrap(state.description, 60, keep_ws=True) + wrap(state.command, 60, keep_ws=True)
     for i, label in enumerate(labels):
-        preview += _wrap(f"{CURSOR + ' ' if i == state.selected else '  '}{label}", 60, "  ", keep_ws=True)
-    box = _Box("class:approval-border", _box_width(title, preview, columns))
+        preview += wrap(f"{CURSOR + ' ' if i == state.selected else '  '}{label}", 60, "  ", keep_ws=True)
+    box = Box("class:approval-border", box_width(title, preview, columns))
     inner = max(8, box.width - 2)
-    command = _wrap(state.command, inner, keep_ws=True)
+    command = wrap(state.command, inner, keep_ws=True)
     if not state.full and "view" in state.choices and len(command) > 4:
-        command = command[:3] + _wrap(strings("cli.tui.approval_choose_full", label=strings("cli.tui.approval_view")),
+        command = command[:3] + wrap(strings("cli.tui.approval_choose_full", label=strings("cli.tui.approval_view")),
                                       inner, keep_ws=True)
     choice_rows = [(i, row) for i, label in enumerate(labels)
-                   for row in _wrap(f"{CURSOR if i == state.selected else ' '} {_number(i)}. {label}", inner, "    ",
+                   for row in wrap(f"{CURSOR if i == state.selected else ' '} {_number(i)}. {label}", inner, "    ",
                                     keep_ws=True)]
-    room = max(0, rows - _RESERVED_BELOW)
+    room = max(0, rows - RESERVED_BELOW)
     compact = 5 + len(command) + len(choice_rows) > room
     chrome = 3 if compact else 5
     most = max(1, room - chrome - len(choice_rows))
     if len(command) > most:
-        command = command[:max(1, most - 1)] + _wrap(strings("cli.tui.approval_command_truncated"), inner,
+        command = command[:max(1, most - 1)] + wrap(strings("cli.tui.approval_command_truncated"), inner,
                                                      keep_ws=True)
     left = max(0, min(room - chrome - len(command) - len(choice_rows) - (0 if compact else 1), 10))
-    description = _wrap(state.description, inner, keep_ws=True) if state.description and left >= 1 else []
+    description = wrap(state.description, inner, keep_ws=True) if state.description and left >= 1 else []
     if len(description) > left:
         description = [*description[:max(1, left - 1)], strings("cli.tui.approval_description_truncated")]
     box.top().row("class:approval-title", title)
@@ -507,10 +512,10 @@ def _clarify_rows(state: ClarifyState, strings: Strings, width: int) -> tuple[li
         answered, active = item.id in state.answers, index == state.active
         marker = "✓" if answered else ("▸" if active else "·")
         style = "class:clarify-selected" if active else "class:clarify-choice"
-        out += [(style, row) for row in _wrap(f"{marker} {item.question}", width, "  ")]
+        out += [(style, row) for row in wrap(f"{marker} {item.question}", width, "  ")]
         if answered:
             answer = f"    {_shown(state.answers[item.id])}"
-            out += [("class:clarify-answer", row) for row in _wrap(answer, width, "    ")]
+            out += [("class:clarify-answer", row) for row in wrap(answer, width, "    ")]
         if not active:
             continue
         for i, choice in enumerate(item.choices):
@@ -518,14 +523,14 @@ def _clarify_rows(state: ClarifyState, strings: Strings, width: int) -> tuple[li
             box = ("[x] " if i in state.checked else "[ ] ") if item.multi else ""
             start = len(out) if on else start
             out += [("class:clarify-selected" if on else "class:clarify-choice", row)
-                    for row in _wrap(f"  {CURSOR if on else ' '} {box}{_number(i)}. {choice}", width, "      ")]
+                    for row in wrap(f"  {CURSOR if on else ' '} {box}{_number(i)}. {choice}", width, "      ")]
         if item.choices:
             style, label = _other_row(state, item, strings)
             start = len(out) if state.typing or state.selected == len(item.choices) else start
-            out += [(style, row) for row in _wrap(label, width, "      ")]
+            out += [(style, row) for row in wrap(label, width, "      ")]
         elif state.typing:
             out += [("class:clarify-active-other", row)
-                    for row in _wrap("  " + strings("cli.tui.clarify_guidance"), width)]
+                    for row in wrap("  " + strings("cli.tui.clarify_guidance"), width)]
         end = len(out)
     return out, end - 1 if start is None else start, end
 
@@ -551,23 +556,23 @@ def _clarify_panel(state: ClarifyState, strings: Strings, columns: int, rows: in
     count = len(state.items)
     header = strings(f"cli.tui.clarify_question_count_{'one' if count == 1 else 'other'}", count=count)
     preview, _, _ = _clarify_rows(state, strings, 60)
-    box = _Box("class:clarify-border", _box_width(title, [header, *(text for _, text in preview)], columns))
+    box = Box("class:clarify-border", box_width(title, [header, *(text for _, text in preview)], columns))
     body, start, end = _clarify_rows(state, strings, max(8, box.width - 2))
-    budget = max(1, rows - _RESERVED_BELOW - 3)
+    budget = max(1, rows - RESERVED_BELOW - 3)
     if len(body) > budget:
         first = max(0, min(min(start, end - budget), len(body) - budget))
         body = body[first:first + budget]
     box.top(title, "class:clarify-title").row("class:clarify-question", header)
-    for style, text in body:
-        box.row(style, text)
+    for look, text in body:
+        box.row(look, text)
     return box.close()
 
 
 def _secret_panel(state: SecretState, strings: Strings, columns: int) -> Fragments:
     title = strings("cli.tui.secret_title")
     lines = [*state.lines, strings("cli.tui.secret_body")]
-    box = _Box("class:sudo-border", _box_width(title, lines, columns))
-    rows = [row for line in lines[:-1] for row in _wrap(line, box.width - 2)]
+    box = Box("class:sudo-border", box_width(title, lines, columns))
+    rows = [row for line in lines[:-1] for row in wrap(line, box.width - 2)]
     box.top(title, "class:sudo-title").blank()
     for row in rows:
         box.row("class:sudo-text", row)
@@ -605,22 +610,6 @@ def composer(state: State, strings: Strings, glyph: str = CURSOR) -> Fragments:
     if not text:
         return [lead, ("[SetCursorPosition]", ""), ("class:placeholder", strings(placeholder))]
     return [lead, ("", text), ("[SetCursorPosition]", "")]
-
-
-def style(skin: Skin) -> dict[str, str]:
-    """The prompt_toolkit classes the panels use, from the skin's colors as `main` maps them."""
-    title, text = skin.color("banner_title", "#FFD700"), skin.color("banner_text", "#FFF8DC")
-    dim, rule = skin.color("banner_dim", "#555555"), skin.color("input_rule", "#CD7F32")
-    warn, error = skin.color("ui_warn", "#FF8C00"), skin.color("ui_error", "#FF6B6B")
-    return {
-        "hint": f"{dim} italic", "placeholder": f"{dim} italic", "prompt-working": f"{dim} italic",
-        "clarify-border": rule, "clarify-title": f"{title} bold", "clarify-question": f"{text} bold",
-        "clarify-choice": dim, "clarify-selected": f"{title} bold", "clarify-active-other": f"{title} italic",
-        "clarify-answer": "#98FB98", "clarify-countdown": rule,
-        "sudo-prompt": f"{error} bold", "sudo-border": rule, "sudo-title": f"{error} bold", "sudo-text": text,
-        "approval-border": rule, "approval-title": f"{warn} bold", "approval-desc": f"{text} bold",
-        "approval-cmd": f"{dim} italic", "approval-choice": dim, "approval-selected": f"{title} bold",
-    }
 
 
 # -- the open questions ----------------------------------------------------------------------------
@@ -688,6 +677,11 @@ class Modals:
         return bool(self._queue)
 
     @property
+    def waiting(self) -> tuple[str, ...]:
+        """The ids of the questions waiting here, the one shown first."""
+        return tuple(entry.question.id for entry in self._queue)
+
+    @property
     def current(self) -> State | None:
         return self._queue[0].state if self._queue else None
 
@@ -741,6 +735,16 @@ class Modals:
             return self._finish(Answered(dict(state.answers), expired=True))
         return self._finish(Unanswered("timed_out", f"the user did not answer within {waited}s"))
 
+    def withdraw(self) -> list[str]:
+        """Close every waiting question as cancelled (Ctrl+C stops the turn they belong to), as
+        `main` closes its open prompt before it stops the turn; the lines to print."""
+        lines: list[str] = []
+        while self._queue:
+            entry = self._queue.popleft()
+            entry.question.answer(self._reply(Unanswered("cancelled", "")))
+            lines += self._cancelled(entry.state)
+        return lines
+
     def clear(self) -> None:
         """Forget every question (the turn ended; the agent has closed them all)."""
         self._queue.clear()
@@ -778,8 +782,8 @@ class Modals:
         if not self._summaries:
             return []
         detail, outcome = (_squash(text) for text in (detail, outcome))
-        return [self.strings("cli.session.persist_prompt_summary", icon=icon, label=label, detail=detail,
-                             outcome=outcome)]
+        return ["\n" + self.strings("cli.session.persist_prompt_summary", icon=icon, label=label, detail=detail,
+                                    outcome=outcome)]
 
     def _locked(self, before: State, after: State | Finished) -> list[str]:
         """The summary of a clarify answer just locked (each lock, as `main` prints them)."""
@@ -807,7 +811,7 @@ class Modals:
         if isinstance(state, ClarifyState):
             if isinstance(finished, Answered) and not finished.expired:
                 return []
-            return [t("cli.clarify.timed_out_locked_answers", timeout=int(self.timeouts.clarify or 0))]
+            return ["\n" + t("cli.clarify.timed_out_locked_answers", timeout=int(self.timeouts.clarify or 0))]
         if isinstance(finished, Revealed):
             return [] if finished.value else ["  ⏭ Secret entry skipped"]
         return ["  ⏱ Timeout — secret capture cancelled"]
@@ -832,6 +836,7 @@ def _squash(text: str, limit: int = 120) -> str:
 
 
 __all__ = [
-    "KEYS", "Answered", "ApprovalState", "ClarifyState", "Decided", "Finished", "Modals", "Revealed", "SecretState",
-    "State", "Timeouts", "Unanswered", "agent_reply", "composer", "hint", "panel", "press", "state_for", "style",
+    "KEYS", "RESERVED_BELOW", "Answered", "ApprovalState", "Box", "ClarifyState", "Decided", "Finished", "Modals",
+    "Revealed", "SecretState", "State", "Timeouts", "Unanswered", "agent_reply", "box_width", "composer", "hint",
+    "panel", "press", "state_for", "style", "wrap",
 ]

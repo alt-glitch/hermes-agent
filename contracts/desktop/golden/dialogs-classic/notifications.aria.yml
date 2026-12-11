@@ -1,0 +1,11 @@
+- status
+- group "Profiles":
+  - status
+- menu "Backend ready":
+  - text: Connected Inference ready
+  - button "Reconnect gateway":
+    - img
+  - button "Open system panel":
+    - img
+  - button "Restart gateway":
+    - img

@@ -1,0 +1,96 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close profiles"
+- banner:
+  - heading "Profiles" [level=2]
+  - paragraph: 2 profiles
+- img
+- textbox "Search profiles..."
+- button "Hermes"
+- button "Hermes"
+- button "Research"
+- button "Research"
+- button "New profile"
+- banner:
+  - heading "Hermes" [level=3]
+  - text: Default
+  - paragraph: ~/.hermes
+  - term: Model
+  - definition: claude-sonnet-5 · anthropic
+  - term: Skills
+  - definition: "0"
+- text: SOUL.md
+- paragraph: The system prompt and persona instructions baked into this profile.
+- textbox
+- button "Save SOUL.md" [disabled]:
+  - img
+  - text: Save SOUL.md
+- region "Notifications"
+- region "Notifications"

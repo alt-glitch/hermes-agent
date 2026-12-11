@@ -1,0 +1,22 @@
+{
+  "name": "window-wake-classic",
+  "description": "Wake-word indicator. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "wake"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "wake",
+      "description": "Wake-word indicator."
+    }
+  ]
+}

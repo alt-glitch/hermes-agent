@@ -6,7 +6,7 @@
 
 import type { Key } from '../term/input'
 
-export type Context = 'composer' | 'palette' | 'approval' | 'clarify' | 'picker'
+export type Context = 'composer' | 'palette' | 'approval' | 'clarify' | 'confirm' | 'picker'
 
 export type Action =
   | 'submit'
@@ -39,6 +39,12 @@ export type Action =
   | 'next-question'
   | 'prev-question'
   | 'close'
+  | 'scope'
+  | 'undo'
+  | 'redo'
+  | 'editor'
+  | 'queue-delete'
+  | 'retry'
 
 export interface Binding {
   readonly keys: readonly string[]
@@ -46,7 +52,7 @@ export interface Binding {
   readonly action: Action
 }
 
-const ALL: readonly Context[] = ['composer', 'palette', 'approval', 'clarify', 'picker']
+const ALL: readonly Context[] = ['composer', 'palette', 'approval', 'clarify', 'confirm', 'picker']
 const TYPING: readonly Context[] = ['composer', 'palette']
 
 export const BINDINGS: readonly Binding[] = [
@@ -56,7 +62,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: ['pagedown'], when: ALL, action: 'page-down' },
   { keys: ['shift+up'], when: ALL, action: 'scroll-up' },
   { keys: ['shift+down'], when: ALL, action: 'scroll-down' },
-  { keys: ['enter'], when: ['composer', 'palette', 'approval', 'clarify', 'picker'], action: 'submit' },
+  { keys: ['enter'], when: ALL, action: 'submit' },
   { keys: ['shift+enter', 'ctrl+enter', 'alt+enter', 'ctrl+j'], when: TYPING, action: 'newline' },
   { keys: ['ctrl+d'], when: TYPING, action: 'eof' },
   { keys: ['ctrl+o'], when: TYPING, action: 'model-picker' },
@@ -77,19 +83,38 @@ export const BINDINGS: readonly Binding[] = [
   { keys: ['delete'], when: TYPING, action: 'delete' },
   { keys: ['ctrl+w', 'alt+backspace', 'ctrl+backspace'], when: TYPING, action: 'delete-word' },
   { keys: ['ctrl+u'], when: ['composer', 'palette', 'clarify', 'picker'], action: 'kill-start' },
+  // Ctrl+K also resends the first unconfirmed input (main runs both handlers on it); see app.ts.
   { keys: ['ctrl+k'], when: TYPING, action: 'kill-end' },
+  { keys: ['alt+k'], when: TYPING, action: 'retry' },
+  { keys: ['ctrl+z'], when: TYPING, action: 'undo' },
+  { keys: ['ctrl+y', 'ctrl+shift+z'], when: TYPING, action: 'redo' },
+  { keys: ['ctrl+g', 'alt+g'], when: TYPING, action: 'editor' },
+  { keys: ['ctrl+x'], when: TYPING, action: 'queue-delete' },
   { keys: ['q'], when: ['picker'], action: 'close' },
+  { keys: ['ctrl+g'], when: ['picker'], action: 'scope' },
 ]
 
-/** `ctrl+alt+shift+name`, with the character as the name for printable keys. */
+/**
+ * `ctrl+alt+shift+name`, with the character as the name for printable keys. Shift is part of a
+ * printable key's spec only with Ctrl (`ctrl+shift+z`): on its own it is already in the character.
+ */
 export function spec(key: Key): string {
   const name = key.name === 'char' ? key.text.toLowerCase() : key.name
-  return `${key.ctrl ? 'ctrl+' : ''}${key.alt || key.meta ? 'alt+' : ''}${key.shift && key.name !== 'char' ? 'shift+' : ''}${name}`
+  const shift = key.shift && (key.name !== 'char' || key.ctrl)
+  return `${key.ctrl ? 'ctrl+' : ''}${key.alt || key.meta ? 'alt+' : ''}${shift ? 'shift+' : ''}${name}`
 }
 
-export function lookup(context: Context, key: Key): Action | null {
-  const wanted = spec(key)
+function find(context: Context, wanted: string): Action | null {
   for (const binding of BINDINGS)
     if (binding.when.includes(context) && binding.keys.includes(wanted)) return binding.action
   return null
+}
+
+/** The action for a key; a Ctrl+Shift+letter with no row of its own acts as Ctrl+letter. */
+export function lookup(context: Context, key: Key): Action | null {
+  const wanted = spec(key)
+  return (
+    find(context, wanted) ??
+    (wanted.includes('ctrl+shift+') ? find(context, wanted.replace('shift+', '')) : null)
+  )
 }

@@ -1,0 +1,22 @@
+{
+  "name": "window-wake-portal",
+  "description": "Wake-word indicator. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "window": "wake"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "wake",
+      "description": "Wake-word indicator."
+    }
+  ]
+}

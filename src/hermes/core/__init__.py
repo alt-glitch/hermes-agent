@@ -17,6 +17,7 @@ reads no environment and starts no thread.
 - `endpoint`: `Endpoint` (one URL identity) and `ProviderId` (one provider alias table).
 - `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
+- `i18n`: the user-facing strings in the user's language (`Strings`, `locales/<lang>.yaml`).
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.

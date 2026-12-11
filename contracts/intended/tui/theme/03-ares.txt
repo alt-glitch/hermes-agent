@@ -1,0 +1,30 @@
+ │  ⠀⠀⠀⣿⡟⠀⠀⣠⣿⠟⠀⠀⠀⠻⣿⣄⠀⠀⢻⣿⠀⠀⠀             code_execution: execute_code                            │  │
+ │  ⠀⠀⠀⣿⡇⠀⠀⠙⠋⠀⠀⚔⠀⠀⠙⠋⠀⠀⢸⣿⠀⠀⠀             connections: manage_connections                         │  │
+ │  ⠀⠀⠀⢿⣧⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣼⡿⠀⠀⠀             delegation: delegate_task                               │  │
+ │  ⠀⠀⠀⠘⢿⣷⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣾⡿⠃⠀⠀⠀             file: patch, read_file, search_files, write_file        │  │
+ │  ⠀⠀⠀⠀⠈⠻⣿⣷⣦⣤⣀⣀⣤⣤⣶⣿⠿⠋⠀⠀⠀⠀              memory: memory                                          │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠉⠛⠿⠿⠿⠿⠛⠉⠀⠀⠀⠀⠀⠀⠀              other: tool_call, tool_describe, tool_search            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⚔⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀               (and 4 more toolsets…)                                  │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀war god online⠀⠀⠀⠀⠀⠀⠀⠀                                                              │  │
+ │  fake-model · Nous Research          ▸ Available Skills (39) in 10 categories                │  │
+ │  /home/dev/workspaces/_refs/tmp/tj…  20 tools · 39 skills · /help for commands               │  │
+ │  Session: <id>                                                                           │  ┃
+ │                                                                                              │  ┃
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  ┃
+                                                                                                   ┃
+                                                                                                   ┃
+ ·  /theme                                                                                         ┃
+                                                                                                   ┃
+ ·  theme: auto                                                                                    ┃
+                                                                                                   ┃
+ ·  /theme light                                                                                   ┃
+                                                                                                   ┃
+ ·  theme → light                                                                                  ┃
+                                                                                                   ┃
+ ·  /skin ares                                                                                     ┃
+                                                                                                   ┃
+ ·  skin → ares                                                                                    ┃
+
+
+ ─ ready │ fake model │ <dur> │ voice off │ 1 session ─ …ces/_refs/tmp/tj/theme/work
+ ⚔

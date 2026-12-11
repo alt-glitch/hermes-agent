@@ -1,0 +1,93 @@
+- button "Masquer la barre latérale"
+- button "Ouvrir les paramètres"
+- button "Éditeur de disposition"
+- button "Mode HUD"
+- button "Inverser les côtés de la barre latérale"
+- button "Afficher la barre latérale droite"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Réduire"
+- list:
+  - listitem:
+    - button "Nouvelle session Ctrl N"
+  - listitem:
+    - button "Capacités"
+  - listitem:
+    - button "Messagerie"
+  - listitem:
+    - button "Boîte de réception"
+  - listitem:
+    - button "Artefacts"
+  - listitem:
+    - button "Tâches planifiées"
+- img
+- textbox "Rechercher des sessions":
+  - /placeholder: Rechercher des sessions…
+- button "Épinglées" [expanded]
+- button "Fix the flaky upload test"
+- time: 6j
+- button "Actions de session"
+- button "Sessions" [expanded]
+- button "Nouvelle session"
+- button "Filtres"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Actions de session"
+- button "Masquer les sessions de Plus tôt cette semaine" [expanded]: Plus tôt cette semaine
+- button "Nouvelle session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1j
+- button "Actions de session"
+- status
+- group "Profils":
+  - button "Afficher tous les profils" [pressed]
+  - button "Research": R
+  - status
+  - button "Nouveau profil"
+  - button "Importer un profil…"
+  - button "Gérer les profils…"
+  - button "Connecter un autre gateway Hermes…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Fermer"
+  - button "Nouvel onglet de session"
+- img "Hermes Agent"
+- paragraph: Saisissez une tâche, une question ou un extrait. Je garde en mémoire la session, cite mes sources et m’arrête pour demander en cas de doute.
+- region "Approbation requise"
+- button "Add context"
+- textbox "Message": Posez n'importe quelle question
+- 'button "Modèle · Anthropic Account : claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Dictée vocale"
+- button "Démarrer la conversation vocale":
+  - img
+- button "Moteur de conversation vocale":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "Backend prêt":
+    - img
+    - text: Backend prêt
+  - button "Accueil"
+  - button "Intelligent":
+    - img
+    - text: Intelligent
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

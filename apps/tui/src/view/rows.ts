@@ -32,10 +32,12 @@ export function spinnerFrame(now: number): string {
 
 const s = (text: string, style: Style = {}): Span => ({ text, style })
 
+/** Lines behind a gutter: `first` on the first line, its width in blanks after; none of it is copied. */
 function gutter(first: Span[], width: number, body: Line[]): Line[] {
-  const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))))
+  const marked = first.map(span => ({ text: span.text, style: { ...span.style, noSelect: true } }))
+  const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))), { noSelect: true })
   void width
-  return body.map((line, i) => [...(i === 0 ? first : [pad]), ...line])
+  return body.map((line, i) => [...(i === 0 ? marked : [pad]), ...line])
 }
 
 /** A prompt: `───` before it unless it is the first, `❯ text`, and a fold line per paste it carried. */
@@ -174,19 +176,38 @@ function promptLike(r: Row | undefined): boolean {
   return r?.kind === 'user' || (r?.kind === 'note' && r.tone === 'clarify')
 }
 
+/** A row's lines, and whether they can still change (inline mode prints final ones once). */
+export interface Block {
+  readonly lines: readonly Line[]
+  readonly final: boolean
+}
+
+/** A row draws its last lines: a stored reply with no tool running, or any row a later one follows. */
+function settled(row: Row, last: boolean): boolean {
+  if (!last) return true
+  if (row.kind === 'assistant') return row.stored && row.tools.every(tool => tool.status !== 'running')
+  return row.kind === 'note'
+}
+
 /** Lines of all rows, top to bottom, cached per row. */
 export class RowsView {
   private cache = new Map<string, { key: string; lines: Line[] }>()
 
   lines(rows: readonly Row[], ctx: RowContext): Line[] {
-    const out: Line[] = []
+    return this.blocks(rows, ctx).flatMap(block => block.lines)
+  }
+
+  blocks(rows: readonly Row[], ctx: RowContext): Block[] {
+    const out: Block[] = []
     const next = new Map<string, { key: string; lines: Line[] }>()
     let seenUser = false
     let previous: Row | undefined
     for (const row of rows) {
       // Notes always stand apart; other rows when the kind of block changes (a prompt has its own).
+      // A prompt ends with its own blank row, so what follows it (a reply, a failed turn's text, a
+      // `!cmd`'s output) needs none.
       const gap =
-        (row.kind === 'note' && row.tone !== 'clarify') ||
+        (row.kind === 'note' && row.tone !== 'clarify' && !promptLike(previous)) ||
         (previous !== undefined &&
           !promptLike(previous) &&
           groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start'))
@@ -200,7 +221,7 @@ export class RowsView {
       else lines = noteLines(row, ctx, gap)
       next.set(row.id, { key, lines })
       if (promptLike(row)) seenUser = true
-      out.push(...lines)
+      out.push({ lines, final: settled(row, row === rows[rows.length - 1]) })
       if (lines.length > 0) previous = row // a row that draws nothing does not separate its neighbours
     }
     this.cache = next
@@ -208,7 +229,7 @@ export class RowsView {
   }
 
   private keyOf(row: Row, ctx: RowContext, first: boolean, gap: boolean): string {
-    const base = `${ctx.theme.name}|${ctx.width}|${first}|${gap}|${ctx.showReasoning}`
+    const base = `${ctx.theme.name}/${ctx.theme.skin}|${ctx.width}|${first}|${gap}|${ctx.showReasoning}`
     if (row.kind !== 'assistant') return `${base}|${row.kind}|${row.text}`
     const running = row.tools.some(tool => tool.status === 'running')
     // Running tools show a clock and a spinner: their rows change with time.

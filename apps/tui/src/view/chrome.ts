@@ -73,6 +73,8 @@ export interface StatusFacts {
   readonly sessionMs: number | null
   readonly idleMs: number | null
   readonly liveSessions: number
+  /** Average seconds per model call and output tokens per second, over the recent calls. */
+  readonly speed: { readonly latency: number; readonly tps: number | null } | null
   readonly title: string | null
   readonly cwd: string
 }
@@ -162,6 +164,14 @@ export function statusRule(theme: Theme, facts: StatusFacts, cols: number, home:
   if (cols >= 76 && facts.busy === null && facts.idleMs !== null) {
     add(SEP.length + 2 + MAX_CLOCK, [s(SEP, muted), s(`✓ ${clock(facts.idleMs)}`, muted)])
   }
+  if (cols >= 104 && facts.speed !== null) {
+    const latency = `◷ ${facts.speed.latency.toFixed(1)}s`
+    add(SEP.length + textWidth(latency), [s(SEP, muted), s(latency, muted)])
+  }
+  if (cols >= 110 && facts.speed !== null && facts.speed.tps !== null) {
+    const tps = `↑ ${Math.round(facts.speed.tps)} t/s`
+    add(SEP.length + textWidth(tps), [s(SEP, muted), s(tps, muted)])
+  }
   if (cols >= 84) add(SEP.length + 9, [s(SEP, muted), s('voice off', muted)])
   if (facts.liveSessions > 0) {
     const label = `${facts.liveSessions} session${facts.liveSessions === 1 ? '' : 's'}`
@@ -170,9 +180,9 @@ export function statusRule(theme: Theme, facts: StatusFacts, cols: number, home:
   if (rightWidth === 0) return left
   const used = textWidth(left.map(x => x.text).join(''))
   const right = truncate(rightLabel, rightWidth)
-  // A title's trailing pad cell falls past the edge, as in main: the fill keeps that cell.
-  const titled = facts.title !== null && facts.title !== ''
-  const fill = Math.max(1, width - used - 2 - textWidth(right) + (titled ? 1 : 0))
+  // The right label sits in a box `rightWidth` wide after ` ─ ` (main's statusRuleWidths): its
+  // column is fixed by the label's width, whatever the left side holds.
+  const fill = Math.max(1, width - rightWidth - 3 - used + 1)
   const rightStyle: Style =
     facts.title !== null && facts.title !== '' ? { fg: theme.accent, bold: true } : { fg: theme.label }
   return [...left, s(' '.repeat(fill)), s('─ ', { fg: theme.border }), s(right, rightStyle)]
@@ -224,7 +234,7 @@ export function composer(
     offset += text.length
   })
   if (cursor >= units.length) cursorOffset = offset
-  const wrapped = wrap(spans, Math.max(4, width))
+  const wrapped = wrap(spans, Math.max(4, width), { edgeSpace: false })
   const lines: Line[] = []
   let consumed = 0
   let at = { row: 0, col: 0 }

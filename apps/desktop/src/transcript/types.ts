@@ -1,0 +1,224 @@
+/**
+ * The transcript of one session: what the wire told this client, held so that every view the UI
+ * draws is a pure function of it.
+ *
+ * Identity is carried, never rebuilt from content (T1-T4):
+ * - a user message's key is the request id the client minted at Enter; `turn.started` and the
+ *   stored row carry the same id, so the row drawn at Enter, the live row and the reloaded row
+ *   are one row;
+ * - an assistant message's key is the id `message.started` announced; it is its stored id;
+ * - a tool call is `<message>/<call>` (providers reuse call ids across replies);
+ * - rows only this client knows (a reply the server never stored, a turn's failure, a notice) are
+ *   keyed by their own id and placed after the row they followed when they appeared.
+ *
+ * Order: stored messages sit in `runs`, each a gapless stretch of the server's stored order,
+ * oldest run first. A page joins the runs it overlaps or adjoins; a stretch that touches no run is
+ * kept as content only, because nothing says where it goes (T4).
+ */
+
+import type {
+  Attachment,
+  AttachmentId,
+  LiveTool,
+  Message,
+  MessageId,
+  Notice,
+  Prompt,
+  PromptId,
+  QueuedInput,
+  RequestId,
+  Session,
+  SessionId,
+  ToolCallId,
+  TurnId,
+  TurnOutcome,
+  TurnPhase,
+} from '@hermes/wire'
+
+/** A row's key in the thread: a message id, or a client row's own key. */
+export type RowKey = string
+
+/** A gapless stretch of stored messages, oldest first. `start`: it begins the session. */
+export interface Run {
+  readonly ids: readonly MessageId[]
+  readonly start: boolean
+}
+
+/** Streamed text. `length` counts code points, the unit of the wire's delta offsets. */
+export interface Body {
+  readonly text: string
+  readonly length: number
+}
+
+/** A reply the model is still writing (announced by `message.started`, not yet stored). */
+export interface StreamingReply {
+  readonly kind: 'streaming'
+  readonly key: MessageId
+  readonly turn: TurnId
+  readonly text: Body
+  readonly reasoning: Body
+}
+
+/** A reply whose turn ended before it was stored (interrupted, failed): kept as it was drawn. */
+export interface UnsavedReply {
+  readonly kind: 'unsaved'
+  readonly key: MessageId
+  readonly text: string
+  readonly reasoning: string
+}
+
+/** How a turn ended, when the user must be told: failure text, or the interrupted marker. */
+export interface TurnEnd {
+  readonly kind: 'turn-end'
+  readonly key: RowKey
+  readonly turn: TurnId
+  readonly outcome: TurnOutcome
+  readonly error: string | null
+}
+
+export type NoticeLevel = Notice['level']
+
+/** A line from the server (`notice`) or from this client (a refused send, a lost connection). */
+export interface NoticeEntry {
+  readonly kind: 'notice'
+  readonly key: RowKey
+  readonly origin: 'server' | 'client'
+  readonly level: NoticeLevel
+  readonly text: string
+}
+
+/** A row the stored transcript does not hold (yet), placed after the row it followed. */
+export type Extra = StreamingReply | UnsavedReply | TurnEnd | NoticeEntry
+
+export interface Placed {
+  readonly row: Extra
+  /** The row it follows; null: the start of the session. */
+  readonly after: RowKey | null
+  /** Creation order: rows after the same anchor show in the order they appeared. */
+  readonly order: number
+}
+
+/** A prompt drawn at Enter, under the request id its `turn.send` carries. */
+export interface PendingPrompt {
+  readonly request: RequestId
+  readonly text: string
+  readonly attachments: readonly Attachment[]
+  readonly order: number
+}
+
+/** The running turn as the server's live state holds it. */
+export interface LiveTurnMirror {
+  readonly id: TurnId
+  readonly request: RequestId
+  readonly startedAt: number
+  readonly phase: TurnPhase
+  readonly stopping: boolean
+  readonly tools: readonly LiveTool[]
+}
+
+export interface Transcript {
+  readonly session: SessionId
+  /** Stored messages by id, from `turn.started`, `message.committed` and pages. Immutable rows. */
+  readonly stored: ReadonlyMap<MessageId, Message>
+  /** The turn that wrote a message, where the wire said so. */
+  readonly turnOf: ReadonlyMap<MessageId, TurnId>
+  readonly runs: readonly Run[]
+  /** The newest row the live stream placed: the anchor for the next row it creates. */
+  readonly tip: RowKey | null
+  readonly extras: ReadonlyMap<RowKey, Placed>
+  readonly pending: ReadonlyMap<RequestId, PendingPrompt>
+  readonly turn: LiveTurnMirror | null
+  readonly queue: readonly QueuedInput[]
+  readonly prompts: readonly Prompt[]
+  /** Prompts known to be settled: a replayed `prompt.opened` never brings one back (T12). */
+  readonly closed: ReadonlySet<PromptId>
+  /** Turns known to be over: a replayed `turn.started` never restarts one (T8). */
+  readonly ended: ReadonlySet<TurnId>
+  readonly header: Session | null
+  readonly nextOrder: number
+}
+
+export interface AttachmentView {
+  readonly id: AttachmentId
+  readonly name: string
+  readonly mime: string
+}
+
+/** `cancelled`: the call's turn ended before it returned a result. */
+export type ToolState = 'running' | 'done' | 'error' | 'cancelled'
+
+export interface ToolView {
+  readonly key: string
+  readonly call: ToolCallId
+  readonly name: string
+  readonly arguments: string
+  readonly status: ToolState
+  /** The latest progress line while it runs; empty once it is over. */
+  readonly progress: string
+  readonly result: string | null
+}
+
+export interface UserRow {
+  readonly kind: 'user'
+  readonly key: RowKey
+  readonly text: string
+  readonly attachments: readonly AttachmentView[]
+  /** Drawn at Enter; the server has not stored it yet (or this client has not read it back). */
+  readonly pending: boolean
+}
+
+export interface AssistantRow {
+  readonly kind: 'assistant'
+  readonly key: RowKey
+  readonly reasoning: string
+  readonly text: string
+  readonly tools: readonly ToolView[]
+  readonly state: 'streaming' | 'stored' | 'unsaved'
+}
+
+export interface TurnEndRow {
+  readonly kind: 'turn-end'
+  readonly key: RowKey
+  readonly turn: TurnId
+  readonly outcome: TurnOutcome
+  readonly error: string | null
+}
+
+export interface NoticeRow {
+  readonly kind: 'notice'
+  readonly key: RowKey
+  readonly origin: 'server' | 'client'
+  readonly level: NoticeLevel
+  readonly text: string
+}
+
+/** Stored messages are missing here; reading the page before `before` fills it. */
+export interface GapRow {
+  readonly kind: 'gap'
+  readonly key: RowKey
+  readonly before: MessageId
+}
+
+export type Row = UserRow | AssistantRow | TurnEndRow | NoticeRow | GapRow
+
+/** Busy is the backend's live state and nothing else (T8). */
+export interface Status {
+  readonly running: boolean
+  readonly turn: TurnId | null
+  readonly request: RequestId | null
+  readonly phase: TurnPhase | null
+  readonly stopping: boolean
+  readonly startedAt: number | null
+}
+
+/** The `before` to pass to `sessions.messages`; null: the newest page. */
+export interface PageRequest {
+  readonly before: MessageId | null
+}
+
+export interface Paging {
+  /** Stored messages older than the oldest shown exist (or are not known not to). */
+  readonly older: boolean
+  /** The page to read next (a missing row, a gap, then older history); null when complete. */
+  readonly next: PageRequest | null
+}

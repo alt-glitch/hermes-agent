@@ -1,0 +1,198 @@
+- tablist:
+  - tab "セッション" [selected]
+  - tab "ボット"
+- button "最小化"
+- list:
+  - listitem:
+    - button "新しいセッション Ctrl N"
+  - listitem:
+    - button "スキルとツール"
+  - listitem:
+    - button "メッセージング"
+  - listitem:
+    - button "受信トレイ"
+  - listitem:
+    - button "アーティファクト"
+  - listitem:
+    - button "スケジュール済みジョブ"
+- img
+- textbox "セッションを検索":
+  - /placeholder: セッションを検索…
+- button "ピン留め" [expanded]
+- button "Fix the flaky upload test"
+- time: 6日
+- button "セッションアクション"
+- button "セッション" [expanded]
+- button "新しいセッション"
+- button "フィルター"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20分
+- button "セッションアクション"
+- button "Hide 今週 sessions" [expanded]: 今週
+- button "新しいセッション"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1日
+- button "セッションアクション"
+- status
+- group "プロファイル":
+  - button "すべてのプロファイルを表示" [pressed]
+  - button "Research": R
+  - status
+  - button "新しいプロファイル"
+  - button "プロファイルをインポート…"
+  - button "プロファイルを管理…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "閉じる"
+  - button "新しいセッションタブ"
+- contentinfo:
+  - button:
+    - img
+  - button "バックエンド 準備完了":
+    - img
+    - text: バックエンド 準備完了
+  - button "project":
+    - img
+    - text: project
+  - button "スマート":
+    - img
+    - text: スマート
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "設定を閉じる"
+- complementary:
+  - button "モデル":
+    - img
+    - text: モデル
+  - 'button "折りたたむ: モデル" [expanded]'
+  - button "メインモデル":
+    - img
+    - text: メインモデル
+  - button "補助モデル":
+    - img
+    - text: 補助モデル
+  - button "サブエージェント":
+    - img
+    - text: サブエージェント
+  - button "エージェントの協調":
+    - img
+    - text: エージェントの協調
+  - button "チャット":
+    - img
+    - text: チャット
+  - 'button "展開: チャット"'
+  - button "外観":
+    - img
+    - text: 外観
+  - 'button "展開: 外観"'
+  - button "ワークスペース":
+    - img
+    - text: ワークスペース
+  - 'button "展開: ワークスペース"'
+  - button "安全性":
+    - img
+    - text: 安全性
+  - 'button "展開: 安全性"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "展開: Browser"'
+  - button "パスワードとログイン":
+    - img
+    - text: パスワードとログイン
+  - 'button "展開: パスワードとログイン"'
+  - button "メモリとコンテキスト":
+    - img
+    - text: メモリとコンテキスト
+  - 'button "展開: メモリとコンテキスト"'
+  - button "音声":
+    - img
+    - text: 音声
+  - 'button "展開: 音声"'
+  - button "詳細":
+    - img
+    - text: 詳細
+  - 'button "展開: 詳細"'
+  - button "通知":
+    - img
+    - text: 通知
+  - 'button "展開: 通知"'
+  - button "請求":
+    - img
+    - text: 請求
+  - 'button "展開: 請求"'
+  - button "プロバイダー":
+    - img
+    - text: プロバイダー
+  - 'button "展開: プロバイダー"'
+  - button "ゲートウェイ":
+    - img
+    - text: ゲートウェイ
+  - 'button "展開: ゲートウェイ"'
+  - button "Web アクセス":
+    - img
+    - text: Web アクセス
+  - button "キーボードショートカット":
+    - img
+    - text: キーボードショートカット
+  - 'button "展開: キーボードショートカット"'
+  - button "ツールとキー":
+    - img
+    - text: ツールとキー
+  - 'button "展開: ツールとキー"'
+  - button "セッション":
+    - img
+    - text: セッション
+  - 'button "展開: セッション"'
+  - button "バックアップと移行":
+    - img
+    - text: バックアップと移行
+  - button "プラグイン"
+  - button "情報":
+    - img
+    - text: 情報
+  - 'button "展開: 情報"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "モデル":
+    - button "設定"
+    - text: モデル メインモデル
+  - text: 適用対象
+  - button "Hermes" [pressed]
+  - button "Research"
+  - paragraph: 新しいセッションに適用されます。コンポーザーのモデルピッカーを使ってアクティブなチャットをホットスワップできます。
+  - text: プロバイダー
+  - combobox "プロバイダー": Anthropic
+  - text: モデル
+  - combobox "モデル": claude-sonnet-5
+  - button "適用"
+  - paragraph: Defaults
+  - text: Reasoning
+  - combobox "Reasoning": 中
+  - text: メインのチャットモデルのみ、検出されたコンテキストウィンドウを上書きします（トークン数）。0 のままにすると、選択したモデルから検出された値を使用します。補助モデル/MoA モデルには影響しません。 0 のままにすると、選択したモデルから検出されたコンテキストウィンドウを使用します。
+  - spinbutton "未設定"
+  - text: フォールバックモデル デフォルトモデルが失敗したときに試す provider:model 形式のバックアップです。
+  - paragraph: No fallback models — the main model is used unless it fails.
+  - button "Add fallback":
+    - img
+    - text: Add fallback
+- button "検索 Ctrl K":
+  - img
+  - text: 検索 Ctrl K
+- region "通知"
+- region "通知"

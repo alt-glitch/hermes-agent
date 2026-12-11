@@ -20,11 +20,11 @@
                                                                                                    ┃
  ❯ Run echo for me                                                                                 ┃
                                                                                                    ┃
- └─ ▾ Tool calls (1)  ~<n> tokens                                                                    ┃
+ └─ ▾ Tool calls (1)  ~<n> tokens  ┃
    └─ ● Terminal("echo hello-from-tool") (<dur>)                                                    ┃
                                                                                                    ┃
  ┊  The tool printed hello-from-tool.                                                              ┃
 
 
- ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur>               ─ …_refs/tmp/tj/tool-turn/work
+ ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off            ─  Fake title
  ❯

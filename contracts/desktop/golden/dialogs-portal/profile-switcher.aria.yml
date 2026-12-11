@@ -1,0 +1,15 @@
+- navigation "Hermes"
+- region "Pinned":
+  - status
+- region "Agents":
+  - group "Hermes machine": Connected
+  - group "Hermes · Hermes machine":
+    - status
+- status
+- status
+- listbox:
+  - group "New chat in":
+    - text: New chat in
+    - option "Hermes · Hermes machine": Hermes Hermes machine
+    - option "Research · Hermes machine": Research Hermes machine
+    - option "Start blank chat Uses the default agent on this machine."

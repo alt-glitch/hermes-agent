@@ -1,0 +1,22 @@
+{
+  "name": "window-quick-classic",
+  "description": "Quick Entry mini composer. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "quick"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "quick",
+      "description": "Quick Entry mini composer."
+    }
+  ]
+}

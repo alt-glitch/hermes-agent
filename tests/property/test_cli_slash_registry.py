@@ -12,10 +12,17 @@ from typing import cast
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hermes.cli.i18n import Strings
-from hermes.cli.slash.dispatch import HANDLERS, dispatch
-from hermes.cli.slash.registry import Surface, normalize, registry
-from hermes.cli.slash.reply import Host
+from hermes.cli.slash import HANDLERS
+from hermes.core.i18n import Strings
+from hermes.slash import Host, Reply
+from hermes.slash import dispatch as shared_dispatch
+from hermes.slash.registry import Surface, normalize, registry
+
+
+def dispatch(line: str, host: Host) -> Reply:
+    """What the REPL runs: the shared handlers and the terminal's own."""
+    return shared_dispatch(line, host, HANDLERS)
+
 
 TABLE = registry()
 NAMES = sorted({name for command in TABLE.commands for name in command.names})

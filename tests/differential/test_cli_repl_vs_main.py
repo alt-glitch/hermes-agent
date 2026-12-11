@@ -77,6 +77,7 @@ class Scenario:
     normalize: tuple[str, ...] = BASE
     prepare: tuple[str, ...] = ()  # a `chat -q` turn run first in the same home; its session id is $PRIOR
     pty: bool = True
+    files: tuple[tuple[str, str], ...] = ()  # (path under the home, text) written before the run
 
 
 TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800))
@@ -160,6 +161,49 @@ SCENARIOS: dict[str, Scenario] = {
 }
 
 
+CLARIFY = {"tool_calls": [{"name": "clarify", "arguments": {"questions": [
+    {"question": "Which color should the logo be?", "choices": ["Teal", "Amber", "Plum"]}]}}]}
+SKILL = ("skills/demo-keyed/SKILL.md", "---\nname: demo-keyed\ndescription: A demo skill that needs an API key.\n"
+         "required_environment_variables:\n  - name: DEMO_API_KEY\n    prompt: Enter your Demo API key\n"
+         "    help: Get one at https://example.com/keys\n---\n\n# Demo\n\nCall the demo API.\n")
+
+
+def asked(text: str, opened: str, answer: tuple[Step, ...], reply: str) -> tuple[Step, ...]:
+    """Send *text*, wait for the prompt (*opened* on screen), snap it, answer, wait for *reply*.
+    A shown prompt repaints its countdown every second, so the screen is never idle while it waits."""
+    return (("ready", None), ("type", text), ("keys", ("enter",)), ("wait", opened), ("sleep", 1.2),
+            ("snap", "asked"), *answer, ("wait", reply), ("idle", 1000), ("snap", "answered"), ("sent", None),
+            ("results", None))
+
+
+SCENARIOS.update({  # prompts a tool puts to the user mid-turn
+    "clarify": Scenario(asked("design a logo", "Other (type your answer)", (("keys", ("down", "enter")),),
+                              "Amber it is."), script=(CLARIFY, {"text": "Amber it is."}),
+                        normalize=(*BASE, "spinner")),
+    "clarify-interrupted": Scenario(
+        (("ready", None), ("type", "design a logo"), ("keys", ("enter",)), ("wait", "Other (type your answer)"),
+         ("sleep", 1.2), ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "stopped"),
+         ("type", "are you there?"), ("keys", ("enter",)), ("wait", "Amber it is."), ("idle", 1000),
+         ("snap", "next"), ("sent", None), ("results", None)),
+        script=(CLARIFY, {"text": "Amber it is."}), normalize=(*BASE, "spinner")),
+    "approval": Scenario(asked("clean up", "Dangerous Command", (("keys", ("enter",)),), "Removed it."),
+                         script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf scratch-dir"}}]},
+                                 {"text": "Removed it."}), normalize=(*BASE, "spinner")),
+    "secret": Scenario(asked("load the demo skill", "Skill Setup Required", (("type", "abc123"), ("keys", ("enter",))),
+                             "Key saved."),
+                       script=({"tool_calls": [{"name": "skill_view", "arguments": {"name": "demo-keyed"}}]},
+                               {"text": "Key saved."}), normalize=(*BASE, "spinner"), files=(SKILL,)),
+})
+
+# Scenarios this tree cannot pass yet, and the missing piece (outside hermes.cli) each waits for.
+XFAIL = {
+    "approval": "no tool on this tree asks for approval: hermes.tools has no dangerous-command gate yet "
+                "(the execution lead decides which commands ask; plans/agent.md)",
+    "secret": "hermes.tools.skills.view.readiness never asks for a missing required_environment_variables "
+              "value (no Secret question); main prompts through its secret-capture callback",
+}
+
+
 def slash(*lines: str) -> tuple[Step, ...]:
     """Type each slash line and wait for its answer to settle."""
     return tuple(step for line in lines for step in (("type", line), ("keys", ("enter",)), ("idle", 800)))
@@ -225,7 +269,7 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                  # the build label (a dirty worktree, commits carried past upstream) and the rule around it
                  (re.compile(r"^╭─.*Hermes Agent.*╮$", re.M), "╭─ $BUILD ─╮")]
     if "session" in names:
-        subs += [(re.compile(r"local-[0-9a-f]{64}"), "$SESSION"),
+        subs += [(re.compile(r"local-(?:\n?[0-9a-f]){64}"), "$SESSION"),   # also an id the terminal wrapped
                  (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
                  (re.compile(r"(Session:\s+)[0-9a-f]{8}\b"), r"\1$SID"),
                  # the banner's session cell, padded to the id's length (ids differ in format)
@@ -316,6 +360,9 @@ def prepare_home(side: Side, scenario: Scenario) -> None:
         + (ANSWERED if scenario.answered else "") + scenario.config)
     (side.run / "home" / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
     (side.run / "work" / "notes.txt").write_text("a note for read_file\n")
+    for relative, text in scenario.files:
+        (side.run / "home" / relative).parent.mkdir(parents=True, exist_ok=True)
+        (side.run / "home" / relative).write_text(text)
 
 
 def run_plain(side: Side, args: list[str], clean: Callable[[str], str]) -> tuple[str, str, int]:
@@ -383,6 +430,10 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
     elif verb == "exit":
         code = term.wait_exit(60)
         side.frames.append(f"=== after exit (status {code})\n{frame_text(term, clean, styled)}")
+    elif verb == "results":  # what the model was told each tool call returned
+        rows = [json.dumps(m.get("content"), ensure_ascii=False)
+                for body in side.requests()[-1:] for m in body.get("messages", []) if m.get("role") == "tool"]
+        side.frames.append("=== tool results in the last request\n" + clean("\n".join(rows)) + "\n")
     elif verb == "sent":
         rows = [f"request {n}: {json.dumps(user_texts(body), ensure_ascii=False)}"
                 for n, body in enumerate(side.requests(), start=1)]
@@ -432,7 +483,8 @@ def record() -> Path:
     return Path(tempfile.mkdtemp(prefix="hermes-repl-record-"))
 
 
-@pytest.mark.parametrize("name", list(SCENARIOS))
+@pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(reason=XFAIL[name], strict=False))
+                                  if name in XFAIL else name for name in SCENARIOS])
 def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     root = Path(os.environ["HERMES_REPL_RUNS"]) if os.environ.get("HERMES_REPL_RUNS") else tmp_path
     scenario = SCENARIOS[name]
