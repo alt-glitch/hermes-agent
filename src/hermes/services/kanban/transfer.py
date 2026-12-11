@@ -229,9 +229,9 @@ def _text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
-def import_board(boards: Boards, archive_path: str, slug: str | None, *, activate: bool) -> dict[str, object]:
+def import_board(boards: Boards, given: Path, slug: str | None, *, activate: bool) -> dict[str, object]:
     """Land the archive as a new board; returns `main`'s summary."""
-    archive = Path(archive_path).expanduser()
+    archive = given.expanduser()
     if not archive.exists():
         raise FileNotFoundError(f"archive not found: {archive}")
     roots = _roots(archive)
@@ -291,7 +291,7 @@ def import_command(ctx: Invocation) -> int:
     flags = Flags(request.args)
     try:
         done = import_board(
-            request.boards, flags.text("archive") or "", flags.text("as_slug"), activate=flags.flag("switch")
+            request.boards, Path(flags.text("archive") or ""), flags.text("as_slug"), activate=flags.flag("switch")
         )
     except (OSError, ValueError, tarfile.TarError, EOFError) as error:
         print(f"kanban boards import: {error}", file=sys.stderr)
