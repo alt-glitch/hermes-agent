@@ -43,6 +43,44 @@ python and the script that runs a command in main's environment).
 `scripts/contracts/desktop/out/`) for each capture that does not match, and ends with
 `MATCH: <n> of <N> (<k> noisy)`.
 
+## Inspect: where and by how much a screen differs
+
+```sh
+# Layout of each selected capture, from the same run compare makes
+bun scripts/contracts/desktop/judge.ts inspect --target main|new --dist <dist> [--only <scenario>[/<capture>]] [--out <dir>]
+# Compare two layouts, or every capture two layout directories share
+bun scripts/contracts/desktop/judge.ts inspect --diff <a.layout.json|dir> <b.layout.json|dir> [--out <dir>]
+```
+
+`inspect` runs the scenario with `compare`'s runner (same determinism; with `--only s/c` it stops
+after that capture) and, right after the capture's screenshot, reads the page without writing to it.
+It writes `<out>/<scenario>/<capture>.layout.json` (default `--out`:
+`scripts/contracts/desktop/out/layout-<target>/`; it refuses `contracts/desktop/golden`) and prints
+`<scenario>/<capture>: <n> elements, <size>, pixels vs golden: <percent>%` (0.000% for `main` shows
+the run reproduced the golden screen). A layout holds:
+
+- `rootVars`: every custom property a stylesheet declares, resolved on `:root`; `themeContainers`:
+  elements that `[data-*]` rules restyle, with the variables that differ from `:root`;
+- `fonts`: each `@font-face` in `document.fonts` with its status (`loaded`, `unloaded`);
+- `elements`, one per line in document order: every element with a non-zero border box, not
+  `visibility: hidden`, inside the viewport or a scroll container: `path` (tag and nth-of-type
+  chain from `html`), `role` and `name` (Chromium's accessibility tree; layout roles omitted),
+  `text` (own text nodes, or an input's value or placeholder, at most 80 chars), `box` `[x, y, w,
+  h]` (CSS px, 0.01), `style` (the pixel-deciding computed styles in `STYLE_PROPS` of `layout.ts`;
+  a property at its `STYLE_DEFAULTS` value is omitted), `before`/`after` (pseudo-elements with
+  content or paint, plus their size and placement), `scroll` (`[left, top, width, height]` of a
+  scrollable container).
+
+`inspect --diff` matches elements by role and accessible name, then by own text, then by path (each
+in document order), and reports per matched pair only what differs (box deltas in px with both
+boxes, style values on both sides, role/name/text/scroll), then the elements only in `a` and only
+in `b`, and the variables and fonts that differ. It prints one summary line per capture (and the
+full report when there is one), ends with `LAYOUT EQUAL: <n> of <N>`, and writes `layout-diff.txt`
+and `layout-diff.json` into `--out` (default `scripts/contracts/desktop/out/layout-diff/`).
+
+`main`'s layouts for every capture are derived data, not committed; regenerate them with
+`inspect --target main --dist <main-dist> --out <dir>`.
+
 ## What a capture is
 
 Each `capture` step stores three files:
