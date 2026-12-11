@@ -32,7 +32,7 @@ from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, Worker
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import ClaimLock
-from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused
+from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused, Verdict
 
 TTL = 3
 AGENTS = ("a1", "a2", "a3")
@@ -59,6 +59,10 @@ class Fleet:
         self.board = board
         self.agent_of: dict[int, str] = {}
         self.failing = False
+        self.paused = False
+
+    def held(self) -> bool:
+        return self.paused
 
     def alive(self, worker: Worker) -> bool:
         return self.board.alive.get(self.agent_of.get(worker.pid, ""), False)
@@ -98,7 +102,7 @@ class Board(RuleBasedStateMachine):
         self.alive = dict.fromkeys(AGENTS, True)
         self.fleet = Fleet(self)
         self.ticks = [
-            Dispatcher(store, writer, self.fleet, self.fleet, ClaimLock(f"host:d{n}"), seconds(TTL))
+            Dispatcher(store, writer, self.fleet, self.fleet, ClaimLock(f"host:d{n}"), seconds(TTL), pause=self.fleet)
             for n, (store, writer) in enumerate(zip(self.stores[1 : 1 + DISPATCHERS], self.dispatchers, strict=True))
         ]
 
@@ -133,17 +137,25 @@ class Board(RuleBasedStateMachine):
         self.people.unlink(self.tasks[p % len(self.tasks)], self.tasks[c % len(self.tasks)], self.at())
 
     @precondition(lambda self: self.tasks)
-    @rule(i=st.integers(0, 20), verb=st.sampled_from(["unblock", "reclaim", "approve", "archive", "todo", "ready"]))
+    @rule(
+        i=st.integers(0, 20),
+        verb=st.sampled_from(["unblock", "reclaim", "approve", "block", "archive", "todo", "ready"]),
+    )
     def by_hand(self, i: int, verb: str) -> None:
         task = self.tasks[i % len(self.tasks)]
         try:
             match verb:
                 case "unblock":
-                    self.people.unblock(task, self.at())
+                    if not self.people.unblock(task, self.at()):
+                        return
                 case "reclaim":
                     self.people.reclaim(task, None, self.at())
                 case "approve":
-                    self.people.approve(task, "ok", None, self.at())
+                    if self.people.complete_by_hand(task, self.at(), result="ok", force=True) is not Verdict.DONE:
+                        return
+                case "block":
+                    if not self.people.block_by_hand(task, "by hand", None, self.at()):
+                        return
                 case "archive":
                     self.people.archive(task, self.at())
                 case _:
@@ -179,6 +191,7 @@ class Board(RuleBasedStateMachine):
         """One real dispatcher tick: renew its live workers, sweep, promote, claim and spawn."""
         self.fleet.failing = failing
         result = self.ticks[d].tick(self.at(), Caps(spawns=Cap(spawns)))
+        assert not (self.fleet.paused and result.spawned), "spawned while the emergency stop was held"
         for task in result.renewed:
             for held in self.held:
                 if held.claim.task == task and held.live(self.now):
@@ -217,6 +230,11 @@ class Board(RuleBasedStateMachine):
         assert live, f"an expired or ended claim was honoured: {held} at {self.now}"
         if verb != "heartbeat":
             self._ended(held.claim.task)
+
+    @rule(on=st.booleans())
+    def pause(self, on: bool) -> None:
+        """`hermes pause` / `hermes resume`."""
+        self.fleet.paused = on
 
     @rule(agent=st.sampled_from(AGENTS))
     def crash(self, agent: str) -> None:

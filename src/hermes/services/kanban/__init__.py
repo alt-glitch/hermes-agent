@@ -5,7 +5,7 @@
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
-  `unblock`), `main`'s screens and exit codes.
+  `unblock`, `complete`, `block`), `main`'s screens and exit codes.
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
@@ -82,21 +82,31 @@ def _verb(name: str):
     return command
 
 
-create_command = _verb("create")
+def create_command(ctx: Invocation) -> int:
+    """`hermes kanban create`."""
+    from hermes.services.kanban.verbs import create_command as create
+
+    return create(_request(ctx), ctx.home.path)
+
+
 comment_command = _verb("comment")
 assign_command = _verb("assign")
 link_command = _verb("link")
 unlink_command = _verb("unlink")
 archive_command = _verb("archive")
 unblock_command = _verb("unblock")
+complete_command = _verb("complete")
+block_command = _verb("block")
 
 
 __all__ = [
     "Invocation",
     "archive_command",
     "assign_command",
+    "block_command",
     "boards_list_command",
     "comment_command",
+    "complete_command",
     "create_command",
     "link_command",
     "list_command",

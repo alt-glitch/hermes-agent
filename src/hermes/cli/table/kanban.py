@@ -236,6 +236,7 @@ NODES = (
         A('attachment_id', type=int),
     )),
     C(('kanban', 'complete'),
+      handler='hermes.services.kanban:complete_command',
       help='Mark one or more tasks done',
       arguments=(
         A('task_ids', nargs='+', help='One or more task ids (only --result applies to all of them)'),
@@ -256,6 +257,7 @@ NODES = (
         A('--metadata', help='JSON dict of structured facts to store on the latest completed run.'),
     )),
     C(('kanban', 'block'),
+      handler='hermes.services.kanban:block_command',
       help='Mark one or more tasks blocked',
       arguments=(
         A('task_id'),

@@ -10,18 +10,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.services.kanban._boards import BoardError
 from hermes.services.kanban._read import Request, _open, task_dict
-from hermes.store.kanban import KanbanStore
+from hermes.store.kanban import KanbanStore, TaskStatus
 from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
-from hermes.store.kanban_writes import BoardWriter, KanbanRefused
+from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict
 
 
 class Flags:
@@ -193,7 +195,46 @@ def _pin(model: str | None, provider: str | None) -> ModelPin | None:
     return ModelPin(model, provider) if model else None
 
 
-def _create(board: Board, flags: Flags, profile: str) -> int:
+NO_GATEWAY = (
+    "No gateway is running — the task will sit in 'ready' until you start it. Run:\n    hermes gateway start\n"
+    "The gateway hosts an embedded dispatcher (tick interval 60s by default); your task will be picked up on"
+    " the next tick after the gateway comes up."
+)
+
+
+def gateway_running(home: Path) -> bool:
+    """A gateway serves this home: `gateway_state.json` says running and its pid exists. Unreadable state
+    counts as not running; a pid owned by another user counts as running."""
+    try:
+        state = json.loads((home / "gateway_state.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return False
+    pid = state.get("pid") if isinstance(state, dict) else None
+    if not isinstance(state, dict) or state.get("gateway_state") != "running" or not isinstance(pid, int):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _contract(value: str | None) -> str:
+    """`--completion-contract`: `local-only` (the default), `OWNER/REPO`, or an exact GitHub PR URL."""
+    if value is None or value == "local-only":
+        return "local-only"
+    if not (_REPO.fullmatch(value) or _PR.fullmatch(value)):
+        raise KanbanRefused("completion_contract must be local-only, OWNER/REPO, or an exact GitHub PR URL")
+    return value
+
+
+_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_PR = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)")
+
+
+def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
     body, body_file = flags.text("body"), flags.text("body_file")
     if body is not None and body_file is not None:
         return _err("kanban: --body and --body-file are mutually exclusive", 2)
@@ -236,7 +277,7 @@ def _create(board: Board, flags: Flags, profile: str) -> int:
         workspace=workspace,
         pin=_pin(flags.text("model_override"), flags.text("provider_override")),
         goal=Goal(goal_turns) if flags.flag("goal_mode") else None,
-        completion_contract=flags.text("completion_contract"),
+        completion_contract=_contract(flags.text("completion_contract")),
     )
     task = board.store.task(created)
     if task is None:
@@ -245,12 +286,15 @@ def _create(board: Board, flags: Flags, profile: str) -> int:
         print(json.dumps(task_dict(task), indent=2, ensure_ascii=False))
     else:
         print(f"Created {created}  ({task.status}, assignee={task.assignee or '-'})")
+        # Only a ready, assigned task waits on a dispatcher; `main` warns on stderr when none will come.
+        if task.status == TaskStatus.READY and task.assignee and not gateway_running(home):
+            print(f"\n⚠  {NO_GATEWAY}", file=sys.stderr)
     return 0
 
 
-def create_command(request: Request) -> int:
-    """`hermes kanban create`."""
-    return _run(request, lambda board, flags: _create(board, flags, request.profile))
+def create_command(request: Request, home: Path) -> int:
+    """`hermes kanban create` (`home`: the profile home whose gateway would dispatch the task)."""
+    return _run(request, lambda board, flags: _create(board, flags, request.profile, home))
 
 
 # --- one-task verbs ----------------------------------------------------------------------------------
@@ -281,7 +325,7 @@ def _assign(board: Board, flags: Flags) -> int:
     profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
     if not board.writer.assign(_id(raw), profile, _now()):
         return _err(f"no such task: {raw}")
-    print(f"Assigned {raw} to {profile or '(unassigned)'}")
+    print(f"Assigned {raw} to {wanted if profile else '(unassigned)'}")
     return 0
 
 
@@ -381,6 +425,135 @@ def unblock_command(request: Request) -> int:
     return _run(request, lambda board, flags: _unblock(board, flags, request.profile))
 
 
+def _scoped(raw: str) -> None:
+    """A worker may change only its own task (`main`'s `_worker_run_id_for`)."""
+    mine = os.environ.get("HERMES_KANBAN_TASK")
+    if mine and mine != raw:
+        raise KanbanRefused(f"worker is scoped to task {mine}; refusing to mutate {raw}")
+
+
+def _alive(pid: int, fingerprint: str | None) -> bool:
+    """The worker process still exists (its fingerprint is not compared yet: a reused pid reads alive,
+    which only makes `complete` ask for `--force` when it need not)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _metadata(raw: str | None) -> dict[str, object] | None:
+    if not raw:
+        return None
+    try:
+        found = json.loads(raw)
+    except ValueError as error:
+        raise ValueError(f"kanban: --metadata: {error}") from error
+    if not isinstance(found, dict):
+        raise ValueError("kanban: --metadata: must be a JSON object")
+    return {str(k): v for k, v in found.items()}
+
+
+def _complete(board: Board, flags: Flags) -> int:
+    ids = flags.words("task_ids")
+    if not ids:
+        return _err("at least one task_id is required")
+    result, summary, raw_meta = flags.text("result"), flags.text("summary"), flags.text("metadata")
+    if len(ids) > 1 and (summary or raw_meta):
+        return _err(
+            "kanban: --summary / --metadata are per-task and can't be used with multiple ids (would apply the same"
+            " handoff to every task). Complete tasks one at a time, or drop the flags for the bulk close.",
+            2,
+        )
+    try:
+        metadata = _metadata(raw_meta)
+    except ValueError as error:
+        return _err(str(error), 2)
+    failure: dict[str, str] = {}
+
+    def op(task: TaskId) -> bool:
+        _scoped(task)
+        verdict = board.writer.complete_by_hand(
+            task,
+            _now(),
+            result=result,
+            summary=summary,
+            metadata=metadata,
+            worker_alive=_alive,
+            force=flags.flag("force"),
+        )
+        failure[task] = f"cannot complete {task} (unknown id or terminal state)"
+        match verdict:
+            case Verdict.DONE:
+                return True
+            case Verdict.REFUSED:
+                return False
+            case Verdict.PARENTS_OPEN:
+                detail = ", ".join(f"{parent} ({status})" for parent, status in board.writer.open_parents(task))
+                failure[task] = (
+                    f"cannot complete {task}: unsatisfied parent dependencies: {detail}; complete the parents first,"
+                    f" or `hermes kanban unlink <parent> {task}`."
+                )
+            case Verdict.EMPTY:
+                failure[task] = (
+                    f"cannot complete {task}: completion blocked: {task} has no result or summary evidence. Pass"
+                    " --result/--summary describing what was done (an empty completion is not evidence)."
+                )
+            case Verdict.LIVE:
+                failure[task] = (
+                    f"cannot complete {task}: a live worker is running it. Wait for the worker, `hermes kanban"
+                    f" reclaim {task}` to release it, or re-run with --force to close its run and complete anyway."
+                )
+            case _:
+                assert_never(verdict)
+        return False
+
+    return _bulk(
+        ids,
+        op,
+        lambda raw: f"Completed {raw}",
+        lambda raw: failure.get(raw, f"cannot complete {raw} (unknown id or terminal state)"),
+    )
+
+
+def complete_command(request: Request) -> int:
+    """`hermes kanban complete`."""
+    return _run(request, _complete)
+
+
+def _block(board: Board, flags: Flags, profile: str) -> int:
+    reason = " ".join(flags.words("reason")).strip() or None
+    kind = flags.text("kind")
+    ids = [flags.text("task_id") or "", *flags.words("ids")]
+    suffix = f": {reason}" if reason else ""
+
+    def ok(raw: str) -> str:
+        landed = board.store.task(raw)
+        where = landed.status if landed else TaskStatus.BLOCKED
+        if where == TaskStatus.TODO:
+            return f"{raw} → todo (dependency wait){suffix}"
+        if kind == "dependency" and where == TaskStatus.BLOCKED:
+            return f"Blocked {raw} as needs_input (no open parent to wait on){suffix}"
+        if where == TaskStatus.TRIAGE:
+            asked = landed.block_kind if landed else kind
+            verdict = "needs a human decision" if asked == "needs_input" else "orchestration attention needed"
+            return f"{raw} → triage (unblock loop detected — {verdict}){suffix}"
+        return f"Blocked {raw}{suffix}"
+
+    def block(task: TaskId) -> bool:
+        _scoped(task)
+        return board.writer.block_by_hand(task, reason, kind, _now())
+
+    return _bulk(ids, _commented(board, reason, profile, "BLOCKED", block), ok, lambda raw: f"cannot block {raw}")
+
+
+def block_command(request: Request) -> int:
+    """`hermes kanban block`."""
+    return _run(request, lambda board, flags: _block(board, flags, request.profile))
+
+
 def list_settle(store: KanbanStore) -> int:
     """`main`'s `kanban list` runs a cheap promotion pass first, so the list shows tasks whose parents
     finished since the last dispatcher tick as ready."""
@@ -390,7 +563,9 @@ def list_settle(store: KanbanStore) -> int:
 __all__ = [
     "archive_command",
     "assign_command",
+    "block_command",
     "comment_command",
+    "complete_command",
     "create_command",
     "duration",
     "link_command",

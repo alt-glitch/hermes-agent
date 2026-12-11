@@ -50,6 +50,7 @@ class Move(enum.Enum):
     COMPLETE = "complete"  # the holder's verdict
     APPROVE = "approve"  # a person completes by hand (also out of review)
     BLOCK = "block"
+    BLOCK_BY_HAND = "block_by_hand"  # a person: to `blocked`, `todo` (dependency) or `triage` (a loop)
     REQUEST_REVIEW = "request_review"
     FAIL = "fail"  # crash, timeout, spawn failure: the run ends without a verdict
     TRIP = "trip"  # the failure breaker: too many failures in a row
@@ -93,6 +94,8 @@ def rule(move: Move) -> Rule:
             return Rule(Actor.OPERATOR, frozenset({S.RUNNING, S.READY, S.BLOCKED, S.REVIEW}), Landing.FIXED, S.DONE)
         case Move.BLOCK:
             return Rule(Actor.HOLDER, frozenset({S.RUNNING, S.READY, S.TODO}), Landing.FIXED, S.BLOCKED)
+        case Move.BLOCK_BY_HAND:
+            return Rule(Actor.OPERATOR, frozenset({S.RUNNING, S.READY}), Landing.FIXED, S.BLOCKED)
         case Move.REQUEST_REVIEW:
             return Rule(Actor.HOLDER, frozenset({S.RUNNING}), Landing.FIXED, S.REVIEW)
         case Move.FAIL | Move.EXPIRE | Move.RECLAIM:
