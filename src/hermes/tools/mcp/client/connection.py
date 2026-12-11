@@ -7,6 +7,7 @@ Callers never connect; they `ensure()` (which wakes the supervisor and waits a b
 re-sent here: `calls` decides, from what the tool is known to do, whether a retry is safe.
 """
 
+import enum
 import errno
 import logging
 import threading
@@ -55,6 +56,13 @@ def _refused(_conn: Connection, _params: Mapping[str, Any]) -> Mapping[str, Any]
     raise RpcError(-1, "Sampling is not available in this session")
 
 
+class Chore(enum.Enum):
+    """Work a live connection's supervisor does between waits (no thread of its own)."""
+
+    RELIST = "relist"                    # the server said its tool list changed
+    PING = "ping"                        # an idle HTTP session is due a keepalive
+
+
 @dataclass(frozen=True, slots=True)
 class Hooks:
     """What a connection asks of its owner."""
@@ -87,7 +95,9 @@ class Connection:
         self._in_flight = 0
         self._live_since = 0.0
         self._last_used = time.monotonic()
-        self._thread: threading.Thread | None = None
+        self._thread: threading.Thread | None = None   # the supervisor: every connect, ping, re-list and close
+        self._chores: set[Chore] = set()     # work the supervisor does next, outside the lock
+        self._retired: Live | None = None    # a recycled session the supervisor closes next
 
     # --- what callers see ----------------------------------------------------------------------
 
@@ -193,28 +203,47 @@ class Connection:
     def _supervise(self) -> None:
         while True:
             with self._cond:
-                state = self.life.state
-                if state is State.CLOSED:
+                chores, self._chores = self._chores, set()
+                retired, self._retired = self._retired, None
+                if not chores and retired is None and not self._step_locked():
                     return
-                if state in (State.IDLE, State.RECYCLED):
-                    if not self._woken:
-                        self._cond.wait()
-                        continue
-                    self.life.fire(Event.START)
-                elif state is State.DEGRADED:
-                    if not self._sleep_locked(self.life.backoff()):
-                        continue
-                    self.life.fire(Event.RETRY)
-                elif state is State.PARKED:
-                    if not self._sleep_locked(self.life.probe_after()):
-                        continue
-                    self.life.fire(Event.WAKE)
-                elif state is State.LIVE:
-                    self._watch_locked()
-                    continue
-                self._woken = False
-                self._cond.notify_all()
-            self._attempt()
+            if chores or retired is not None:
+                self._do(chores, retired)          # outside the lock: these talk to the server
+            elif self.life.state is State.CONNECTING:
+                self._attempt()
+
+    def _step_locked(self) -> bool:
+        """One move of the state machine while nothing else is due; False once closed."""
+        state = self.life.state
+        if state is State.CLOSED:
+            return False
+        if state in (State.IDLE, State.RECYCLED):
+            if not self._woken:
+                self._cond.wait()
+                return True
+            self.life.fire(Event.START)
+        elif state is State.DEGRADED:
+            if not self._sleep_locked(self.life.backoff()):
+                return True
+            self.life.fire(Event.RETRY)
+        elif state is State.PARKED:
+            if not self._sleep_locked(self.life.probe_after()):
+                return True
+            self.life.fire(Event.WAKE)
+        elif state is State.LIVE:
+            self._watch_locked()
+            return True
+        self._woken = False
+        self._cond.notify_all()
+        return True
+
+    def _do(self, chores: set[Chore], retired: Live | None) -> None:
+        if retired is not None:
+            retired.close()
+        if Chore.PING in chores:
+            self._ping()
+        if Chore.RELIST in chores:
+            self._relist()
 
     def _sleep_locked(self, seconds: float | None) -> bool:
         """Wait out a backoff or probe interval; a wake ends it early. False when the state moved."""
@@ -257,15 +286,14 @@ class Connection:
             self._recycle_locked()
             return
         self._last_used = now
-        threading.Thread(target=self._ping, daemon=True, name=f"mcp-ping-{self.name}").start()
+        self._chores.add(Chore.PING)
 
     def _recycle_locked(self) -> None:
         session, self._session = self._session, None
         self.life.fire(Event.RECYCLE)
         self._woken = False
         self._cond.notify_all()
-        if session is not None:
-            threading.Thread(target=session.close, daemon=True).start()
+        self._retired = session
 
     def _ping(self) -> None:
         try:
@@ -391,7 +419,9 @@ class Connection:
             self._attempting = live
 
     def _list_changed(self) -> None:
-        threading.Thread(target=self._relist, daemon=True, name=f"mcp-relist-{self.name}").start()
+        with self._cond:
+            self._chores.add(Chore.RELIST)
+            self._cond.notify_all()
 
     def list_all(self, method: str, key: str, *, timeout: float, caller: ToolContext | None = None,
                  cancel: Cancel | None = None) -> list[Mapping[str, Any]]:
