@@ -52,6 +52,9 @@ TICK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 CHARS_PER_TOKEN = 4
 CHUNK_CHARS = 7  # the fake provider's text delta size
+# Session text must never leave the machine: anything but the local fake provider meets a dead proxy.
+DEAD = "http://127.0.0.1:9"
+NO_NETWORK = {"HTTP_PROXY": DEAD, "HTTPS_PROXY": DEAD, "ALL_PROXY": DEAD, "NO_PROXY": "127.0.0.1,localhost"}
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 
@@ -294,7 +297,8 @@ def rss_kb(pids: list[int]) -> int:
 # --- homes -------------------------------------------------------------------------------------------
 
 def template(home: Path, work: Path) -> Path:
-    """HOME's `state.db` copied once and brought to this tree's schema, so no run pays the upgrade."""
+    """HOME's `state.db` copied once, brought to this tree's schema (so no run pays the upgrade) and
+    its sessions routed to the stand-in model."""
     from hermes.store import open_state
 
     out = work / "template"
@@ -304,7 +308,11 @@ def template(home: Path, work: Path) -> Path:
     source.backup(target)
     source.close()
     target.close()
-    open_state(out).close()
+    db = open_state(out)
+    # Every session's stored route becomes the stand-in model's, so a resumed turn goes to it.
+    db.write(lambda conn: conn.execute("UPDATE sessions SET model = 'fake-model', model_config = NULL,"
+                                       " billing_provider = 'custom', billing_base_url = NULL"))
+    db.close()
     shutil.rmtree(out / "backups", ignore_errors=True)
     return out
 
@@ -393,7 +401,7 @@ def spawn(target: Target, plan: Plan, home: Path, args: tuple[str, ...]) -> Pty:
     fill = {"hermes": plan.hermes, "session": plan.session or "", "other": plan.other or ""}
     argv = [part.format(**fill) for part in target.argv + args]
     env = {**os.environ, **target.env, "HERMES_HOME": str(home), "TERM": "xterm-256color", "COLUMNS": str(COLS),
-           "LINES": str(ROWS)}
+           "LINES": str(ROWS), **NO_NETWORK}
     return Pty(argv, env, home, target.tick_bytes, 1 << 30 if plan.dump else 400_000)
 
 
