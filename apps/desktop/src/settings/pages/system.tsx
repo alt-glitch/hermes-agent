@@ -36,17 +36,92 @@ const useWire = <T,>(read: () => Promise<T>): T | null => {
 const size = (text: string | undefined, empty: string): string =>
   text === undefined || text.length === 0 ? empty : `${new TextEncoder().encode(text).length} B`
 
-export const SystemPage = () => {
+/** Whether messaging runs on the window's own profile server. */
+export const useGateway = (): GatewayStatus | null => {
+  const { backends } = useServices()
+  return useWire<GatewayStatus>(async () => (await backends.client()).call('gateway.status'))
+}
+
+/** The version the window's backend said hello with. */
+export const useServerVersion = (): string | null => {
+  const { backends } = useServices()
+  return useWire<string | null>(async () => (await backends.client()).hello?.server_version ?? null)
+}
+
+const ACTIONS: readonly (readonly [MessageKey, MessageKey])[] = [
+  ['commandCenter.maintenance.doctor', 'commandCenter.maintenance.doctorDesc'],
+  ['commandCenter.maintenance.securityAudit', 'commandCenter.maintenance.securityAuditDesc'],
+  ['commandCenter.maintenance.debugShare', 'commandCenter.maintenance.debugShareDesc'],
+  ['commandCenter.maintenance.backup', 'commandCenter.maintenance.backupDesc'],
+]
+
+/** Diagnostics, the curator and the memory files: the portal's Troubleshooting card and the
+ *  classic Command Center's Maintenance section. */
+export const Maintenance = () => {
   const { t, backends } = useServices()
-  const gateway = useWire<GatewayStatus>(async () => (await backends.client()).call('gateway.status'))
   const memory = useWire<Memory>(async () => (await backends.client()).call('memory.get'))
   const empty = t.t('commandCenter.maintenance.empty')
-  const actions: readonly (readonly [MessageKey, MessageKey])[] = [
-    ['commandCenter.maintenance.doctor', 'commandCenter.maintenance.doctorDesc'],
-    ['commandCenter.maintenance.securityAudit', 'commandCenter.maintenance.securityAuditDesc'],
-    ['commandCenter.maintenance.debugShare', 'commandCenter.maintenance.debugShareDesc'],
-    ['commandCenter.maintenance.backup', 'commandCenter.maintenance.backupDesc'],
-  ]
+  return (
+    <>
+      <div className="s-subhead">{t.t('commandCenter.maintenance.runOps')}</div>
+      {ACTIONS.map(([title, description]) => (
+        <SettingRow
+          control={<Button>{t.t(title)}</Button>}
+          description={t.t(description)}
+          key={title}
+          label={t.t(title)}
+        />
+      ))}
+      <div className="s-subhead">{t.t('commandCenter.maintenance.curator')}</div>
+      <SettingRow
+        badge={
+          <span className="s-pill" data-tone="good">
+            {t.t('commandCenter.maintenance.curatorActive')}
+          </span>
+        }
+        control={
+          <>
+            <Button>{t.t('commandCenter.maintenance.pause')}</Button>
+            <Button>{t.t('commandCenter.maintenance.runNow')}</Button>
+          </>
+        }
+        description={`${t.t('commandCenter.maintenance.curatorDesc')} · ${t.t('commandCenter.maintenance.curatorNeverRan')}`}
+        label={t.t('commandCenter.maintenance.curator')}
+      />
+      <div className="s-subhead">{t.t('commandCenter.maintenance.memoryData')}</div>
+      <MemoryLayers summary />
+      <SettingRow
+        control={
+          <Button disabled={(memory?.memory ?? '') === ''}>
+            {t.t('commandCenter.maintenance.resetMemory')}
+          </Button>
+        }
+        label={
+          <>
+            {t.t('commandCenter.maintenance.memoryFile')}
+            <span className="s-note">{size(memory?.memory, empty)}</span>
+          </>
+        }
+      />
+      <SettingRow
+        control={
+          <Button disabled={(memory?.user ?? '') === ''}>{t.t('commandCenter.maintenance.resetUser')}</Button>
+        }
+        label={
+          <>
+            {t.t('commandCenter.maintenance.userFile')}
+            <span className="s-note">{size(memory?.user, empty)}</span>
+          </>
+        }
+      />
+    </>
+  )
+}
+
+export const SystemPage = () => {
+  const { t } = useServices()
+  const gateway = useGateway()
+  const version = useServerVersion()
   return (
     <div className="s-stack">
       <Section title={t.t('commandCenter.status')}>
@@ -64,7 +139,7 @@ export const SystemPage = () => {
                 gateway?.running === true ? 'commandCenter.gatewayRunning' : 'commandCenter.gatewayStopped',
               )}
             </span>{' '}
-            <span className="s-note">{`${t.t('commandCenter.versionLabel')} unknown · ${t.t('commandCenter.activeChats')} 0`}</span>{' '}
+            <span className="s-note">{`${t.t('commandCenter.versionLabel')} ${version ?? 'unknown'} · ${t.t('commandCenter.activeChats')} 0`}</span>{' '}
             <span className="s-block-title">{t.t('shell.gatewayMenu.recentActivity')}</span>
           </div>
           <p className="s-note">{t.t('commandCenter.noLogs')}</p>
@@ -76,59 +151,7 @@ export const SystemPage = () => {
       </Section>
       <Section title={t.t('commandCenter.troubleshooting')}>
         <Card>
-          <div className="s-subhead">{t.t('commandCenter.maintenance.runOps')}</div>
-          {actions.map(([title, description]) => (
-            <SettingRow
-              control={<Button>{t.t(title)}</Button>}
-              description={t.t(description)}
-              key={title}
-              label={t.t(title)}
-            />
-          ))}
-          <div className="s-subhead">{t.t('commandCenter.maintenance.curator')}</div>
-          <SettingRow
-            badge={
-              <span className="s-pill" data-tone="good">
-                {t.t('commandCenter.maintenance.curatorActive')}
-              </span>
-            }
-            control={
-              <>
-                <Button>{t.t('commandCenter.maintenance.pause')}</Button>
-                <Button>{t.t('commandCenter.maintenance.runNow')}</Button>
-              </>
-            }
-            description={`${t.t('commandCenter.maintenance.curatorDesc')} · ${t.t('commandCenter.maintenance.curatorNeverRan')}`}
-            label={t.t('commandCenter.maintenance.curator')}
-          />
-          <div className="s-subhead">{t.t('commandCenter.maintenance.memoryData')}</div>
-          <MemoryLayers summary />
-          <SettingRow
-            control={
-              <Button disabled={(memory?.memory ?? '') === ''}>
-                {t.t('commandCenter.maintenance.resetMemory')}
-              </Button>
-            }
-            label={
-              <>
-                {t.t('commandCenter.maintenance.memoryFile')}
-                <span className="s-note">{size(memory?.memory, empty)}</span>
-              </>
-            }
-          />
-          <SettingRow
-            control={
-              <Button disabled={(memory?.user ?? '') === ''}>
-                {t.t('commandCenter.maintenance.resetUser')}
-              </Button>
-            }
-            label={
-              <>
-                {t.t('commandCenter.maintenance.userFile')}
-                <span className="s-note">{size(memory?.user, empty)}</span>
-              </>
-            }
-          />
+          <Maintenance />
         </Card>
       </Section>
       <details className="s-disclosure">

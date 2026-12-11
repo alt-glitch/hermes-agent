@@ -15,6 +15,7 @@ import { CONFIG_ROWS } from '../pages/config-rows'
 import { PAGE_VIEWS } from '../pages/views'
 import { AppliesTo } from '../scope'
 import { settingsRoute, type SettingsPlace, type SettingsTab } from '../tabs'
+import { CommandCenter } from './command-center'
 import './classic-settings.css'
 
 const NavIcon = ({
@@ -166,6 +167,8 @@ const Body = ({ def, page }: { readonly def: TabDef; readonly page: string | nul
 export const ClassicSettings = ({ place }: { readonly place: SettingsPlace }) => {
   const { t, navigate } = useServices()
   const tab = place.view === 'home' ? 'config:model' : place.view
+  // Classic has no Usage or System settings pages: those links open the Command Center's panels.
+  if (tab === 'usage' || tab === 'system') return <CommandCenter section={tab} />
   const def = tabDef(tab)
   return (
     <>

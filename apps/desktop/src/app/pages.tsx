@@ -7,6 +7,7 @@
 import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
+import { CommandCenterPage } from '../settings/classic/command-center'
 import { SettingsPage } from '../settings/settings-page'
 
 export interface PageProps {
@@ -16,6 +17,7 @@ export interface PageProps {
 
 const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   settings: SettingsPage,
+  'command-center': CommandCenterPage,
 }
 
 export type PageRoute = Extract<Route, { kind: 'page' }>
