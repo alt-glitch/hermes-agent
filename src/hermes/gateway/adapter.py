@@ -71,10 +71,11 @@ class PlatformSpec:
     """A platform the gateway can serve, as data.
 
     `factory` is `"module:function"`, imported only when the platform is configured. `env` names
-    the variables whose presence configures it (`TELEGRAM_BOT_TOKEN`); `extra` is the `pm` extra
-    that installs its SDK, named in the error when the import fails. `env_prefix` is the prefix of
-    the generic variables (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...); `home_env`
-    names the home-channel variable where it is not `<PREFIX>_HOME_CHANNEL` (`MATRIX_HOME_ROOM`).
+    the variables whose presence switches it on when config.yaml has no `enabled` for it
+    (`TELEGRAM_BOT_TOKEN`); `extra` is the `pm` extra that installs its SDK, named in the error
+    when the import fails. `env_prefix` is the prefix of the generic variables
+    (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...); `home_env` names the
+    home-channel variable where it is not `<PREFIX>_HOME_CHANNEL` (`MATRIX_HOME_ROOM`).
     `tier` and `display` are `main`'s display tier (`high`: edits, personal use; `medium`: edits,
     customer-facing; `low`: no edits; `minimal`: batch delivery) and the display settings it
     overrides (`{"tool_progress": "off"}`), the platform's defaults under the user's config.
@@ -113,6 +114,9 @@ class PlatformSpec:
     """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
     the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.
     An empty working emoji sets none at the start."""
+    requires: tuple[str, ...] = ()
+    """Variables that must all be set for the credentials to switch the platform on (`main`'s
+    `EnvCred`: email's address, password and both hosts); empty: any of `env` does."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""

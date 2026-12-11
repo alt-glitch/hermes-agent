@@ -1,8 +1,9 @@
 """Gateway and per-platform settings, parsed once from a profile's effective config and secrets.
 
-A platform is configured by a block under any of the spellings users have (`<name>:`,
-`platforms.<name>`, `gateway.<name>`, `gateway.platforms.<name>`; later ones win key by key) or by
-one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block the
+A platform is switched on by an `enabled: true` the user wrote, or, with no `enabled` written, by
+its credential variables in the profile's `.env`/environment (`platform_settings`). Its settings
+come from a block under any of the spellings users have (`<name>:`, `platforms.<name>`,
+`gateway.<name>`, `gateway.platforms.<name>`; later ones win key by key). Keys of a block the
 user wrote that are not typed fields are the adapter's own (`extra`), as `main` promotes them; a
 default the profile only inherits from the config table is not, so the user's variable wins over it.
 """
@@ -69,22 +70,48 @@ def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
     return found
 
 
+def _explicit(user: Mapping[str, Any], name: str) -> bool | None:
+    """The `enabled` the user wrote for *name*, by `main`'s precedence (`gateway/config_loader.py`
+    `merge_platform_sections`, `bridge_platform_shared_keys`): a top-level `<name>:` block, then
+    `gateway.<name>`, then `platforms.<name>`, then `gateway.platforms.<name>`. None: never written."""
+    gateway = _mapping(user.get("gateway"))
+    for source in (user, gateway, _mapping(user.get("platforms")), _mapping(gateway.get("platforms"))):
+        block = source.get(name)
+        if isinstance(block, Mapping) and "enabled" in block:
+            return parse_bool(block["enabled"], default=False)
+    return None
+
+
+def _credentials(secrets: Mapping[str, str], env_names: tuple[str, ...], requires: tuple[str, ...],
+                 block: Mapping[str, Any] | None) -> bool:
+    """Whether the variables that switch the platform on are set and not blank (`main`'s
+    `EnvCred`): every one of *requires*, else any of *env_names*. A platform with no variable at all
+    (loopback) has nothing to wait for: its block is its whole setup."""
+    if requires:
+        return all(_text(secrets.get(variable)) for variable in requires)
+    if env_names:
+        return any(_text(secrets.get(variable)) for variable in env_names)
+    return block is not None
+
+
 def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
                       env_names: tuple[str, ...], env_prefix: str, *, home_env: str | None = None,
-                      home_default: str | None = None) -> PlatformSettings | None:
-    """The settings of platform *name*, or None when nothing configures it. Only the user's own
-    file (*user*) or a variable configures a platform; the defaults every profile has (a
-    `telegram:` block of display options) do not.
+                      home_default: str | None = None, requires: tuple[str, ...] = ()) -> PlatformSettings | None:
+    """The settings of platform *name*, or None when it is off. As on `main`, an `enabled` the user
+    wrote decides (`false` wins over credentials in `.env`); without one, the platform runs when its
+    credentials are set (`_credentials`). A block without `enabled` only carries settings: a
+    `slack:` block of display options, or a `webhook:` block, starts nothing by itself, so a
+    platform never connects without what it needs (main 7ff8aae8fb, e140c02d51; the platform-enable
+    pass "is_connected MUST gate").
 
     The home channel is `main`'s: the variable *home_env* (default `<PREFIX>_HOME_CHANNEL`) with
     its `_THREAD_ID` and `_NAME` siblings wins over `home_channel` in config.yaml, and with neither
     the value of *home_default* (IRC's channel, ntfy's topic) is the home. A chat id is never split:
     `group:<id>` and `!room:server` are ids."""
-    if _block(user, name) is None and not any(secrets.get(variable) for variable in env_names):
+    explicit = _explicit(user, name)
+    if explicit is False or (explicit is None and not _credentials(secrets, env_names, requires, _block(user, name))):
         return None
     block = _block(tree, name) or {}
-    if not parse_bool(block.get("enabled"), default=True):
-        return None
     if not parse_bool(secrets.get(f"{env_prefix}_ENABLED"), default=True):   # `WHATSAPP_ENABLED=false`, as `main`
         return None
     # Only what the user wrote: a default a profile merely inherits (`slack.require_mention: true`)
@@ -106,6 +133,17 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         extra=extra,
         secrets=secrets,
     )
+
+
+def plugin_disabled(tree: Mapping[str, Any], name: str) -> str | None:
+    """The `plugins.disabled` entry that turns platform *name* off, or None. `main` ships each
+    platform as a bundled plugin and a disabled one never registers; it answers to the key
+    `hermes plugins disable` writes, `platforms/<name>`, and to its manifest name `<name>-platform`
+    (main 643dea487b: a disable written under either must apply)."""
+    listed = _mapping(tree.get("plugins")).get("disabled")
+    if not isinstance(listed, list):
+        return None
+    return next((entry for entry in listed if entry in (f"platforms/{name}", f"{name}-platform")), None)
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
