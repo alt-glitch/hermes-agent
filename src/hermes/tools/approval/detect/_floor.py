@@ -8,13 +8,22 @@ is data and never reaches these checks.
 from __future__ import annotations
 
 import re
-
-from hermes.tools.approval.detect._rx import lazy
-from hermes.tools.approval.detect import _paths as paths
 from collections.abc import Callable
 
+from hermes.tools.approval.detect import _paths as paths
 from hermes.tools.approval.detect._lex import Cmd, Script
-from hermes.tools.approval.detect._match import ExecTest, Hit, first, in_cmds, in_execs, operands, path_of, win_path
+from hermes.tools.approval.detect._match import (
+    ExecTest,
+    Hit,
+    StrTest,
+    first,
+    in_cmds,
+    in_execs,
+    operands,
+    path_of,
+    win_path,
+)
+from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._view import Exec, View
 
 RM = ("rm", "rm.exe")
@@ -37,9 +46,8 @@ def _cmds(view: View, test: Callable[[Cmd], bool]) -> Hit | None:
     return in_cmds(view, test, inert=True)
 
 
-def _rm_operand(ex: Exec, test: object) -> bool:
-    check = test if callable(test) else None
-    return check is not None and any(check(path_of(w)) for w in operands(ex))
+def _rm_operand(ex: Exec, test: StrTest) -> bool:
+    return any(test(path_of(w)) for w in operands(ex))
 
 
 def rm_root(view: View) -> Hit | None:
@@ -154,9 +162,9 @@ def shutdown(view: View) -> Hit | None:
                            "poweroff.exe"), lambda ex: True)
 
 
-def _first_arg(ex: Exec, test: object) -> bool:
+def _first_arg(ex: Exec, test: StrTest) -> bool:
     args = [v for v in ex.args if not v.startswith("-")]
-    return bool(args) and callable(test) and bool(test(args[0].lower()))
+    return bool(args) and bool(test(args[0].lower()))
 
 
 def init_level(view: View) -> Hit | None:

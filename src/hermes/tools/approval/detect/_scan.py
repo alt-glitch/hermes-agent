@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 
-from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect import _exec as exe
 from hermes.tools.approval.detect import _floor as floor
 from hermes.tools.approval.detect._launch import env_split
 from hermes.tools.approval.detect._lex import Limits
 from hermes.tools.approval.detect._match import Hit, operands
+from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._table import DANGEROUS, HARDLINE, Row
 from hermes.tools.approval.detect._view import Exec, View, build
 
@@ -79,7 +79,8 @@ class Context:
     tempdir: str = "/tmp"
 
 
-def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), context: Context = Context()) -> Scan:
+def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), context: Context | None = None) -> Scan:
+    context = context or Context()
     snippet = command[:200]
     if _over_limits(command):
         return Scan((Finding(PARSER_LIMIT, True, False, snippet), Finding(PARSER_LIMIT, False, False, snippet)), False)
@@ -99,7 +100,7 @@ def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), con
     return Scan(tuple(_dedupe(hard) + _dedupe(soft)), not (incomplete or view.limits.capped or view.nesting_over))
 
 
-def commands(command: str, *, context: Context = Context()) -> tuple[str, ...]:
+def commands(command: str, *, context: Context | None = None) -> tuple[str, ...]:
     """Each simple command the line runs, launchers peeled one at a time, words joined by single spaces.
 
     A command word only the running shell can resolve (`${X} sudo -n id`) may expand to nothing, so
@@ -118,7 +119,7 @@ def commands(command: str, *, context: Context = Context()) -> tuple[str, ...]:
     return tuple(out)
 
 
-def sudo_reads_stdin(command: str, *, context: Context = Context()) -> bool:
+def sudo_reads_stdin(command: str, *, context: Context | None = None) -> bool:
     """Whether some `sudo` the command runs reads its password from stdin (`-S` / `--stdin`)."""
     if _over_limits(command):
         return True
@@ -174,13 +175,13 @@ def _over_limits(command: str) -> bool:
     return sum(command.count(c) for c in ";&|\n") >= _MAX_SEGMENTS
 
 
-def _view(command: str, context: Context, windows: bool = False) -> View:
+def _view(command: str, context: Context | None, windows: bool = False) -> View:
     """The command as bash reads it, or (`windows`) as cmd and PowerShell read it: a backslash
     separates path parts and U+2028, U+2029 and NEL end lines."""
     if windows:
         command = command.translate(_WINDOWS_LINES)
     text = unicodedata.normalize("NFKC", _ANSI_RE.sub("", command).replace("\x00", ""))
-    text = _fold_homes(text.replace("\\\r\n", "\\\n"), context)  # `main` joins `\<CR><LF>` too
+    text = _fold_homes(text.replace("\\\r\n", "\\\n"), context or Context())  # `main` joins `\<CR><LF>` too
     if windows:
         text = text.replace("\\", "/")
     view = build(text, Limits(budget=8 * len(text) + 4096))

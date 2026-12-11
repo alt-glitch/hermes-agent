@@ -4,10 +4,22 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from itertools import islice
 
 from hermes.tools.approval.detect import _paths as paths
-from hermes.tools.approval.detect._match import Hit, after, ends, first, has, in_execs, in_streams, is_sep, nxt, starts
+from hermes.tools.approval.detect._match import (
+    Hit,
+    TokTest,
+    after,
+    ahead,
+    ends,
+    first,
+    has,
+    in_execs,
+    in_streams,
+    later,
+    nxt,
+    starts,
+)
 from hermes.tools.approval.detect._view import SEP_BG, SEP_LINE, Exec, Stream, View
 
 _GIT_VALUED = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix",
@@ -17,6 +29,7 @@ _GIT_NO_VALUE = frozenset({"--no-pager", "--paginate", "--bare", "--no-replace-o
                            "--noglob-pathspecs", "--icase-pathspecs", "--html-path", "--man-path", "--info-path",
                            "--version", "--help", "-p", "-P", "-v", "-h"})
 _GATED = frozenset({"push", "reset", "clean", "branch"})
+_GIT_WORDS = 128  # words read after one `git` in the text pass; a longer one is "too complex to scan"
 _HERMES_VALUED = frozenset({"--profile", "-p", "--config", "--model", "-m", "--provider", "--reasoning",
                             "--toolsets", "-t", "--resume", "-r", "--skills", "-s", "--oneshot", "-z", "--usage-file",
                             "--in", "--cpu-profile"})
@@ -58,7 +71,7 @@ def hermes_update(view: View) -> Hit | None:
     return in_streams(view, "hermes", lambda st, i: ends(st.toks[i], "hermes") and _then(st, i, "update"))
 
 
-def _docker(view: View, names: tuple[str, ...], test: object) -> Hit | None:
+def _docker(view: View, names: tuple[str, ...], test: TokTest) -> Hit | None:
     def anchored(st: Stream, i: int) -> bool:
         return any(ends(st.toks[i], n) for n in names) and _after_flags(st, i, test)
 
@@ -152,52 +165,51 @@ def system_prune(view: View) -> Hit | None:
         st.toks[j] == "system" and _then(st, j, "prune", "reset")))
 
 
-def gateway_background(view: View) -> Hit | None:
-    def test(st: Stream, i: int) -> bool:
-        if not st.toks[i].endswith("gateway") or not _then(st, i, "run"):
-            return False
-        for j in range(i + 2, len(st.toks)):
-            t = st.toks[j]
-            if has(t, "disown") or has(t, "setsid"):
-                return True
-            if t in (SEP_BG, "&"):
-                rest = [u for u in st.toks[j + 1:] if u != SEP_LINE]
-                if not rest or rest[0] in ("\x00;", ";"):
-                    return True
-        return False
+def _not_newline(st: Stream, j: int) -> bool:
+    return st.toks[j] != SEP_LINE
 
-    return in_streams(view, "gateway", test)
+
+def gateway_background(view: View) -> Hit | None:
+    def detached(st: Stream, j: int) -> bool:
+        t = st.toks[j]
+        if has(t, "disown") or has(t, "setsid"):
+            return True
+        nxt_word = ahead(st, j, _not_newline, "all") if t in (SEP_BG, "&") else -1
+        return nxt_word is None or (nxt_word >= 0 and st.toks[nxt_word] in ("\x00;", ";"))
+
+    return in_streams(view, "gateway", lambda st, i: st.toks[i].endswith("gateway") and _then(
+        st, i, "run") and later(st, i + 1, detached, "all"))
 
 
 def gateway_nohup(view: View) -> Hit | None:
-    return in_streams(view, "nohup", lambda st, i: has(st.toks[i], "nohup") and any(
-        st.toks[j].endswith("gateway") and _then(st, j, "run") for j in after(st, i, "all")))
+    def run(st: Stream, j: int) -> bool:
+        return st.toks[j].endswith("gateway") and _then(st, j, "run")
+
+    return in_streams(view, "nohup", lambda st, i: has(st.toks[i], "nohup") and later(st, i, run, "all"))
 
 
 def kill_hermes(view: View) -> Hit | None:
+    def hermes(st: Stream, j: int) -> bool:
+        return any(has(st.toks[j], n) for n in ("hermes", "gateway", "cli.py"))
+
     def test(st: Stream, i: int) -> bool:
-        return (has(st.toks[i], "pkill") or has(st.toks[i], "killall")) and any(
-            has(st.toks[j], "hermes") or has(st.toks[j], "gateway") or has(st.toks[j], "cli.py")
-            for j in after(st, i, "all"))
+        return (has(st.toks[i], "pkill") or has(st.toks[i], "killall")) and later(st, i, hermes, "all")
 
     return in_streams(view, "pkill", test) or in_streams(view, "killall", test)
 
 
 def kill_pgrep(view: View, tick: bool = False) -> Hit | None:
     rx = re.compile(r"`\s*(?:pgrep|pidof)(?![a-z0-9_])" if tick else r"\$\(\s*(?:pgrep|pidof)(?![a-z0-9_])")
+    opener = "`" if tick else "$("
 
-    def test(st: Stream, i: int) -> bool:
-        if not has(st.toks[i], "kill"):
-            return False
-        opener = "`" if tick else "$("
-        for j in range(i, len(st.toks)):
-            t = st.toks[j]
-            if rx.search(t[1:] if j == i else t) or (t.endswith(opener) and j + 1 < len(st.toks) and (
-                    starts(st.toks[j + 1], "pgrep") or starts(st.toks[j + 1], "pidof"))):
-                return True
-        return False
+    def lookup(st: Stream, j: int) -> bool:
+        t = st.toks[j]
+        return bool(rx.search(t)) or (t.endswith(opener) and j + 1 < len(st.toks) and (
+            starts(st.toks[j + 1], "pgrep") or starts(st.toks[j + 1], "pidof")))
 
-    return in_streams(view, "kill", test)
+    return in_streams(view, "kill", lambda st, i: has(st.toks[i], "kill") and (
+        bool(rx.search(st.toks[i][1:])) or (st.toks[i].endswith(opener) and lookup(st, i))
+        or later(st, i, lookup, "all")))
 
 
 def kill_backtick(view: View) -> Hit | None:
@@ -219,12 +231,12 @@ def _copy_tail(st: Stream, j: int) -> bool:
     return k >= len(st.toks) or st.toks[k] in ("\x00;", "\x00&&", "\x00||")
 
 
-def _copy(view: View, test: object, tail: bool) -> Hit | None:
+def _copy(view: View, test: Callable[[str], bool], tail: bool) -> Hit | None:
+    def target(st: Stream, j: int) -> bool:
+        return test(st.toks[j].lower()) and (not tail or _copy_tail(st, j))
+
     def check(st: Stream, i: int) -> bool:
-        if not any(has(st.toks[i], n) for n in ("cp", "mv", "install")):
-            return False
-        return any(callable(test) and test(st.toks[j].lower()) and (not tail or _copy_tail(st, j))
-                   for j in after(st, i, "all"))
+        return any(has(st.toks[i], n) for n in ("cp", "mv", "install")) and later(st, i, target, "all")
 
     return next((h for n in ("cp", "mv", "install") if (h := in_streams(view, n, check))), None)
 
@@ -285,17 +297,21 @@ def store_sqlite(view: View) -> Hit | None:
     return in_execs(view, ("sqlite3",), test)
 
 
-def _inplace(view: View, prog: tuple[str, ...], flag: object, target: object) -> Hit | None:
+def _inplace(view: View, prog: tuple[str, ...], flag: Callable[[str], bool],
+             target: Callable[[str], bool]) -> Hit | None:
+    """sed: its first word is an in-place flag; perl/ruby: any later word is. A target follows."""
+    def is_flag(st: Stream, j: int) -> bool:
+        return flag(st.toks[j])
+
+    def is_target(st: Stream, j: int) -> bool:
+        return target(st.toks[j].lower())
+
     def test(st: Stream, i: int) -> bool:
-        if not any(ends(st.toks[i], p) if p == "sed" else has(st.toks[i], p) for p in prog):
-            return False
-        js = list(after(st, i, "all"))
-        for k, j in enumerate(js):
-            if (prog != ("sed",) or k == 0) and callable(flag) and flag(st.toks[j]):
-                return any(callable(target) and target(st.toks[m].lower()) for m in js[k:] if m != j or True)
-            if prog == ("sed",):
-                return False
-        return False
+        if prog == ("sed",):
+            j = nxt(st, i) if ends(st.toks[i], "sed") else None
+            return j is not None and flag(st.toks[j]) and later(st, j - 1, is_target, "all")
+        j = ahead(st, i, is_flag, "all") if any(has(st.toks[i], p) for p in prog) else None
+        return j is not None and later(st, j - 1, is_target, "all")
 
     return next((h for p in prog if (h := in_streams(view, p, test))), None)
 
@@ -313,7 +329,7 @@ def _perl_i(t: str) -> bool:
 
 
 def _user_target(t: str) -> bool:
-    return _sub(t, paths.user_sensitive)
+    return paths.USER_IN.search(t) is not None
 
 
 def _system_target(t: str) -> bool:
@@ -321,11 +337,7 @@ def _system_target(t: str) -> bool:
 
 
 def _hermes_target(t: str) -> bool:
-    return _sub(t, lambda p: paths.hermes_file(p, "config.yaml") or paths.hermes_file(p, ".env"))
-
-
-def _sub(t: str, test: object) -> bool:
-    return callable(test) and any(test(t[k:]) for k in range(len(t)) if t[k] == "~")
+    return paths.HERMES_IN.search(t) is not None
 
 
 def sed_user(view: View) -> Hit | None:
@@ -366,13 +378,8 @@ def _git_tail(toks: list[str]) -> tuple[str, list[str]] | None:
     j, n = 1, len(toks)
     while j < n and toks[j].startswith("-"):
         t = toks[j]
-        if t in _GIT_VALUED:
-            j += 2
-        elif ("=" not in t and t not in _GIT_NO_VALUE and j + 2 < n and not toks[j + 1].startswith("-")
-              and toks[j + 1] not in _GATED and toks[j + 2].startswith("-")):
-            j += 2
-        else:
-            j += 1
+        valued = "=" not in t and t not in _GIT_NO_VALUE and j + 2 < n and toks[j + 2].startswith("-")
+        j += 2 if t in _GIT_VALUED or (valued and not toks[j + 1].startswith("-") and toks[j + 1] not in _GATED) else 1
     if j >= n:
         return None
     sub, rest = toks[j].lower(), toks[j + 1:]
@@ -387,7 +394,15 @@ def _git(view: View, sub: str, test: Callable[[list[str]], bool]) -> Hit | None:
         return tail is not None and tail[0] == sub and test(tail[1])
 
     def text(st: Stream, i: int) -> bool:
-        return ends(st.toks[i], "git") and check([st.toks[i], *(st.toks[k] for k in islice(after(st, i), 256))])
+        if not ends(st.toks[i], "git"):
+            return False
+        words = [st.toks[i]]
+        for k in after(st, i):  # this git's words end where the next git starts
+            if ends(st.toks[k], "git") or len(words) > _GIT_WORDS:
+                view.limits.capped = len(words) > _GIT_WORDS
+                break
+            words.append(st.toks[k])
+        return check(words)
 
     return first(in_execs(view, ("git", "git.exe"), lambda ex: check([ex.name, *ex.args])),
                  in_streams(view, "git", text))
@@ -401,28 +416,19 @@ def git_reset(view: View) -> Hit | None:
     return _git(view, "reset", lambda a: _next_matches(a, r"--h(?:a(?:r(?:d)?)?)?(?![a-z0-9_])"))
 
 
-def _push_args(args: list[str]) -> list[str]:
-    """A push's own words: they end where a later `git ... push` starts."""
-    for k in range(1, len(args)):
-        if args[k] == "push" and ends(args[k - 1], "git"):
-            return args[:k - 1]
-    return args
-
-
 def git_push_force(view: View) -> Hit | None:
-    return _git(view, "push", lambda a: any(re.match(r"--forc[a-z]*(?![a-z0-9_])", t, re.I) for t in _push_args(a)))
+    return _git(view, "push", lambda a: any(re.match(r"--forc[a-z]*(?![a-z0-9_])", t, re.I) for t in a))
 
 
 def git_push_short(view: View) -> Hit | None:
     return _git(view, "push", lambda a: any(re.match(r"-(?!-)[a-np-z]*f[a-z]*(?![a-z0-9_])", t, re.I)
-                                            for t in _push_args(a)))
+                                            for t in a))
 
 
 def git_push_refspec(view: View) -> Hit | None:
     def test(a: list[str]) -> bool:
-        args = _push_args(a)
-        return any(t.startswith("+") and len(t) > 1 and (k == 0 or args[k - 1] not in ("-o", "--push-option"))
-                   for k, t in enumerate(args))
+        return any(t.startswith("+") and len(t) > 1 and (k == 0 or a[k - 1] not in ("-o", "--push-option"))
+                   for k, t in enumerate(a))
 
     return _git(view, "push", test)
 
@@ -479,4 +485,3 @@ def hermes_config_set(view: View) -> Hit | None:
     return in_execs(view, names, test)
 
 
-__all__ = ["is_sep"]

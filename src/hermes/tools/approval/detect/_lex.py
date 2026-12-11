@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import pairwise
+
 from hermes.tools.approval.detect._rx import lazy
 
 _BLANK = " \t\f\v"
@@ -489,7 +491,6 @@ class _Parser:
     # ---- heredocs ----------------------------------------------------------------------
     def read_heredocs(self) -> None:
         pending, self.pending = self.pending, []
-        s = self.s
         for doc in pending:
             lines: list[str] = []
             while self.i < self.n:
@@ -874,7 +875,7 @@ def _group(text: str) -> tuple[int, int, list[str]] | None:
                 continue
             if commas:
                 bounds = [start, *commas, j]
-                best = (start, j, [text[a + 1:b] for a, b in zip(bounds, bounds[1:], strict=False)])
+                best = (start, j, [text[a + 1:b] for a, b in pairwise(bounds)])
             elif (seq := _sequence(text[start + 1:j])) is not None:
                 best = (start, j, seq)
     return best

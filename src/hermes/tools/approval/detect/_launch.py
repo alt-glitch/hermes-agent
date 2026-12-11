@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+
 from hermes.tools.approval.detect._rx import lazy
 
 _DURATION_RE = lazy(r"\+?(?:inf(?:inity)?|0[xX][0-9a-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[smhd]?",

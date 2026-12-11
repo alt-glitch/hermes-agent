@@ -7,9 +7,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 from hermes.tools.approval.detect._lex import Cmd, Word
-from hermes.tools.approval.detect._view import SEP_LINE, Exec, Stream, View
+from hermes.tools.approval.detect._rx import Lazy
+from hermes.tools.approval.detect._view import SEP_LINE, SEP_PIPE, Exec, Stream, View
 
 type Hit = tuple[int, str]
+type TokTest = Callable[[Stream, int], bool]
+type StrTest = Callable[[str], object]
 type StreamTest = Callable[[Stream, int], bool]
 type ExecTest = Callable[[Exec], bool]
 
@@ -55,6 +58,55 @@ def after(st: Stream, i: int, stop: str = "seg") -> Iterator[int]:
             return
         if t[:1] != "\x00":
             yield j
+
+
+def ahead(st: Stream, i: int, pred: TokTest, stop: str = "seg", key: object = None) -> int | None:
+    """The first token after `i` passing `pred` before the next `stop` boundary ("seg", "line",
+    "pipe" or "all"). One right-to-left pass per stream and predicate answers every anchor, so a
+    rule stays linear however often its anchor word repeats; `pred` must outlive the rule call."""
+    key = (key or pred, stop)
+    table = st.memo.get(key)
+    if table is None:
+        table = [None] * (len(st.toks) + 1)
+        found: int | None = None
+        for j in range(len(st.toks) - 1, -1, -1):
+            t = st.toks[j]
+            if t[:1] == "\x00" and (stop == "seg" or (stop == "line" and t == SEP_LINE) or (
+                    stop == "pipe" and t == SEP_PIPE)):
+                found = None
+            elif pred(st, j):
+                found = j
+            table[j] = found
+        st.memo[key] = table
+    return table[i + 1] if i + 1 < len(table) else None
+
+
+def later(st: Stream, i: int, pred: TokTest, stop: str = "seg") -> bool:
+    return ahead(st, i, pred, stop) is not None
+
+
+def later_rx(st: Stream, i: int, rx: Lazy, stop: str = "seg") -> bool:
+    """`later` for a token pattern (`rx.match`), cached by the pattern itself."""
+    return ahead(st, i, lambda s, j: rx.match(s.toks[j]) is not None, stop, key=rx) is not None
+
+
+def tok(test: Callable[[str], object]) -> TokTest:
+    """A token test as a stream predicate (make it once per rule call, so `ahead` caches it)."""
+    return lambda st, j: bool(test(st.toks[j]))
+
+
+def flag(st: Stream, j: int) -> bool:
+    return st.toks[j].startswith("-")
+
+
+def word(st: Stream, j: int) -> bool:
+    return not st.toks[j].startswith("-")
+
+
+def flags_then(st: Stream, i: int, pred: TokTest) -> bool:
+    """After token `i`, a run of option tokens and the word that ends it: one passes `pred`."""
+    hit, end = ahead(st, i, pred), ahead(st, i, word)
+    return hit is not None and (end is None or hit <= end)
 
 
 def nxt(st: Stream, i: int) -> int | None:

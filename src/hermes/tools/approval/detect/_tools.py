@@ -6,11 +6,11 @@ from __future__ import annotations
 import fnmatch
 import re
 
-from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect import _paths as paths
+from hermes.tools.approval.detect._lex import Cmd, Script
 from hermes.tools.approval.detect._match import (
     Hit,
-    after,
+    ahead,
     ends,
     first,
     has,
@@ -18,12 +18,14 @@ from hermes.tools.approval.detect._match import (
     in_execs,
     in_streams,
     is_sep,
+    later,
     nxt,
     operands,
     pipe_after,
     starts,
+    tok,
 )
-from hermes.tools.approval.detect._lex import Script
+from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._view import SEP_BG, SEP_LINE, SEP_PIPE, SHELLS, Exec, Stream, View
 
 _FETCH = ("curl", "wget")
@@ -55,42 +57,43 @@ def _is_sink(ex: Exec) -> bool:
     return False
 
 
-def _upstream_fetch(ex: Exec) -> bool:
+def _upstream_fetch(ex: Exec, memo: dict[int, bool]) -> bool:
+    """Some command earlier in the pipeline mentions curl or wget (memoized along the pipeline)."""
+    chain: list[Cmd] = []
     cmd = ex.cmd.prev
-    while cmd is not None:
-        if any(has(w.value, f) for w in cmd.words for f in _FETCH):
-            return True
+    while cmd is not None and id(cmd) not in memo:
+        chain.append(cmd)
         cmd = cmd.prev
-    return False
+    found = memo.get(id(cmd), False) if cmd is not None else False
+    for c in reversed(chain):
+        found = found or any(has(w.value, f) for w in c.words for f in _FETCH)
+        memo[id(c)] = found
+    return found
 
 
 def curl_to_shell(view: View) -> Hit | None:
-    piped = in_execs(view, (), lambda ex: False)
+    piped: Hit | None = None
+    memo: dict[int, bool] = {}
     for ex in view.execs:
-        if not ex.inert and ex.cmd.prev is not None and _is_sink(ex) and _upstream_fetch(ex):
+        if not ex.inert and ex.cmd.prev is not None and _is_sink(ex) and _upstream_fetch(ex, memo):
             piped = first(piped, (ex.tier, ex.cmd.text))
-    return first(piped, *(in_streams(view, f, _fetch_then_sink) for f in _FETCH))
+    text = (in_streams(view, f, lambda st, i: (has(st.toks[i], "curl") or has(st.toks[i], "wget")) and later(
+        st, i, _pipes_to_sink, "all")) for f in _FETCH)
+    return first(piped, *text)
 
 
-def _fetch_then_sink(st: Stream, i: int) -> bool:
-    if not has(st.toks[i], "curl") and not has(st.toks[i], "wget"):
-        return False
-    toks = st.toks
-    for j in range(i + 1, len(toks)):
-        t = toks[j]
-        if t == SEP_PIPE or t in ("|", "|&") or (t.endswith("|") and not t.endswith("||")):
-            k = j + 1
-            while k < len(toks) and not is_sep(toks[k]) and _skippable(toks[k]):
-                k += 1
-            if k < len(toks) and not is_sep(toks[k]) and _sink_word(toks[k], k + 1 < len(toks) and toks[k + 1]):
-                return True
-        elif "|" in t and not t.startswith("||"):
-            rest = t.rsplit("|", 1)[1]
-            if rest and re.fullmatch(r"(?:[/\w]*/)?(?:bash|sh|zsh|ksh|dash)(?:-c.*)?", rest):
-                return True
-        elif t.startswith(">(") and _sink_word(t[2:].lstrip("({"), False):
-            return True
-    return False
+def _pipes_to_sink(st: Stream, j: int) -> bool:
+    """Token `j` pipes into a shell or a script interpreter reading stdin (`main`'s text read)."""
+    toks, t = st.toks, st.toks[j]
+    if t == SEP_PIPE or t in ("|", "|&") or (t.endswith("|") and not t.endswith("||")):
+        k = j + 1
+        while k < len(toks) and not is_sep(toks[k]) and _skippable(toks[k]):
+            k += 1
+        return k < len(toks) and not is_sep(toks[k]) and _sink_word(toks[k], k + 1 < len(toks) and toks[k + 1])
+    if "|" in t and not t.startswith("||") and not is_sep(t):
+        rest = t.rsplit("|", 1)[1]
+        return bool(rest) and re.fullmatch(r"(?:[/\w]*/)?(?:bash|sh|zsh|ksh|dash)(?:-c.*)?", rest) is not None
+    return t.startswith(">(") and _sink_word(t[2:].lstrip("({"), False)
 
 
 def _skippable(tok: str) -> bool:
@@ -253,20 +256,12 @@ def socat_exec(view: View) -> Hit | None:
 def credential_upload(view: View) -> Hit | None:
     def test(st: Stream, i: int) -> bool:
         t = st.toks[i]
-        if not (ends(t, "curl") or ends(t, "wget") or ends(t, "curl.exe") or ends(t, "wget.exe")):
-            return False
-        for j in after(st, i):
-            if _upload_value(st, j):
-                return True
-        return False
+        return any(ends(t, n) for n in ("curl", "wget", "curl.exe", "wget.exe")) and later(st, i, _upload_value)
 
-    def dynamic(ex: Exec) -> bool:
-        return any(_upload_value_args(ex.args, k) for k in range(len(ex.args)))
-
-    hits = [in_streams(view, f, test) for f in ("curl", "wget")]
-    best = next((h for h in hits if h), None)
+    best = next((h for f in ("curl", "wget") if (h := in_streams(view, f, test))), None)
     for ex in view.execs:
-        if not ex.inert and (ex.dynamic or _glob_fetch(ex)) and dynamic(ex):
+        if not ex.inert and (ex.dynamic or _glob_fetch(ex)) and any(
+                _upload_value_args(ex.args, k) for k in range(len(ex.args))):
             best = first(best, (ex.tier, ex.cmd.text))
     return best
 
@@ -296,27 +291,23 @@ def _upload_value_args(args: list[str], k: int) -> bool:
 
 
 def credential_pipe(view: View) -> Hit | None:
-    def test(st: Stream, i: int) -> bool:
-        if not _SECRET_FILE_RE.search(st.toks[i].lower()):
-            return False
-        toks = st.toks
-        j = i + 1
-        while j < len(toks) and not is_sep(toks[j]):
-            j += 1
-        if j >= len(toks) or toks[j] != SEP_PIPE:
-            return False
-        seen_fetch = False
-        for k in range(j + 1, len(toks)):
-            if is_sep(toks[k]):
-                return False
-            seen_fetch = seen_fetch or has(toks[k], "curl") or has(toks[k], "wget")
-            if seen_fetch and (_UPLOAD_SHORT.fullmatch(toks[k]) or _UPLOAD_LONG.match(toks[k])):
-                return True
-        return False
+    """A credential file in one pipeline stage, then curl/wget with an upload flag in the next."""
+    def separator(st: Stream, j: int) -> bool:
+        return is_sep(st.toks[j])
+
+    def fetch(st: Stream, j: int) -> bool:
+        return has(st.toks[j], "curl") or has(st.toks[j], "wget")
+
+    def upload(st: Stream, j: int) -> bool:
+        return bool(_UPLOAD_SHORT.fullmatch(st.toks[j]) or _UPLOAD_LONG.match(st.toks[j]))
 
     for st in view.streams:
-        for i in range(len(st.toks)):
-            if not st.inert and not is_sep(st.toks[i]) and test(st, i):
+        for i, t in enumerate(st.toks):
+            if st.inert or is_sep(t) or not _SECRET_FILE_RE.search(t.lower()):
+                continue
+            pipe = ahead(st, i, separator, "all")
+            f = ahead(st, pipe, fetch) if pipe is not None and st.toks[pipe] == SEP_PIPE else None
+            if f is not None and later(st, f - 1, upload):
                 return (st.tier, " ".join(st.toks[i:i + 8]))
     return None
 
@@ -331,32 +322,25 @@ def heredoc_shell(view: View) -> Hit | None:
 
 
 def chmod_run(view: View) -> Hit | None:
-    def test(st: Stream, i: int) -> bool:
-        if not ends(st.toks[i], "chmod") or nxt(st, i) is None or not starts(st.toks[i + 1], "+x"):
-            return False
-        toks = st.toks
-        for j in range(i + 2, len(toks)):
-            t = toks[j]
-            if is_sep(t) and t != SEP_LINE and j + 1 < len(toks) and toks[j + 1].startswith("./"):
-                return True
-            if re.search(r"[;&|]+\s*\./", t) or (t and t[-1] in ";&|" and j + 1 < len(toks) and toks[
-                    j + 1].startswith("./")):
-                return True
-        return False
+    def runs_dot(st: Stream, j: int) -> bool:
+        t, toks = st.toks[j], st.toks
+        follows = j + 1 < len(toks) and toks[j + 1].startswith("./")
+        return (is_sep(t) and t != SEP_LINE and follows) or bool(re.search(r"[;&|]+\s*\./", t)) or (
+            bool(t) and t[-1] in ";&|" and follows)
 
-    return in_streams(view, "chmod", test)
+    return in_streams(view, "chmod", lambda st, i: ends(st.toks[i], "chmod") and nxt(st, i) is not None and starts(
+        st.toks[i + 1], "+x") and later(st, i + 1, runs_dot, "all"))
 
 
 def sudo_flag(view: View) -> Hit | None:
     rx = re.compile(r"(?:-s|-a)(?![a-z0-9_])|--st[a-z]*(?![a-z0-9_])|--a[a-z]*(?![a-z0-9_])", re.IGNORECASE)
-    return in_streams(view, "sudo", lambda st, i: has(st.toks[i], "sudo") and any(
-        rx.match(st.toks[j]) for j in after(st, i)))
+    flag = tok(rx.match)
+    return in_streams(view, "sudo", lambda st, i: has(st.toks[i], "sudo") and later(st, i, flag))
 
 
 def sudo_combined(view: View) -> Hit | None:
-    rx = re.compile(r"-[a-z]*[sa][a-z]*(?![a-z0-9_])", re.IGNORECASE)
-    return in_streams(view, "sudo", lambda st, i: has(st.toks[i], "sudo") and any(
-        rx.match(st.toks[j]) for j in after(st, i)))
+    flag = tok(re.compile(r"-[a-z]*[sa][a-z]*(?![a-z0-9_])", re.IGNORECASE).match)
+    return in_streams(view, "sudo", lambda st, i: has(st.toks[i], "sudo") and later(st, i, flag))
 
 
 def _pkg(view: View, names: tuple[str, ...], subs: frozenset[str], yarn: bool = False) -> Hit | None:

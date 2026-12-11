@@ -7,6 +7,7 @@ home is folded to them before parsing, so one spelling per place is enough here.
 from __future__ import annotations
 
 import re
+
 from hermes.tools.approval.detect._rx import lazy
 
 _SHELL_RC = (".bashrc", ".zshrc", ".profile", ".bash_profile", ".zprofile")
@@ -76,6 +77,14 @@ def sensitive_target(p: str) -> bool:
     """main's write targets for tee / `>` / cp: system config, a disk, ssh, Hermes env/config, rc, credentials."""
     return (system_config(p) or p.startswith("/dev/sd") or ssh(p) or hermes_file(p, ".env")
             or hermes_file(p, "config.yaml") or shell_rc(p) or credential_file(p))
+
+
+_RC = r"~/\.(?:bashrc|zshrc|profile|bash_profile|zprofile|netrc|pgpass|npmrc|pypirc)(?![a-z0-9_])"
+USER_IN = lazy(r"~/\.ssh(?:/|$)|" + _RC)
+HERMES_IN = lazy(r"~/\.hermes/(?:profiles/[^/]+/)?(?:\.op\.env|\.env|config\.yaml)(?![a-z0-9_])")
+# `sensitive_target` anywhere in a word (`main` reads `tee x/etc/hosts` and `tee "~/.ssh/k"` alike).
+SENSITIVE_IN = lazy(r"/etc/|/private/(?:etc|var|tmp|home)/|/dev/sd|~/\.ssh(?:/|$)"
+                    r"|~/\.hermes/(?:profiles/[^/]+/)?(?:\.op\.env|\.env|config\.yaml)(?![a-z0-9_])|" + _RC)
 
 
 def user_sensitive(p: str) -> bool:

@@ -7,8 +7,8 @@ from __future__ import annotations
 import re
 
 from hermes.tools.approval.detect._launch import READ_TOOLS, read_tool_payload
+from hermes.tools.approval.detect._match import Hit, has, in_streams, later, starts
 from hermes.tools.approval.detect._rx import lazy
-from hermes.tools.approval.detect._match import Hit, after, has, in_streams, starts
 from hermes.tools.approval.detect._view import SHELLS, Exec, Stream, View
 
 OSA_RISKY = ("AppleScript can close or quit apps without saving, delete or move files, "
@@ -39,13 +39,15 @@ _WITH_ARG = {"python": {"-W", "-X", "--check-hash-based-pycs"},
              "bun": {"--config", "--cwd", "--env-file", "--preload", "--require"}, "deno": {"-L", "--log-level"}}
 _SHELL_FLAG_NAMES = ("bash", "sh", "zsh", "ksh", "dash")
 _BASH_LETTERS = frozenset("ilrsDcabefhkmnptuvxBCEHPTOo")
-_INVISIBLE_RE = lazy("[​‌‎‏‪-‮⁠-⁤⁦-⁩﻿᠎"
-                           "\U000e0000-\U000e007f]|(?<![\U0001f000-\U0001faff☀-➿️])‍"
-                           "|‍(?![\U0001f000-\U0001faff☀-➿])")
-_EMOJI_BASES = ("©®‼⁉™ℹ↔-↙↩↪⌚⌛⌨⏏"
-                "⏩-⏳⏸-⏺Ⓜ▪▫▶◀◻-◾⤴⤵"
-                "⬅-⬇⬛⬜⭐⭕〰〽㊗㊙\U0001f000-\U0001faff☀-➿")
-_SELECTOR_RE = lazy(f"(?<![{_EMOJI_BASES}])(?!(?<=[0-9#*])️⃣)[︀-️\U000e0100-\U000e01ef]")
+_EMOJI = r"\U0001f000-\U0001faff\u2600-\u27bf"
+_INVISIBLE_RE = lazy(r"[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u180e"
+                     r"\U000e0000-\U000e007f]"
+                     rf"|(?<![{_EMOJI}\ufe0f])\u200d|\u200d(?![{_EMOJI}])")
+# Emoji that take a presentation selector; a selector after anything else hides text.
+_EMOJI_BASES = (r"\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u2199\u21a9\u21aa\u231a\u231b\u2328\u23cf"
+                r"\u23e9-\u23f3\u23f8-\u23fa\u24c2\u25aa\u25ab\u25b6\u25c0\u25fb-\u25fe\u2934\u2935"
+                r"\u2b05-\u2b07\u2b1b\u2b1c\u2b50\u2b55\u3030\u303d\u3297\u3299" + _EMOJI)
+_SELECTOR_RE = lazy(rf"(?<![{_EMOJI_BASES}])(?!(?<=[0-9#*])\ufe0f\u20e3)[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 _OSA_RISKY_RE = lazy(
     r"\b(?:close|quit|delete|erase|trash|move|write|save|revert|empty|keystroke|click|restart|eject|kill)\b"
     r"|\bset\s+(?:the\s+)?(?:(?:every|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
@@ -53,10 +55,14 @@ _OSA_RISKY_RE = lazy(
     r"(?:contents|text|value|data|paragraphs?|words?|characters?|attribute\s+runs?)\b"
     r"|\bshut\s*down\b|\blog\s*out\b|\bkey\s*code\b|\bperform\s+action\b|\bdon.?t\s+save\b"
     r"|\bdo\s+(?:shell\s+)?script\b|\b(?:run|load|store)\s+script\b|\bdo\s+javascript\b|\bexecute\b"
-    r"|\bopen\s+for\s+access\b|\bset\s+eof\b|\breplacing\b|\bsaving\s+no\b|\bwithout\s+saving\b|«", re.IGNORECASE)
+    r"|\bopen\s+for\s+access\b|\bset\s+eof\b|\breplacing\b|\bsaving\s+no\b|\bwithout\s+saving\b|\u00ab", re.IGNORECASE)
 _OSA_CARRIERS = frozenset({"xargs", "parallel", "ssh", "doas", "su", "watch", "script", "launchctl", "caffeinate",
                            "arch", "sandbox-exec", "unbuffer", "find", *SHELLS, "eval", "source", "."})
-_LAYOUT_RE = lazy(r'"(?:\\.|[^"\\])*"?|\|[^|]*\|?|\(\*|--[^\n]*|#[^\n]*|¬', re.DOTALL)
+_GATEWAY_LABEL = lazy(r"hermes[.\-]?gateway")
+_PYTHON_IMAGE = lazy(r"pythonw?(?:\d+(?:\.\d+)*)?(?:\.exe)?")
+_LAUNCHCTL_VERBS = ("kickstart", "unload", "load", "stop", "restart", "submit", "bootstrap", "bootout", "remove",
+                    "disable")
+_LAYOUT_RE = lazy(r'"(?:\\.|[^"\\])*"?|\|[^|]*\|?|\(\*|--[^\n]*|#[^\n]*|\u00ac', re.DOTALL)
 _BLOCK_RE = lazy(r"\(\*|\*\)")
 _OSA_WORD_RE = lazy(r"(?<![\w.-])osa(?:script|compile)(?![\w-]|\.(?!exe\b)\w)", re.IGNORECASE)
 
@@ -167,7 +173,8 @@ def _classify(ex: Exec) -> set[str]:
         if v.startswith("-e") and len(v) > 2:
             program.append(v[2:])
         elif v in ("-l", "-s", "-o", "-r", "-t", "-c") or (v.startswith("-l") and len(v) > 2):
-            lang = (args[k + 1].value if k + 1 < len(args) else "") if v == "-l" else v[2:] if v.startswith("-l") else ""
+            nxt_value = args[k + 1].value if k + 1 < len(args) else ""
+            lang = nxt_value if v == "-l" else v[2:] if v.startswith("-l") else ""
             jxa = jxa or bool(lang and lang.lower() != "applescript")
             k += 1 if len(v) > 2 else 2
             continue
@@ -185,7 +192,7 @@ def _classify(ex: Exec) -> set[str]:
             opaque = opaque or (not r.heredoc.quoted and bool(re.search(r"(?<!\\)(?:\\\\)*[$`]", r.heredoc.body)))
         elif r.op in ("<", "<>") or r.target.subs:
             opaque = True
-    if ex.cmd.unterminated or not program and not any(r.heredoc is not None or r.op == "<<<" for r in ex.cmd.redirs):
+    if ex.cmd.unterminated or (not program and not any(r.heredoc is not None or r.op == "<<<" for r in ex.cmd.redirs)):
         opaque = True
     text = "\n".join(program)
     out = {OSA_OPAQUE} if opaque else set()
@@ -232,33 +239,39 @@ def _hermes_lifecycle(st: Stream, i: int) -> bool:
 
 
 def _launch_or_kill(view: View) -> bool:
-    label = re.compile(r"hermes[.\-]?gateway")
+    """launchctl/systemctl on a hermes gateway label, or a kill naming hermes and gateway (or python)."""
+    def label(st: Stream, j: int) -> bool:
+        return _GATEWAY_LABEL.search(st.toks[j]) is not None
+
+    def verb(st: Stream, j: int) -> bool:
+        return any(starts(st.toks[j], v) for v in ("restart", "stop", "start"))
+
+    def hermes(st: Stream, j: int) -> bool:
+        return has(st.toks[j], "hermes")
+
+    def gateway(st: Stream, j: int) -> bool:
+        return has(st.toks[j], "gateway")
+
+    def python(st: Stream, j: int) -> bool:
+        t = st.toks[j].lower()
+        return not t.startswith(("-", "/")) and _PYTHON_IMAGE.fullmatch(t.strip("\"'")) is not None
+
     for st in view.streams:
-        toks = st.toks
-        for i, t in enumerate(toks):
+        for i, t in enumerate(st.toks):
             low = t.lower()
-            if low.endswith("launchctl") and i + 1 < len(toks) and any(starts(toks[i + 1], v) for v in (
-                    "kickstart", "unload", "load", "stop", "restart", "submit", "bootstrap", "bootout", "remove",
-                    "disable")) and any(label.search(toks[j]) for j in after(st, i, "line")):
+            if low.endswith("launchctl") and _next_starts(st, i, _LAUNCHCTL_VERBS) and later(st, i, label, "line"):
                 return True
-            if low.endswith("systemctl") and any(label.search(toks[j]) for j in after(st, i, "line")) and any(
-                    starts(toks[j], v) for j in after(st, i, "line") for v in ("restart", "stop", "start")):
+            if low.endswith("systemctl") and later(st, i, label, "line") and later(st, i, verb, "line"):
                 return True
-            if any(has(low, k) for k in ("kill", "pkill", "taskkill", "stop-process")):
-                rest = [toks[j].lower() for j in after(st, i, "line")]
-                if any(has(r, "hermes") for r in rest) and any(has(r, "gateway") for r in rest):
-                    return True
-                if _kills_python(low, rest):
-                    return True
+            if any(has(low, k) for k in ("kill", "pkill", "taskkill", "stop-process")) and (
+                    (later(st, i, hermes, "line") and later(st, i, gateway, "line"))
+                    or (low.endswith(("pkill", "killall", "taskkill")) and later(st, i, python, "line"))):
+                return True
     return False
 
 
-def _kills_python(verb: str, rest: list[str]) -> bool:
-    if not (verb.endswith("pkill") or verb.endswith("killall") or verb.endswith("taskkill")):
-        return False
-    image = re.compile(r"pythonw?(?:\d+(?:\.\d+)*)?(?:\.exe)?")
-    targets = [r for r in rest if not r.startswith(("-", "/"))]
-    return any(image.fullmatch(t.strip("\"'")) for t in targets)
+def _next_starts(st: Stream, i: int, verbs: tuple[str, ...]) -> bool:
+    return i + 1 < len(st.toks) and any(starts(st.toks[i + 1], v) for v in verbs)
 
 
 def invisible(view: View) -> Hit | None:

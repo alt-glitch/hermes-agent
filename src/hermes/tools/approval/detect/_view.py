@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-import re
 from dataclasses import dataclass, field
 
-from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._launch import (
     LAUNCHERS,
     READ_TOOLS,
@@ -28,6 +26,7 @@ from hermes.tools.approval.detect._launch import (
     tmux_code,
 )
 from hermes.tools.approval.detect._lex import Cmd, Limits, Script, Word, parse, static_print
+from hermes.tools.approval.detect._rx import lazy
 
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "fish", "csh", "tcsh", "yash", "posh"})
 POWERSHELLS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
@@ -80,6 +79,7 @@ class Stream:
     tier: int
     inert: bool
     _index: dict[str, list[int]] | None = None
+    memo: dict[object, list[int | None]] = field(default_factory=dict)
 
     def find(self, word: str) -> list[int]:
         if self._index is None:
@@ -223,7 +223,8 @@ class _Walker:
                 doc = r.heredoc
                 if doc is not None and id(doc) not in self.code_docs and doc.body.strip():
                     self.current = ""  # an unterminated body is never trusted to be data, as in `main`
-                    self.code(doc.body, cmd, depth, tier, inert or (doc.terminated and self.inert_body(cmd, doc.quoted)))
+                    data = doc.terminated and self.inert_body(cmd, doc.quoted)
+                    self.code(doc.body, cmd, depth, tier, inert or data)
         for child in script.nested:
             self.script(child, depth, tier, inert)
 
