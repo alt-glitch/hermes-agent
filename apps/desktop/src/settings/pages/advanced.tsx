@@ -121,7 +121,9 @@ export const AdvancedPage = ({ page, shell }: PageViewProps) => {
       <AppliesTo />
       <PortalTabs def={def} page={page} title={t.t('settings.sections.advanced')} />
       <div className="s-stack">
-        <Search shell="portal" />
+        <div className="s-search-wrap">
+          <Search shell="portal" />
+        </div>
         {current === 'desktop' ? (
           <PortalDesktopExtras rows={rows} />
         ) : (
