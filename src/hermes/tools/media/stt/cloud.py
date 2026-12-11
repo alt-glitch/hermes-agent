@@ -181,7 +181,7 @@ def mistral(job: Job) -> Transcript:
     if not key:
         return Transcript.failed("MISTRAL_API_KEY not set")
     base = str(job.settings.own("mistral").get("base_url") or "https://api.mistral.ai").rstrip("/")
-    fields = {"model": job.model}
+    fields = {"model": job.model, "stream": "false", "diarize": "false"}   # the SDK's request sends both
     if language := job.settings.language("mistral"):
         fields["language"] = language
     if job.prompt:

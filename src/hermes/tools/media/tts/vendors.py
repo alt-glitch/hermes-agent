@@ -331,7 +331,7 @@ def speak_mistral(call: Call, text: str, out: str) -> str:
     base = str(own.get("base_url") or "https://api.mistral.ai").rstrip("/")
     body = {"model": own.get("model", "voxtral-mini-tts-2603"), "input": text,
             "voice_id": own.get("voice_id") or "c69964a6-ab8b-4f8a-9465-ec0925096ec8",
-            "response_format": response_format(out)}
+            "response_format": response_format(out), "stream": False}   # the SDK's request names it
     try:
         response = post(call, f"{base}/v1/audio/speech", "Mistral TTS", json_body=body,
                         headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
