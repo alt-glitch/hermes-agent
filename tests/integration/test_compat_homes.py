@@ -171,3 +171,16 @@ def test_gateway_status_reports_a_stale_state_file_left_by_a_crashed_gateway(tmp
         "  ⚠ Stale gateway_state.json: recorded state 'running' but the recorded process is gone "
         "(likely an ungraceful shutdown)\n\nTo start:\n")
     assert files(tmp_path) == before
+
+
+def test_a_turn_on_a_provider_from_an_old_plugin_says_why(tmp_path: Path) -> None:
+    """9 of 14 real profiles name, as `model.provider`, a provider that a plugin written for main's old
+    plugin contract supplied. This build does not load it: the one-shot refuses in one line that says
+    so and where to look, instead of only 'not served'."""
+    root = tmp_path / "h"
+    write(root / "config.yaml", "model: {provider: old-provider, default: invented-model}\n")
+    write(root / "plugins" / "old-provider" / "plugin.yaml", "name: old-provider\nkind: model-provider\n")
+    done = hermes(tmp_path, "-z", "hi")
+    assert done.returncode == 1
+    assert done.stderr == ("hermes: provider 'old-provider' is not served by this build (a plugin written for the "
+                           "previous plugin API: not loaded; see `hermes plugins list`)\n")

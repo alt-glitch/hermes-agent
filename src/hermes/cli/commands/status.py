@@ -120,14 +120,12 @@ def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> s
     """A note when the provider asked for is a plugin of this profile written for `main`'s plugin API,
     which this build finds but does not load: the user learns why no turn can reach it."""
     from hermes.model import providers
-    from hermes.plugins import Plugins, State, has_any
+    from hermes.plugins import unloaded
 
-    if not provider or any(row.id == provider for row in providers()) or not has_any(home):
+    if not provider or any(row.id == provider for row in providers()):
         return ""
-    entry = Plugins.open(home, environ).entry(provider)
-    if entry is None or entry.state is not State.PREVIOUS_API:
-        return ""
-    return " (a plugin written for the previous plugin API: not loaded; see `hermes plugins list`)"
+    note = unloaded(home, provider)
+    return f" ({note})" if note else ""
 
 
 def main(ctx: Context) -> int:

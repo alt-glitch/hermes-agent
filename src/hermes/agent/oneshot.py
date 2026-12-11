@@ -30,7 +30,10 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options)
     except RouteError as error:
-        sys.stderr.write(f"hermes: {error}\n")
+        from hermes.plugins import unloaded
+
+        note = unloaded(home, error.provider)
+        sys.stderr.write(f"hermes: {error}" + (f" ({note})" if note else "") + "\n")
         return 1
     with session:
         result = session.run_turn(prompt)
