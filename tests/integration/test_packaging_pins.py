@@ -7,8 +7,6 @@ there is a checkout to read, so it embeds the git pins between generated markers
 equal the lock. On a mismatch the test prints the block to paste.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import shutil

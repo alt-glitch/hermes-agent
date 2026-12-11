@@ -8,7 +8,6 @@ events; with per-peer tokens, a request without one is refused and one peer cann
 task; with no token, a foreign `Host` and a browser's request are refused. The conversation and the
 audit trail are written where `main` wrote them.
 """
-from __future__ import annotations
 
 import json
 import sys

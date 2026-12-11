@@ -6,8 +6,6 @@ gives `main` and this tree their own copy of the same generated home, and screen
 line by line where they report the same facts.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import sqlite3

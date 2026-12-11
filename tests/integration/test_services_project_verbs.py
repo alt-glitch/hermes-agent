@@ -2,8 +2,6 @@
 screens and exit codes; the file stays readable by `main`'s schema (both primary-folder places agree).
 """
 
-from __future__ import annotations
-
 import sqlite3
 import subprocess
 import sys

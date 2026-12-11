@@ -1,6 +1,5 @@
 """The `memory` tool on a real home: what lands in `memories/`, what two conversations sharing a
 home see of each other's writes, and the guards that keep a store file from being wiped."""
-from __future__ import annotations
 
 import dataclasses
 import json
@@ -13,8 +12,8 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.memory.handler import memory
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.memory.handler import memory
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 

@@ -6,7 +6,6 @@ same key and the same chat, whether this process read it before or a restarted o
 emptied (`plugins/platforms/photon/adapter.py:72,914`); the rewrite keys by Spectrum's message id,
 which the durable ledger keeps, and an event without one by a digest of the event itself.
 """
-from __future__ import annotations
 
 import base64
 from typing import Any
@@ -14,7 +13,7 @@ from typing import Any
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, wake_words
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, wake_words
 
 CONTENTS = st.sampled_from([
     {"type": "text", "text": "hi"}, {"type": "text", "text": "hermes, go"},

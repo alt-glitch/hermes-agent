@@ -9,7 +9,6 @@ scripted provider) through generated turns whose rounds ask, with a host that an
 generated way: inside the call, later from another thread, twice, by raising, or never (then
 the turn is interrupted, and the host answers after the close).
 """
-from __future__ import annotations
 
 import json
 import os

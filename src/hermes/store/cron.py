@@ -19,7 +19,6 @@ The records and operations are the cron lead's (`hermes.cron.ledger` re-exports 
 SQL was specified by its interim ledger); the file is opened through `db.Database`, so an
 executions file an older `main` wrote gets the columns `main` added later, as steps.
 """
-from __future__ import annotations
 
 import contextlib
 import enum

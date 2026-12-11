@@ -2,7 +2,6 @@
 the real `hermes gateway run` process with a fresh home, its config and `.env`, and the helpers
 every platform test needs (wait for a log line, read what the model was handed).
 """
-from __future__ import annotations
 
 import importlib.util
 import json

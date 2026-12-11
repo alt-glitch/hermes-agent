@@ -1,8 +1,6 @@
 """Path rules (PP-07 containment, PP-09 Windows/WSL/MSYS, PP-11 `~`, PP-14 terminal.cwd): one rule
 each, total over every spelling."""
 
-from __future__ import annotations
-
 import ntpath
 import os
 import posixpath

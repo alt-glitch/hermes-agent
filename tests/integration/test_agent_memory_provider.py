@@ -2,7 +2,6 @@
 HTTP): its recall rides only on what the model is sent for the message it was recalled for, every later
 request (and a resumed session's) replays those bytes, the store keeps the user's words; a provider that
 raises costs the turn nothing."""
-from __future__ import annotations
 
 import sqlite3
 import threading

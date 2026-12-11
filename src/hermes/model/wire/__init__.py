@@ -6,16 +6,15 @@
 - `responses_stream`: the Responses stream accumulator.
 - `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
 - `gemini`: Gemini's native REST API (AI Studio, Vertex express).
-- `_sse`, `_eventstream`: the two stream framings (server-sent events, AWS event stream).
-- `_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
+- `sse`, `eventstream`: the two stream framings (server-sent events, AWS event stream).
+- `retry_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any, Protocol
 
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
-from hermes.model.wire._repair import Repaired, repair
+from hermes.model.wire.retry_repair import Repaired, repair
 
 __all__ = ["Accumulator", "Repaired", "accumulator", "build_request", "repair"]
 
@@ -81,3 +80,6 @@ def accumulator(route: Route, request: ChatRequest) -> Accumulator:
 
         return gemini.Accumulator()
     raise NotImplementedError(f"the {route.api_mode} wire is not built yet")
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["anthropic", "bedrock", "chat", "gemini", "responses", "responses_stream"]

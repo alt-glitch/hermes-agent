@@ -8,8 +8,6 @@ files, for every key-based provider of the menu. `main`'s counterexample: `set_c
 Broken variant (the key written as `model.api_key` through `SetValue`): `_refs/tmp/services/r2b/broken/`.
 """
 
-from __future__ import annotations
-
 import tempfile
 from pathlib import Path
 
@@ -19,7 +17,7 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.secret import Secret
 from hermes.services.setup import start
-from hermes.services.setup._model import picker, rows
+from hermes.services.setup.model_setup import picker, rows
 from hermes.services.setup.steps import Done, Keyed, Masked, Picked, Step, Typed
 from hermes.services.setup.wizard import Request
 

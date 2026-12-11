@@ -7,7 +7,6 @@ cut tool output first and scrubbed after, so an 83-char `sk-ant-api03-...` key s
 character before the tail boundary came out 82 characters long (`k-ant-api03-Zq7x...`); its
 offset is the `@example`. Broken variant evidence: `_refs/tmp/tools3/media/broken/ts11-web.txt`.
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -16,7 +15,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.tools.net import exact_redactor
-from hermes.tools.web._pages import present
+from hermes.tools.web.pages import present
 
 LIMIT = 2000
 SECRET = "sk-ant-api03-Zq7x" + "Kp9Lm2Qr8Ts4Vw6Yz1Bc3Df5Gh7Jk0Mn2Pq4Rs6Tu8Vx0Wz2Ab4Cd6Ef8Gh0Ij2Kl4Mn6Op8Qr0St2AA"

@@ -7,8 +7,6 @@ The restored home must equal the source file for file (databases by their rows),
 the exclusion rule names; the import must never change the home when the archive is damaged.
 """
 
-from __future__ import annotations
-
 import os
 import sqlite3
 import stat

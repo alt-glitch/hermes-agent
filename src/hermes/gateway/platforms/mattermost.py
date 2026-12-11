@@ -21,7 +21,6 @@ with `POST /files` and attached by id, `POST /users/{bot}/typing`. Lengths are c
 post (the server takes more; `main` kept posts readable). `![alt](url)` becomes the bare URL, which
 Mattermost previews.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -34,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

@@ -1,6 +1,5 @@
 """`Session.redirect` on a real session (real home, `state.db`, the scripted provider over real
 HTTP): what it answers in each phase of a turn, what it stores, and what a resumed session sends."""
-from __future__ import annotations
 
 import sqlite3
 import threading

@@ -7,7 +7,6 @@ Shapes follow Mattermost's API reference and what `main`'s adapter sends and rea
 (the post as a JSON string, `channel_type`, `sender_name`), as the server does. A route can be told
 to answer its next calls with an error (`refuse`, e.g. a 429 with `Retry-After`).
 """
-from __future__ import annotations
 
 import email.parser
 import email.policy

@@ -7,8 +7,6 @@ one skill.
 The host is a plain object over a real profile home in a temporary directory (state.db and
 config.yaml are real files), so handlers that read or save them run their real code."""
 
-from __future__ import annotations
-
 import os
 import tempfile
 from collections import deque
@@ -23,7 +21,7 @@ from hypothesis import strategies as st
 from hermes.cli.slash import HANDLERS
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
-from hermes.slash import Confirm, Host, _skills
+from hermes.slash import Confirm, Host, skills
 from hermes.slash import answer as shared_answer
 from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
@@ -204,11 +202,11 @@ def test_skill_commands_never_shadow_a_builtin(names: list[str]) -> None:
             folder = home / "skills" / f"s{number}"
             folder.mkdir(parents=True)
             (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: skill {number}\n---\nbody\n")
-        found = _skills.skill_commands(FakeHost(home))
+        found = skills.skill_commands(FakeHost(home))
         table = registry()
         for key in found:
             assert table.resolve(key) is None and table.replacement(key) is None
         assert len({command.name for command in found.values()}) == len(found)
         for name in set(names):
-            if _skills.slug(name) and (table.resolve(_skills.slug(name)) or table.replacement(_skills.slug(name))):
-                assert f"/{_skills.slug(name)}" not in found
+            if skills.slug(name) and (table.resolve(skills.slug(name)) or table.replacement(skills.slug(name))):
+                assert f"/{skills.slug(name)}" not in found

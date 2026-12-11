@@ -8,7 +8,6 @@ webhook again; an unsigned or wrongly signed delivery is refused and answers not
 waited out and the answer arrives once; buttons are native and a tap acts as the button; pictures are
 fetched by id and files go out by upload; a rejected access token keeps the platform down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

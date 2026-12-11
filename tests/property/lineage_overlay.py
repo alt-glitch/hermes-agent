@@ -5,7 +5,6 @@ definition, stamped 35, or 36 by the earliest builds) and a file `main` wrote th
 upgraded (the columns added at the end, then backfilled). Both are made here from `main`'s schema
 (the golden file) and the overlay frozen as `data/lineage_overlay.sql` (rw/core 59798bfea8).
 """
-from __future__ import annotations
 
 import sqlite3
 from functools import cache

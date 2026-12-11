@@ -1,6 +1,5 @@
 """The approval settings one call is judged under, parsed once from config, environment and the
 conversation (`Policy.read`). Nothing else in the gate reads config or the environment."""
-from __future__ import annotations
 
 import enum
 import functools

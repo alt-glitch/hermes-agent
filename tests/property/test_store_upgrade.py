@@ -18,7 +18,6 @@ its backfill (stale lineage after an interruption), a backfill rule that differs
 The overlay's removal (`_refs/tmp/core4/broken/upgrade-overlay-*.txt`): a drop that stops at the
 first object missing.
 """
-from __future__ import annotations
 
 import contextlib
 import hashlib
@@ -33,7 +32,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from tests.property.lineage_overlay import add_overlay, created_by_previous_build, main_schema
 
-from hermes.store import _state_upgrade
+from hermes.store import state_upgrade
 from hermes.store.migrate import Plan, Step, upgrade
 from hermes.store.sessions import open_state
 
@@ -214,7 +213,7 @@ LATE = [{"id": "late", "source": "cli", "started_at": 300.0, "parent_session_id"
 
 
 @SETTINGS
-@given(histories(), st.sampled_from(KINDS[1:]), st.integers(0, len(_state_upgrade.plan(Path("state.db")).steps)),
+@given(histories(), st.sampled_from(KINDS[1:]), st.integers(0, len(state_upgrade.plan(Path("state.db")).steps)),
        st.booleans())
 @example(([{"id": "s0", "source": "cli", "created_source": None, "parent_session_id": None,
             "end_reason": "compression", "model_config": None, "started_at": 100.0, "last_activity_at": None},
@@ -230,7 +229,7 @@ def test_an_interrupted_upgrade_converges(history: tuple[list[dict], list[dict]]
             make(path, kind, history)
         open_state(reference.parent).close()
         with contextlib.suppress(Stop):
-            upgrade(broken, interrupted(_state_upgrade.plan(broken), after, within), backup_dir=None)
+            upgrade(broken, interrupted(state_upgrade.plan(broken), after, within), backup_dir=None)
         # Between the cut and the next open, `main` writes a session of its own. Where the overlay's
         # triggers are still in the file they fill its dead columns for that row: those may differ.
         fill(broken, LATE, [])
@@ -275,7 +274,7 @@ def test_two_processes_upgrade_once(tmp_path: Path) -> None:
 
 @SETTINGS
 @given(histories(), st.sampled_from(KINDS[1:]),
-       st.sets(st.sampled_from(_state_upgrade.OVERLAY_OBJECTS), min_size=1))
+       st.sets(st.sampled_from(state_upgrade.OVERLAY_OBJECTS), min_size=1))
 def test_an_overlay_another_program_took_apart_is_finished_off(
         history: tuple[list[dict], list[dict]], kind: str, gone: set[tuple[str, str]]) -> None:
     """`main` rebuilding a table or its full-text triggers drops some of the overlay's objects and

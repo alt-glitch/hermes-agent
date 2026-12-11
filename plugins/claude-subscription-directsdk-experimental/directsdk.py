@@ -1,5 +1,4 @@
 """Request-scoped Claude Code transport with host-owned HTTP admission."""
-from __future__ import annotations
 
 import asyncio
 import atexit

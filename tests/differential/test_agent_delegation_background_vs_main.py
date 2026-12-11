@@ -15,7 +15,6 @@ Cases:
   one has no group: three units, one message each, as each finishes.
 - `one_unit`: the default; the same call with groups returns as one message.
 """
-from __future__ import annotations
 
 import json
 import os

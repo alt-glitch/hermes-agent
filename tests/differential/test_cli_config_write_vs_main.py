@@ -13,8 +13,6 @@ canonical one (`0012`, `1e3`) stays text; a literal
 credential under `platforms.<name>` goes to `.env` like every other credential.
 """
 
-from __future__ import annotations
-
 import os
 import random
 import shutil

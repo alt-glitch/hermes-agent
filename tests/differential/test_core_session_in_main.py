@@ -1,6 +1,5 @@
 """A session the rewrite stores opens in `main`: `main`'s `sessions list --all` shows it, and
 `main`'s `chat --resume ID -q` continues it, sending the stored rows as its history."""
-from __future__ import annotations
 
 import json
 import os

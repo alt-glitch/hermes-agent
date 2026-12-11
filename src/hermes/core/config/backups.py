@@ -12,8 +12,6 @@ owner-only (it holds what `config.yaml` holds). A failed copy is logged, never r
 stop the read or the write it accompanies.
 """
 
-from __future__ import annotations
-
 import logging
 import os
 import time

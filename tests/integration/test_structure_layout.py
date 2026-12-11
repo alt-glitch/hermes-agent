@@ -5,8 +5,6 @@ a row moves a module and rewrites its importers, its string references and its s
 the table does not name is moved by rule; a second run changes nothing.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import subprocess
 import sys

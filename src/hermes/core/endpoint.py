@@ -50,8 +50,6 @@ normalizers that said otherwise:
 - `openai` stays `openai`; providers, fallback_config said `openrouter`, the runtime `custom`.
 """
 
-from __future__ import annotations
-
 import ipaddress
 import re
 import string

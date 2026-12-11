@@ -9,7 +9,6 @@ once every unit has reported ready, claimer threads on the parent and on a secon
 (`Session.resume`, its own connection) race `deliver` over `notices()`. A blank group counts as none, as in
 `main`.
 """
-from __future__ import annotations
 
 import json
 import tempfile

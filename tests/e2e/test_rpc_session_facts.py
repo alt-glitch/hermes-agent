@@ -3,7 +3,6 @@ the tools a conversation is sent (before its first message and after), the skill
 lists, the title `main` gives a conversation (derived at once, the model's after the answer), the
 stored system prompt's size, the reasoning kept on a stored reply, and a failed turn's text in
 `main`'s words. Compared with what `main`'s terminal UI shows (`contracts/tui/`)."""
-from __future__ import annotations
 
 import json
 from pathlib import Path

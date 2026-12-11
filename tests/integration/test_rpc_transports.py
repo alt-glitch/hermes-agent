@@ -1,6 +1,5 @@
 """The real server process over stdio and over WebSocket: framing, hello gating, error kinds, token
 refusal, session verbs on a real `state.db`, `ensure` reusing one background server."""
-from __future__ import annotations
 
 import json
 import os
