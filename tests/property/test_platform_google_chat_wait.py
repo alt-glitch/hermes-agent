@@ -23,9 +23,12 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+pytest.importorskip("google.auth", reason="the google-chat extra is not installed")
+import google.oauth2.credentials
+
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
-from hermes.gateway.platforms.google_chat.auth import Metadata, Tokens, UserTokens
-from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
+from hermes.gateway.platforms.google_chat.auth import Tokens, UserTokens
+from hermes.gateway.platforms.google_chat.id_token import CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
 from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
@@ -36,9 +39,6 @@ ANSWER: dict[str, Any] = {"status": 429, "header": ""}
 class _Chat(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
-
-    def do_GET(self) -> None:   # the metadata server's token
-        self.reply(200, {"access_token": "t", "expires_in": 3600}, "")
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -62,10 +62,11 @@ def adapter() -> Iterator[GoogleChatAdapter]:
     url = f"http://127.0.0.1:{server.server_address[1]}"
     home = Path(tempfile.mkdtemp(prefix="gchat-wait-"))
     web = Web(timeout=5.0)
-    yield GoogleChatAdapter(web, Tokens(web, Metadata(url.removeprefix("http://"))), UserTokens(web, home),
+    bot = google.oauth2.credentials.Credentials(token="t")   # a token with no expiry: never refreshed
+    yield GoogleChatAdapter(web, Tokens(bot), UserTokens(home),
                             ThreadCounts(home / "counts.json"), home=home, subscription="projects/p/subscriptions/s",
                             chat_url=url, pubsub_url=url, max_messages=1, thinking="…",
-                            verifier=Verifier(Certificates(web), audience="", emails=""))
+                            verifier=Verifier(CertsRequest(), audience="", emails=""))
     server.shutdown()
     server.server_close()
 

@@ -57,10 +57,19 @@ discord = [
 slack = [
   "slack-sdk==3.45.0",
 ]
-# Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
-# the REST APIs it called need only this; the pin is the teams extra's).
+# Google Chat, as main drives it: Pub/Sub pull (main's [google-chat]; grpcio has no win_arm64 wheel), the Chat
+# REST client, google-auth (service account / ADC credentials, the ID-token check on HTTP pushes, users' tokens)
+# and its requests transport (main's [google] pins and its base requests/urllib3 pins, CVE floors included:
+# httplib2 GHSA-j5g9-f88f-gfj3, pyasn1 0.6.5, requests CVE-2026-25645, urllib3 GHSA-8988-9cw3-xx77).
 google-chat = [
-  "cryptography==50.0.2",
+  "google-cloud-pubsub==2.43.0; platform_machine != 'ARM64' or sys_platform != 'win32'",
+  "google-api-python-client==2.201.0",
+  "google-auth==2.62.0",
+  "google-auth-httplib2==0.4.4",
+  "httplib2==0.32.0",
+  "pyasn1==0.6.5",
+  "requests==2.34.2",
+  "urllib3>=2.8.0,<3",
 ]
 
 [project.scripts]

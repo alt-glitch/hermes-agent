@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("cryptography", reason="the google-chat extra is not installed")
+pytest.importorskip("google.auth", reason="the google-chat extra is not installed")
 sys.path.insert(0, str(Path(__file__).parent))
 from google_chat_standin import BOT_TOKEN, SUBSCRIPTION, StandIn, chat_event
 from platform_world import World, log_says, user_texts
@@ -47,7 +47,8 @@ def _start(world: World, standin: StandIn, steps: list[dict[str, Any]], *, accou
     env = {"GOOGLE_CHAT_SUBSCRIPTION_NAME": SUBSCRIPTION, "GOOGLE_CHAT_PROJECT_ID": "hermes-test",
            "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON": str(key), "GOOGLE_CHAT_ALLOWED_USERS": "ada@example.com,bob@example.com"}
     config = (f"platforms:\n  google_chat:\n    home_channel: 'spaces/DM1'\n{extra}    extra:\n"
-              f"      chat_url: {standin.url}\n      pubsub_url: {standin.url}\n")
+              f"      chat_url: {standin.url}\n      pubsub_url: {standin.url}\n"
+              f"      token_url: {standin.url}/token\n")
     standin.gate.clear()
     home, log = world.gateway(steps, config=config, env=env, strip=("GOOGLE_",))
     for name, value in (before or {}).items():

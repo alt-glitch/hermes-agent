@@ -11,7 +11,8 @@ working marker. HTTP push: `GOOGLE_CHAT_HTTP_EVENTS_URL` (the public URL Chat po
 HTTP-only mode), `GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE` (the token audience; else the URL) and
 `GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL` (comma-separated: whose tokens are accepted), or the
 block's `http_events_url`, `http_events_audience`, `http_events_service_account_email`. The block's
-`chat_url` / `pubsub_url` / `certs_url` move Google's APIs and signing certificates to a stand-in.
+`chat_url` / `pubsub_url` / `certs_url` / `token_url` move Google's APIs, its signing certificates and
+the token endpoint users' tokens are refreshed at to a stand-in.
 
 In (Pub/Sub): `projects/*/subscriptions/*:pull` over HTTPS, one message at a time by default; each is
 decoded (`inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
@@ -37,7 +38,6 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import importlib.util
 import json
 import logging
 import re
@@ -50,17 +50,11 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response
-from hermes.gateway.platforms.google_chat.auth import (
-    Rejected,
-    ServiceAccount,
-    Tokens,
-    Unusable,
-    UserTokens,
-    grant_from,
-)
-from hermes.gateway.platforms.google_chat.id_token import CERTS, Certificates, Verifier
+from hermes.gateway.platforms.google_chat.auth import Rejected, Tokens, Unusable, UserTokens, bot_credentials
+from hermes.gateway.platforms.google_chat.id_token import CERTS, CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import (
     PLATFORM,
     Joined,
@@ -152,9 +146,7 @@ class GoogleChatAdapter:
                  "flow_control(msgs=%d)", self.subscription.split("/")[1] if self.subscription else "<unset>",
                  "pubsub" if self.subscription else "http", "<redacted>" if self.subscription else "<none>",
                  self.bot or "<unresolved>", self.max_messages)
-        grant = self.tokens.grant
-        return Identity(self.subscription or self.verifier.audience,
-                        self.bot or (grant.email if isinstance(grant, ServiceAccount) else None))
+        return Identity(self.subscription or self.verifier.audience, self.bot or self.tokens.email)
 
     async def _check_subscription(self) -> None:
         reply = await self.web.request("GET", f"{self.pubsub_url}/v1/{self.subscription}",
@@ -167,7 +159,7 @@ class GoogleChatAdapter:
                 self.tokens.forget()
             raise OSError(f"subscription check failed: HTTP {reply.status}")
 
-    async def _token(self) -> str:
+    async def _token(self) -> Secret:
         """The bot's token; a credential Google refused or that cannot be built is `Fatal`."""
         try:
             return await self.tokens.get()
@@ -178,7 +170,7 @@ class GoogleChatAdapter:
             raise Fatal(str(error)) from None
 
     async def _auth(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {await self._token()}"}
+        return {"Authorization": f"Bearer {(await self._token()).reveal()}"}
 
     async def listen(self, sink: Sink) -> None:
         self._sink = sink
@@ -330,19 +322,19 @@ class GoogleChatAdapter:
         return (await self._create(chat, {"text": text}))[0]
 
     async def _create(self, chat: ChatRef, body: dict[str, Any], *,
-                      token: str | None = None) -> tuple[SendResult, int]:
+                      token: Secret | None = None) -> tuple[SendResult, int]:
         if chat.thread_id:
             body = {**body, "thread": {"name": chat.thread_id}}
         return await self._call("POST", f"v1/{_path(chat.chat_id)}/messages{_THREADED if chat.thread_id else ''}",
                                 body, token=token, gone=True, space=chat.chat_id)
 
-    async def _call(self, method: str, path: str, body: Mapping[str, Any] | None, *, token: str | None = None,
+    async def _call(self, method: str, path: str, body: Mapping[str, Any] | None, *, token: Secret | None = None,
                     gone: bool = False, space: str | None = None) -> tuple[SendResult, int]:
         """One Chat API write as its fate and the HTTP status (0: no answer). *token* is a user's (the
         bot's when None); a message created in *space* has its thread counted, as `main` counted it."""
         try:
-            headers = {"Authorization": f"Bearer {token}"} if token else await self._auth()
-        except (Fatal, NotSent, Lost, OSError) as error:
+            headers = {"Authorization": f"Bearer {token.reveal()}"} if token else await self._auth()
+        except (Fatal, OSError) as error:
             return SendResult.refused(f"no Google token: {error}"), 0
         try:
             reply = await self.web.request(method, f"{self.chat_url}/{path}", json_body=body, headers=headers)
@@ -453,7 +445,7 @@ class GoogleChatAdapter:
         return (await self._create(chat, body | ({"text": caption} if caption else {}), token=token))[0]
 
     async def _upload(self, chat: ChatRef, path: Path, mime: str,
-                      token: str) -> dict[str, Any] | SendResult | None:
+                      token: Secret) -> dict[str, Any] | SendResult | None:
         """`media.upload` as the user: the attachment's reference, the refusal, or None when Google
         refused the user's token."""
         data = await asyncio.to_thread(path.read_bytes)
@@ -463,7 +455,8 @@ class GoogleChatAdapter:
                    f"--{boundary}\r\nContent-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
         url = f"{self.chat_url}/upload/v1/{_path(chat.chat_id)}/attachments:upload?uploadType=multipart"
         try:
-            reply = await self.web.request("POST", url, body=payload, headers={"Authorization": f"Bearer {token}"},
+            reply = await self.web.request("POST", url, body=payload,
+                                           headers={"Authorization": f"Bearer {token.reveal()}"},
                                            content_type=f"multipart/related; boundary={boundary}", timeout=120.0)
         except NotSent as error:
             return SendResult.refused(str(error))
@@ -552,15 +545,11 @@ def _subscription(settings: PlatformSettings) -> str:
                 "Set GOOGLE_CHAT_HTTP_EVENTS_URL for HTTP callback mode.")
 
 
-def _verifier(settings: PlatformSettings, web: Web) -> Verifier:
+def _verifier(settings: PlatformSettings) -> Verifier:
     url = _setting(settings, "http_events_url", "GOOGLE_CHAT_HTTP_EVENTS_URL")
     audience = _setting(settings, "http_events_audience", "GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE") or url
     emails = _setting(settings, "http_events_service_account_email", "GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL")
-    if audience and settings.listener is not None and importlib.util.find_spec("cryptography") is None:
-        raise Fatal("Google Chat needs the 'google-chat' extra to verify HTTP push requests: "
-                    "hermes pm install --extra google-chat")
-    certs = Certificates(web, str(settings.extra.get("certs_url") or CERTS))
-    return Verifier(certs, audience=audience, emails=emails)
+    return Verifier(CertsRequest(str(settings.extra.get("certs_url") or CERTS)), audience=audience, emails=emails)
 
 
 def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
@@ -568,15 +557,17 @@ def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
     key = _setting(settings, "service_account_json", "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
                    "GOOGLE_APPLICATION_CREDENTIALS")
     try:
-        grant, source = grant_from(key or None, settings.env)
+        credentials = bot_credentials(key or None)
     except Unusable as error:
         raise Fatal(str(error)) from None
-    log.info("google_chat: credentials from %s", source)
+    if credentials is None:
+        log.info("[GoogleChat] No SA JSON configured; using Application Default Credentials")
     web = Web(timeout=30.0)
     return GoogleChatAdapter(
-        web, Tokens(web, grant), UserTokens(web, home.path), ThreadCounts(home.path / "google_chat_thread_counts.json"),
+        web, Tokens(credentials), UserTokens(home.path, token_url=str(settings.extra.get("token_url") or "") or None),
+        ThreadCounts(home.path / "google_chat_thread_counts.json"),
         home=home.path, subscription=subscription,
         chat_url=str(settings.extra.get("chat_url") or CHAT).rstrip("/"),
         pubsub_url=str(settings.extra.get("pubsub_url") or PUBSUB).rstrip("/"),
         max_messages=parse_int(_setting(settings, "max_messages", "GOOGLE_CHAT_MAX_MESSAGES"), 1, lo=1, hi=1000),
-        thinking=settings.typing_text or THINKING, verifier=_verifier(settings, web), listener=settings.listener)
+        thinking=settings.typing_text or THINKING, verifier=_verifier(settings), listener=settings.listener)

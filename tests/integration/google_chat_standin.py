@@ -3,8 +3,8 @@
 One HTTP server plays them as their public REST references and `main`'s adapter define them:
 
 - OAuth 2.0 (`POST /token`): the service-account JWT bearer grant, its RS256 assertion verified with
-  the stand-in's key and its `iss`/`aud`/`scope` checked (a key it does not know is `invalid_grant`,
-  as Google answers a deleted key), and the refresh-token grant of users' tokens.
+  the stand-in's key and its `iss`/`aud` (Google's token endpoint)/`scope` checked (a key it does not
+  know is `invalid_grant`, as Google answers a deleted key), and the refresh-token grant of users' tokens.
 - Pub/Sub: `GET /v1/projects/<p>/subscriptions/<s>`, `POST ...:pull` (held up to a second for a
   message; each message leased with a fresh ack id) and `POST ...:acknowledge`. A leased message not
   acknowledged within `deadline` seconds is delivered again, as Pub/Sub does.
@@ -44,6 +44,9 @@ SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/au
 BOT_TOKEN = "ya29.bot-token"
 SIGNING_KID = "chat-signing-1"
 PUSHER = "service-123@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"   # who Chat's push tokens name
+# The audience of a service account's assertion: Google's token endpoint whatever the key's `token_uri`
+# (google-auth's `_GOOGLE_OAUTH2_TOKEN_ENDPOINT`), as Google requires it.
+TOKEN_AUDIENCE = "https://oauth2.googleapis.com/token"
 
 
 @dataclass
@@ -160,7 +163,7 @@ class StandIn:
             body = json.loads(_unb64(claims))
         except (KeyError, ValueError, InvalidSignature):
             return 400, {"error": "invalid_grant", "error_description": "Invalid JWT Signature."}
-        if body.get("iss") != SA_EMAIL or body.get("aud") != f"{self.url}/token" or body.get("scope") != SCOPES:
+        if body.get("iss") != SA_EMAIL or body.get("aud") != TOKEN_AUDIENCE or body.get("scope") != SCOPES:
             return 400, {"error": "invalid_grant", "error_description": "Invalid JWT claims."}
         return 200, {"access_token": BOT_TOKEN, "expires_in": 3599, "token_type": "Bearer"}
 
