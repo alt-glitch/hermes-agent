@@ -10,7 +10,8 @@ show for the profile.
 The gateway is the scheduler's courier (`Courier`): it names each connected platform's home channel
 and writes a result to a chat through that platform's lane on the gateway's loop. A target that is
 not a chat (`bot-chat`, `inbox`, `room:`) goes to the handler registered for its name in `Courier.lanes`
-(`hermes.gateway.bots.lanes`), with the run's `Report` instead of the chat text.
+(`hermes.gateway.bots.lanes`), with the run's `Report` instead of the chat text; a desktop or terminal chat
+(`local`) gets the text as a note (`hermes.gateway.bots.local_chat`).
 """
 
 import asyncio
@@ -24,6 +25,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from hermes.cron.deliver import Report, Sent, Target
+from hermes.gateway.bots import local_chat
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -76,6 +78,8 @@ class Courier:
 
         if (lane := self.lanes.get(target.platform)) is not None:
             return await lane(target, report)
+        if target.platform == local_chat.LOCAL:
+            return await local_chat.deliver(self.runtime.app, target, text, report)
         served = self.runtime.platforms.get(target.platform)
         if served is None:
             return Sent(False, f"{target.platform} is not connected to this gateway")
