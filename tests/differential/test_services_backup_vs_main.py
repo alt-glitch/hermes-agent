@@ -136,3 +136,81 @@ def test_backup_and_import_screens_and_files_match_main(tmp_path: Path) -> None:
         assert restored["ours"] == restored["main"] + 1  # `main` leaves out the media
         assert "Preserved" not in outputs[f"{which}-by-ours"][1]
         assert "Preserved 1 runtime state file(s)" in outputs[f"{which}-by-main"][1]
+
+
+def _agent(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+SOURCE = {
+    "config.yaml": "# mine\nmodel:\n  default: gpt-5\nplatforms:\n  telegram:\n    enabled: true\n"
+                   "display:\n  skin: mono\ndashboard:\n  port: 1\n",
+    ".env": "OPENAI_API_KEY=src\nNOUS_API_KEY=src\nTELEGRAM_BOT_TOKEN=1:a\nDISCORD_BOT_TOKEN=d\n",
+    "auth.json": '{"version": 1, "providers": {"openai": {"k": "src"}, "nous": {"k": "src"}}, '
+                 '"active_provider": "openai"}',
+    "cron/jobs.json": '{"jobs": [{"id": "j1", "name": "daily", "enabled": true, "state": "scheduled", '
+                      '"schedule": {"kind": "cron", "expr": "0 9 * * *"}}]}',
+    "profiles/work/config.yaml": "platforms:\n  discord:\n    enabled: true\n",
+    "profiles/work/.env": "SLACK_BOT_TOKEN=x\n", "skills/a/SKILL.md": "a", "install_id": "SRC", "webapp/t": "src",
+}
+HOST = {
+    "config.yaml": "model:\n  default: hermes-4\n  provider: nous\ndashboard:\n  oauth: true\ncron:\n  max: 2\n"
+                   "terminal:\n  backend: docker\n",
+    ".env": "NOUS_API_KEY=dst\nHERMES_GATEWAY=on\nAPI_SERVER_KEY=k\nOLD=1\n",
+    "auth.json": '{"version": 1, "providers": {"nous": {"k": "dst"}, "anthropic": {"k": "a"}}, '
+                 '"active_provider": "nous"}',
+    "install_id": "DST", "webapp/t": "dst", "skills/gone/SKILL.md": "g", "profiles/old/config.yaml": "o: 1\n",
+    "workspace/f.txt": "w",
+}
+
+
+def _state(home: Path) -> dict[str, object]:
+    """What a keep-host import leaves, in terms both programs write alike (data, not formatting or stamps)."""
+    import json
+
+    from hermes.core.config import yaml
+
+    skip = ("backups/", "logs/", "installs/", "cache/", "SOUL.md", "memories/", "cron/executions.db", "hooks",
+            "pairing")
+    files = sorted(p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file()
+                   and not p.name.endswith(".lock") and not p.relative_to(home).as_posix().startswith(skip))
+    jobs = json.loads((home / "cron/jobs.json").read_text())["jobs"]
+    auth = json.loads((home / "auth.json").read_text())
+    auth.pop("updated_at", None)
+    return {"files": files, "config": yaml.parse((home / "config.yaml").read_text()),
+            "work": yaml.parse((home / "profiles/work/config.yaml").read_text()),
+            ".env": (home / ".env").read_text(), "auth": auth, "install_id": (home / "install_id").read_text(),
+            "jobs": [{k: j.get(k) for k in ("enabled", "state", "paused_reason", "skip_missed_on_resume")}
+                     for j in jobs]}
+
+
+def test_keep_host_leaves_what_main_leaves_and_its_undo_puts_the_agent_back(tmp_path: Path) -> None:
+    source = _agent(tmp_path / "src", SOURCE)
+    run("ours", source, tmp_path / "u", "backup", "-o", str(tmp_path / "src.zip"))
+    states, screens = {}, {}
+    for which in ("main", "ours"):
+        host = _agent(tmp_path / which / "home", HOST)
+        code, out = run(which, host, tmp_path / which / "user", "import", str(tmp_path / "src.zip"), "--force",
+                        "--keep-host", "--messaging-off", "--routines-paused")
+        assert code == 0, out
+        states[which], screens[which] = _state(host), out
+    assert states["ours"] == states["main"]
+    for line in ("Keeping what this host set up (--keep-host):", "  config.yaml: model, dashboard, cron",
+                 "  .env: API_SERVER_KEY, HERMES_GATEWAY, NOUS_API_KEY", "  auth.json: its Nous Portal sign-in",
+                 "Routines paused: 1",
+                 "  Left as they are (not in this backup): profile(s) old"):
+        assert line in screens["main"].splitlines() and line in screens["ours"].splitlines(), line
+    assert "  Removed 1 file(s) the backup does not have." in screens["ours"]  # `main` also removes what its boot made
+    switched = {w: set(next(x for x in screens[w].splitlines() if x.startswith("Messaging switched off: "))
+                       .removeprefix("Messaging switched off: ").split(", ")) for w in screens}
+    assert switched["ours"] == switched["main"] == {"Telegram", "Discord", "Slack"}
+    host = tmp_path / "ours" / "home"
+    undo = next((host / "backups").glob("pre-transfer-*.zip"))
+    code, out = run("ours", host, tmp_path / "ours" / "user", "import", str(undo), "--force", "--keep-host")
+    assert code == 0, out
+    for rel, text in HOST.items():
+        assert (host / rel).read_text() == text, rel
+    assert not (host / "profiles" / "work").exists() and not (host / "skills" / "a").exists()
