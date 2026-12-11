@@ -29,7 +29,7 @@ def _load():
 
 slop = _load()
 
-PLANTED = '''\
+PLANTED = """\
 import asyncio
 import os
 import threading
@@ -80,9 +80,9 @@ def env():
 
 def remember(key, value):
     _CACHE[key] = value
-'''
+"""
 
-PLANTED_TEST = '''\
+PLANTED_TEST = """\
 import asyncio
 import tempfile
 import time
@@ -99,12 +99,15 @@ def test_x():
 async def test_y():
     await asyncio.sleep(0)
     await asyncio.sleep(0.5)
-'''
+"""
 
 
 def _tree(root: Path) -> Path:
-    for rel, text in {"src/hermes/x/__init__.py": "", "src/hermes/x/mod.py": PLANTED,
-                      "tests/property/test_x.py": PLANTED_TEST}.items():
+    for rel, text in {
+        "src/hermes/x/__init__.py": "",
+        "src/hermes/x/mod.py": PLANTED,
+        "tests/property/test_x.py": PLANTED_TEST,
+    }.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
@@ -112,8 +115,13 @@ def _tree(root: Path) -> Path:
 
 
 def _config(**allow: tuple[str, ...]):
-    return slop.Config(allow.get("lazy_seams", ()), allow.get("module_tables", ()), allow.get("broad_except", ()),
-                       allow.get("background", ()), allow.get("environ", ()))
+    return slop.Config(
+        allow.get("lazy_seams", ()),
+        allow.get("module_tables", ()),
+        allow.get("broad_except", ()),
+        allow.get("background", ()),
+        allow.get("environ", ()),
+    )
 
 
 def test_the_tree_is_at_or_below_its_baseline() -> None:
@@ -123,16 +131,18 @@ def test_the_tree_is_at_or_below_its_baseline() -> None:
 
 def test_each_planted_kind_is_counted(tmp_path: Path) -> None:
     per_package, _ = slop.measure(_tree(tmp_path), _config(), with_ruff=False)
-    assert per_package["hermes.x"] == Counter({
-        "late_import": 3,          # import json, import importlib, importlib.import_module(...)
-        "module_string": 2,        # HANDLER and the import_module argument
-        "broad_except": 1,         # swallow(); owned() re-raises
-        "background": 2,           # the Thread and the bare create_task; the TaskGroup's task is owned
-        "environ": 1,
-        "module_state": 2,         # _CACHE = {} and _CACHE[key] = value
-        "module_getattr": 1,
-        "type_checking_false": 1,
-    })
+    assert per_package["hermes.x"] == Counter(
+        {
+            "late_import": 3,  # import json, import importlib, importlib.import_module(...)
+            "module_string": 2,  # HANDLER and the import_module argument
+            "broad_except": 1,  # swallow(); owned() re-raises
+            "background": 2,  # the Thread and the bare create_task; the TaskGroup's task is owned
+            "environ": 1,
+            "module_state": 2,  # _CACHE = {} and _CACHE[key] = value
+            "module_getattr": 1,
+            "type_checking_false": 1,
+        }
+    )
     assert per_package["tests.property"] == Counter({"test_sleep": 2, "test_tmp_leak": 1, "test_lax_xfail": 1})
 
 
@@ -146,13 +156,22 @@ def test_a_count_above_the_baseline_fails_and_one_at_it_passes(tmp_path: Path) -
 
 
 def test_declared_exceptions_are_honoured(tmp_path: Path) -> None:
-    config = _config(lazy_seams=("hermes.x.mod:late",), module_tables=("hermes.x.*",),
-                     broad_except=("hermes.x.mod:swallow",), background=("hermes.x.mod",),
-                     environ=("hermes.x.mod:env",))
+    config = _config(
+        lazy_seams=("hermes.x.mod:late",),
+        module_tables=("hermes.x.*",),
+        broad_except=("hermes.x.mod:swallow",),
+        background=("hermes.x.mod",),
+        environ=("hermes.x.mod:env",),
+    )
     per_package, _ = slop.measure(_tree(tmp_path), config, with_ruff=False)
     counts = per_package["hermes.x"]
-    assert (counts["late_import"], counts["module_string"], counts["broad_except"], counts["background"],
-            counts["environ"]) == (0, 0, 0, 0, 0)
+    assert (
+        counts["late_import"],
+        counts["module_string"],
+        counts["broad_except"],
+        counts["background"],
+        counts["environ"],
+    ) == (0, 0, 0, 0, 0)
 
 
 def test_ruff_findings_are_counted_per_package(tmp_path: Path) -> None:
