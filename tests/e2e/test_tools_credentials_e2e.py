@@ -28,10 +28,12 @@ STEPS = [
 ]
 
 
-def _found(text: str) -> list[str]:
-    names = [*ENV_CREDENTIALS, *DOTENV]
-    values = [*ENV_CREDENTIALS.values(), *DOTENV.values()]
-    return [v for v in values if v in text] + [n for n in names if f"{n}=" in text or f"'{n}'" in text]
+def _found(text: str, *, names: bool = True) -> list[str]:
+    """Credential values, and (in what the shell printed) `NAME=` entries; bundled skills' docs name variables."""
+    values = [v for v in (*ENV_CREDENTIALS.values(), *DOTENV.values()) if v in text]
+    if not names:
+        return values
+    return values + [n for n in (*ENV_CREDENTIALS, *DOTENV) if f"{n}=" in text or f"'{n}'" in text]
 
 
 @pytest.mark.platforms("posix")
@@ -65,6 +67,6 @@ def test_a_session_shell_never_sees_a_credential(tmp_path: Path) -> None:
     leaked = {}
     for path in home.rglob("*"):
         if path.is_file() and path.name != ".env":
-            if hits := _found(path.read_bytes().decode("utf-8", "replace")):
+            if hits := _found(path.read_bytes().decode("utf-8", "replace"), names=False):
                 leaked[str(path.relative_to(home))] = hits
     assert leaked == {}, leaked

@@ -7,8 +7,11 @@ distinct canary value per credential name; each launch path runs a program that 
 environment (values, not only names): the terminal tool in the foreground and in the background with the
 process tool reading its log, execute_code, a skill's inline shell snippet, an MCP stdio server, a TTS
 command provider. Then every file under the home is read and none may hold a canary. Plugin tools run
-in-process (the SDK starts no program for them), so they are not a launch path the tools own; the backends
-other than local are pinned by `test_tools_exec_conformance.py`."""
+in-process (the SDK starts no program for them; a plugin provider's program is the plugins lead's,
+`test_plugins_provider_containment.py`). Docker and ssh are pinned in `test_tools_exec_docker.py` and
+`test_tools_exec_ssh.py`; hosted backends forward only `docker_forward_env`/`env_passthrough` names by the
+same policy. Broken variants (allowlist open, MCP allowlist open, docker/ssh forwarding every name) fail:
+`_refs/tmp/tools4/r3/cred-broken.log`."""
 from __future__ import annotations
 
 import json
