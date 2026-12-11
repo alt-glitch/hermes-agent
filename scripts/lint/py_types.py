@@ -6,6 +6,7 @@ baseline that can only shrink.
     python3 scripts/lint/py_types.py --check       # exit 1 when a count is above the baseline
     python3 scripts/lint/py_types.py --ratchet     # lower the baseline to today's counts (never raises it)
     python3 scripts/lint/py_types.py --files PKG   # the files of PKG with their counts, worst first
+    python3 scripts/lint/py_types.py --reset       # overall lead only, at a merge: today's counts as the baseline
 
 What is counted (by reading the syntax tree, so strings and comments never count):
 
@@ -25,7 +26,9 @@ What is counted (by reading the syntax tree, so strings and comments never count
 
 The baseline (`scripts/lint/py_types_baseline.json`) is per package and per count. `--check` (run by
 `tests/integration/test_core_type_ratchet.py`) fails when any count rises; `--ratchet` writes the minimum of
-the baseline and today. So a change that adds an `Any` must remove one in the same package.
+the baseline and today. So a change that adds an `Any` must remove one in the same package. `--reset` exists for
+one case only: the overall lead merging branches that were cut before a count existed takes the merged tree's
+counts once, in the merge commit, and says so in its message.
 """
 from __future__ import annotations
 
@@ -273,6 +276,7 @@ def main() -> int:
     ap.add_argument("--ratchet", action="store_true", help="lower the baseline to today's counts")
     ap.add_argument("--files", metavar="PACKAGE", help="per-file counts of one package, worst first")
     ap.add_argument("--json", action="store_true", help="counts per package as JSON")
+    ap.add_argument("--reset", action="store_true", help="overall lead, at a merge only: today's counts as baseline")
     ns = ap.parse_args()
     per_package, lines, per_file = measure()
     if ns.files:
@@ -285,6 +289,11 @@ def main() -> int:
     if ns.json:
         print(json.dumps({p: {k: c[k] for k in REPORTED} | {"lines": lines[p]} for p, c in sorted(per_package.items())},
                          indent=1))
+        return 0
+    if ns.reset:
+        today = {p: {k: c[k] for k in RATCHETED} for p, c in sorted(per_package.items())}
+        BASELINE.write_text(json.dumps(today, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"reset {BASELINE.relative_to(REPO)} to today's counts")
         return 0
     if ns.ratchet:
         BASELINE.write_text(json.dumps(ratchet(per_package), indent=1, sort_keys=True) + "\n", encoding="utf-8")
