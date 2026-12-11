@@ -106,6 +106,21 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /stopped|✗|◼/)
   }, 60_000)
 
+  test('the switcher finds a session by a word inside it and opens it', async () => {
+    const { pty } = await start('switch', [{ text: 'Noted: the word is zanzibar.' }, { text: 'second chat' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'remember the word zanzibar\r')
+    await waitFor(pty, 'Noted: the word is zanzibar.')
+    await type(pty, '/new\r')
+    await waitFor(pty, /❯\s*\n.*● /s)
+    pty.write('\x18')
+    await waitFor(pty, 'sessions')
+    await type(pty, 'zanz')
+    await Bun.sleep(400)
+    pty.write('\r')
+    await waitFor(pty, 'Noted: the word is zanzibar.')
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)

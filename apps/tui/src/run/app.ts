@@ -33,7 +33,13 @@ export interface Key {
 }
 
 type Overlay =
-  | { readonly kind: 'sessions'; readonly all: readonly Session[]; filter: string; index: number }
+  | {
+      readonly kind: 'sessions'
+      readonly all: readonly Session[]
+      filter: string
+      index: number
+      hits: readonly { session: Session; snippet: string }[] | null
+    }
   | {
       readonly kind: 'models'
       readonly all: readonly { label: string; detail: string; provider: string; model: string }[]
@@ -459,7 +465,7 @@ export class TerminalApp {
   private async openSessions(): Promise<void> {
     const page = await this.backend.client.call('sessions.list', { limit: 200 }).catch(() => null)
     if (page === null) return
-    this.overlay = { kind: 'sessions', all: page.sessions, filter: '', index: 0 }
+    this.overlay = { kind: 'sessions', all: page.sessions, filter: '', index: 0, hits: null }
     this.render()
   }
 
@@ -478,17 +484,48 @@ export class TerminalApp {
     this.render()
   }
 
+  /** Three letters or more: search every message of every session (the store's full-text index). */
+  private async search(o: Extract<Overlay, { kind: 'sessions' }>): Promise<void> {
+    const query = o.filter
+    if (query.length < 3) {
+      o.hits = null
+      return
+    }
+    const result = await this.backend.client.call('sessions.search', { query, limit: 50 }).catch(() => null)
+    if (result === null || this.overlay !== o || o.filter !== query) return
+    const seen = new Set<string>()
+    const hits: { session: Session; snippet: string }[] = []
+    for (const h of result.hits) {
+      if (seen.has(h.session.id)) continue
+      seen.add(h.session.id)
+      hits.push({ session: h.session, snippet: h.snippet })
+    }
+    o.hits = hits
+    this.render()
+  }
+
+  private sessionsShown(o: Extract<Overlay, { kind: 'sessions' }>): { session: Session; detail: string }[] {
+    const f = o.filter.toLowerCase()
+    const titled = o.all
+      .filter(s => `${s.title ?? ''} ${s.preview}`.toLowerCase().includes(f))
+      .map(s => ({ session: s, detail: `${ago(s.last_active_at)} · ${s.message_count} msgs` }))
+    if (o.hits === null) return titled
+    const ids = new Set(titled.map(t => t.session.id))
+    const found = o.hits
+      .filter(h => !ids.has(h.session.id))
+      .map(h => ({ session: h.session, detail: `“${h.snippet.replace(/\s+/g, ' ')}”` }))
+    return [...titled, ...found]
+  }
+
   private visible(): { label: string; detail: string }[] {
     const o = this.overlay
     if (o === null) return []
     const f = o.filter.toLowerCase()
     if (o.kind === 'models') return o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))
-    return o.all
-      .filter(s => `${s.title ?? ''} ${s.preview}`.toLowerCase().includes(f))
-      .map(s => ({
-        label: s.title ?? s.preview.slice(0, 60),
-        detail: `${ago(s.last_active_at)} · ${s.message_count} msgs`,
-      }))
+    return this.sessionsShown(o).map(x => ({
+      label: x.session.title ?? x.session.preview.slice(0, 60),
+      detail: x.detail,
+    }))
   }
 
   private overlayKey(k: Key): void {
@@ -504,6 +541,7 @@ export class TerminalApp {
       o.filter += k.text
       o.index = 0
     }
+    if (o.kind === 'sessions') void this.search(o)
     this.render()
   }
 
@@ -513,8 +551,8 @@ export class TerminalApp {
     if (o === null) return
     const f = o.filter.toLowerCase()
     if (o.kind === 'sessions') {
-      const s = o.all.filter(x => `${x.title ?? ''} ${x.preview}`.toLowerCase().includes(f))[o.index]
-      if (s !== undefined) await this.open(s.id)
+      const s = this.sessionsShown(o)[o.index]
+      if (s !== undefined) await this.open(s.session.id)
     } else {
       const m = o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))[o.index]
       if (m !== undefined) {
