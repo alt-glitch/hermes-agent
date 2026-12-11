@@ -1,7 +1,7 @@
 # The desktop app: `just desktop <recipe>` from the repository root.
 
 bin := justfile_directory() / '../../node_modules/.bin'
-electron := justfile_directory() / 'node_modules/.bin/electron'
+electron := source_directory() / 'node_modules/.bin/electron'
 vite := source_directory() / 'src/node_modules/.bin/vite'
 
 # Bundle the main process and the preload into dist/.
@@ -29,8 +29,8 @@ e2e: build
 renderer-e2e only='': build renderer
     cd src && xvfb-run -a bun --no-install test --timeout 120000 tests/e2e {{ if only != '' { '-t ' + only } else { '' } }}
 
-# Run the app from the working tree.
-start: build
+# Run the app from the working tree (main process, preload and renderer built first).
+start: build renderer
     {{ electron }} .
 
 # Differential tests against main's own code; set HERMES_MAIN to a main checkout.
