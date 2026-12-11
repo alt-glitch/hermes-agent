@@ -17,6 +17,7 @@ import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
 import { NewChatPicker } from '../../menus/new-chat-picker'
+import { AgentMenu } from '../../menus/agent-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
@@ -120,7 +121,11 @@ const AgentGroup = ({
   resource,
   openDraft,
   now,
+  first,
+  last,
 }: {
+  readonly first: boolean
+  readonly last: boolean
   readonly profile: string
   readonly machine: string
   readonly resource: Resource<{ readonly sessions: readonly Session[] }>
@@ -145,13 +150,15 @@ const AgentGroup = ({
             </span>
           </span>
         </button>
-        <button
-          aria-label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
+        <AgentMenu
           className="portal-agent-card-action"
-          type="button"
+          first={first}
+          label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
+          last={last}
+          profile={profile}
         >
           <Codicon name="ellipsis" />
-        </button>
+        </AgentMenu>
         <button
           aria-label={`${t.t('features.hiddenAgent.newChat')}: ${name}`}
           className="portal-agent-card-action"
@@ -308,8 +315,10 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               </button>
             </div>
           </div>
-          {profiles.map(profile => (
+          {profiles.map((profile, index) => (
             <AgentGroup
+              first={index === 0}
+              last={index === profiles.length - 1}
               key={profile.name}
               machine={machine}
               now={now}
