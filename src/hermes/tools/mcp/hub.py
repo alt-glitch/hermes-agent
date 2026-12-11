@@ -60,33 +60,22 @@ def _tree(config: Any) -> dict[str, Any]:
     return {k: v for k in _KEYS if (v := config.get(k)) is not None}
 
 
-def _string_list(value: Any) -> list[str] | None:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value.replace("'", '"'))
-        except ValueError:
-            value = value.split(",")
-    return [str(v).strip() for v in value if str(v).strip()] if isinstance(value, list) else None
-
-
 def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
-    """Which servers a session gets, as `main` decides it: an explicit empty list or `no_mcp` means
-    none; a list naming servers (bare or `mcp-<name>`) means those; otherwise every enabled server.
-    `agent.disabled_toolsets` and the session's own disabled list subtract last."""
+    """Which servers a session gets: those its toolset selection names (bare or `mcp-<name>`; the
+    platform's configured toolsets already carry every enabled server unless the saved list names some
+    or says `no_mcp`), every server under `all`, minus the ones a disabled list names."""
+    from hermes.tools import toolsets
+
+    chosen = toolsets.selection(toolsets.Table.load(), ctx.config.data, ctx.platform, toolsets.Facts(),
+                                enabled=ctx.enabled_toolsets, disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)
     known = set(settings.servers)
-    saved = (ctx.config.get("platform_toolsets") or {}).get(ctx.platform)
-    names = list(ctx.enabled_toolsets) if ctx.enabled_toolsets is not None else _string_list(saved)
-    agent = ctx.config.get("agent") or {}
-    disabled = {*(ctx.disabled_toolsets or ()), *(_string_list(agent.get("disabled_toolsets")) or [])}
-    off = {n[4:] if n.startswith("mcp-") and n not in known else n for n in disabled}
-    if names is not None and (not names or "no_mcp" in names):
-        return lambda _name: False
-    if names is not None and any(n in ("all", "*") for n in names):
-        return lambda name: name not in off
-    listed = {n[4:] if n.startswith("mcp-") and n not in known and n[4:] in known else n for n in names or ()} & known
-    if ctx.enabled_toolsets is not None or listed:
-        return lambda name: name in listed and name not in off
-    return lambda name: name not in off
+
+    def bare(names: frozenset[str] | tuple[str, ...]) -> set[str]:
+        return {n[4:] if n.startswith("mcp-") and n not in known else n for n in names}
+
+    every = chosen.every_server or chosen.enabled is None or bool(chosen.enabled & {"all", "*"})
+    named, off = bare(chosen.enabled or frozenset()), bare(chosen.disabled)
+    return lambda name: (every or name in named) and name not in off
 
 
 class Hub:

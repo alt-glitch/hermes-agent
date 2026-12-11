@@ -148,7 +148,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     """The surface for a session. *context_length* bounds the catalog listing (5% of the window by
     default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
-    names = registry.select(ctx)
+    names = registry.select(ctx, table)
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
     offer = ctx.mcp.offer(ctx, frozenset(table) | registry.OTHER_BUILTIN_NAMES) if ctx.mcp is not None else None
     extra = list(offer.specs) if offer is not None else []

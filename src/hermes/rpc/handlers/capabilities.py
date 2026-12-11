@@ -176,27 +176,17 @@ def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
 
 
 def enabled_toolsets(config: Config) -> set[str]:
-    """The toolsets new sessions of this platform get: the saved list (or the default), composites
-    expanded, the globally disabled ones subtracted."""
-    from hermes.tools.registry import PLATFORM_TOOLSETS, TOOLSETS, disabled_toolsets, platform_toolsets
-    from hermes.tools.types import SurfaceContext
+    """The toolsets new sessions of this platform get, as `hermes tools` reads them (no MCP defaults)."""
+    from hermes.tools.toolsets import Table, platform_toolsets
 
-    context = SurfaceContext(platform=_PLATFORM, model="", provider="", oneshot=False, config=config, environ={})
-    names: set[str] = set()
-    for name in platform_toolsets(context):
-        if name in ("all", "*"):
-            names |= set(TOOLSETS)
-        elif name.startswith("hermes-"):
-            names |= set(PLATFORM_TOOLSETS.get(name.removeprefix("hermes-"), ()))
-        else:
-            names.add(name)
-    return names - set(disabled_toolsets(context))
+    return set(platform_toolsets(Table.load(), config.data, _PLATFORM, include_default_mcp=False))
 
 
 def _toolset(name: str, enabled: bool) -> Toolset:
-    from hermes.tools.registry import TOOLSETS
+    from hermes.tools.toolsets import Table
 
-    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=TOOLSETS.get(name, ()))
+    row = Table.load().toolsets.get(name)
+    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=row.tools if row else ())
 
 
 # Memory.

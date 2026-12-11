@@ -24,12 +24,6 @@ SURFACES = {"cli.claude": ("cli", "claude"), "cli.gpt": ("cli", "gpt"), "cli.gem
             "cli.hermes": ("cli", "hermes"), "cli-code.claude": ("cli", "claude"),
             "desktop.claude": ("desktop", "claude"), "telegram.claude": ("telegram", "claude"),
             "discord.claude": ("discord", "claude"), "cron.claude": ("cron", "claude")}
-# Tools `main` registers that this build does not carry (plugins and GUI-host tools), each with why.
-NOT_CARRIED = {
-    "react_to_message": "a desktop client-surface tool the desktop host injects; not built yet",
-}
-
-
 BRIDGE = frozenset({"tool_search", "tool_describe", "tool_call"})
 
 
@@ -56,35 +50,28 @@ def _scrub(value: object, root: Path) -> object:
     return json.loads(text.replace(str(root / "home"), "<HOME>"))
 
 
-# tool_search's catalog counts and quotes every deferred tool, so on the desktop surface it differs
-# by the GUI tools this build does not carry yet.
-PENDING = {"desktop.claude": frozenset({"tool_search"})}
-_DESKTOP_GUI = "the desktop host's GUI tools (desktop_ui, project, catalog toolsets) are not carried yet"
-
 
 @pytest.mark.parametrize("surface", list(SURFACES))
 def test_wire_bytes_equal_main(tmp_path: Path, surface: str) -> None:
     """tools[] as the model reads it (the prompt-cache prefix): order of tools and of keys."""
     wire: list[dict] = _fixture("wire", surface)  # type: ignore[assignment]
-    want = [t for t in wire if t["function"]["name"] not in NOT_CARRIED]
+    want = wire
     got: list[dict] = _scrub(list(_surface(tmp_path, surface).tools), tmp_path)  # type: ignore[assignment]
     assert [t["function"]["name"] for t in got] == [t["function"]["name"] for t in want]
     for mine, theirs in zip(got, want, strict=True):
-        if theirs["function"]["name"] not in PENDING.get(surface, frozenset()):
-            assert json.dumps(mine) == json.dumps(theirs), theirs["function"]["name"]
+        assert json.dumps(mine) == json.dumps(theirs), theirs["function"]["name"]
 
 
-@pytest.mark.parametrize("surface", [pytest.param(s, marks=pytest.mark.xfail(strict=True, reason=_DESKTOP_GUI))
-                                     if s == "desktop.claude" else s for s in SURFACES])
+@pytest.mark.parametrize("surface", list(SURFACES))
 def test_reachable_tools_equal_main(tmp_path: Path, surface: str) -> None:
     """Every tool a session can reach: listed in tools[] or deferred behind tool_search. Names
     first (the composition of toolsets), then each deferred schema as tool_describe serves it."""
     built = _surface(tmp_path, surface)
     reachable = {t["function"]["name"]: t["function"] for t in _fixture("reachable", surface)}  # type: ignore[union-attr]
-    want = sorted(set(reachable) - set(NOT_CARRIED))
+    want = sorted(reachable)
     got = sorted(({t["function"]["name"] for t in built.tools} | set(built.deferred)) - BRIDGE)
     assert got == want
-    for name in sorted(built.deferred - PENDING.get(surface, frozenset())):
+    for name in sorted(built.deferred):
         assert _scrub(built.served(name), tmp_path) == reachable[name], name
 
 

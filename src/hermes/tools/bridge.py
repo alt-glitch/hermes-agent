@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from hermes.tools import registry
+from hermes.tools.toolsets import CORE_TOOLS, GUI_TOOLSETS
 
 SEARCH, DESCRIBE, CALL = "tool_search", "tool_describe", "tool_call"
 NAMES = frozenset({SEARCH, DESCRIBE, CALL})
@@ -119,13 +119,10 @@ def is_deferrable(name: str, toolset: str | None, defer: frozenset[str]) -> bool
         return False
     if name in defer:
         return True
-    if name in registry.CORE_TOOLS or toolset is None:
+    if name in CORE_TOOLS or toolset is None:
         return False
-    return toolset.startswith("mcp-") or toolset not in _gui_toolsets()
+    return toolset.startswith("mcp-") or toolset not in GUI_TOOLSETS
 
-
-def _gui_toolsets() -> frozenset[str]:
-    return registry.CLIENT_SURFACE_TOOLSETS | frozenset(registry.SESSION_PLATFORM_TOOLSETS)
 
 
 def fn_name(definition: Mapping[str, Any]) -> str:
@@ -457,7 +454,7 @@ def _not_here(name: str) -> str:
 
 def _gui_only(name: str, surface: Surface) -> str | None:
     """A GUI-surface tool outside a desktop session: no search can satisfy it, so say why."""
-    if surface.toolset_of(name) in _gui_toolsets():
+    if surface.toolset_of(name) in GUI_TOOLSETS:
         return (f"'{name}' needs a desktop-app session with a GUI surface (preview/terminal panes). "
                 "This session has none: use it only from the Hermes desktop app, not via tool_search.")
     return None
@@ -465,7 +462,7 @@ def _gui_only(name: str, surface: Surface) -> str | None:
 
 def _core_missing(name: str, surface: Surface) -> str | None:
     """A core tool this session lacks, deferred or not: tool_search cannot surface it here."""
-    if name in _session_names(surface) or name not in registry.CORE_TOOLS or name not in surface.registered:
+    if name in _session_names(surface) or name not in CORE_TOOLS or name not in surface.registered:
         return None
     return _gui_only(name, surface) or _not_here(name)
 
@@ -473,7 +470,7 @@ def _core_missing(name: str, surface: Surface) -> str | None:
 def _misdirected(name: str, surface: Surface) -> str:
     """A name the bridge never serves. The two usual mistakes need opposite corrections: a listed
     tool is called directly; an unknown name is typically a deferred tool cited by its suffix."""
-    if name in registry.CORE_TOOLS or name in surface.registered:
+    if name in CORE_TOOLS or name in surface.registered:
         if name not in _session_names(surface):
             return _not_here(name)
         return f"'{name}' is a directly-listed tool, not a deferred one. Call it directly instead of via tool_call."
@@ -508,7 +505,7 @@ def resolve_call(args: Mapping[str, Any], surface: Surface) -> tuple[str, dict[s
     if not _deferrable(name, surface):
         return _error(_misdirected(name, surface))
     return _error(_gui_only(name, surface) or (
-        _not_here(name) if name in registry.CORE_TOOLS and name in surface.registered
+        _not_here(name) if name in CORE_TOOLS and name in surface.registered
         else f"'{name}' is not available in this session. Use tool_search to find tools you can call."))
 
 
