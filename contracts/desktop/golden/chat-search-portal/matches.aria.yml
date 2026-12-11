@@ -1,0 +1,66 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats" [expanded]
+- textbox "Search chats":
+  - /placeholder: Search chats…
+  - text: trip
+- button "Clear search"
+- region "Agents":
+  - text: Agents
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [disabled] [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [disabled] [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 1 chat
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [disabled] [expanded]'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Chat actions: Weekend trip ideas"'
+- separator "Resize panes"
+- tablist:
+  - tab "New session" [selected]:
+    - text: Untitled chat
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- region "Approval needed"
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Talk to Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

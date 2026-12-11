@@ -9,10 +9,10 @@ import { describe, expect, test } from 'bun:test'
 import type { EventFrame, LiveState, MessageId } from '@hermes/wire'
 
 import { draw, emptyTranscript, notify, receive, receivePage, refuse } from '../../transcript/reduce'
-import type { PageRequest, Row, Transcript } from '../../transcript/types'
+import type { PageRead, Row, Transcript } from '../../transcript/types'
 import { paging, prompts, status, thread } from '../../transcript/view'
 import { pageAt, simulate, type Simulation, type TurnSpec } from './support/server-model'
-import { quiesce } from './support/transcript-schedule'
+import { clean, hostile, quiesce, type Plan } from './support/transcript-schedule'
 
 const turn = (prompt: string, text: string, more: Partial<TurnSpec> = {}): TurnSpec => ({
   prompt,
@@ -55,7 +55,7 @@ const page = (
 ): Transcript => {
   const answer = pageAt(sim, k, before, limit)
   if (answer === null) throw new Error('no such page')
-  const request: PageRequest = { before }
+  const request: PageRead = { before, generation: t.generation }
   return receivePage(t, request, answer)
 }
 
@@ -258,5 +258,77 @@ describe('transcript counterexamples', () => {
     expect(prompts(t)).toEqual([])
     t = deliver(sim, t, second, second)
     expect(prompts(t)).toEqual([])
+  })
+
+  test('T3 rewind: a page read before a reset that skipped a rewind neither revives nor extends', () => {
+    // Turn 1 is taken back (edit, restore). The window resets past the rewind frame, and two pages
+    // it asked for before that reset land after it: the second holds turn 1's prompt.
+    const sim = simulate({
+      turns: [turn('yes', 'ok', { mine: false }), turn('yes', 'ok', { mine: false })],
+      refused: [],
+      rewind: { after: 1, to: 1 },
+    })
+    const plans: Plan[] = [
+      {
+        moves: [
+          { m: 'page', pick: 0, advance: 4, limit: 1, delay: 0 },
+          { m: 'page', pick: 0, advance: 4, limit: 2, delay: 1 },
+          { m: 'reset', ahead: 5 },
+        ],
+        leads: [0],
+        refusals: [],
+      },
+      {
+        moves: [
+          { m: 'reset', ahead: 4 },
+          { m: 'page', pick: 0, advance: 3, limit: 2, delay: 1 },
+          { m: 'reset', ahead: 6 },
+        ],
+        leads: [0],
+        refusals: [],
+      },
+      {
+        moves: [
+          { m: 'next', n: 1 },
+          { m: 'reset', ahead: 6 },
+        ],
+        leads: [0],
+        refusals: [],
+      },
+    ]
+    for (const plan of plans) expect(brief(thread(hostile(sim, plan).t))).toEqual(brief(thread(clean(sim))))
+    expect(brief(thread(clean(sim)))).toEqual(['u:yes', 'a:ok'])
+    // Found by the generator (empty replies, so no deltas): turns 1 (of 3) or 3 (of 4) taken back
+    // and a reset past the rewind; without `supersede` the first keeps turn 1's rows, without the
+    // page trim in `join` the second lets a page read before the reset add a removed prompt.
+    const quiet = (mine = false): TurnSpec => turn('yes', '', { mine })
+    const third = simulate({ turns: [quiet(), quiet(), quiet()], refused: [], rewind: { after: 1, to: 1 } })
+    const late: Plan = {
+      moves: [
+        { m: 'next', n: 1 },
+        { m: 'next', n: 6 },
+        { m: 'reset', ahead: 7 },
+      ],
+      leads: [0],
+      refusals: [],
+    }
+    expect(brief(thread(hostile(third, late).t))).toEqual(brief(thread(clean(third))))
+    const fourth = simulate({
+      turns: [quiet(), quiet(), quiet(), quiet()],
+      refused: [],
+      rewind: { after: 3, to: 3 },
+    })
+    const early: Plan = {
+      moves: [
+        { m: 'next', n: 5 },
+        { m: 'next', n: 4 },
+        { m: 'page', pick: 0, advance: 8, limit: 1, delay: 0 },
+        { m: 'page', pick: 0, advance: 2, limit: 2, delay: 1 },
+        { m: 'reset', ahead: 6 },
+      ],
+      leads: [0],
+      refusals: [],
+    }
+    expect(brief(thread(hostile(fourth, early).t))).toEqual(brief(thread(clean(fourth))))
   })
 })

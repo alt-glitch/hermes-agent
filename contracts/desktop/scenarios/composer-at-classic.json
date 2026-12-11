@@ -1,0 +1,29 @@
+{
+  "name": "composer-at-classic",
+  "description": "The composer's `@` reference list, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "@"
+    },
+    {
+      "do": "capture",
+      "name": "open",
+      "description": "The reference list open after `@`."
+    }
+  ]
+}

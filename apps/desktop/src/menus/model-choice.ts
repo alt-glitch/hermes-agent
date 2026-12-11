@@ -110,7 +110,7 @@ export const modelSections = (
 const openSession = (services: Services): { profile: string; session: SessionId } | null => {
   const route = services.route.get()
   if (route.kind !== 'session') return null
-  return { profile: route.owner?.profile ?? services.backends.home(), session: route.session as SessionId }
+  return { profile: route.owner?.profile ?? services.backends.home(), session: route.session }
 }
 
 export const chooseModel = async (services: Services, choice: ModelChoice): Promise<void> => {

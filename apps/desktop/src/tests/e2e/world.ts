@@ -35,6 +35,8 @@ export interface Launch {
   readonly env?: Readonly<Record<string, string>>
   /** The packaged binary instead of Electron on the tree. */
   readonly binary?: string
+  /** Chromium switches for the app (e.g. a fake microphone). */
+  readonly switches?: readonly string[]
 }
 
 export class World {
@@ -124,7 +126,7 @@ export class World {
     const packaged = options.binary !== undefined
     const child = spawn(
       options.binary ?? ELECTRON,
-      packaged ? [`--remote-debugging-port=${port}`] : [DESKTOP],
+      [...(options.switches ?? []), ...(packaged ? [`--remote-debugging-port=${port}`] : [DESKTOP])],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {

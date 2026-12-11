@@ -1,5 +1,7 @@
 /** The window's root: for the app window, the shell the user chose around the route's page. */
 
+import { HudHandoff } from '../hud/handoff'
+import { HudWindow } from '../hud/hud-window'
 import { QuickEntryRelay } from './relays'
 import { useServices } from './services'
 import { useStore } from '../core/react'
@@ -16,6 +18,7 @@ const MainWindow = () => {
   return (
     <>
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
+      {bridge.boot.window.kind === 'main' && <HudHandoff />}
       {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
     </>
   )
@@ -33,6 +36,8 @@ export const App = () => {
       return <QuickEntry />
     case 'browser':
       return <BrowserWindow />
+    case 'hud':
+      return <HudWindow />
     default:
       return <MainWindow />
   }

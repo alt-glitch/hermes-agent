@@ -27,6 +27,7 @@ import { Choice, NumberBox, Toggle } from '../controls'
 import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
+import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
 const RELEASES_URL = 'https://github.com/NousResearch/hermes-agent/releases'
@@ -418,22 +419,6 @@ const ArchivedList = ({
   )
 }
 
-/**
- * Where new chats start is a desktop setting main keeps beside the window (`settings.
- * getDefaultProjectDir`, falling back to the user's home folder); this app's bridge has no such
- * setting yet, so the row shows the unset state with main's `~` fallback.
- */
-const DefaultDirectory = () => {
-  const { t } = useServices()
-  return (
-    <SettingRow
-      control={<Button>{t.t('settings.sessions.choose')}</Button>}
-      description={t.t('settings.sessions.defaultsTo', { label: '~' })}
-      label={t.t('settings.sessions.defaultDirTitle')}
-    />
-  )
-}
-
 export const SessionsPage = ({ shell, page }: PageViewProps) => {
   const { t, backends, settings } = useServices()
   const [archived, changed] = useArchived()
@@ -466,7 +451,7 @@ export const SessionsPage = ({ shell, page }: PageViewProps) => {
         </Section>
         <Section title={t.t('features.settingsPages.newSessions')}>
           <Card>
-            <DefaultDirectory />
+            <ProjectDirRow compact />
           </Card>
         </Section>
       </div>
@@ -480,11 +465,7 @@ export const SessionsPage = ({ shell, page }: PageViewProps) => {
           </span>
           <p>{t.t('settings.sessions.defaultDirDesc')}</p>
         </div>
-        <SettingRow
-          control={<Button>{t.t('settings.sessions.choose')}</Button>}
-          description={t.t('settings.sessions.defaultsTo', { label: '~' })}
-          label={t.t('settings.sessions.notSet')}
-        />
+        <ProjectDirRow compact={false} />
       </div>
     )
   return (

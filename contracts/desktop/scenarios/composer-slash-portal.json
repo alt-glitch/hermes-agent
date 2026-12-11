@@ -1,0 +1,29 @@
+{
+  "name": "composer-slash-portal",
+  "description": "The composer's slash-command list, portal shell: open after `/`.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "/"
+    },
+    {
+      "do": "capture",
+      "name": "open",
+      "description": "The command list open after `/`."
+    }
+  ]
+}

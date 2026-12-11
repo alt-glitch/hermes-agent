@@ -49,6 +49,24 @@ export const derive = <S, T>(source: ReadStore<S>, select: (value: S) => T): Rea
 }
 
 /**
+ * Several stores read as one: the list of their values, the same list until one of them changes, so
+ * React (and its compiler's memoization) sees a change exactly when a member's value changed.
+ */
+export const combine = <T>(sources: readonly ReadStore<T>[]): ReadStore<readonly T[]> => {
+  let last: readonly T[] = NONE
+  const get = (): readonly T[] => {
+    const values = sources.map(source => source.get())
+    if (values.length !== last.length || values.some((value, i) => !Object.is(value, last[i]))) last = values
+    return last
+  }
+  const subscribe = (listener: Listener): Unsubscribe => {
+    const stops = sources.map(source => source.subscribe(listener))
+    return () => stops.forEach(stop => stop())
+  }
+  return { get, subscribe }
+}
+
+/**
  * The one empty list. A selector must return the same value for the same state, or React
  * renders forever: `value?.items ?? []` makes a new array each call, `?? NONE` does not.
  */

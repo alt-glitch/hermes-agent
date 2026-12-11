@@ -6,7 +6,9 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
+import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
 import { derive } from '../core/store'
@@ -15,19 +17,15 @@ import type { LiveSession } from '../session/live'
 import type { Row } from '../transcript/types'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
+import { clockTime } from '../ui/time'
 import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
+import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolTitle } from './tool-title'
+import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
-
-/** "11:38 AM" today, "Nov 29, 4:00 PM" on another day (main's message timestamps). */
-const clockTime = (seconds: number | null, locale: string, now: number): string => {
-  const at = new Date((seconds ?? 0) * 1000)
-  const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
-  if (at.toDateString() === new Date(now).toDateString()) return time
-  return `${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
-}
+import { AgentOrb } from '../ui/agent-orb'
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -39,11 +37,6 @@ const useElapsed = (from: number | null): number => {
     return () => clearInterval(timer)
   }, [from, clock])
   return from === null ? 0 : Math.max(0, Math.floor((now - from) / 1000))
-}
-
-const openExternal = (url: string): void => {
-  const { hermes } = window as unknown as { hermes?: { invoke(ch: string, p: unknown): Promise<unknown> } }
-  void hermes?.invoke('shell.openExternal', { url })
 }
 
 const ScaffoldLine = ({
@@ -182,7 +175,15 @@ const ToolLine = ({
   )
 }
 
-const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Timings }) => {
+const ItemView = ({
+  item,
+  timings,
+  live,
+}: {
+  readonly item: Item
+  readonly timings: Timings
+  readonly live: boolean
+}) => {
   const asked = useContext(AskedCalls)
   switch (item.kind) {
     case 'reasoning':
@@ -193,21 +194,51 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
     case 'text':
       return (
         <div className="response-text">
-          <Markdown open={openExternal} text={item.text} />
+          <Markdown live={live} text={item.text} />
         </div>
       )
   }
 }
 
-const action = (label: string, icon: string, run?: () => void, disabled?: boolean) => (
-  <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
-    <Codicon name={icon} />
+/** Main's classic glyphs for the footer's codicons (tabler's, through main's `lib/icons.ts`). */
+const CLASSIC_GLYPHS = {
+  'git-branch': IconGitFork,
+  copy: IconCopy,
+  unmute: IconWaveSine,
+  refresh: IconRefresh,
+} as const
+
+const ClassicGlyph = ({ icon }: { readonly icon: keyof typeof CLASSIC_GLYPHS }) => {
+  const Glyph = CLASSIC_GLYPHS[icon]
+  return <Glyph className="response-action-glyph" size={14} />
+}
+
+/** One footer button; the classic shell's icons are images to assistive tech (unnamed), as main's are. */
+const action = (
+  shell: 'portal' | 'classic',
+  label: string,
+  icon: keyof typeof CLASSIC_GLYPHS,
+  run: (() => void) | null,
+  disabled: boolean,
+) => (
+  <button
+    aria-label={label}
+    className="response-action"
+    disabled={disabled}
+    onClick={run ?? undefined}
+    type="button"
+  >
+    {shell === 'classic' ? <ClassicGlyph icon={icon} /> : <Codicon name={icon} />}
   </button>
 )
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t, clock, bridge } = useServices()
+  const { t, clock, bridge, look } = useServices()
+  const shell = useStore(look, current => current.shell)
   const branch = useContext(BranchFrom)
+  const rerun = useContext(RerunContext)
+  const prompt = block.prompt
+  const from = prompt?.stored ?? null
   return (
     <div className="response-footer">
       <div className="response-footer-row">
@@ -219,12 +250,31 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
-            {action(t.t('assistant.thread.branchNewChat'), 'git-branch', () => branch(block.through), live)}
-            {action(t.t('assistant.thread.copy'), 'copy', () =>
-              bridge.send('clipboard.writeText', { text: block.copy }),
+            {action(
+              shell,
+              t.t('assistant.thread.branchNewChat'),
+              'git-branch',
+              () => branch(block.through),
+              live,
             )}
-            {action(t.t('assistant.thread.readAloud'), 'unmute')}
-            {action(t.t('assistant.thread.refresh'), 'refresh', undefined, live)}
+            {action(
+              shell,
+              t.t('assistant.thread.copy'),
+              'copy',
+              () => bridge.send('clipboard.writeText', { text: block.copy }),
+              false,
+            )}
+            {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
+            {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
+            {action(
+              shell,
+              t.t('assistant.thread.refresh'),
+              'refresh',
+              () => {
+                if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
+              },
+              live || from === null,
+            )}
           </div>
         </div>
       </div>
@@ -268,89 +318,99 @@ const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; reado
       )}
       <div className="response-body">
         {(fold === null ? block.items : open ? fold.work : []).map(item => (
-          <ItemView item={item} key={item.key} timings={timings} />
+          <ItemView item={item} key={item.key} live={block.live} timings={timings} />
         ))}
-        {fold !== null && fold.answer !== null && <ItemView item={fold.answer} timings={timings} />}
+        {fold !== null && fold.answer !== null && (
+          <ItemView item={fold.answer} live={block.live} timings={timings} />
+        )}
         {(hasText || !block.live) && <Footer block={block} live={block.live} />}
       </div>
     </div>
   )
 }
 
-const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly onStop: () => void }) => {
-  const { t, clock } = useServices()
-  return (
-    <div className="prompt-row" data-pending={block.pending}>
-      <div className="prompt-line">
-        <div className="prompt-bubble-wrap">
-          {block.attachments.length > 0 && (
-            <div className="prompt-attachments">
-              {block.attachments.map(file => (
-                <span className="prompt-attachment" key={file.id}>
-                  <Codicon name={file.mime.startsWith('image/') ? 'file-media' : 'file'} />
-                  <span>{file.name}</span>
-                </span>
-              ))}
-            </div>
-          )}
-          {block.text !== '' && (
-            <button aria-label={t.t('assistant.thread.editMessage')} className="prompt-bubble" type="button">
-              <span className="prompt-text">{block.text}</span>
-            </button>
-          )}
-        </div>
-        <div className="prompt-meta">
-          <time className="prompt-time">{clockTime(block.at, t.locale, clock())}</time>
-          {block.running ? (
-            <button
-              aria-label={t.t('composer.stop')}
-              className="prompt-meta-button"
-              onClick={onStop}
-              type="button"
-            >
-              <Codicon name="debug-stop" />
-            </button>
-          ) : (
-            <button
-              aria-label={t.t('assistant.thread.restoreCheckpoint')}
-              className="prompt-meta-button"
-              type="button"
-            >
-              <Codicon name="discard" />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
+/**
+ * How much of the conversation a host has room for. `compact` (the HUD, a narrow window): no
+ * timeline rail, and in the portal shell each prompt offers the pin (main's
+ * `usePromptPinOffered`: the redesign at the compact width, or anywhere while unpinned).
+ */
+export type ThreadDensity = 'full' | 'compact'
+
+/** Prompts stay pinned to the top while their reply scrolls; only an explicit 'false' unpins (main's key). */
+const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
+
+/** Offered in the portal shell at the compact width, and anywhere once unpinned (the way back). */
+const usePinState = (density: ThreadDensity): PinState | null => {
+  const { kv, t } = useServices()
+  const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
+  return t.shell === 'portal' && (density === 'compact' || !pinned)
+    ? {
+        pinned,
+        toggle: () => {
+          kv.set(PROMPT_PIN_KEY, String(!pinned))
+          setPinned(!pinned)
+        },
+      }
+    : null
 }
 
 const BlockView = ({
   block,
   timings,
   onStop,
+  pin,
 }: {
   readonly block: Block
   readonly timings: Timings
   readonly onStop: () => void
+  readonly pin: PinState | null
 }) => {
   const { t } = useServices()
   switch (block.kind) {
     case 'prompt':
-      return <PromptRow block={block} onStop={onStop} />
+      return <PromptRow block={block} onStop={onStop} pin={pin} />
     case 'response':
       return <ResponseView block={block} timings={timings} />
     case 'turn-end':
       return <TurnEndView error={block.error} outcome={block.outcome} />
-    case 'notice':
+    case 'notice': {
+      if (block.command !== null) return <CommandOutput command={block.command} output={block.text} />
+      const review = reviewOf(block.text)
+      if (review !== null) return <ReviewNote review={review} />
       return (
         <div className="thread-notice" data-level={block.level}>
           {block.text}
         </div>
       )
+    }
     case 'gap':
       return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
   }
+}
+
+/**
+ * A slash command's output, as main draws its slash-status row: the command in mono, centred with
+ * a one-line output after a dot, or above a multi-line output kept as written.
+ */
+const CommandOutput = ({ command, output }: { readonly command: string; readonly output: string }) => {
+  const text = output.trim()
+  const multiline = text.includes('\n')
+  return (
+    <div className="thread-command" data-multiline={multiline ? '' : undefined}>
+      <span className="thread-command-name">{command}</span>
+      {text !== '' &&
+        (multiline ? (
+          <span className="thread-command-output">{text}</span>
+        ) : (
+          <>
+            <span aria-hidden className="thread-command-dot">
+              ·
+            </span>
+            <span className="thread-command-output">{text}</span>
+          </>
+        ))}
+    </div>
+  )
 }
 
 const TurnEndView = ({ outcome, error }: { readonly outcome: string; readonly error: string | null }) => {
@@ -400,14 +460,23 @@ const useTimings = (live: LiveSession, rows: readonly Row[]): Timings => {
 export const AgentChip = ({ name, profile }: { readonly name: string; readonly profile: string }) => (
   <div className="thread-agent">
     <button className="thread-agent-chip" type="button">
-      <span aria-hidden className="thread-agent-avatar" data-agent={profile} />
+      <AgentOrb className="thread-agent-avatar" profile={profile} />
       <span className="thread-agent-name">{name}</span>
     </button>
   </div>
 )
 
-export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
+export const Thread = ({
+  live,
+  header,
+  density = 'full',
+}: {
+  readonly live: LiveSession
+  readonly header?: ReactNode
+  readonly density?: ThreadDensity
+}) => {
   const { t, route, navigate } = useServices()
+  const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
       const here = route.get()
@@ -419,6 +488,11 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
     },
     [live, navigate, route],
   )
+  const rerun = useMemo<Rerun>(
+    () => (from, text, attachments) =>
+      void live.rerun(from, { text, attachments: resent(attachments) }).catch(() => undefined),
+    [live],
+  )
   const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
   const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
   const rows = useStore(rowsStore)
@@ -428,11 +502,9 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   const timings = useTimings(live, rows)
   const stop = (): void => void live.interrupt().catch(() => undefined)
-  const scroller = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = scroller.current
-    if (element !== null) element.scrollTop = element.scrollHeight
-  }, [blocks, questions])
+  // The one writer of the scroll position (main's library and settings): follow the end while the reader
+  // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
+  const { scrollRef, contentRef } = useStickToBottom({ initial: 'instant', resize: 'instant' })
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
@@ -441,16 +513,23 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
     [questions],
   )
   return (
-    <div className="thread" data-running={status.running}>
-      <div className="thread-scroll" ref={scroller}>
+    <div
+      className="thread"
+      data-density={density}
+      data-pinned={pin?.pinned ?? true}
+      data-running={status.running}
+    >
+      <div className="thread-scroll" ref={scrollRef}>
         {header}
-        <div className="thread-body">
+        <div className="thread-body" ref={contentRef}>
           <BranchFrom value={branch}>
-            <AskedCalls value={asked}>
-              {blocks.map(block => (
-                <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
-              ))}
-            </AskedCalls>
+            <RerunContext value={rerun}>
+              <AskedCalls value={asked}>
+                {blocks.map(block => (
+                  <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
+                ))}
+              </AskedCalls>
+            </RerunContext>
           </BranchFrom>
           {awaiting && (
             <div className="response" data-live>
@@ -467,17 +546,19 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
           <div className="thread-tail" />
         </div>
       </div>
-      <nav aria-label="Conversation timeline" className="thread-timeline">
-        <div>
+      {density === 'full' && (
+        <nav aria-label="Conversation timeline" className="thread-timeline">
           <div>
-            {promptBlocks.map(block => (
-              <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
-                <span />
-              </button>
-            ))}
+            <div>
+              {promptBlocks.map(block => (
+                <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
+                  <span />
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
     </div>
   )
 }

@@ -66,11 +66,14 @@
 .portal-composer-input {
   display: block;
   width: 100%;
-  height: 36px;
+  min-height: 36px;
+  max-height: 40vh;
   padding: 7px 4px;
-  resize: none;
   outline: none;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 15px;
   font-weight: 500;
   line-height: 22px;

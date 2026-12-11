@@ -12,6 +12,7 @@ import { WindowControls } from '../ui/window-controls'
 import type { Boot } from './driver'
 import { InstallChoice, InstallProgress } from './install'
 import type { BootState } from './machine'
+import { HoldScreen } from './hold'
 import { ConnectingScreen, FailureScreen } from './screens'
 
 const SCREEN_WINDOWS = new Set(['main', 'session', 'instance'])
@@ -31,6 +32,7 @@ const Screen = <S,>({
   const dark = useStore(basics.look, look => look.theme === 'dark')
   switch (state.phase) {
     case 'connecting':
+      if (state.hold !== null) return <HoldScreen bridge={bridge} hold={state.hold} t={t} />
       return state.retrying === null ? (
         <ConnectingScreen t={t} />
       ) : (

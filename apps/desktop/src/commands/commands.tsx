@@ -4,7 +4,7 @@
  * button and the chord reach the same `newChat` through `useCommands`.
  */
 
-import type { Session } from '@hermes/wire'
+import type { Session, SessionId } from '@hermes/wire'
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
 
 import type { Route } from '../app/routes'
@@ -27,6 +27,7 @@ import {
   chatRow,
   paletteGroups,
   RUNS,
+  runnable,
   settingsGroup,
   type CommandContext,
   type PaletteGroup,
@@ -110,6 +111,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     context,
     run,
     runRow: row => {
+      if (!runnable(row)) return
       if (row.keepOpen !== true) closePalette()
       if (row.run !== undefined) row.run(context)
       else run(row.runs ?? row.id)
@@ -159,7 +161,7 @@ const chatGroups = (services: Services, t: Services['t']): readonly PaletteGroup
   const profiles = services.profiles.state.get().value?.profiles ?? []
   const chats = profiles.flatMap(profile =>
     (services.sessions(profile.name).state.get().value ?? EMPTY_PAGE).sessions.map(session => ({
-      id: session.id as string,
+      id: session.id,
       title: sessionTitle(session),
       preview: session.preview,
       profile: profile.name,
@@ -167,7 +169,7 @@ const chatGroups = (services: Services, t: Services['t']): readonly PaletteGroup
     })),
   )
   const open =
-    (profile: string, id: string) =>
+    (profile: string, id: SessionId) =>
     (ctx: CommandContext): void =>
       ctx.services.navigate({
         kind: 'session',
