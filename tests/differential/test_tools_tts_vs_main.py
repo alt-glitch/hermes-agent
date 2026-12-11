@@ -6,28 +6,92 @@ each request's method, path, query, the headers that carry auth, the JSON body; 
 side's output directory written as `<OUT>`. Cases where the rewrite differs on purpose are listed in
 `INTENDED`.
 
-Not reachable this way: ElevenLabs and Mistral (`main`'s environment lacks their SDKs, so `main` refuses
-before any request; ours is checked against the stand-in in tests/integration), Edge (a websocket to
-Microsoft that edge-tts cannot be pointed elsewhere; neither environment has edge-tts, so only the
-refusal is compared), the local engines (not installed on either side; refusals compared).
+A case may name the extras it runs with. `main` then gets the packages its extras pin (elevenlabs, mistralai,
+edge-tts, KittenTTS with main's misaki fork), installed once with uv beside `main`'s checkout and added after
+its own site-packages (`main_extras`); ours gets the same extras from its provisioner. ElevenLabs and Mistral
+are replayed against the stand-in (`main`'s SDKs reach it through their base-URL settings). Edge runs for real
+against Microsoft's service (no account needed) and KittenTTS runs for real on the CPU; for those the file's
+container, codec and duration are compared (Edge's bytes differ between two identical requests).
+
+Not reachable: NeuTTS (`neutts[all]==1.4.1` requires Python < 3.14 and both trees run 3.14, so `main`'s own
+extra is empty here; only the refusal is compared) and Piper (no case runs it yet; the refusal is compared).
 """
 
 import base64
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import launcher, requires_main
-from tests.integration.test_tools_tts import StandIn, audio, context, needs_ffmpeg
+from main_tree import CHECKOUT, launcher, requires_main, venv
+from tests.integration.test_tools_tts import Packages, StandIn, audio, context, needs_ffmpeg
 
-from hermes.tools.media.tts import spoken_text
+from hermes.tools.media.tts import spoken_text, text_to_speech
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main, needs_ffmpeg]
 
-_MAIN = r'''
+# The local engines' model weights, shared by both sides and kept between runs.
+_HF_HOME = (CHECKOUT.parent / "tmp" / "main-extras" / "hf") if CHECKOUT is not None else Path("hf")
+
+# `main`'s pins for the packages behind its speech extras, grouped as they are installed beside it.
+MAIN_EXTRAS: dict[str, tuple[str, ...]] = {
+    "sdk": ("elevenlabs==1.59.0", "mistralai==2.10.1", "edge-tts==7.3.1"),
+    "whisper": ("faster-whisper==1.2.1", "av==18.1.0"),
+    "kittentts": (
+        "kittentts @ https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl",
+        "misaki[en] @ git+https://github.com/NousResearch/misaki.git@f03fd2be7346952a83d3d4845c217fc7667f322d",
+        "soundfile==0.14.0"),
+}
+# Our extra -> the group that gives `main` the same engine.
+FOR_MAIN = {"edge-tts": "sdk", "tts-premium": "sdk", "mistral": "sdk", "stt-whisper": "whisper",
+            "kittentts": "kittentts"}
+# main's own override: misaki lists spacy-curated-transformers, whose fitting release caps Python below 3.14.
+_OVERRIDES = "spacy-curated-transformers; sys_platform == 'never'\n"
+
+
+def main_extras(group: str) -> Path:
+    """A directory holding `group`'s packages for `main`'s interpreter, every package `main` already has kept
+    at its version; built with uv on first use (under `<main's parent>/tmp/main-extras`) and reused."""
+    assert CHECKOUT is not None
+    wanted = MAIN_EXTRAS[group]
+    digest = hashlib.sha256(repr(wanted).encode()).hexdigest()[:10]
+    where = CHECKOUT.parent / "tmp" / "main-extras" / f"{group}-{digest}"
+    if where.is_dir():
+        return where
+    python = venv() / "bin" / "python"
+    building = where.with_name(where.name + ".building")
+    shutil.rmtree(building, ignore_errors=True)
+    building.mkdir(parents=True)
+    frozen = subprocess.run(["uv", "pip", "freeze", "--python", str(python)], capture_output=True, text=True,
+                            check=True).stdout
+    (building / "constraints.txt").write_text("".join(f"{line}\n" for line in frozen.splitlines()
+                                                      if "==" in line and " @ " not in line))
+    (building / "overrides.txt").write_text(_OVERRIDES)
+    subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), "--target", str(building / "site"),
+                    "-c", str(building / "constraints.txt"), "--override", str(building / "overrides.txt"), *wanted],
+                   check=True, timeout=3000)
+    building.rename(where)
+    return where
+
+
+def main_path(installed: tuple[str, ...]) -> dict[str, str]:
+    """The environment that gives `main` the packages behind *installed* (our extra names)."""
+    groups = sorted({FOR_MAIN[name] for name in installed if name in FOR_MAIN})
+    return {"HERMES_TEST_MAIN_SITES": os.pathsep.join(str(main_extras(g) / "site") for g in groups)}
+
+
+# Put first in every `main` script: the extra packages come after main's own site-packages.
+MAIN_SITES = r'''
+import os, site
+for _site in filter(None, os.environ.get("HERMES_TEST_MAIN_SITES", "").split(os.pathsep)):
+    site.addsitedir(_site)
+'''
+
+_MAIN = MAIN_SITES + r'''
 import json, sys
 from tools.tts_tool import text_to_speech_tool
 args = json.load(sys.stdin)
@@ -39,10 +103,11 @@ _KEYS = {"OPENAI_API_KEY": "sk-test", "XAI_API_KEY": "xk", "MINIMAX_API_KEY": "m
 _MATTERS = ("authorization", "xi-api-key", "x-goog-api-key", "content-type")
 
 
-def _main(home: Path, config: str, env: dict[str, str], args: dict[str, Any]) -> dict[str, Any]:
+def _main(home: Path, config: str, env: dict[str, str], args: dict[str, Any],
+          installed: tuple[str, ...] = ()) -> dict[str, Any]:
     home.mkdir(parents=True, exist_ok=True)
     (home / "config.yaml").write_text(config + "security:\n  allow_lazy_installs: false\n")
-    run_env = {**os.environ, **env, "BENCH_HOME": str(home), "BENCH_CWD": str(home),
+    run_env = {**os.environ, **env, **main_path(installed), "BENCH_HOME": str(home), "BENCH_CWD": str(home),
                "HERMES_DISABLE_LAZY_INSTALLS": "1"}
     done = subprocess.run([str(launcher()), "python", "-c", _MAIN], input=json.dumps(args), capture_output=True,
                           text=True, env=run_env, timeout=300, check=False)
@@ -50,10 +115,9 @@ def _main(home: Path, config: str, env: dict[str, str], args: dict[str, Any]) ->
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def _ours(home: Path, config: str, env: dict[str, str], args: dict[str, Any]) -> dict[str, Any]:
-    from hermes.tools.media.tts import text_to_speech
-
-    ctx = context(home, config, env, platform=env.get("HERMES_SESSION_PLATFORM", "cli"))
+def _ours(home: Path, config: str, env: dict[str, str], args: dict[str, Any],
+          installed: tuple[str, ...] = ()) -> dict[str, Any]:
+    ctx = context(home, config, env, platform=env.get("HERMES_SESSION_PLATFORM", "cli"), packages=Packages(*installed))
     return json.loads(text_to_speech(args, ctx))
 
 
@@ -108,7 +172,37 @@ def _cases(url: str) -> list[tuple[str, str, dict[str, str], dict[str, Any]]]:
         ("piper-missing", "tts:\n  provider: piper\n", {}, {"text": "Hi."}),
         ("find-voices-wrong-provider", openai, {}, {"find_voices": {"query": "orc"}}),
         ("voice-id-ignored", openai, {}, {"text": "Hi.", "voice_id": "../../x"}),
+        ("elevenlabs", f"tts:\n  provider: elevenlabs\n  elevenlabs:\n    base_url: {url}/el\n",
+         {"ELEVENLABS_API_KEY": "ek"}, {"text": "Hello from **ElevenLabs**."}),
+        ("elevenlabs-voice-telegram", f"tts:\n  provider: elevenlabs\n  elevenlabs:\n    base_url: {url}/el\n"
+                                      "    voice_id: v0ice\n    model_id: eleven_flash_v2_5\n",
+         {"ELEVENLABS_API_KEY": "ek", "HERMES_SESSION_PLATFORM": "telegram"}, {"text": "Voice note."}),
+        ("elevenlabs-401", f"tts:\n  provider: elevenlabs\n  elevenlabs:\n    base_url: {url}/eldenied\n",
+         {"ELEVENLABS_API_KEY": "ek"}, {"text": "Hi."}),
+        ("mistral", f"tts:\n  provider: mistral\n  mistral:\n    base_url: {url}/mi\n", {"MISTRAL_API_KEY": "mk"},
+         {"text": "Bonjour, **le monde**."}),
+        ("mistral-telegram", f"tts:\n  provider: mistral\n  mistral:\n    base_url: {url}/mi\n    voice_id: v2\n",
+         {"MISTRAL_API_KEY": "mk", "HERMES_SESSION_PLATFORM": "telegram"}, {"text": "Voice note."}),
+        ("mistral-422", f"tts:\n  provider: mistral\n  mistral:\n    base_url: {url}/mibad\n",
+         {"MISTRAL_API_KEY": "mk"}, {"text": "Hi."}),
+        ("edge", "tts:\n  provider: edge\n", {}, {"text": "Hello there, this is a **test**."}),
+        ("edge-voice-speed", "tts:\n  provider: edge\n  edge:\n    voice: en-GB-RyanNeural\n    speed: 1.25\n", {},
+         {"text": "Good morning."}),
+        ("edge-telegram", "tts:\n  provider: edge\n", {"HERMES_SESSION_PLATFORM": "telegram"}, {"text": "Voice note."}),
+        ("kittentts", "tts:\n  provider: kittentts\n", {}, {"text": "Hello there, this is Kitten."}),
+        ("kittentts-voice-telegram", "tts:\n  provider: kittentts\n  kittentts:\n    voice: Bella\n    speed: 1.2\n",
+         {"HERMES_SESSION_PLATFORM": "telegram"}, {"text": "A voice note."}),
+        ("neutts-missing", "tts:\n  provider: neutts\n", {}, {"text": "Hi."}),
     ]
+
+
+# label -> the extras (our names) the case runs with; `main` gets the packages behind them.
+INSTALLED: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("elevenlabs", "elevenlabs-voice-telegram", "elevenlabs-401"), ("tts-premium",)),
+    **dict.fromkeys(("mistral", "mistral-telegram", "mistral-422"), ("mistral",)),
+    **dict.fromkeys(("edge", "edge-voice-speed", "edge-telegram"), ("edge-tts",)),
+    **dict.fromkeys(("kittentts", "kittentts-voice-telegram"), ("kittentts",)),
+}
 
 
 # label -> why the rewrite differs on purpose.
@@ -141,19 +235,45 @@ def _routes(vendor: StandIn) -> None:
         {"id": "hexgrad/Kokoro-82M", "metadata": {"tags": ["tts"]}}]}).encode()))
     vendor.route("POST", "/di/audio/speech", (200, {"Content-Type": "audio/mpeg"}, mp3))
 
+    def elevenlabs(seen: Any) -> tuple[int, dict[str, str], bytes]:
+        opus = seen.query["output_format"][0].startswith("opus")
+        return 200, {"Content-Type": "audio/ogg" if opus else "audio/mpeg"}, ogg if opus else mp3
+    for voice in ("pNInz6obpgDQGcFmaJgB", "v0ice"):
+        vendor.route("POST", f"/el/v1/text-to-speech/{voice}", elevenlabs)
+    vendor.route("POST", "/eldenied/v1/text-to-speech/pNInz6obpgDQGcFmaJgB", (401, {}, json.dumps(
+        {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}).encode()))
+    vendor.route("POST", "/mi/v1/audio/speech", lambda seen: (200, {}, json.dumps({"audio_data": base64.b64encode(
+        ogg if seen.json()["response_format"] == "opus" else mp3).decode()}).encode()))
+    vendor.route("POST", "/mibad/v1/audio/speech", (422, {}, json.dumps(
+        {"detail": [{"loc": ["body", "voice_id"], "msg": "unknown voice", "type": "value_error"}]}).encode()))
+
+
+def _facts(result: dict[str, Any], out: Path) -> dict[str, Any] | None:
+    """The written file's container, codec, channels, rate and duration (ffprobe), when the call wrote one."""
+    path = Path(str(result.get("file_path") or "").replace("<OUT>", str(out)))
+    if not result.get("success") or not path.is_file():
+        return None
+    probe = subprocess.run([str(shutil.which("ffprobe")), "-v", "error", "-show_entries",
+                            "format=format_name,duration:stream=codec_name,channels,sample_rate", "-of", "json",
+                            str(path)], capture_output=True, text=True, check=True)
+    found = json.loads(probe.stdout)
+    stream = found["streams"][0]
+    return {"format": found["format"]["format_name"], "codec": stream["codec_name"], "channels": stream["channels"],
+            "rate": stream["sample_rate"], "seconds": round(float(found["format"]["duration"]), 2)}
+
 
 def test_text_to_speech_as_main(tmp_path: Path) -> None:
     differences = []
     with StandIn() as vendor:
         _routes(vendor)
         for label, config, env, args in _cases(vendor.url):
-            env = {**_KEYS, **env}
+            env = {**_KEYS, "HF_HOME": str(_HF_HOME), **env}
             sides = {}
             for side, runner in (("main", _main), ("ours", _ours)):
                 home, out = tmp_path / side / label / "home", tmp_path / side / label / "out"
                 call = {**args, "output_path": args.get("output_path", str(out / "speech.mp3"))}
-                result = _normal(runner(home, config, env, call), out, home)
-                sides[side] = (result, _requests(vendor))
+                result = _normal(runner(home, config, env, call, INSTALLED.get(label, ())), out, home)
+                sides[side] = (result, _requests(vendor), _facts(result, out))
             if label in INTENDED:
                 assert not sides["main"][0]["success"] and sides["ours"][0]["success"], label
                 assert sides["ours"][1][0]["headers"]["authorization"] == "Bearer not-needed"
