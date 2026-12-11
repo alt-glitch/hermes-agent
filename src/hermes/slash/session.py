@@ -7,13 +7,12 @@ The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from hermes.cli.slash.dispatch import not_built
-from hermes.cli.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
 
 if TYPE_CHECKING:
-    from hermes.cli.slash.reply import Host
+    from hermes.slash.reply import Host
     from hermes.store.sessions import ListedSession
 
 _SKIP = frozenset({"now", "--yes", "-y"})
@@ -39,7 +38,7 @@ def _split_skip(args: str) -> tuple[str, bool]:
 
 def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
     """The question to ask before *command* runs, or None when it may run now."""
-    from hermes.cli.slash._config import current
+    from hermes.slash._config import current
 
     if _split_skip(call.args)[1] or current(call.host, ("approvals", "destructive_slash_confirm"), True) is False:
         return None
@@ -176,6 +175,24 @@ def _stamper(host: Host) -> Any:
     return stamp
 
 
+def relative_time(ts: float | None, now: float) -> str:
+    """`just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, else the local date; `?` when unknown."""
+    import datetime
+    import math
+
+    if not ts or not isinstance(ts, (int, float)) or math.isnan(ts) or not 0.0 <= ts <= 4_200_000_000.0:
+        return "?"
+    delta = now - ts
+    for bound, unit in ((60, None), (3600, 60), (86400, 3600)):
+        if delta < bound:
+            return "just now" if unit is None else f"{int(delta / unit)}{'m' if unit == 60 else 'h'} ago"
+    if delta < 172800:
+        return "yesterday"
+    if delta < 604800:
+        return f"{int(delta / 86400)}d ago"
+    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+
 # --- the stored conversations ---------------------------------------------------------------------
 
 def _reader_do(host: Host, use: Any, empty: Any) -> Any:
@@ -210,8 +227,6 @@ def _recent(host: Host) -> list[ListedSession]:
 
 def _recent_lines(host: Host, reason: str) -> list[Line]:
     import time
-
-    from hermes.cli.commands.sessions import relative_time
 
     rows = _recent(host)
     if not rows:
@@ -290,29 +305,51 @@ def _rename(host: Host, session_id: str, cleaned: str) -> str:
 
 
 def retry(call: Call) -> Reply:
-    """Nothing to retry says so; taking the last exchange back needs a transcript rewind this build
-    does not have."""
+    """Take the last exchange back and send its user message again."""
     t, rows = call.host.strings, _conversation(call.host)
     if not rows:
         return Reply.say(t("cli.session.retry_no_messages"))
-    if not any(row.get("role") == "user" for row in rows):
+    if call.host.busy:
+        return Reply.indented(t("cli.commands.shared.agent_busy", command="/retry"))
+    rewound = cast(Rewinds, call.host).rewind(1)
+    if rewound is None:
         return Reply.say(t("cli.session.retry_no_user_message"))
-    return not_built("retry")
+    text = rewound[1].strip()
+    return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
 def undo(call: Call) -> Reply:
-    """A count that is no number, or nothing to undo, says so; the rewind itself is not built."""
+    """`/undo [N]`: after a yes, the newest N user turns (1 by default) leave the conversation and the
+    oldest of them goes back into the composer, not sent."""
     t = call.host.strings
-    words = call.args.split()
+    args, _ = _split_skip(call.args)
+    words = args.split()
+    turns = 1
     if words:
         try:
-            int(words[0])
+            turns = max(1, int(words[0]))
         except ValueError:
             return Reply.say(t("cli.undo.invalid_count", value=repr(words[0])))
-    rows = _conversation(call.host)
-    if not rows:
+    if not _conversation(call.host):
         return Reply.say(t("cli.session.undo_no_messages"))
-    return not_built("undo")
+    detail = t("cli.undo.removes_last_exchange") if turns == 1 else t("cli.undo.removes_last_turns", count=turns)
+    asked = _gate(call, "undo", detail, f"/undo now {turns}")
+    if asked is not None:
+        return asked
+    if call.host.busy:
+        return Reply.indented(t("cli.commands.shared.agent_busy", command="/undo"))
+    rewound = cast(Rewinds, call.host).rewind(turns)
+    if rewound is None:
+        return Reply.say(t("cli.session.undo_no_user_message"))
+    taken, text, removed = rewound
+    key = "cli.session.undo_ok_one" if taken == 1 else "cli.session.undo_ok_other"
+    remaining = len(_conversation(call.host))
+    return Reply.say(t(key, count=taken, messages=removed, backup=_preview(text)),
+                     f"  {t('cli.session.undo_remaining', count=remaining)}", effect=Effect.DRAFT, payload=text)
+
+
+def _preview(text: str) -> str:
+    return f"{text[:60]}{'...' if len(text) > 60 else ''}"
 
 
 def resume(call: Call) -> Reply:

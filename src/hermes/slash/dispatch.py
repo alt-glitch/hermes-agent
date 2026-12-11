@@ -11,33 +11,39 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable, Mapping
 
-from hermes.cli.slash.registry import SlashCommand, normalize, registry
-from hermes.cli.slash.reply import Call, Confirm, Host, Reply, Span, Tone
+from hermes.slash.registry import SlashCommand, normalize, registry
+from hermes.slash.reply import Call, Confirm, Host, Reply, Span, Tone
 
 # command name -> ("module:function", host members it needs beyond the base `Host`). A command
 # not listed, or whose needs the host lacks, is not in this build on that surface.
-HANDLERS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "help": ("hermes.cli.slash.info:help_", ("environ",)),
-    "profile": ("hermes.cli.slash.info:profile", ("environ",)),
-    "version": ("hermes.cli.slash.info:version", ("environ",)),
-    "quit": ("hermes.cli.slash.session:quit_", ()),
-    "new": ("hermes.cli.slash.session:new", ()),
-    "clear": ("hermes.cli.slash.session:clear", ()),
-    "redraw": ("hermes.cli.slash.session:redraw", ()),
-    "history": ("hermes.cli.slash.session:history", ()),
-    "title": ("hermes.cli.slash.session:title", ()),
-    "retry": ("hermes.cli.slash.session:retry", ()),
-    "undo": ("hermes.cli.slash.session:undo", ()),
-    "resume": ("hermes.cli.slash.session:resume", ()),
-    "stop": ("hermes.cli.slash.session:stop", ()),
-    "queue": ("hermes.cli.slash.queue:queue", ("queued",)),
-    "steer": ("hermes.cli.slash.queue:steer", ()),
-    "busy": ("hermes.cli.slash.settings:busy", ()),
-    "verbose": ("hermes.cli.slash.settings:verbose", ()),
-    "statusbar": ("hermes.cli.slash.settings:statusbar", ()),
-    "timestamps": ("hermes.cli.slash.settings:timestamps", ()),
-    "skin": ("hermes.cli.slash.settings:skin", ("environ",)),
-    "reasoning": ("hermes.cli.slash.settings:reasoning", ()),
+type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
+
+# The handlers every surface shares. A surface passes its own table to `dispatch` to add the commands
+# only it can answer (the terminal's `/skin`, the gateway's `/sethome`); a handler is imported only
+# when its command runs, and must live in a package the surface may import.
+HANDLERS: Handlers = {
+    "help": ("hermes.slash.info:help_", ("environ",)),
+    "profile": ("hermes.slash.info:profile", ("environ",)),
+    "quit": ("hermes.slash.session:quit_", ()),
+    "new": ("hermes.slash.session:new", ()),
+    "clear": ("hermes.slash.session:clear", ()),
+    "redraw": ("hermes.slash.session:redraw", ()),
+    "history": ("hermes.slash.session:history", ()),
+    "title": ("hermes.slash.session:title", ()),
+    "retry": ("hermes.slash.session:retry", ("rewind",)),
+    "undo": ("hermes.slash.session:undo", ("rewind",)),
+    "resume": ("hermes.slash.session:resume", ()),
+    "stop": ("hermes.slash.session:stop", ()),
+    "queue": ("hermes.slash.queue:queue", ("queued",)),
+    "steer": ("hermes.slash.queue:steer", ()),
+    "busy": ("hermes.slash.settings:busy", ()),
+    "status": ("hermes.slash.reports:status", ("facts", "environ")),
+    "config": ("hermes.slash.reports:config", ("facts", "environ")),
+    "usage": ("hermes.slash.reports:usage", ("facts",)),
+    "verbose": ("hermes.slash.settings:verbose", ()),
+    "statusbar": ("hermes.slash.settings:statusbar", ()),
+    "timestamps": ("hermes.slash.settings:timestamps", ()),
+    "reasoning": ("hermes.slash.settings:reasoning", ()),
 }
 
 
@@ -52,7 +58,7 @@ def not_built(name: str) -> Reply:
     return Reply.say(f"/{name} is not in this build of Hermes yet.", tone=Tone.DIM)
 
 
-def dispatch(line: str, host: Host) -> Reply:
+def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
     word, args = split(line)
     table = registry()
     command = table.resolve(word)
@@ -65,40 +71,48 @@ def dispatch(line: str, host: Host) -> Reply:
         command = found
     if not command.runs_on(host.surface):
         return Reply.say(host.strings("cli.command.messaging_only", command=f"/{word.lower()}"), tone=Tone.ACCENT)
-    target, needs = HANDLERS.get(command.name, ("", ()))
+    target, needs = handlers.get(command.name, ("", ()))
     if not target or not all(hasattr(host, need) for need in needs):
         return not_built(command.name)
     return _load(target)(Call(command, word, args, host))
 
 
-def answer(confirm: Confirm, raw: str | None, host: Host) -> Reply:
+def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = HANDLERS) -> Reply:
     """What a confirmation's answer does: a cancel or an answer nobody chose runs nothing; "always"
     saves `approvals.<setting>: false` first; "once" and "always" then run `confirm.then`."""
     t, command = host.strings, confirm.command
     if raw is None or not raw.strip():
         return Reply.say(t("cli.modal.cancelled_no_input", command=command))
-    typed = raw.strip().lower()
-    keys = {choice.key for choice in confirm.choices}
-    choice = _CONFIRM_WORDS.get(typed) if _CONFIRM_WORDS.get(typed) in keys else typed if typed in keys else None
+    choice = confirm_choice(confirm, raw)
     if choice is None:
         return Reply.say(t("cli.modal.unrecognized_choice", raw=raw.strip(), command=command))
     if choice == "cancel":
         return Reply.say(t("cli.modal.cancelled", command=command, unchanged=t("cli.modal.conversation_unchanged")))
     before = Reply()
     if choice == "always":
-        from hermes.cli.slash._config import save
+        from hermes.slash._config import save
 
         if save(host, ("approvals", confirm.setting), False):
             before = Reply.say(t("cli.modal.destructive_always_msg"), t("cli.modal.re_enable_hint",
                                                                          setting=confirm.setting))
         else:
             before = Reply.say(t("cli.modal.persist_failed_proceeding"))
-    return before.then(dispatch(confirm.then, host))
+    return before.then(dispatch(confirm.then, host, handlers))
 
 
-# What a typed answer means, besides the choice keys themselves (main's numbered modal rows).
-_CONFIRM_WORDS = {"1": "once", "o": "once", "y": "once", "yes": "once", "2": "always", "a": "always",
-                  "3": "cancel", "c": "cancel", "n": "cancel", "no": "cancel"}
+def confirm_choice(confirm: Confirm, raw: str) -> str | None:
+    """The choice key a typed answer names (`1`, `yes`, `always`, `nevermind`...), or None when it names
+    none of *confirm*'s choices: a surface with a highlighted row then takes that row, as main does."""
+    typed = raw.strip().lower()
+    keys = {choice.key for choice in confirm.choices}
+    word = _CONFIRM_WORDS.get(typed)
+    return word if word in keys else typed if typed in keys else None
+
+
+# What a typed answer means, besides the choice keys themselves (main's slash-confirm aliases).
+_CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once", "y": "once", "ok": "once",
+                  "2": "always", "always": "always", "remember": "always",
+                  "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
 
 
 def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
@@ -109,7 +123,7 @@ def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
         return not_built(word)  # a quick command from config.yaml (exec or alias)
     extra: set[str] = set()
     if hasattr(host, "environ"):
-        from hermes.cli.slash import _skills
+        from hermes.slash import _skills
 
         bundles = _skills.bundles(host.home.path)
         skills = _skills.skill_commands(host)

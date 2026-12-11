@@ -19,13 +19,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # the agent loads with the session, after the prompt is up
-    from hermes.agent import Event, Session, TurnResult
+    from hermes.agent import Event, OpenQuestion, Session, TurnResult
 
 
 class TurnState(enum.Enum):
     IDLE = "idle"          # waiting for the user
     RUNNING = "running"    # a turn streams, calls tools, or waits on the model
-    ASKING = "asking"      # a tool waits for the user's answer to a question
+    ASKING = "asking"      # a tool waits for the user's answer to a question (one or more open)
     STOPPING = "stopping"  # interrupted; the turn is winding down to its TurnEnded
 
 
@@ -40,7 +40,10 @@ class Move(enum.Enum):
 TRANSITIONS: dict[tuple[TurnState, Move], TurnState] = {
     (TurnState.IDLE, Move.SUBMIT): TurnState.RUNNING,
     (TurnState.RUNNING, Move.ASK): TurnState.ASKING,
-    (TurnState.ASKING, Move.ANSWER): TurnState.RUNNING,
+    (TurnState.ASKING, Move.ASK): TurnState.ASKING,        # a parallel tool asks too
+    (TurnState.STOPPING, Move.ASK): TurnState.STOPPING,    # asked as the stop arrived; the agent cancels it
+    (TurnState.ASKING, Move.ANSWER): TurnState.RUNNING,    # the last open question closed
+    (TurnState.STOPPING, Move.ANSWER): TurnState.STOPPING,
     (TurnState.RUNNING, Move.INTERRUPT): TurnState.STOPPING,
     (TurnState.ASKING, Move.INTERRUPT): TurnState.STOPPING,
     (TurnState.STOPPING, Move.INTERRUPT): TurnState.STOPPING,
@@ -97,6 +100,7 @@ class Host:
         self.pending: deque[str] = deque()
         self.started = clock()
         self.last_result: TurnResult | None = None
+        self.questions: dict[str, OpenQuestion] = {}   # opened by the agent and not yet closed by it
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
         self._turn_started = 0.0
@@ -131,11 +135,21 @@ class Host:
             raise
 
     def settle(self, event: Event) -> None:
-        """Account for *event* as the surface drains it: `TurnEnded` returns the state to IDLE."""
-        from hermes.agent import TurnEnded
+        """Account for *event* as the surface drains it: a question the agent opens moves the turn
+        to ASKING, the close of the last open one back to RUNNING, `TurnEnded` to IDLE. The agent
+        closes every question it opens exactly once (`QuestionClosed`), so `questions` is the
+        open set the screen must show."""
+        from hermes.agent import QuestionClosed, QuestionOpened, TurnEnded
 
-        if isinstance(event, TurnEnded):
+        if isinstance(event, QuestionOpened):
+            self.questions[event.question.id] = event.question
+            self._move(Move.ASK)
+        elif isinstance(event, QuestionClosed):
+            if self.questions.pop(event.id, None) is not None and not self.questions:
+                self._move(Move.ANSWER)
+        elif isinstance(event, TurnEnded):
             self._move(Move.END)
+            self.questions.clear()
             self.last_result = event.result
             self.pending.extendleft(reversed(event.result.unsent_steers))
             if self._worker is not None:
@@ -149,12 +163,6 @@ class Host:
         self._move(Move.INTERRUPT)
         self.session.interrupt()
         return True
-
-    def asked(self) -> None:
-        self._move(Move.ASK)
-
-    def answered(self) -> None:
-        self._move(Move.ANSWER)
 
     def busy_input(self, text: str, mode: BusyInput) -> Disposition:
         """Text typed while a turn runs, as *mode* says."""

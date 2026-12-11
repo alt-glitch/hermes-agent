@@ -438,6 +438,9 @@ class Command:
     runs: Literal["server", "client"] = "server"
     """"client" commands are drawn by the client itself (e.g. /clear-screen); the rest go to
     `commands.run`."""
+    shared: bool = True
+    """Offered on every surface, messaging included; false for the terminal's own commands (a
+    palette lists the shared ones first when browsing, as `main` does)."""
 
 
 type SearchRole = Literal["user", "assistant", "tool"]

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hermes.cli.slash.reply import Host
+    from hermes.slash.reply import Host
 
 
 def save(host: Host, path: tuple[str, ...], value: Any) -> bool:

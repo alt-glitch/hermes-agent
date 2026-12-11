@@ -63,7 +63,7 @@ def gather(home: Home, config: Mapping[str, Any], *, model: str, cwd: Path, sess
     title, url = _quiet(lambda: _version(home, environ), ("Hermes Agent", ""))
     toolsets, waiting, count, skills_on = _quiet(lambda: _tools(config, environ, model, provider, surface),
                                                  ((), frozenset(), 0, True))
-    skills = _quiet(lambda: _skills(home, config, environ), ()) if skills_on else None
+    skills = _quiet(lambda: _skills(home, config, environ, kanban=surface is None), ()) if skills_on else None
     return Facts(model=model, cwd=cwd, session_id=session_id, title=title, release_url=url, toolsets=toolsets,
                  waiting=waiting, tool_count=count, skills=skills,
                  profile="" if home.profile.is_default else home.profile.name,
@@ -129,9 +129,10 @@ def _tools(config: Mapping[str, Any], environ: Mapping[str, str], model: str,
                          environ=environ)
     surface = pinned or build_surface(ctx)
     groups: dict[str, set[str]] = {}
-    for name in surface.names:
+    for name in surface.names:   # a resumed conversation is shown as main's session snapshot groups it
         spec = surface.lookup(name)
-        groups.setdefault(_toolset_label(spec.toolset if spec else None), set()).add(name)
+        toolset = surface.toolset_of(name) if pinned else spec.toolset if spec else None
+        groups.setdefault(_toolset_label(toolset), set()).add(name)
     enabled: set[str] = set()
     for name in registry.platform_toolsets(ctx):
         if name in ("all", "*"):
@@ -157,13 +158,16 @@ def _toolset_label(toolset: str | None) -> str:
     return toolset.removesuffix("_tools") if toolset else "other"
 
 
-def _skills(home: Home, config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[Group, ...]:
-    """The skills a CLI session is offered, by category. Main's CLI scans with a kanban board
-    pinned, so skills for the kanban environment are listed too."""
+def _skills(home: Home, config: Mapping[str, Any], environ: Mapping[str, str], *,
+            kanban: bool) -> tuple[Group, ...]:
+    """The skills a CLI session is offered, by category. Main's CLI scans a new chat with a kanban
+    board pinned (*kanban*), so skills for the kanban environment are listed too; a resumed one
+    shows its session snapshot's skills, which leave them out."""
     from hermes.tools.skills import SkillSettings, load_catalog
 
     settings = SkillSettings.parse(home, _config(config), environ)
-    settings = replace(settings, environments=settings.environments | {"kanban"})
+    if kanban:
+        settings = replace(settings, environments=settings.environments | {"kanban"})
     disabled = settings.disabled_for("cli")
     grouped: dict[str, list[str]] = {}
     for entry in load_catalog(settings).loadable():
@@ -428,7 +432,7 @@ def _left(facts: Facts, skin: Skin, look: _Look) -> list[Line]:
                       ("— all approval prompts bypassed", look.dim)])
     lines.append([(str(facts.cwd), look.dim)])
     if facts.session_id:
-        lines.append([(f"Session: {facts.session_id}", look.session)])
+        lines.append([(f"Session: {session_label(facts.session_id)}", look.session)])
     return [[], *_markup(skin.banner_hero or _art("hero.txt")), [], *lines]
 
 
@@ -565,3 +569,9 @@ def _distance(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
     mean = (a[0] + b[0]) // 2
     dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
     return ((((512 + mean) * dr * dr) >> 8) + 4 * dg * dg + (((767 - mean) * db * db) >> 8)) ** 0.5
+
+
+def session_label(session_id: str) -> str:
+    """Main's banner label for a session: the first 8 hex digits of a `local-` id, else the id."""
+    rest = session_id.removeprefix("local-")
+    return rest[:8] if rest != session_id and len(rest) == 64 else session_id

@@ -29,9 +29,9 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.styles import Style
 
-from hermes.cli.i18n import Strings
 from hermes.cli.repl import modals
 from hermes.cli.repl.skins import load
+from hermes.core.i18n import Strings
 
 COLUMNS, ROWS = 80, 30
 DOWN, TAB, BACKTAB, ENTER, ESC, BACKSPACE = "\x1b[B", "\t", "\x1b[Z", "\r", "\x1b", "\x7f"
@@ -156,7 +156,7 @@ def test_approval_shows_mains_panel_and_answers_the_highlighted_choice() -> None
     assert "⚠ ❯" in first
     assert "│ ❯ 2. Allow for this session                    │" in moved
     assert run.asked.replies == [modals.Decided("session")]
-    assert run.lines == ["⚠ Approval: rm -rf /tmp/x → allowed for session"]
+    assert run.lines == ["\n⚠ Approval: rm -rf /tmp/x → allowed for session"]
 
 
 def test_a_long_command_offers_the_full_view_and_a_number_key_decides() -> None:
@@ -197,9 +197,9 @@ def test_clarify_batch_locks_choices_other_multi_select_and_a_skip() -> None:
     assert any("Type your answer in the prompt below, then press Enter." in row for row in third)
     assert run.asked.replies == [modals.Answered(
         {"q0": "Oracle", "q1": ("Red (Recommended)", "Blue", "Teal"), "q2": None})]
-    assert run.lines == ["? Clarify: Which database should we use? → Oracle",
-                         "? Clarify: Which colors? → [\"Red (Recommended)\", \"Blue\", \"Teal\"]",
-                         "? Clarify: Anything else to know? → "]
+    assert run.lines == ["\n? Clarify: Which database should we use? → Oracle",
+                         "\n? Clarify: Which colors? → [\"Red (Recommended)\", \"Blue\", \"Teal\"]",
+                         "\n? Clarify: Anything else to know? → "]
 
 
 def test_clarify_tab_walks_the_batch_and_revisiting_restores_the_answer() -> None:
@@ -238,7 +238,7 @@ def test_a_shown_question_times_out_at_its_deadline() -> None:
                 clock=lambda: now[0])
     assert "  ↑/↓ to select, Enter to confirm  (300s)" in run.screens[0]
     assert run.asked.replies == [modals.Unanswered("timed_out", "the user did not answer within 300s")]
-    assert run.lines == ["  ⏱ Timeout — denying command", "⚠ Approval: rm -rf /tmp/x → timed out (no response)"]
+    assert run.lines == ["  ⏱ Timeout — denying command", "\n⚠ Approval: rm -rf /tmp/x → timed out (no response)"]
 
 
 def test_an_interrupt_closes_the_shown_question_and_opens_the_next() -> None:
@@ -246,7 +246,7 @@ def test_an_interrupt_closes_the_shown_question_and_opens_the_next() -> None:
     first, second = Asked(Approval("why", "rm -rf /tmp/x"), "s:q1"), Asked(Secret("TOKEN", ""), "s:q2")
     desk.opened(first)
     desk.opened(second)
-    assert desk.closed("s:q1", "cancelled") == ["⚠ Approval: rm -rf /tmp/x → denied"]
+    assert desk.closed("s:q1", "cancelled") == ["\n⚠ Approval: rm -rf /tmp/x → denied"]
     assert isinstance(desk.current, modals.SecretState)
     assert desk.closed("s:q9", "cancelled") == []
     assert desk.closed("s:q2", "cancelled") == ["  ⏭ Secret entry skipped"]

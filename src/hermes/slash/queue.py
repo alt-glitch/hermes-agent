@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, MutableSequence
 from typing import cast
 
-from hermes.cli.slash.reply import Call, Effect, Queued, Reply, Span, indent
+from hermes.slash.reply import Call, Effect, Queued, Reply, Span, indent
 
 _PREVIEW = 80
 
@@ -18,10 +18,9 @@ def _preview(text: str) -> str:
     return text[:_PREVIEW] + ("..." if len(text) > _PREVIEW else "")
 
 
-def _expand(text: str) -> str:
-    from hermes.cli.repl.paste import expand
-
-    return expand(text)
+def _expand(call: Call, text: str) -> str:
+    """The prompt as the model will get it: the surface swaps its paste placeholders for their text."""
+    return cast(Queued, call.host).expand(text)
 
 
 def _index(token: str) -> int | None:
@@ -53,7 +52,7 @@ def queue(call: Call) -> Reply:
 
 
 def _enqueue(call: Call, text: str) -> Reply:
-    payload = _expand(text)
+    payload = _expand(call, text)
     key = "cli.queue.queued_next_turn" if call.host.busy else "cli.queue.queued"
     return Reply.indented(call.host.strings(key, preview=_preview(payload)), effect=Effect.QUEUE, payload=payload)
 
@@ -94,7 +93,7 @@ def _edit(call: Call, rest: str) -> Reply:
     number = _index(words[0]) if len(words) == 2 else None
     if number is None:
         return Reply.indented(t("cli.queue.usage_edit"))
-    text = _expand(words[1].strip())
+    text = _expand(call, words[1].strip())
     if not 1 <= number <= len(items) or items[number - 1] == text:
         return Reply.indented(t("cli.queue.item_not_found", index=number, size=len(items)))
     items[number - 1] = text

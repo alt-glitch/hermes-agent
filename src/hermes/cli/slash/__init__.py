@@ -1,18 +1,15 @@
-"""Slash commands: one registry and one set of handlers for the REPL, the terminal UI and messaging.
+"""The slash commands only the terminal runs, on top of the shared registry (`hermes.slash`).
 
-- `registry`: the commands as data (`commands.json`) and the retired names (`Registry`, `SlashCommand`).
-- `reply`: what a handler answers (`Reply`: toned lines, one `Effect`, a `Confirm`) and the `Host` a
-  surface implements.
-- `dispatch`: a typed line to its reply (`dispatch`), a confirmation's answer (`answer`), `HANDLERS`.
-- `info`, `session`, `queue`, `settings`: the handlers. `_skills`: skill and bundle commands.
-  `_config`: the choices saved to config.yaml.
+- `terminal`: `/version` (the install facts live in this package), `/skin` (the skins are the REPL's).
+- `HANDLERS`: the shared handler table with these added: what the REPL hands `hermes.slash.dispatch`.
 """
 
-from hermes.cli.slash.dispatch import HANDLERS, answer, dispatch
-from hermes.cli.slash.registry import Registry, SlashCommand, Surface, registry
-from hermes.cli.slash.reply import Call, Choice, Confirm, Effect, Host, Reply, Span, Tone
+from hermes.slash import HANDLERS as SHARED
 
-__all__ = [
-    "HANDLERS", "Call", "Choice", "Confirm", "Effect", "Host", "Registry", "Reply", "SlashCommand", "Span",
-    "Surface", "Tone", "answer", "dispatch", "registry",
-]
+HANDLERS = {
+    **SHARED,
+    "version": ("hermes.cli.slash.terminal:version", ("environ",)),
+    "skin": ("hermes.cli.slash.terminal:skin", ("environ",)),
+}
+
+__all__ = ["HANDLERS"]

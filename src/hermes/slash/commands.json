@@ -1017,5 +1017,16 @@
   "heartbeat": "loop … --later --forever",
   "hb": "loop … --later --forever",
   "proactive": "loop"
- }
+ },
+ "terminal_ui_hidden": [
+  "reset",
+  "handoff",
+  "worktree",
+  "compact",
+  "backup",
+  "discard",
+  "mcp",
+  "pet",
+  "palette"
+ ]
 }

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.cli.slash.reply import Host
+    from hermes.slash.reply import Host
     from hermes.tools.skills import SkillSettings
 
 _SCAN_SKIP = frozenset({".git", ".github", ".hub", ".archive", ".locks"})
@@ -36,7 +36,7 @@ def slug(name: str) -> str:
 
 
 def _taken(name: str) -> bool:
-    from hermes.cli.slash.registry import registry
+    from hermes.slash.registry import registry
 
     table, key = registry(), slug(name)
     return bool(key) and (table.resolve(key) is not None or table.replacement(key) is not None)

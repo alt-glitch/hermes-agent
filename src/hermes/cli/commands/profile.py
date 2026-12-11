@@ -87,6 +87,45 @@ def list_profiles(ctx: Context) -> int:
     return 0
 
 
+def profile_status(ctx: Context) -> int:
+    """Bare `hermes profile`: the active profile, its home, and (for a profile of the root) its
+    model, gateway, skill count and alias, as the list computes them."""
+    from hermes.cli.commands._profile_manage import skill_count
+
+    home, environ = ctx.home, ctx.environ
+    active = active_name(home)
+    try:
+        named = [p.name for p in home.store.profiles()] if active != "custom" else []
+    except PermissionError:
+        raise NotBuilt("hermes profile (this home's case)") from None
+    if named and host_owner_may_live(environ):
+        raise NotBuilt("hermes profile (this home's case)")  # its served set comes from its control socket
+    account = paths.user_home(environ) or os.path.expanduser("~")
+    try:
+        shown = "~/" + home.path.relative_to(account).as_posix()
+    except ValueError:
+        shown = str(home.path)
+    if active == "custom":
+        sys.stdout.write(f"\nActive profile: custom\nPath:           {shown}\n\n")
+        return 0
+    _warn_if_broken(home.path / "config.yaml")
+    tree = _yaml(home.path / "config.yaml")
+    lines = ["", f"Active profile: {_label(active, home.path)}", f"Path:           {shown}"]
+    model, section = _model(tree), (tree or {}).get("model")
+    provider = section.get("provider") if isinstance(section, dict) else None
+    if model:
+        lines.append(f"Model:          {model}" + (f" ({provider})" if provider else ""))
+    root_tree = tree if active == "default" else _yaml(home.root / "config.yaml")
+    running = _gateways(home.root, [n for n in named if n == active], root_tree, environ)[active]
+    lines += [f"Gateway:        {'running' if running else 'stopped'}",
+              f"Skills:         {skill_count(home.path)} installed"]
+    alias = (names.alias_map(environ) if named or active != "default" else {}).get(active)
+    if alias:
+        lines.append(f"Alias:          {alias} → hermes -p {active}")
+    sys.stdout.write("\n".join(lines) + "\n\n")
+    return 0
+
+
 def _host_record(environ: Mapping[str, str]) -> Path:
     override = environ.get("HERMES_GATEWAY_LOCK_DIR")
     if override:

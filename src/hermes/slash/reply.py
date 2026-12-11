@@ -4,7 +4,7 @@ the terminal, plain text in a chat app), so handlers never print.
 
 A surface prints a reply's lines first, then applies its effect. `Effect.CONFIRM` carries a
 `Confirm`: the surface asks its question in its own way (a modal, a chat message) and hands the
-answer to `hermes.cli.slash.dispatch.answer`, which says what to print and do next.
+answer to `hermes.slash.dispatch.answer`, which says what to print and do next.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from hermes.cli.i18n import Strings
-    from hermes.cli.slash.registry import SlashCommand, Surface
     from hermes.core.home import Home
+    from hermes.core.i18n import Strings
+    from hermes.slash.registry import SlashCommand, Surface
 
 
 class Tone(enum.StrEnum):
@@ -52,6 +52,7 @@ class Effect(enum.Enum):
     INTERRUPT = "interrupt"        # stop the running turn
     SETTING = "setting"            # a display setting changed (`payload` names it): repaint what shows it
     RESUME = "resume"              # switch to the stored conversation `payload`, then show its history
+    DRAFT = "draft"                # put `payload` in the composer for the user to edit and send
     CONFIRM = "confirm"            # ask `Reply.confirm`'s question first
 
 
@@ -140,6 +141,19 @@ class Queued(Protocol):
 
     @property
     def queued(self) -> MutableSequence[str]: ...
+
+    def expand(self, text: str) -> str:
+        """*text* with the surface's own placeholders (a collapsed paste) replaced by what they stand for."""
+        ...
+
+
+class Rewinds(Protocol):
+    """A host whose conversation can take back its newest user turns (`/undo`, `/retry`)."""
+
+    def rewind(self, turns: int) -> tuple[int, str, int] | None:
+        """Take back the newest *turns* user turns, fewer when the conversation has fewer: (turns taken
+        back, the oldest removed user message, rows removed); None when it has no user turn."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
