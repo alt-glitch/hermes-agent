@@ -428,8 +428,10 @@ def _version(r: Report, f: Facts) -> None:
     if current > latest:
         raise NotBuilt("hermes doctor (a config written by a newer version)")
     if current < latest:
+        # main's start migrates the file before its doctor looks, so this row is the rare failed
+        # migration there. This build reads an older file as written and nothing here migrates it
+        # yet, so the fact is shown without an issue the user could not act on.
         r.warn(f"Config version outdated (v{current} → v{latest})", "(new settings available)")
-        r.issues.append("Run 'hermes doctor --fix' or 'hermes setup' to migrate config")
         return
     text = (f.path / "config.yaml").read_text(encoding="utf-8-sig")
     due = migrations.migrate(dict(f.written), migrations.Context(
