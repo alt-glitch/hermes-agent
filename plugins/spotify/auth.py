@@ -19,8 +19,8 @@ import threading
 import time
 import uuid
 import webbrowser
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -114,7 +114,7 @@ _thread_lock = threading.RLock()
 
 
 @contextmanager
-def _locked(plugin: Plugin) -> Iterator[None]:
+def _locked(plugin: Plugin) -> Generator[None]:
     """Hold the profile's token lock: one thread of this process, and one process, at a time."""
     with _thread_lock, open(plugin.data_dir / "tokens.lock", "a+b") as handle:
         if sys.platform == "win32":
@@ -230,7 +230,8 @@ def refresh_oauth_state(plugin: Plugin, state: dict[str, Any], *, timeout_second
     payload = _token_post(
         accounts_base_url(plugin), {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client},
         timeout_seconds=timeout_seconds, what="token refresh", failed_code="spotify_refresh_failed",
-        invalid_code="spotify_refresh_invalid", invalid_message="Spotify refresh response did not include an access_token.",
+        invalid_code="spotify_refresh_invalid",
+        invalid_message="Spotify refresh response did not include an access_token.",
         failed_suffix=" Run `hermes spotify login` again.", relogin_required=True)
     return _token_payload_to_state(payload, client=client, redirect=redirect_uri(plugin, state=state),
                                    requested_scope=str(state.get("scope") or DEFAULT_SCOPE),
@@ -346,10 +347,8 @@ def _interactive_setup(ctx: CliContext, redirect_uri_hint: str) -> str:
         "  4. Open the app's Settings page and copy the Client ID.\n"
         "  5. Paste it below.\n", flush=True)
     if not is_remote_session(ctx.environ):
-        try:
+        with suppress(Exception):
             webbrowser.open(DASHBOARD_URL)
-        except Exception:
-            pass
     try:
         raw = input("Spotify Client ID: ").strip()
     except (EOFError, KeyboardInterrupt):
@@ -370,7 +369,7 @@ def _interactive_setup(ctx: CliContext, redirect_uri_hint: str) -> str:
 def login(ctx: CliContext, args: Any) -> None:
     """`hermes spotify login`: authorize in the browser, catch the redirect on the loopback listener,
     exchange the code (PKCE) and store the tokens. Raises AuthError when it cannot finish."""
-    from .loopback import can_open_graphical_browser, is_remote_session, print_ssh_hint, wait_for_callback
+    from .loopback import Listener, can_open_graphical_browser, is_remote_session, print_ssh_hint
 
     plugin = ctx.plugin
     existing = load_state(plugin)
@@ -391,22 +390,26 @@ def login(ctx: CliContext, args: Any) -> None:
     state_nonce = uuid.uuid4().hex
     authorize_url = _authorize_url(client=client, redirect=redirect, scope=scope, state=state_nonce,
                                    code_challenge=_pkce_code_challenge(code_verifier), accounts=accounts)
-    print(
-        f"Starting Spotify PKCE login...\nClient ID: {client}\nRedirect URI: {redirect}\n"
-        "Make sure this redirect URI is allow-listed in your Spotify app settings.\n\n"
-        f"Open this URL to authorize Hermes:\n{authorize_url}\n\nFull setup guide: {DOCS_URL}\n")
-    print_ssh_hint(redirect, ctx.environ, docs_url=DOCS_URL)
-    if not getattr(args, "no_browser", False) and not is_remote_session(ctx.environ) \
-            and can_open_graphical_browser(ctx.environ):
-        try:
-            opened = webbrowser.open(authorize_url)
-        except Exception:
-            opened = False
-        print("Browser opened for Spotify authorization." if opened
-              else "Could not open the browser automatically; use the URL above.")
-    sys.stdout.flush()
-
-    callback = wait_for_callback(redirect, plugin.data_dir / "loopback-tls", timeout_seconds=float(timeout or 180.0))
+    listener = Listener(redirect, plugin.data_dir / "loopback-tls")
+    try:
+        print(
+            f"Starting Spotify PKCE login...\nClient ID: {client}\nRedirect URI: {redirect}\n"
+            "Make sure this redirect URI is allow-listed in your Spotify app settings.\n\n"
+            f"Open this URL to authorize Hermes:\n{authorize_url}\n\nFull setup guide: {DOCS_URL}\n")
+        print_ssh_hint(redirect, ctx.environ, docs_url=DOCS_URL)
+        if not getattr(args, "no_browser", False) and not is_remote_session(ctx.environ) \
+                and can_open_graphical_browser(ctx.environ):
+            try:
+                opened = webbrowser.open(authorize_url)
+            except Exception:
+                opened = False
+            print("Browser opened for Spotify authorization." if opened
+                  else "Could not open the browser automatically; use the URL above.")
+        sys.stdout.flush()
+    except BaseException:
+        listener.close()
+        raise
+    callback = listener.wait(float(timeout or 180.0))
     if callback.get("error"):
         raise AuthError(f"Spotify authorization failed: {callback.get('error_description') or callback['error']}")
     if callback.get("state") != state_nonce:

@@ -15,6 +15,7 @@ import sys
 import threading
 import webbrowser
 from collections.abc import Mapping
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -32,7 +33,8 @@ _REMOTE_IDE_ENV_VARS = ("CLOUD_SHELL", "CODESPACES", "CODESPACE_NAME", "GITPOD_W
 
 def is_remote_session(environ: Mapping[str, str]) -> bool:
     """The browser is probably on another machine (SSH, a cloud shell), so a loopback redirect needs a tunnel."""
-    return bool(environ.get("SSH_CLIENT") or environ.get("SSH_TTY") or any(environ.get(v) for v in _REMOTE_IDE_ENV_VARS))
+    return bool(environ.get("SSH_CLIENT") or environ.get("SSH_TTY")
+                or any(environ.get(v) for v in _REMOTE_IDE_ENV_VARS))
 
 
 def _console_browser(value: str) -> bool:
@@ -131,10 +133,8 @@ class _Server(ThreadingMixIn, HTTPServer):
         with self._open_lock:
             still_open, self._open = self._open, set()
         for request in still_open:
-            try:
+            with suppress(OSError):
                 request.shutdown(socket.SHUT_RD)
-            except OSError:
-                pass
 
 
 _PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Hermes · Spotify</title></head>
@@ -171,42 +171,52 @@ def _handler(expected_path: str, result: dict[str, Any], done: threading.Event) 
             self.end_headers()
             self.wfile.write(page)
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the standard library's name
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
     return Callback
 
 
-def wait_for_callback(redirect_uri: str, tls_dir: Path, *, timeout_seconds: float = 180.0) -> dict[str, Any]:
-    """Serve the redirect URI until the browser lands on it (or the deadline passes); always closes."""
-    host, port, path = validate_redirect_uri(redirect_uri)
-    result: dict[str, Any] = {"code": None, "state": None, "error": None, "error_description": None}
-    done = threading.Event()
-    try:
-        server = _Server((host, port), _handler(path, result, done))
-    except OSError as error:
-        raise AuthError(f"Could not bind callback server on {host}:{port}: {error}",
-                        "spotify_callback_bind_failed") from None
-    if urlparse(redirect_uri).scheme == "https":
+class Listener:
+    """The redirect URI, bound and served from the moment it is made (before the authorize URL is shown, so
+    the browser can never come back to a port nobody listens on). `wait` returns what the browser brought
+    back, and always closes."""
+
+    def __init__(self, redirect_uri: str, tls_dir: Path) -> None:
+        host, port, path = validate_redirect_uri(redirect_uri)
+        self.result: dict[str, Any] = {"code": None, "state": None, "error": None, "error_description": None}
+        self.done = threading.Event()
         try:
-            context = tls_context(tls_dir)
-        except BaseException:
-            server.server_close()
-            raise
-        # The handshake runs on the connection's own thread (its first read), so a stalled probe cannot hold
-        # up the accept loop.
-        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
-        server.quiet = True  # handshake noise from browser probes is dropped, not printed as tracebacks
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
-    thread.start()
-    try:
-        if done.wait(max(5.0, timeout_seconds)):
-            return result
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=1.0)
-    raise AuthError("Authorization timed out waiting for the local callback.", "spotify_callback_timeout")
+            self.server = _Server((host, port), _handler(path, self.result, self.done))
+        except OSError as error:
+            raise AuthError(f"Could not bind callback server on {host}:{port}: {error}",
+                            "spotify_callback_bind_failed") from None
+        if urlparse(redirect_uri).scheme == "https":
+            try:
+                context = tls_context(tls_dir)
+            except BaseException:
+                self.server.server_close()
+                raise
+            # The handshake runs on the connection's own thread (its first read), so a stalled probe cannot
+            # hold up the accept loop; its noise is dropped, not printed as tracebacks.
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True,
+                                                     do_handshake_on_connect=False)
+            self.server.quiet = True
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=1.0)
+
+    def wait(self, timeout_seconds: float = 180.0) -> dict[str, Any]:
+        try:
+            if self.done.wait(max(5.0, timeout_seconds)):
+                return self.result
+        finally:
+            self.close()
+        raise AuthError("Authorization timed out waiting for the local callback.", "spotify_callback_timeout")
 
 
 def _server_context() -> ssl.SSLContext:

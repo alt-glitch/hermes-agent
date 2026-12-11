@@ -93,7 +93,7 @@ def _offset(args: dict[str, Any]) -> int:
 def _limit(args: dict[str, Any], default: int = 20) -> int:
     """Clamp `limit` to Spotify's 1..50 window; non-numeric input falls back to *default*."""
     try:
-        value = int(args.get("limit"))
+        value = int(args["limit"])
     except Exception:
         value = default
     return max(1, min(50, value))
@@ -198,7 +198,8 @@ def _pb_play_tracks(client: SpotifyClient, args: dict[str, Any], action: str, ur
     device = {"device_id": args.get("device_id")}
     # from_token returns the copy playable in the user's market (relinked id and album).
     track = client.request("GET", f"/tracks/{normalize_spotify_id(uris[0], 'track')}", params={"market": "from_token"})
-    body = {"context_uri": track["album"]["uri"], "offset": {"uri": track["uri"]}, "position_ms": args.get("position_ms")}
+    body = {"context_uri": track["album"]["uri"], "offset": {"uri": track["uri"]},
+            "position_ms": args.get("position_ms")}
     result = client.request("PUT", "/me/player/play", params=device, json_body=body)
     for uri in uris[1:]:
         client.request("POST", "/me/player/queue", params={"uri": uri, **device})
@@ -303,7 +304,8 @@ def _search(client: SpotifyClient, args: dict[str, Any]) -> Any:
     raw_types = _as_list(args.get("types") or args.get("type") or ["track"])
     search_types = [value.lower() for value in raw_types if value.lower() in _SEARCH_TYPES]
     if not search_types:
-        raise SpotifyError("types must contain one or more of: album, artist, playlist, track, show, episode, audiobook")
+        raise SpotifyError("types must contain one or more of: album, artist, playlist, track, show, episode, "
+                           "audiobook")
     params = {"q": query, "type": ",".join(search_types), "limit": _limit(args, 10), "offset": _offset(args),
               "market": args.get("market"), "include_external": args.get("include_external")}
     return client.request("GET", "/search", params=params)
@@ -325,12 +327,14 @@ _playlists = _Dispatcher("spotify_playlists", "list", {
     # get embeds only the first 100 items and takes no paging params; items pages past that.
     "items": lambda c, a, act: c.request("GET", _playlist_path(a, "/items"), params=_page_params(a)),
     "create": lambda c, a, act: c.request("POST", "/me/playlists", json_body={
-        "name": _nonblank(a.get("name"), "name is required for action='create'"), "public": _coerce_bool(a.get("public")),
+        "name": _nonblank(a.get("name"), "name is required for action='create'"),
+        "public": _coerce_bool(a.get("public")),
         "collaborative": _coerce_bool(a.get("collaborative")), "description": a.get("description")}),
     "add_items": lambda c, a, act: c.request("POST", _playlist_path(a, "/items"), json_body={
         "uris": normalize_spotify_uris(_as_list(a.get("uris"))), "position": a.get("position")}),
     "remove_items": lambda c, a, act: c.request("DELETE", _playlist_path(a, "/items"), json_body={
-        "items": [{"uri": u} for u in normalize_spotify_uris(_as_list(a.get("uris")))], "snapshot_id": a.get("snapshot_id")}),
+        "items": [{"uri": u} for u in normalize_spotify_uris(_as_list(a.get("uris")))],
+        "snapshot_id": a.get("snapshot_id")}),
     "update_details": lambda c, a, act: c.request("PUT", _playlist_path(a), json_body={
         "name": a.get("name"), "public": a.get("public"), "collaborative": a.get("collaborative"),
         "description": a.get("description")}),
@@ -358,7 +362,8 @@ _albums = _Dispatcher("spotify_albums", "get", {
 def _lib_remove_uris(args: dict[str, Any]) -> str:
     item_type = args["_item_type"]
     ids = [normalize_spotify_id(item, item_type) for item in _as_list(args.get("ids") or args.get("items"))]
-    return ",".join(f"spotify:{item_type}:{i}" for i in _required(ids or None, "ids/items is required for action='remove'"))
+    found = _required(ids or None, "ids/items is required for action='remove'")
+    return ",".join(f"spotify:{item_type}:{i}" for i in found)
 
 
 _library_actions = _Dispatcher("spotify_library", "list", {
