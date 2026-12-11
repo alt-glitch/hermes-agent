@@ -438,7 +438,12 @@ class Live:
                   attachments=entry.attachments, create=entry.create)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
-        thread = threading.Thread(target=self._run, args=(key, live, claim, entry), name=f"turn-{key}", daemon=True)
+        from hermes.core.home import carry
+
+        # The turn runs in the sender's context: a host serving several profiles binds each one's
+        # home there, so the turn's log records reach that profile's own files.
+        thread = threading.Thread(target=carry(self._run), args=(key, live, claim, entry), name=f"turn-{key}",
+                                  daemon=True)
         with self._lock:
             self._threads = {t for t in self._threads if t.is_alive()} | {thread}
         thread.start()

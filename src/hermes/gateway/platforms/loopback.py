@@ -93,6 +93,7 @@ class LoopbackAdapter:
         self._ids = itertools.count(1)
         self._inbox: asyncio.Queue[Inbound | None] = asyncio.Queue()
         self._clients: set[asyncio.StreamWriter] = set()
+        self._backlog: list[bytes] = []
         self.blobs: dict[str, bytes] = {}
         self._server: asyncio.Server | None = None
         self._closed = False
@@ -207,12 +208,17 @@ class LoopbackAdapter:
 
     def _emit(self, frame: dict[str, Any]) -> None:
         line = (json.dumps(frame, ensure_ascii=False) + "\n").encode()
+        if not self._clients:   # nobody connected yet (a notice right after a start): the first client gets it
+            self._backlog.append(line)
         for writer in list(self._clients):
             with contextlib.suppress(Exception):
                 writer.write(line)
 
     async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._clients.add(writer)
+        backlog, self._backlog = self._backlog, []
+        for line in backlog:
+            writer.write(line)
         try:
             while line := await reader.readline():
                 with contextlib.suppress(ValueError, KeyError, TypeError):

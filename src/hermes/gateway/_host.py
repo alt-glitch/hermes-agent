@@ -262,9 +262,12 @@ class Host:
                 self.publish(self)
 
         try:
-            running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
-                                  routing=routing, skip=self._duplicate(name),
-                                  listener=ProfileListener(self.mounts, name, shared=not launch))
+            from hermes.core.home import bind
+
+            with bind(home):   # its tasks (and turn threads, `carry`) log into this profile's own logs/
+                running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
+                                      routing=routing, skip=self._duplicate(name),
+                                      listener=ProfileListener(self.mounts, name, shared=not launch))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
