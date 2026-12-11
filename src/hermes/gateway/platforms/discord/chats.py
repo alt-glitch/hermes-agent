@@ -18,6 +18,7 @@ from typing import Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.gateway.platforms.discord.rest import Rest
+from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.types import ChatId, ChatRef, ChatType, ids
 
 log = logging.getLogger("hermes.gateway.platforms.discord")

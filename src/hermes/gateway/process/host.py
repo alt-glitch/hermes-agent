@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import Lease
     from hermes.gateway.listener.server import Request, Response, Stream
+    from hermes.gateway.process.assembly import Running
     from hermes.gateway.process.runtime import Platform, Runtime
     from hermes.gateway.process.supervisor import PlatformState
     from hermes.gateway.types import Inbound
