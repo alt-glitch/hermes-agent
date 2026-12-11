@@ -21,8 +21,9 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.section import Section
 from hermes.core.config.yaml import Document, YamlError, same
 from hermes.core.fs import FileLock, atomic_write, write_secret
+from hermes.core.layout import HomePath
 
-SecretNamer = Callable[[tuple[str, ...], Mapping[str, Any]], str]
+SecretNamer = Callable[[tuple[str, ...], Mapping[str, object]], str]
 T = TypeVar("T")
 
 
@@ -123,7 +124,6 @@ def _read_tree(path: Path) -> tuple[bytes, dict[str, Any]]:
         _PARSED[key] = (raw, data)
     return raw, data
 _EFFECTIVE: dict[str, tuple[Any, Config]] = {}
-_KEPT: dict[str, bytes] = {}  # per config path: the content last kept as its good copy
 _CACHE_GUARD = threading.Lock()
 
 
@@ -184,20 +184,21 @@ class ConfigStore:
             raw, tree = _read_tree(self.config_path)
         except FileNotFoundError:
             return b"", {}
-        if self.config_name == "config.yaml":
-            self._keep_good(raw)
         return raw, tree
 
-    def _keep_good(self, raw: bytes) -> None:
-        """A profile's own file that parsed is kept as its last good copy, once per content."""
-        key = str(self.config_path)
-        with _CACHE_GUARD:
-            if _KEPT.get(key) == raw:
-                return
-            _KEPT[key] = raw
-        backups.keep_copy(self.config_path, "good", raw)
+    def keep_good(self) -> HomePath | None:
+        """Keep the file as it is now, when it parses, as its last good copy
+        (`backups/config/config.yaml.good.<time>`): what a later process falls back to when the user
+        breaks the file. A read never does this; the commands that act on the active home's config
+        do (`main` keeps it from every load, de2d6a1b93). None when nothing was written (no file, a
+        file that does not parse, the same bytes as the newest copy)."""
+        try:
+            raw, _tree = _read_tree(self.config_path)
+        except FileNotFoundError, Unreadable:
+            return None
+        return backups.keep_copy(self.config_path, "good", raw)
 
-    def load(self, *, lookup: layers.Lookup, managed: Mapping[str, Any] | None = None,
+    def load(self, *, lookup: layers.Lookup, managed: Mapping[str, object] | None = None,
              managed_lookup: layers.Lookup | None = None) -> Config:
         """The effective config, rebuilt only when the file, the managed tree or a value one
         of their ``${VAR}`` references read has changed."""
@@ -242,7 +243,7 @@ class ConfigStore:
         between keeps its edits (CFG-LOST-UPDATE for whole-tree writers)."""
         return self.update(lambda doc: doc.replace(layers.rebase(read, edited, doc.data)))
 
-    def _route_secrets(self, doc: Document, before: Mapping[str, Any]) -> None:
+    def _route_secrets(self, doc: Document, before: Mapping[str, object]) -> None:
         known = {value for _path, value in _secret_leaves(before)}  # already in the file: not a new write
         moved = [(path, value) for path, value in _secret_leaves(doc.data)
                  if value not in known and not same(_at(before, path), value)]

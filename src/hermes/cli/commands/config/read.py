@@ -117,7 +117,9 @@ class Profile:
 # --- reading --------------------------------------------------------------------------------
 
 
-def load(ctx: Context[object]) -> Profile:
+def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
+    """*keep_good*: a file that parses is kept as the profile's last good copy (`config show`/`get`,
+    as `main` keeps it there); other readers leave the home as they found it."""
     home, environ = ctx.home, ctx.environ
     store = ConfigStore(home.path)
     # A profile a plugin runs elsewhere has its home written by that backend: its .env is not read.
@@ -131,6 +133,8 @@ def load(ctx: Context[object]) -> Profile:
         notes += _strip_non_ascii_credentials(env)
     sys.stderr.write("".join(notes))
     user, failed = _user_tree(store)
+    if keep_good and not failed:
+        store.keep_good()
     config = layers.effective(user, lookup=env.get, managed=managed)
     redact = _redact_enabled(env, None if failed or not store.config_path.exists() else config)
     written = {} if failed else user

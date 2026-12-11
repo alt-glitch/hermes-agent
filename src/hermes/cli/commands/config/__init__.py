@@ -73,7 +73,7 @@ _VERCEL_IMAGE = "vercel/sandbox/universal:latest"
 
 
 def show(ctx: Context) -> int:
-    p = load(ctx)
+    p = load(ctx, keep_good=True)
     c = p.config
     lines = [
         "",
@@ -435,7 +435,7 @@ _GET_USAGE = (
 
 def get(ctx: Context[ConfigGet]) -> int:
     key = ctx.args.key
-    p = load(ctx)  # its warnings come before the usage text
+    p = load(ctx, keep_good=True)  # its warnings come before the usage text
     if not key:
         sys.stdout.write(_GET_USAGE)
         return 1

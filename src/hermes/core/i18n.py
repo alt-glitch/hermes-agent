@@ -8,7 +8,6 @@ profile's own `<home>/locales/<lang>.yaml` overlay, over English, over the bare 
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 DEFAULT = "en"
 LOCALES = Path(__file__).resolve().parents[3] / "locales"
@@ -56,7 +55,7 @@ class Strings:
         self._catalogs: dict[str, dict[str, str]] = {}
 
     @classmethod
-    def for_profile(cls, home: Path, config: Mapping[str, Any], environ: Mapping[str, str]) -> Strings:
+    def for_profile(cls, home: Path, config: Mapping[str, object], environ: Mapping[str, str]) -> Strings:
         display = config.get("display")
         configured = display.get("language") if isinstance(display, Mapping) else None
         language = language_id(environ.get("HERMES_LANGUAGE"), home) or language_id(configured, home) or DEFAULT

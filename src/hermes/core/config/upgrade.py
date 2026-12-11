@@ -55,7 +55,7 @@ class Upgraded:
     warnings: tuple[str, ...]
 
 
-def stamp_of(raw: Mapping[str, Any]) -> int | None:
+def stamp_of(raw: Mapping[str, object]) -> int | None:
     """The file's ``_config_version`` as ``main`` reads it; None when there is none."""
     if "_config_version" not in raw:
         return None
@@ -68,7 +68,7 @@ def stamp_of(raw: Mapping[str, Any]) -> int | None:
         return 0
 
 
-def due(raw: Mapping[str, Any], defaults: Mapping[str, Any] | None = None) -> bool:
+def due(raw: Mapping[str, object], defaults: Mapping[str, object] | None = None) -> bool:
     """Whether a pass would change ``raw`` (the parsed config.yaml). At the current stamp only the
     steps that run whatever the stamp says are probed, on the document alone (``main``'s
     ``migration_due``)."""
@@ -81,7 +81,7 @@ def due(raw: Mapping[str, Any], defaults: Mapping[str, Any] | None = None) -> bo
     return probe.changed
 
 
-def upgrade(root: Path, context: Callable[[Mapping[str, Any], str], migrations.Context], *,
+def upgrade(root: Path, context: Callable[[Mapping[str, object], str], migrations.Context], *,
             environ: Mapping[str, str] = os.environ, clock: Callable[[], float] = time.time) -> Upgraded | None:
     """Run the pass on ``root``'s config.yaml when it is due; None when nothing was. ``context`` is
     called with the parsed file and its text, inside the lock, only when a pass may run.

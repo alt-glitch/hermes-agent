@@ -132,6 +132,39 @@ def test_an_update_that_changes_nothing_writes_nothing(tmp_path, data):
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
 
 
+def _files(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@given(st.lists(st.one_of(st.dictionaries(st.sampled_from(["model", "agent", "x"]), st.integers(), max_size=3)
+                          .map(render), st.just("model: [unclosed\n"), st.just("")), min_size=1, max_size=4))
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_read_writes_nothing_and_the_good_copy_is_kept_once_per_content(tmp_path, texts):
+    """A read of a profile's config (its tree, its effective config, its document, its `.env`) leaves the home
+    as it found it (two profiles of a gateway, `status`, `memory status` once wrote `backups/config/*.good.*`
+    on reads). `keep_good` keeps a file that parses, once per content, and never a file that does not parse:
+    a later process falls back to the newest copy (`main` de2d6a1b93)."""
+    for text in texts:
+        root = Path(tempfile.mkdtemp(dir=tmp_path))
+        (root / "config.yaml").write_text(text, encoding="utf-8")
+        before = _files(root)
+        store = ConfigStore(root)
+        try:
+            store.user()
+            store.load(lookup=lambda _name: None)
+            store.document()
+        except Unreadable:
+            pass
+        store.env()
+        assert _files(root) == before
+        store.keep_good()
+        once = _files(root)
+        store.keep_good()
+        assert _files(root) == once
+        copies = [v.decode() for k, v in once.items() if k.startswith("backups/config/config.yaml.good.")]
+        assert copies == ([text] if text.strip() and "[unclosed" not in text else [])
+
+
 SAVES = [
     # (file when A read it, A's edited tree, what B saved since, the file after A's save)
     ({"model": {"default": "a"}, "agent": {"max_turns": 9}}, {"model": {"default": "b"}, "agent": {"max_turns": 9}},
