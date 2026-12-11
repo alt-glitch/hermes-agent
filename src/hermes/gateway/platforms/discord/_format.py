@@ -31,8 +31,8 @@ def render(text: str) -> str:
         fenced ^= fence_line
         if not (fenced or fence_line) and "|" in lines[i] and i + 1 < len(lines) and _RULE.match(lines[i + 1]):
             end = i + 2
-            while end < len(lines) and "|" in lines[end].strip():
-                end += 1
+            while end < len(lines) and "|" in lines[end].strip() and not lines[end].lstrip().startswith("```"):
+                end += 1   # a fence line ends the table (`main` took it as a row and lost the fence)
             out.append(_table(lines[i:end]))
             i = end
             continue

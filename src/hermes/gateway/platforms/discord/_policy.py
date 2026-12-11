@@ -4,7 +4,8 @@
 profile's environment once, with `main`'s precedence: the environment variable wins over the
 block, except `free_response_channels`, where a non-empty block value wins (the block carries the
 config defaults, which `main`'s adapter never saw, so an empty default must not hide the
-variable). Lists are CSV, a YAML list or a JSON list in a string. `Policy.route` decides one message from what it saw (`Seen`): drop it,
+variable). Lists are CSV, a YAML list or a JSON list in a string. `Policy.route` decides one
+message from what it saw (`Seen`): drop it,
 answer it where it was written, or open a thread for it (Discord's auto-thread).
 
 Access (who may talk to the agent) is the gateway's decision, not made here.

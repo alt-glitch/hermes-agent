@@ -185,6 +185,8 @@ class DiscordAdapter:
                 self._pending[str(m["id"])] = (channel.id, name)
         else:
             chat = await self.chats.chat(channel, author=author.get("username"))
+            if channel.thread:   # `main` counts a thread joined once a message there is for the bot
+                await self.joined.mark(channel.id)
         reference = m.get("message_reference") or {}
         return Inbound(
             chat=chat, sender=_sender(m, seen.bot), message_id=str(m["id"]), text=text or EMPTY_TEXT,

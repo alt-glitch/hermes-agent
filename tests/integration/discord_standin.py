@@ -1,8 +1,9 @@
 """A local stand-in for Discord: the REST API and the Gateway WebSocket, enough to run a real gateway against.
 
 Shapes follow Discord's public API reference (v10) and what `main`'s adapter (discord.py 2.7.1)
-sends and reads. One guild "Team" (500) with a text channel `#general` (700), a channel
-`#chat` (701) and a forum `#ideas` (702); a DM channel (610) with Alice (111); the bot is 900.
+sends and reads. One guild "Team" (500) with a text channel `#general` (700) holding a thread
+(800), a channel `#chat` (701) and a forum `#ideas` (702); a DM channel (610) with Alice (111);
+the bot is 900.
 
 The WebSocket speaks HELLO, IDENTIFY (READY, then GUILD_CREATE), heartbeats and RESUME: a resumed
 session gets every event after the client's sequence number (or, with `replay_from`, from an
@@ -30,12 +31,25 @@ from typing import Any
 
 from websockets.sync.server import ServerConnection, serve
 
-BOT = {"id": "900", "username": "hermes", "global_name": "Hermes", "bot": True, "discriminator": "0", "avatar": None}
-ALICE = {"id": "111", "username": "alice", "global_name": "Alice", "discriminator": "0", "avatar": None}
-BOB = {"id": "222", "username": "bob", "global_name": "Bob", "discriminator": "0", "avatar": None}
-OTHER_BOT = {"id": "333", "username": "otherbot", "global_name": None, "bot": True, "discriminator": "0",
-             "avatar": None}
-GUILD, GENERAL, CHAT, FORUM, DM = "500", "700", "701", "702", "610"
+_USER = {"discriminator": "0", "avatar": None}
+BOT: dict[str, Any] = {"id": "900", "username": "hermes", "global_name": "Hermes", "bot": True, **_USER}
+ALICE: dict[str, Any] = {"id": "111", "username": "alice", "global_name": "Alice", **_USER}
+BOB: dict[str, Any] = {"id": "222", "username": "bob", "global_name": "Bob", **_USER}
+OTHER_BOT: dict[str, Any] = {"id": "333", "username": "otherbot", "global_name": None, "bot": True, **_USER}
+GUILD, GENERAL, CHAT, FORUM, DM, OLD_THREAD = "500", "700", "701", "702", "610", "800"
+
+
+def _text_channel(channel_id: str, name: str, topic: str | None, position: int) -> dict[str, Any]:
+    return {"id": channel_id, "type": 0, "name": name, "guild_id": GUILD, "topic": topic, "position": position,
+            "permission_overwrites": [], "nsfw": False, "parent_id": None, "rate_limit_per_user": 0,
+            "last_message_id": None}
+
+
+def _thread(thread_id: str, name: str | None, parent: str, owner: str) -> dict[str, Any]:
+    return {"id": thread_id, "type": 11, "name": name, "parent_id": parent, "guild_id": GUILD, "owner_id": owner,
+            "message_count": 0, "member_count": 1, "rate_limit_per_user": 0, "last_message_id": None,
+            "thread_metadata": {"archived": False, "auto_archive_duration": 1440, "locked": False,
+                                "archive_timestamp": "2026-12-10T00:00:00+00:00"}}
 
 
 def _snowflakes() -> itertools.count[int]:
@@ -51,10 +65,11 @@ class StandIn:
         self.ids = _snowflakes()
         self.guild = {"id": GUILD, "name": "Team", "premium_tier": 0}
         self.channels: dict[str, dict[str, Any]] = {
-            GENERAL: {"id": GENERAL, "type": 0, "name": "general", "guild_id": GUILD, "topic": "talk here"},
-            CHAT: {"id": CHAT, "type": 0, "name": "chat", "guild_id": GUILD, "topic": None},
-            FORUM: {"id": FORUM, "type": 15, "name": "ideas", "guild_id": GUILD, "topic": "post ideas"},
-            DM: {"id": DM, "type": 1, "recipients": [ALICE]},
+            GENERAL: _text_channel(GENERAL, "general", "talk here", 0),
+            CHAT: _text_channel(CHAT, "chat", None, 1),
+            FORUM: {**_text_channel(FORUM, "ideas", "post ideas", 2), "type": 15, "available_tags": []},
+            DM: {"id": DM, "type": 1, "recipients": [ALICE], "last_message_id": None},
+            OLD_THREAD: _thread(OLD_THREAD, "older talk", GENERAL, ALICE["id"]),
         }
         self.messages: dict[str, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str, Any]] = []
@@ -106,7 +121,8 @@ class StandIn:
             "attachments": attachments or [], "embeds": [], "pinned": False, "flags": 0, "components": []}
         if self.channels.get(channel, {}).get("guild_id"):
             data["guild_id"] = GUILD
-            data["member"] = {"nick": nick, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00"}
+            data["member"] = {"nick": nick, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00", "deaf": False,
+                              "mute": False, "flags": 0}
         if reply_to is not None:
             data["message_reference"] = {"message_id": reply_to, "channel_id": channel, "type": 0}
             data["referenced_message"] = self.find(reply_to)
@@ -239,8 +255,12 @@ class StandIn:
                                 "session_id": self.session, "resume_gateway_url": self.ws_url,
                                 "application": {"id": BOT["id"], "flags": 0}, "private_channels": [],
                                 "shard": [0, 1]})
-        self.dispatch("GUILD_CREATE", {**self.guild, "unavailable": False, "member_count": 3, "members": [],
-                                       "roles": [], "emojis": [], "stickers": [], "voice_states": [],
+        everyone = {"id": GUILD, "name": "@everyone", "permissions": "2248473465835073", "position": 0, "color": 0,
+                    "hoist": False, "managed": False, "mentionable": False, "flags": 0}
+        me = {"user": BOT, "roles": [], "joined_at": "2024-01-01T00:00:00+00:00", "deaf": False, "mute": False,
+              "flags": 0}
+        self.dispatch("GUILD_CREATE", {**self.guild, "unavailable": False, "member_count": 3, "members": [me],
+                                       "roles": [everyone], "emojis": [], "stickers": [], "voice_states": [],
                                        "presences": [], "large": False, "joined_at": "2024-01-01T00:00:00+00:00",
                                        "channels": [c for c in self.channels.values() if c.get("guild_id")
                                                     and c["type"] not in (11, 12)],
@@ -297,9 +317,12 @@ class StandIn:
             case "GET", ["users", "@me"]:
                 return 200, BOT, {}
             case "GET", ["oauth2", "applications", "@me"]:
-                return 200, {"id": BOT["id"], "name": "Hermes", "bot": BOT, "flags": 0}, {}
+                return 200, {"id": BOT["id"], "name": "Hermes", "description": "", "icon": None, "bot": BOT,
+                             "bot_public": True, "bot_require_code_grant": False, "owner": ALICE,
+                             "verify_key": "0" * 64, "flags": 0, "team": None}, {}
             case "GET", ["guilds", guild]:
-                return (200, self.guild, {}) if guild == GUILD else (404, {"code": 10004, "message": "Unknown Guild"}, {})
+                unknown = (404, {"code": 10004, "message": "Unknown Guild"}, {})
+                return (200, self.guild, {}) if guild == GUILD else unknown
             case "GET", ["channels", channel]:
                 found = self.channels.get(channel)
                 return (200, found, {}) if found else (404, {"code": 10003, "message": "Unknown Channel"}, {})
@@ -363,7 +386,9 @@ class StandIn:
                                 "content_type": kind, "url": f"{self.url}/attachments/{key}"})
         message = {"id": str(next(self.ids)), "channel_id": channel, "author": BOT, "content": content, "type": 0,
                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000000+00:00", time.gmtime()),
-                   "mentions": [], "attachments": attachments, "embeds": [], "flags": int(body.get("flags") or 0),
+                   "edited_timestamp": None, "tts": False, "mention_everyone": False, "mention_roles": [],
+                   "pinned": False, "mentions": [], "attachments": attachments, "embeds": [],
+                   "flags": int(body.get("flags") or 0),
                    "components": body.get("components") or [], "nonce": body.get("nonce"),
                    "allowed_mentions": body.get("allowed_mentions")}
         if self.channels[channel].get("guild_id"):
@@ -385,10 +410,7 @@ class StandIn:
         with self.lock:
             if message_id in self.channels:
                 return 400, {"code": 160004, "message": "A thread has already been created for this message"}, {}
-            thread = {"id": message_id, "type": 11, "name": body.get("name"), "parent_id": channel,
-                      "guild_id": GUILD, "owner_id": BOT["id"], "thread_metadata": {
-                          "archived": False, "auto_archive_duration": body.get("auto_archive_duration"),
-                          "locked": False}}
+            thread = _thread(message_id, body.get("name"), channel, BOT["id"])
             self.channels[message_id] = thread
         self.dispatch("THREAD_CREATE", {**thread, "newly_created": True})
         return 201, thread, {}
@@ -397,7 +419,7 @@ class StandIn:
                     ) -> tuple[int, Any, dict[str, str]]:
         thread_id = str(next(self.ids))
         with self.lock:
-            thread = {"id": thread_id, "type": 11, "name": body.get("name"), "parent_id": channel, "guild_id": GUILD}
+            thread = _thread(thread_id, body.get("name"), channel, BOT["id"])
             self.channels[thread_id] = thread
         inner = body.get("message") or {}
         message = self._message(thread_id, str(inner.get("content") or ""), inner, files)
@@ -410,7 +432,7 @@ class StandIn:
         standin = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_args: Any) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
             def _any(self) -> None:
@@ -455,7 +477,8 @@ def _parse(kind: str, raw: bytes) -> tuple[Any, dict[str, tuple[str, bytes, str]
     files: dict[str, tuple[str, bytes, str]] = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
-        data = part.get_payload(decode=True) or b""
+        payload = part.get_payload(decode=True)
+        data = payload if isinstance(payload, bytes) else b""
         if name == "payload_json":
             body = json.loads(data)
         elif part.get_filename():

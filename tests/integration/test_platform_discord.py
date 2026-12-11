@@ -49,12 +49,13 @@ def world(tmp_path: Path) -> Iterator[World]:
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
         home.mkdir()
         server = fake_provider.serve(steps, log)
-        closers.append(lambda: (server.shutdown(), server.server_close()))
+        closers.append(server.shutdown)
+        closers.append(server.server_close)
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
             f"discord:\n  api_url: {standin.api}\n{block}")
-        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nDISCORD_BOT_TOKEN={token}\n{env}\nDISCORD_HOME_CHANNEL=700\n"
-                                   "HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS=0.2\n")
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nDISCORD_BOT_TOKEN={token}\n{env}\n"
+                                   "DISCORD_HOME_CHANNEL=700\nHERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS=0.2\n")
         environ = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "DISCORD_"))}
         environ |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=environ, cwd=home,
