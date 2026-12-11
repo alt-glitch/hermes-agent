@@ -115,9 +115,25 @@ export class ProbeRun {
     return this.outer.screen()
   }
 
+  /**
+   * The screen once it stops changing and shows the probe's rows: a multiplexer (Zellij) repaints
+   * on its own schedule, and a read in the middle of that sees half a screen.
+   */
+  private async settled(): Promise<string[]> {
+    const until = Date.now() + 3000
+    let last = await this.screen()
+    for (;;) {
+      await Bun.sleep(60)
+      const now = await this.screen()
+      const whole = now.some(r => r.startsWith('codes:')) && now.some(r => r.startsWith('❯'))
+      if ((whole && now.join('\n') === last.join('\n')) || Date.now() > until) return now
+      last = now
+    }
+  }
+
   /** The composer's draft as drawn (after `❯ `), or null when no composer row is on screen. */
   async composer(): Promise<string | null> {
-    const rows = await this.screen()
+    const rows = await this.settled()
     for (let y = rows.length - 1; y >= 0; y--) {
       const row = rows[y] ?? ''
       if (row.startsWith('❯')) return row.slice(1).trim()
@@ -127,7 +143,7 @@ export class ProbeRun {
 
   /** The draft as the probe holds it, read from its row of code points (null: no such row). */
   async draft(): Promise<string | null> {
-    const row = (await this.screen()).find(r => r.startsWith('codes:'))
+    const row = (await this.settled()).find(r => r.startsWith('codes:'))
     if (row === undefined) return null
     const codes = row.slice('codes:'.length).trim()
     return codes === '' ? '' : String.fromCodePoint(...codes.split(' ').map(h => Number.parseInt(h, 16)))

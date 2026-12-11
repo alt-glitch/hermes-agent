@@ -74,9 +74,6 @@ function expectRestored(bytes: string): void {
   expect(last.get(1049) ?? 'l').toBe('l')
 }
 
-/** Rows this tree's layer fails at this commit; each is fixed (and moved out of here) in `term/`. */
-const TODO = new Set<string>([])
-
 const SIGNALS = [
   ['SIGTERM', 143],
   ['SIGHUP', 129],
@@ -89,8 +86,7 @@ async function quit(probe: ProbeRun): Promise<string> {
 }
 
 function row(id: string, what: string, body: () => Promise<void>): void {
-  if (TODO.has(id)) test.todo(`${id} ${what}`)
-  else test(`${id} ${what}`, body, 15_000)
+  test(`${id} ${what}`, body, 15_000)
 }
 
 afterAll(closeCores)

@@ -4,13 +4,19 @@
  * never does. Each row types bytes into a real terminal core in front of the probe (`probe.ts`)
  * and reads, off the screen that core drew, the draft's code points and the composer row.
  *
- * tmux 3.4 draws an emoji ZWJ sequence as its parts, wider than the cluster the probe laid out, so
- * under tmux K19's composer row is garbled on screen while the draft is whole; there the row is
- * judged by the draft alone (a tmux limit, not an input one).
+ * Multiplexers have limits of their own, which no program behind them can change:
+ * - tmux 3.4 and Zellij 0.46 draw an emoji ZWJ sequence as its parts (wider, or cut), so behind
+ *   either K19's composer row is garbled on screen while the draft is whole: there the row is judged
+ *   by the draft alone.
+ * - Zellij 0.46 parses keys itself before the pane sees them: it holds an unterminated paste and
+ *   every key after it until an end marker comes (K04), and folds the key after a truncated mouse
+ *   report into that report (K10). Those rows are expected to fail behind Zellij (`test.failing`):
+ *   if Zellij changes, they turn red and this list shrinks.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { closeCores } from './cores'
+import type { MuxName } from './fronts'
 import { stacks, withProbe, type Stack } from './stacks'
 
 interface Row {
@@ -110,25 +116,25 @@ const ROWS: readonly Row[] = [
   },
 ]
 
-/** Rows this tree's layer fails at this commit; each is fixed (and moved out of here) in `term/`. */
-const TODO = new Set<string>([])
+/** Rows a multiplexer in front of the probe breaks before the probe sees a byte (see above). */
+const MUX_LIMITS: Readonly<Record<MuxName, ReadonlySet<string>>> = {
+  tmux: new Set(),
+  zellij: new Set(['K04', 'K10']),
+}
 
 afterAll(closeCores)
 
 describe.each(stacks())('keys in $name', (stack: Stack) => {
   for (const row of ROWS) {
     const name = `${row.id} ${row.what}`
-    if (TODO.has(row.id)) {
-      test.todo(name)
-      continue
-    }
-    test(
+    const limited = stack.mux !== null && MUX_LIMITS[stack.mux].has(row.id)
+    ;(limited ? test.failing : test)(
       name,
       async () => {
         await withProbe(stack, {}, async probe => {
           await probe.type(...row.input)
           expect(await probe.draft()).toBe(row.draft)
-          if (!(stack.mux === 'tmux' && row.id === 'K19'))
+          if (!(stack.mux !== null && row.id === 'K19'))
             expect(await probe.composer()).toBe(row.draft.replace(/\n/g, '⏎'))
         })
       },
