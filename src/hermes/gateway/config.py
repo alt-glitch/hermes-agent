@@ -81,6 +81,15 @@ class PlatformSettings:
         text = str(raw).strip() if isinstance(raw, str | int | float) and not isinstance(raw, bool) else ""
         return Secret(text) if text else None
 
+    @property
+    def credentials(self) -> tuple[Secret, ...]:
+        """Every credential this platform could hold: `token`, `api_key`, the profile's
+        credential-named variables and the block's credential-named keys. What the gateway masks
+        in a failure it reports, whatever the server quoted back."""
+        found = [self.token, self.api_key, *(self.secret(name) for name in self.secrets if is_credential(name)),
+                 *(self.secret(None, key) for key in self.extra if is_credential(f"_{key}".upper()))]
+        return tuple(secret for secret in found if secret is not None)
+
 
 def is_credential(variable: str) -> bool:
     """Whether an environment variable holds a credential, by its name."""

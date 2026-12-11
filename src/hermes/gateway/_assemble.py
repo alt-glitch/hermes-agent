@@ -280,7 +280,8 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
         await runtime.receive(name, inbound)
 
     token = served.settings.secret(served.lock_env) if served.lock_env else served.settings.token
-    failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ),
+    hidden = (*served.settings.credentials, *([token] if token else []))
+    failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ), hidden=hidden,
                               commands=COMMANDS, connected=connected, lock=served.lock, link=served.link,
                               changed=lambda state, why: report(name, PlatformState(state, why)))
     if failure is not None:

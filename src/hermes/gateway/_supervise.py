@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.proc import Lease, acquire
-from hermes.core.secret import Secret
+from hermes.core.secret import MASK, Secret
 from hermes.gateway.adapter import Adapter, Command, Fatal, Sink
 from hermes.gateway.types import Identity
 
@@ -142,13 +142,24 @@ def take_token(directory: Path, platform: str, token: Secret, what: str = "bot t
                 "or give this profile its own bot")
 
 
-def why(error: BaseException) -> str:
-    """One line naming what failed (an exception's text alone can be empty)."""
-    text = str(error).strip()
+def why(error: BaseException, hidden: Sequence[Secret] = ()) -> str:
+    """One line naming what failed (an exception's text alone can be empty), *hidden* masked."""
+    text = masked(str(error), hidden).strip()
     return text.splitlines()[0] if text else type(error).__name__
 
 
+def masked(text: str, hidden: Sequence[Secret]) -> str:
+    """*text* with each credential in *hidden* replaced by a mask, longest first: a server that
+    quotes a request back (Telegram's token is in its path) cannot put a credential in the log, the
+    state file or a status. Values under 4 characters are left: masking them would garble text."""
+    for value in sorted({secret.reveal() for secret in hidden}, key=len, reverse=True):
+        if len(value) >= 4:
+            text = text.replace(value, MASK)
+    return text
+
+
 async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | None, locks: Path,
+                    hidden: Sequence[Secret] = (),
                     commands: Sequence[Command], connected: Callable[[Identity], None],
                     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                     lock: str = "token", link: Link | None = None, backoff: Backoff = BACKOFF,
@@ -157,7 +168,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
     """Run *adapter* until it is closed (returns None) or fails for good (returns why). *lock*:
     `token` (hold *token*'s lock before connecting), `identity` (hold the lock of the identity
     `connect` finds before listening) or `none`. *link* is kept current; *changed* hears each
-    change of its state."""
+    change of its state. *hidden* are the platform's credentials, masked in every reason reported."""
     link = link if link is not None else Link()
     lease: Lease | None = None
 
@@ -204,17 +215,19 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
                 pause = backoff.spread(wait, draw())
                 if failures == 0:
                     began = loop.time()
-                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error), pause)
+                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error, hidden), pause)
                 else:
-                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error), pause)
+                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error, hidden),
+                              pause)
                 failures += 1
-                move(LinkState.RETRYING, why(error))
+                move(LinkState.RETRYING, why(error, hidden))
                 await sleep(pause)
                 wait = min(wait * 2, backoff.ceiling)
     except Fatal as fatal:
-        move(LinkState.FATAL, str(fatal))   # the state first: a reader that saw the log line finds it
-        log.error("%s stays down: %s", name, fatal)
-        return str(fatal)
+        reason = masked(str(fatal), hidden)
+        move(LinkState.FATAL, reason)   # the state first: a reader that saw the log line finds it
+        log.error("%s stays down: %s", name, reason)
+        return reason
     finally:
         if lease is not None:
             lease.release()
