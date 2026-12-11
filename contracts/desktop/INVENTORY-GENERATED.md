@@ -29,170 +29,113 @@ IPC channel (`tokens` equal); `resolve_needs` gives a row the groups called from
 `package.json`, a slash command this tree's composer offers, or a counterpart method the renderer
 calls; `judge_rows` makes a row `proven` only when every judge capture mapped to it (`captured`, the
 `CAPTURE_ROWS` table for dialogs and flows) is structure-equal in the judge log, and, for a flow, an
-e2e test here names it.
+e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
+control, not the value reaching config).
 
 Judge log: `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
-Rows: **1663**. Most rows are `absent`: this tree's app does not have them yet.
+Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 ## Counts by area x state
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 91 | 343 | 435 |
-| sessions | 2 | 17 | 144 | 163 |
-| settings | 131 | 69 | 86 | 286 |
-| shell | 4 | 118 | 323 | 445 |
-| capabilities | 0 | 7 | 31 | 38 |
-| cron | 1 | 2 | 5 | 8 |
-| messaging | 1 | 4 | 44 | 49 |
+| conversation | 1 | 91 | 315 | 407 |
+| sessions | 2 | 17 | 142 | 161 |
+| settings | 24 | 177 | 82 | 283 |
+| shell | 4 | 123 | 302 | 429 |
+| capabilities | 0 | 9 | 26 | 35 |
+| cron | 1 | 3 | 4 | 8 |
+| messaging | 1 | 5 | 41 | 47 |
 | onboarding | 0 | 0 | 39 | 39 |
 | profiles | 1 | 10 | 59 | 70 |
-| main-process | 0 | 23 | 61 | 84 |
+| main-process | 0 | 23 | 57 | 80 |
 | other | 1 | 13 | 32 | 46 |
-| **total** | 142 | 354 | 1167 | 1663 |
+| **total** | 35 | 471 | 1099 | 1605 |
 
 ## Counts by area x kind
 
 | area | window | route | overlay | dialog | settings-page | setting | command | shortcut | slash | menu-item | ipc | extension | feature | library | scenario | total |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| conversation | 0 | 3 | 0 | 5 | 0 | 28 | 0 | 17 | 67 | 3 | 15 | 15 | 41 | 67 | 174 | 435 |
-| sessions | 0 | 3 | 0 | 4 | 0 | 56 | 1 | 32 | 0 | 4 | 4 | 4 | 3 | 19 | 33 | 163 |
-| settings | 0 | 0 | 1 | 1 | 68 | 174 | 1 | 1 | 1 | 1 | 22 | 2 | 7 | 2 | 5 | 286 |
-| shell | 7 | 1 | 0 | 9 | 0 | 113 | 13 | 32 | 0 | 48 | 105 | 13 | 36 | 68 | 0 | 445 |
-| capabilities | 0 | 2 | 0 | 5 | 0 | 4 | 6 | 1 | 2 | 2 | 3 | 0 | 6 | 1 | 6 | 38 |
+| conversation | 0 | 3 | 0 | 5 | 0 | 28 | 0 | 17 | 67 | 3 | 15 | 15 | 13 | 67 | 174 | 407 |
+| sessions | 0 | 3 | 0 | 4 | 0 | 56 | 1 | 32 | 0 | 4 | 4 | 4 | 1 | 19 | 33 | 161 |
+| settings | 0 | 0 | 1 | 1 | 68 | 174 | 1 | 1 | 1 | 1 | 22 | 2 | 4 | 2 | 5 | 283 |
+| shell | 7 | 1 | 0 | 9 | 0 | 113 | 13 | 32 | 0 | 48 | 105 | 13 | 20 | 68 | 0 | 429 |
+| capabilities | 0 | 2 | 0 | 5 | 0 | 4 | 6 | 1 | 2 | 2 | 3 | 0 | 3 | 1 | 6 | 35 |
 | cron | 0 | 0 | 1 | 1 | 0 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 8 |
-| messaging | 0 | 1 | 1 | 3 | 0 | 4 | 1 | 1 | 0 | 0 | 6 | 10 | 5 | 2 | 15 | 49 |
+| messaging | 0 | 1 | 1 | 3 | 0 | 4 | 1 | 1 | 0 | 0 | 6 | 10 | 3 | 2 | 15 | 47 |
 | onboarding | 0 | 0 | 3 | 4 | 0 | 2 | 1 | 0 | 0 | 0 | 12 | 0 | 2 | 1 | 14 | 39 |
 | profiles | 0 | 0 | 2 | 2 | 0 | 12 | 1 | 25 | 1 | 0 | 7 | 1 | 0 | 0 | 19 | 70 |
-| main-process | 0 | 0 | 0 | 0 | 0 | 58 | 0 | 0 | 0 | 0 | 8 | 0 | 4 | 14 | 0 | 84 |
+| main-process | 0 | 0 | 0 | 0 | 0 | 58 | 0 | 0 | 0 | 0 | 8 | 0 | 0 | 14 | 0 | 80 |
 | other | 0 | 2 | 3 | 5 | 0 | 6 | 6 | 1 | 3 | 0 | 1 | 9 | 1 | 5 | 4 | 46 |
-| **total** | 7 | 12 | 11 | 39 | 68 | 459 | 31 | 111 | 74 | 58 | 183 | 54 | 106 | 179 | 271 | 1663 |
+| **total** | 7 | 12 | 11 | 39 | 68 | 459 | 31 | 111 | 74 | 58 | 183 | 54 | 48 | 179 | 271 | 1605 |
 
 ## Operation groups
 
-Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **106 groups**; **7** groups have a counterpart on this tree's wire for at least one operation (10 operations). Main-process IPC: 307 channels in 124 namespaces.
+Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **48 groups**; **17** groups have a counterpart on this tree's wire for at least one operation (86 operations). Main-process IPC: 307 channels in 124 namespaces.
 
 | group | label | ops | with `new` | areas |
 |---|---|---|---|---|
-| `action` |  | 1 | 0 | main-process, shell |
-| `agent` |  | 3 | 0 | conversation, main-process, shell |
-| `analytic` |  | 1 | 0 | shell |
-| `approval` |  | 5 | 0 | conversation, messaging, sessions, settings, shell |
-| `audio` |  | 10 | 0 | conversation, main-process, messaging, shell |
-| `auth` |  | 2 | 0 | main-process, shell |
-| `background` |  | 1 | 0 | conversation |
-| `billing` |  | 7 | 0 | conversation, settings |
-| `bot-relay` |  | 5 | 0 | messaging, shell |
-| `browser` |  | 2 | 0 | conversation, shell |
-| `btw` |  | 1 | 0 | conversation |
-| `chat` |  | 4 | 0 | conversation, shell |
-| `clarify` |  | 3 | 0 | capabilities, conversation, messaging, shell |
-| `client` |  | 3 | 0 | shell |
-| `cloud` |  | 6 | 0 | main-process, settings, shell |
-| `command` |  | 2 | 0 | conversation |
-| `complete` |  | 2 | 0 | conversation |
-| `config` |  | 7 | 2 | conversation, sessions, settings, shell |
-| `connection` |  | 3 | 0 | capabilities, conversation, shell |
-| `connector` |  | 11 | 0 | capabilities, conversation, shell |
-| `cron` |  | 15 | 0 | conversation, cron, main-process, messaging, profiles, shell |
-| `curator` |  | 3 | 0 | shell |
-| `delegation` |  | 4 | 0 | shell |
-| `desktop-plugin` |  | 3 | 0 | capabilities |
-| `device` |  | 4 | 0 | conversation, main-process, shell |
-| `diagnostic` |  | 1 | 0 | shell |
-| `env` |  | 4 | 0 | settings |
-| `error` |  | 1 | 0 | capabilities, conversation, cron, main-process, messaging, onboarding, other, profiles, sessions, settings, shell |
-| `file` |  | 5 | 0 | conversation, messaging, shell |
-| `free-tier` |  | 6 | 0 | conversation, main-process, onboarding, shell |
-| `fs` |  | 8 | 0 | conversation, main-process, shell |
-| `gateway` |  | 2 | 0 | conversation, main-process, messaging, onboarding, shell |
-| `gateway-connection` |  | 4 | 0 | main-process, onboarding, sessions, shell |
-| `git` |  | 3 | 0 | shell |
-| `handoff` |  | 3 | 0 | conversation |
-| `health` |  | 1 | 0 | main-process, shell |
-| `herme` |  | 5 | 0 | main-process, shell |
-| `hermes-bots` |  | 42 | 0 | conversation, messaging, sessions, shell |
-| `host-terminal` |  | 1 | 0 | shell |
-| `i18n` |  | 2 | 0 | profiles, shell |
-| `image` |  | 4 | 0 | conversation, messaging, profiles, shell |
-| `inbox` |  | 2 | 0 | other, sessions |
-| `learning` |  | 4 | 0 | capabilities |
-| `linear` |  | 1 | 0 | shell |
-| `llm` |  | 1 | 0 | shell |
-| `local-model` |  | 18 | 0 | shell |
-| `log` |  | 1 | 0 | settings |
-| `mcp` |  | 16 | 0 | capabilities, main-process, messaging |
-| `media` |  | 2 | 0 | conversation, shell |
-| `memory` |  | 6 | 0 | shell |
-| `message` |  | 6 | 0 | conversation, messaging, other, sessions, shell |
-| `messaging` |  | 12 | 0 | messaging, profiles, sessions |
-| `moa` |  | 4 | 0 | conversation |
-| `model` |  | 8 | 0 | conversation, messaging, settings, shell |
-| `notice` |  | 1 | 1 | capabilities, conversation, sessions, shell |
-| `notification` |  | 2 | 0 | conversation, shell |
-| `onboarding` |  | 5 | 0 | conversation, onboarding |
-| `ops` |  | 11 | 0 | main-process, shell |
-| `pairing` |  | 4 | 0 | conversation, messaging |
-| `pane` |  | 1 | 0 | conversation |
-| `pet` |  | 17 | 0 | conversation, messaging, other, settings, shell |
-| `ping` |  | 1 | 1 | main-process, shell |
-| `platform` |  | 1 | 0 | conversation |
-| `plugin` |  | 8 | 0 | capabilities, conversation, messaging, other, settings, shell |
-| `portal` |  | 1 | 0 | shell |
-| `preview` |  | 7 | 0 | conversation, main-process, shell |
-| `process` |  | 3 | 0 | conversation, shell |
-| `profile` |  | 22 | 2 | conversation, main-process, messaging, profiles, sessions, shell |
-| `project` |  | 11 | 0 | conversation, sessions, shell |
-| `prompt` |  | 8 | 0 | conversation, messaging, sessions, shell |
+| `actions` | action status | 1 | 0 | main-process, shell |
+| `app-control` | the agent drives the app: theme, tour, panes, windows, terminal reads, skin | 9 | 0 | conversation, settings, shell |
+| `attachments` | attachments: images and files into a message, uploads, media | 15 | 3 | conversation, messaging, profiles, shell |
+| `billing` | billing and subscription: state, charge, auto-reload, plans | 11 | 0 | conversation, settings |
+| `checkpoints` | filesystem checkpoints: list, diff, restore | 3 | 0 | conversation |
+| `client` | the connection itself: handshake, capabilities, ping, health, the socket | 13 | 3 | capabilities, conversation, main-process, messaging, profiles, settings, shell |
+| `cloud` | Hermes cloud: agents, machines, connect | 11 | 0 | main-process, settings, shell |
+| `commands` | slash commands: catalog, completion, dispatch | 5 | 5 | conversation, shell |
+| `config` | config.yaml: read, write, schema, defaults, issues | 9 | 5 | conversation, main-process, sessions, settings, shell |
+| `connections` | connection requests from other devices | 3 | 0 | capabilities, conversation, shell |
+| `connectors` | connectors: catalog, connect, accounts, policy | 11 | 0 | capabilities, conversation, shell |
+| `credentials` | API keys and credentials in .env: list, set, reveal, delete | 4 | 2 | settings |
+| `cron` | cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs | 15 | 6 | conversation, cron, main-process, messaging, profiles, shell |
+| `device` | computer use on this device: authorize, exec, release | 4 | 0 | conversation, main-process, shell |
+| `embeds` | link embeds: Linear issues, GitHub PRs | 1 | 0 | shell |
+| `hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery | 47 | 0 | conversation, messaging, sessions, shell |
+| `host-files` | files on the agent's host: read, write, rename, download, default folder | 12 | 0 | conversation, main-process, shell |
+| `i18n` | languages and the catalog | 2 | 0 | profiles, shell |
+| `inbox` | inbox: list, read | 2 | 0 | other, sessions |
+| `llm` | one-shot model calls the app makes | 1 | 0 | shell |
+| `local-models` | local models: hardware, catalog, download jobs, runtime | 18 | 0 | shell |
+| `maintenance` | backup, import, doctor, debug share, security audit, logs, diagnostics | 13 | 0 | main-process, settings, shell |
+| `mcp` | MCP servers: list, add, auth, reload | 17 | 0 | capabilities, conversation, main-process, messaging |
+| `memory` | memory: read, reset, memory providers | 10 | 1 | capabilities, shell |
+| `messaging` | messaging platforms: setup, relay, pairing, webhooks, gateway restart | 28 | 0 | conversation, main-process, messaging, onboarding, profiles, sessions, shell |
+| `model` | models: options, default, auxiliary, mixture of agents | 12 | 3 | conversation, messaging, settings, shell |
+| `notifications` | notices and notifications pushed to the app | 3 | 2 | capabilities, conversation, sessions, shell |
+| `onboarding` | first run: onboarding steps, setup checks, free tier | 15 | 0 | conversation, main-process, messaging, onboarding, shell |
+| `pet` | pets: gallery, hatch, generate, rename, export | 17 | 0 | conversation, messaging, other, settings, shell |
+| `plugins` | plugins: catalog, install, manage, plugin pages and cards | 11 | 2 | capabilities, conversation, messaging, other, settings, shell |
+| `preview` | the in-app browser preview: open, close, read, act, restart | 9 | 0 | conversation, main-process, shell |
+| `processes` | background processes: list, stop, kill | 3 | 0 | conversation, shell |
+| `profiles` | profiles: list, create, rename, delete, export, import, soul, assets | 22 | 7 | conversation, main-process, messaging, profiles, sessions, shell |
+| `projects` | projects: folders, repos, worktrees, the project tree | 11 | 0 | conversation, sessions, shell |
+| `prompts` | the agent asks the user: approvals, clarify questions, sudo, secrets | 10 | 7 | capabilities, conversation, main-process, messaging, sessions, settings, shell |
 | `provider` |  | 13 | 0 | capabilities, settings |
-| `reaction` |  | 1 | 0 | conversation |
-| `reasoning` |  | 2 | 1 | conversation, shell |
-| `reload` |  | 2 | 0 | capabilities, conversation, onboarding |
-| `request` |  | 1 | 0 | conversation, onboarding, shell |
+| `reload` |  | 1 | 0 | onboarding |
 | `review` |  | 1 | 0 | conversation, shell |
-| `rollback` |  | 3 | 0 | conversation |
-| `root` |  | 1 | 0 | shell |
-| `runtime` |  | 1 | 0 |  |
-| `secret` |  | 1 | 0 | capabilities, main-process, settings, shell |
-| `session` |  | 48 | 2 | conversation, main-process, messaging, other, sessions, settings, shell |
-| `setup` |  | 3 | 0 | conversation, messaging, onboarding, shell |
-| `setup-beat` |  | 1 | 0 | conversation, onboarding |
-| `shared-metric` |  | 12 | 0 | conversation, main-process, messaging, onboarding, shell |
-| `skill` |  | 15 | 0 | capabilities, conversation |
-| `skin` |  | 1 | 0 | conversation, shell |
-| `slash` |  | 1 | 0 | conversation, shell |
-| `status` |  | 2 | 0 | conversation, main-process, profiles, settings, shell |
-| `subagent` |  | 9 | 0 | conversation, shell |
-| `subscription` |  | 4 | 0 | conversation, settings |
-| `sudo` |  | 1 | 0 | conversation, main-process, messaging |
-| `terminal` |  | 2 | 0 | conversation, shell |
-| `theme` |  | 2 | 0 | conversation, shell |
-| `thinking` |  | 1 | 0 | conversation, shell |
-| `tip` |  | 1 | 0 | conversation |
-| `todo` |  | 1 | 0 | conversation |
-| `tool` |  | 16 | 1 | capabilities, conversation, main-process, messaging, settings, shell |
-| `tour` |  | 1 | 0 | conversation, settings, shell |
-| `ui-preference` |  | 2 | 0 | main-process, settings, shell |
-| `vault` |  | 12 | 0 | conversation, settings, shell |
-| `wake` |  | 7 | 0 | conversation, shell |
-| `webapp` |  | 2 | 0 | capabilities, shell |
-| `webapp-access` |  | 4 | 0 | shell |
-| `webhook` |  | 5 | 0 | main-process, messaging |
-| `window` |  | 1 | 0 | conversation |
-| `ws` |  | 1 | 0 | conversation, main-process, messaging, shell |
+| `session` | sessions: list, search, open, resume, history, title, archive, branch, compress, export, delete | 51 | 23 | conversation, main-process, messaging, other, sessions, settings, shell |
+| `skills` | skills: list, view, edit, toggle, hub search, install, update; curator | 18 | 3 | capabilities, conversation, shell |
+| `subagents` | subagents: spawn tree, progress, roster, tail | 12 | 0 | conversation, main-process, shell |
+| `telemetry` | shared metrics the desktop reports | 12 | 0 | conversation, main-process, messaging, onboarding, shell |
+| `toolsets` | toolsets: list, enable, configure, terminal backend, computer use | 12 | 2 | capabilities, main-process, settings |
+| `turn` | send a message and watch the reply: submit, queue, steer, cancel, background, side question | 32 | 10 | capabilities, conversation, cron, main-process, messaging, onboarding, other, profiles, sessions, settings, shell |
+| `updates` | updating Hermes: check, apply, cancel, channel | 5 | 0 | main-process, shell |
+| `usage` | usage analytics | 1 | 0 | shell |
+| `vault` | password vault: unlock, list, add, fill, sources | 12 | 0 | conversation, settings, shell |
+| `voice` | voice: speak, transcribe, live voice, wake word | 17 | 2 | conversation, main-process, messaging, shell |
 
-## conversation (435 rows)
+## conversation (407 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./` | chat | route | built | agent,approval,background,billing,browser,btw,chat,command,complete,config,conne | screenshot:routes/chat | `apps/desktop/src/app/routes.ts:75` |
-| `desktop.route./:sessionId` | a chat (transcript and composer) | route | built | agent,approval,background,billing,browser,btw,chat,command,complete,config,conne | property | `apps/desktop/src/app/contrib/surfaces.tsx:302` |
+| `desktop.route./` | chat | route | built | app-control,attachments,billing,checkpoints,commands,config,connections,cron,dev | screenshot:routes/chat | `apps/desktop/src/app/routes.ts:75` |
+| `desktop.route./:sessionId` | a chat (transcript and composer) | route | built | app-control,attachments,billing,checkpoints,commands,config,connections,cron,dev | property | `apps/desktop/src/app/contrib/surfaces.tsx:302` |
 | `desktop.route./new` | /new (redirect) | route | built |  | property | `apps/desktop/src/app/contrib/surfaces.tsx:303` |
 | `desktop.dialog.dialog.D10-prompt-overlays` | prompt overlays | dialog | absent |  | e2e | `apps/desktop/src/components/prompt-overlays.tsx:1` |
 | `desktop.dialog.dialog.D12-approval-details` | approval details | dialog | absent |  | e2e | `apps/desktop/src/components/assistant-ui/tool/approval.tsx:1` |
-| `desktop.dialog.dialog.D13-catalog-advanced` | catalog advanced | dialog | absent | connection | e2e | `apps/desktop/src/components/assistant-ui/catalog-advanced-dialog.tsx:1` |
-| `desktop.dialog.dialog.D14-composer-url-compact-controls-goal-heart` | composer URL, compact controls, goal/heartbeat/loop | dialog | absent | command,complete,error,model,process,prompt,session,subagent,wake | e2e | `apps/desktop/src/app/chat/composer/:1` |
+| `desktop.dialog.dialog.D13-catalog-advanced` | catalog advanced | dialog | absent | connections | e2e | `apps/desktop/src/components/assistant-ui/catalog-advanced-dialog.tsx:1` |
+| `desktop.dialog.dialog.D14-composer-url-compact-controls-goal-heart` | composer URL, compact controls, goal/heartbeat/loop | dialog | absent | commands,model,processes,session,subagents,turn,voice | e2e | `apps/desktop/src/app/chat/composer/:1` |
 | `desktop.dialog.dialog.D9-zoomable-image` | zoomable image | dialog | absent |  | e2e | `apps/desktop/src/components/chat/zoomable-image.tsx:1` |
 | `desktop.setting.local.hermes.desktop.chat-text-scale.v1` | remembered in localStorage: hermes.desktop.chat-text-scale.v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:28` |
 | `desktop.setting.local.hermes.desktop.chatAgentChipCompact.v1` | remembered in localStorage: hermes.desktop.chatAgentChipCompact.v1 | setting | absent |  | property | `apps/desktop/src/store/chat-agent-chip.ts:7` |
@@ -240,90 +183,90 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.shortcut.composer.voice` | Start / stop voice conversation | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:189` |
 | `desktop.shortcut.view.selectionToComposer` | Send selection to composer | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:533` |
 | `desktop.slash.agents` | /agents: Show active subagents and background processes | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:358` |
-| `desktop.slash.approvals` | /approvals (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:3` |
-| `desktop.slash.approve` | /approve (runs on the backend) | slash | absent | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:4` |
-| `desktop.slash.autoprune` | /autoprune (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:5` |
+| `desktop.slash.approvals` | /approvals (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:3` |
+| `desktop.slash.approve` | /approve (runs on the backend) | slash | absent | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:4` |
+| `desktop.slash.autoprune` | /autoprune (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:5` |
 | `desktop.slash.backup` | /backup: Export a profile to a shareable archive | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:378` |
 | `desktop.slash.bg` | /bg: Run a prompt in a background session | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:310` |
-| `desktop.slash.blueprint` | /blueprint (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:9` |
-| `desktop.slash.bp` | /bp (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:10` |
+| `desktop.slash.blueprint` | /blueprint (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:9` |
+| `desktop.slash.bp` | /bp (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:10` |
 | `desktop.slash.branch` | /branch: Branch the latest message into a new chat | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:223` |
 | `desktop.slash.browser` | /browser: Manage the agent browser [connect\|disconnect\|status] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:257` |
 | `desktop.slash.btw` | /btw: Ask a side question about this conversation without interrupting it | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:299` |
-| `desktop.slash.bundles` | /bundles (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:14` |
-| `desktop.slash.compact` | /compact (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:17` |
+| `desktop.slash.bundles` | /bundles (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:14` |
+| `desktop.slash.compact` | /compact (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:17` |
 | `desktop.slash.compress` | /compress: Compress this conversation context | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:289` |
-| `desktop.slash.context` | /context (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:21` |
-| `desktop.slash.ctx` | /ctx (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:24` |
-| `desktop.slash.debug` | /debug (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:26` |
-| `desktop.slash.deny` | /deny (runs on the backend) | slash | absent | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:27` |
-| `desktop.slash.diff` | /diff (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:28` |
+| `desktop.slash.context` | /context (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:21` |
+| `desktop.slash.ctx` | /ctx (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:24` |
+| `desktop.slash.debug` | /debug (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:26` |
+| `desktop.slash.deny` | /deny (runs on the backend) | slash | absent | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:27` |
+| `desktop.slash.diff` | /diff (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:28` |
 | `desktop.slash.export` | /export: Export a profile to a shareable archive | slash | absent |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:380` |
-| `desktop.slash.fork` | /fork (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:33` |
-| `desktop.slash.goal` | /goal (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:34` |
+| `desktop.slash.fork` | /fork (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:33` |
+| `desktop.slash.goal` | /goal (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:34` |
 | `desktop.slash.handoff` | /handoff: Hand off this session to a messaging platform | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:242` |
 | `desktop.slash.hatch` | /hatch: Generate a new pet (opens the pet generator) | slash | absent |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:344` |
 | `desktop.slash.help` | /help: Rename the current session | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:255` |
 | `desktop.slash.history` | /history: Show current configuration | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:364` |
 | `desktop.slash.import` | /import: Import a shared profile archive as a new profile | slash | absent |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:385` |
-| `desktop.slash.init` | /init (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:39` |
+| `desktop.slash.init` | /init (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:39` |
 | `desktop.slash.journey` | /journey: Open the memory graph — skills + memories over time | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:263` |
-| `desktop.slash.learn` | /learn (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:43` |
-| `desktop.slash.loop` | /loop (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:46` |
-| `desktop.slash.memory` | /memory (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:48` |
-| `desktop.slash.memory-graph` | /memory-graph (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:49` |
-| `desktop.slash.moa` | /moa (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:50` |
+| `desktop.slash.learn` | /learn (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:43` |
+| `desktop.slash.loop` | /loop (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:46` |
+| `desktop.slash.memory` | /memory (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:48` |
+| `desktop.slash.memory-graph` | /memory-graph (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:49` |
+| `desktop.slash.moa` | /moa (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:50` |
 | `desktop.slash.model` | /model: Switch the model for this session | slash | absent |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:270` |
 | `desktop.slash.new` | /new: Start a new desktop chat | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:216` |
 | `desktop.slash.palette` | /palette: Open the command palette | slash | built | session | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:393` |
-| `desktop.slash.pause` | /pause (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:56` |
-| `desktop.slash.personality` | /personality (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:57` |
-| `desktop.slash.plan` | /plan (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:59` |
-| `desktop.slash.q` | /q (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:64` |
+| `desktop.slash.pause` | /pause (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:56` |
+| `desktop.slash.personality` | /personality (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:57` |
+| `desktop.slash.plan` | /plan (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:59` |
+| `desktop.slash.q` | /q (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:64` |
 | `desktop.slash.queue` | /queue: Queue a prompt for the next turn | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:329` |
 | `desktop.slash.reasoning` | /reasoning: Reasoning effort or display [<level> [--global]\|show\|hide\|full\|clamp] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:230` |
-| `desktop.slash.refine` | /refine (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:69` |
-| `desktop.slash.reset` | /reset (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:71` |
+| `desktop.slash.refine` | /refine (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:69` |
+| `desktop.slash.reset` | /reset (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:71` |
 | `desktop.slash.resume` | /resume: Resume a saved session | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:272` |
 | `desktop.slash.retry` | /retry: Back up N user turns and re-prompt (default 1) | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:320` |
-| `desktop.slash.review` | /review (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:75` |
+| `desktop.slash.review` | /review (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:75` |
 | `desktop.slash.rollback` | /rollback: List, diff or restore filesystem checkpoints [list\|diff <n>\|<n> [file] [--all]] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:352` |
-| `desktop.slash.s` | /s (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:78` |
+| `desktop.slash.s` | /s (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:78` |
 | `desktop.slash.save` | /save: Save the transcript to a file [json\|md\|html] [filename] [redact] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:368` |
 | `desktop.slash.skin` | /skin: Switch desktop theme or cycle to the next one | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:249` |
 | `desktop.slash.status` | /status: Show current session status | slash | built | session | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:395` |
 | `desktop.slash.steer` | /steer: Inject a message after the next tool call without interrupting | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:322` |
 | `desktop.slash.stop` | /stop: Stop the active turn and background processes | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:218` |
-| `desktop.slash.suggest` | /suggest (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:89` |
-| `desktop.slash.suggestions` | /suggestions (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:90` |
-| `desktop.slash.tasks` | /tasks (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:91` |
+| `desktop.slash.suggest` | /suggest (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:89` |
+| `desktop.slash.suggestions` | /suggestions (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:90` |
+| `desktop.slash.tasks` | /tasks (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:91` |
 | `desktop.slash.timestamps` | /timestamps: Toggle message timestamps [on\|off\|status] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:387` |
 | `desktop.slash.title` | /title: Rename the current session | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:254` |
-| `desktop.slash.ts` | /ts (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:97` |
+| `desktop.slash.ts` | /ts (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:97` |
 | `desktop.slash.undo` | /undo: Back up N user turns and re-prompt (default 1) | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:319` |
-| `desktop.slash.v` | /v (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:101` |
-| `desktop.slash.version` | /version (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:103` |
+| `desktop.slash.v` | /v (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:101` |
+| `desktop.slash.version` | /version (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:103` |
 | `desktop.slash.wake` | /wake: Control the desktop wake-word listener [on\|off\|status] | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:236` |
-| `desktop.slash.whoami` | /whoami (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:106` |
+| `desktop.slash.whoami` | /whoami (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:106` |
 | `desktop.slash.yolo` | /yolo: Toggle YOLO — auto-approve dangerous commands | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:228` |
-| `desktop.menu-item.menu.M3-composer-model-pill-reasoning-pill-attac` | composer: model pill, reasoning pill, attach, more, voice options, context menu, workspace controls | menu-item | absent | command,complete,error,model,process,prompt,session,subagent,wake | screenshot:dialogs/effort-menu,dialogs/model-menu | `apps/desktop/src/app/chat/composer:1` |
-| `desktop.menu-item.menu.M5-sidebar-filter-profile-dropdown-profile-` | sidebar: filter, profile dropdown, profile launch, connection switcher, gateway groups, agent menu ( | menu-item | proven | approval,error,hermes-bots,inbox,project,session | screenshot:dialogs/agent-row-menu | `apps/desktop/src/app/chat/sidebar:1` |
+| `desktop.menu-item.menu.M3-composer-model-pill-reasoning-pill-attac` | composer: model pill, reasoning pill, attach, more, voice options, context menu, workspace controls | menu-item | absent | commands,model,processes,session,subagents,turn,voice | screenshot:dialogs/effort-menu,dialogs/model-menu | `apps/desktop/src/app/chat/composer:1` |
+| `desktop.menu-item.menu.M5-sidebar-filter-profile-dropdown-profile-` | sidebar: filter, profile dropdown, profile launch, connection switcher, gateway groups, agent menu ( | menu-item | proven | hermes-bots,inbox,projects,prompts,session,turn | screenshot:dialogs/agent-row-menu | `apps/desktop/src/app/chat/sidebar:1` |
 | `desktop.menu-item.menu.M8-message-reactions` | message reactions | menu-item | absent |  | e2e | `apps/desktop/src/components/assistant-ui/thread/message-reactions.tsx:1` |
 | `desktop.ipc.getEmbedHostOrigin` | window.hermesDesktop.getEmbedHostOrigin | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:58` |
-| `desktop.ipc.getPathForFile` | window.hermesDesktop.getPathForFile | ipc | absent | error,file,image | e2e | `apps/desktop/electron/preload.ts:413` |
+| `desktop.ipc.getPathForFile` | window.hermesDesktop.getPathForFile | ipc | absent | attachments,turn | e2e | `apps/desktop/electron/preload.ts:413` |
 | `desktop.ipc.logsRoot` | window.hermesDesktop.logsRoot | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:542` |
 | `desktop.ipc.onBrowserPopoutClosed` | window.hermesDesktop.onBrowserPopoutClosed | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:88` |
-| `desktop.ipc.openDir` | window.hermesDesktop.openDir | ipc | absent | error,plugin | e2e | `apps/desktop/electron/preload.ts:538` |
+| `desktop.ipc.openDir` | window.hermesDesktop.openDir | ipc | absent | plugins,turn | e2e | `apps/desktop/electron/preload.ts:538` |
 | `desktop.ipc.preparedSubmissions` | window.hermesDesktop.preparedSubmissions (3 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:507` |
-| `desktop.ipc.readFileDataUrl` | window.hermesDesktop.readFileDataUrl | ipc | absent | agent,chat,error,file,fs,git,media,process,prompt,session | e2e | `apps/desktop/electron/preload.ts:383` |
-| `desktop.ipc.readFileDataUrlForAttach` | window.hermesDesktop.readFileDataUrlForAttach | ipc | absent | agent,error,process,prompt,session | e2e | `apps/desktop/electron/preload.ts:384` |
-| `desktop.ipc.readWindowBelow` | window.hermesDesktop.readWindowBelow | ipc | absent | hermes-bots,preview,sudo,terminal,theme,tour,vault,window | e2e | `apps/desktop/electron/preload.ts:382` |
+| `desktop.ipc.readFileDataUrl` | window.hermesDesktop.readFileDataUrl | ipc | absent | attachments,host-files,processes,session,subagents,turn | e2e | `apps/desktop/electron/preload.ts:383` |
+| `desktop.ipc.readFileDataUrlForAttach` | window.hermesDesktop.readFileDataUrlForAttach | ipc | absent | processes,session,subagents,turn | e2e | `apps/desktop/electron/preload.ts:384` |
+| `desktop.ipc.readWindowBelow` | window.hermesDesktop.readWindowBelow | ipc | absent | app-control,hermes-bots,preview,prompts,vault | e2e | `apps/desktop/electron/preload.ts:382` |
 | `desktop.ipc.requestMicrophoneAccess` | window.hermesDesktop.requestMicrophoneAccess | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:381` |
-| `desktop.ipc.revealPath` | window.hermesDesktop.revealPath | ipc | absent | error,file,fs,git,plugin | e2e | `apps/desktop/electron/preload.ts:537` |
-| `desktop.ipc.saveClipboardImage` | window.hermesDesktop.saveClipboardImage | ipc | absent | error,file,image | e2e | `apps/desktop/electron/preload.ts:412` |
-| `desktop.ipc.saveImageBuffer` | window.hermesDesktop.saveImageBuffer | ipc | absent | error,file,image | e2e | `apps/desktop/electron/preload.ts:409` |
-| `desktop.ipc.savePastedText` | window.hermesDesktop.savePastedText | ipc | absent | error,file,image | e2e | `apps/desktop/electron/preload.ts:411` |
-| `desktop.ipc.saveTextFileAs` | window.hermesDesktop.saveTextFileAs | ipc | absent | config,process,rollback,session,slash,subagent | e2e | `apps/desktop/electron/preload.ts:393` |
+| `desktop.ipc.revealPath` | window.hermesDesktop.revealPath | ipc | absent | attachments,host-files,plugins,turn | e2e | `apps/desktop/electron/preload.ts:537` |
+| `desktop.ipc.saveClipboardImage` | window.hermesDesktop.saveClipboardImage | ipc | absent | attachments,turn | e2e | `apps/desktop/electron/preload.ts:412` |
+| `desktop.ipc.saveImageBuffer` | window.hermesDesktop.saveImageBuffer | ipc | absent | attachments,turn | e2e | `apps/desktop/electron/preload.ts:409` |
+| `desktop.ipc.savePastedText` | window.hermesDesktop.savePastedText | ipc | absent | attachments,turn | e2e | `apps/desktop/electron/preload.ts:411` |
+| `desktop.ipc.saveTextFileAs` | window.hermesDesktop.saveTextFileAs | ipc | absent | checkpoints,commands,config,processes,session,subagents | e2e | `apps/desktop/electron/preload.ts:393` |
 | `desktop.extension.area.chat.empty` | plugin contribution area `chat.empty` (CHAT_EMPTY_AREA) | extension | absent |  | e2e | `apps/desktop/src/lib/chat-empty.ts:22` |
 | `desktop.extension.area.chat.header.identity` | plugin contribution area `chat.header.identity` (CHAT_HEADER_IDENTITY_AREA) | extension | absent |  | e2e | `apps/desktop/src/lib/chat-header-identity.ts:24` |
 | `desktop.extension.area.composer.actions` | plugin contribution area `composer.actions` (COMPOSER_AREAS.actions) | extension | absent |  | e2e | `apps/desktop/src/app/chat/composer/contrib.ts:32` |
@@ -339,47 +282,19 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.extension.area.composer.underside` | plugin contribution area `composer.underside` (COMPOSER_AREAS.underside) | extension | absent |  | e2e | `apps/desktop/src/app/chat/composer/contrib.ts:32` |
 | `desktop.extension.area.transcript.directives` | plugin contribution area `transcript.directives` (TRANSCRIPT_DIRECTIVE_AREA) | extension | absent |  | e2e | `apps/desktop/src/lib/transcript-directives.ts:23` |
 | `desktop.extension.area.transcript.toolMedia` | plugin contribution area `transcript.toolMedia` (TOOL_MEDIA_RENDERER_AREA) | extension | absent |  | e2e | `apps/desktop/src/lib/tool-media-renderers.ts:20` |
-| `desktop.feature.agent` | agent (3 ops: agent.terminal.output, * /api/agents, agents.list) | feature | absent | agent | e2e | `apps/desktop/src/app/right-sidebar/terminal/agent-terminal-stream.ts:1` |
-| `desktop.feature.background` | background (1 ops: background.complete) | feature | absent | background | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:292` |
-| `desktop.feature.browser` | browser (2 ops: browser.manage, browser.progress) | feature | absent | browser | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts:1384` |
-| `desktop.feature.btw` | btw (1 ops: btw.complete) | feature | absent | btw | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:221` |
-| `desktop.feature.clarify` | clarify (3 ops: clarify, clarify.respond, clarify.lock) | feature | absent | clarify | e2e | `apps/desktop/src/api/canonical-protocol.ts:44` |
-| `desktop.feature.command` | command (2 ops: commands.catalog, command.dispatch) | feature | absent | command | e2e | `apps/desktop/src/app/chat/composer/hooks/completion-route.ts:8` |
-| `desktop.feature.complete` | complete (2 ops: complete.path, complete.slash) | feature | absent | complete | e2e | `apps/desktop/src/app/chat/composer/hooks/completion-route.ts:9` |
-| `desktop.feature.config` | config (7 ops: config.set, config.get, GET /api/config, PUT /api/config, +3) | feature | built | config | e2e | `apps/desktop/src/api/canonical-protocol.ts:87` |
-| `desktop.feature.connection` | connection (3 ops: connection.request, connection.respond, connection.update) | feature | absent | connection | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/input-requests.ts:48` |
-| `desktop.feature.connector` | connector (11 ops: connectors.connect, connectors.operation.status, connectors.operation.wake, conne | feature | absent | connector | e2e | `apps/desktop/src/api/canonical-protocol.ts:187` |
-| `desktop.feature.device` | device (4 ops: device.authorize, device.exec, device.cancel, device.release) | feature | absent | device | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/device-requests.ts:137` |
-| `desktop.feature.file` | file (5 ops: file.attach, GET /api/files/stream, HEAD /api/files/stream, POST /api/files/mkdir, +1) | feature | absent | file | e2e | `apps/desktop/src/api/client.ts:85` |
-| `desktop.feature.handoff` | handoff (3 ops: handoff.state, handoff.fail, handoff.request) | feature | absent | handoff | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts:599` |
-| `desktop.feature.media` | media (2 ops: GET /api/media, GET /api/media/proxy) | feature | absent | media | e2e | `apps/desktop/src/lib/chat-runtime.ts:224` |
-| `desktop.feature.message` | message (6 ops: message.complete, message.start, message.interim, message.delta, +2) | feature | absent | message | e2e | `apps/desktop/src/app/contrib/hooks/use-background-sync.ts:162` |
-| `desktop.feature.moa` | moa (4 ops: moa.reference, moa.aggregating, moa.phase, moa.progress) | feature | absent | moa | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/index.ts:64` |
-| `desktop.feature.notice` | notice (1 ops: notice) | feature | built | notice | e2e | `apps/desktop/src/app/capabilities/catalog/catalog-browser.tsx:106` |
-| `desktop.feature.pairing` | pairing (4 ops: GET /api/pairing, POST /api/pairing/approve, POST /api/pairing/revoke, pairing.chang | feature | absent | pairing | e2e | `apps/desktop/src/api/messaging.ts:187` |
-| `desktop.feature.pane` | pane (1 ops: pane.reveal) | feature | absent | pane | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/desktop-bridge.ts:53` |
-| `desktop.feature.platform` | platform (1 ops: platforms.changed) | feature | absent | platform | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/lifecycle.ts:208` |
-| `desktop.feature.process` | process (3 ops: process.list, process.kill, process.stop) | feature | absent | process | e2e | `apps/desktop/src/app/chat/composer/status-stack/use-background-process-sync.ts:31` |
-| `desktop.feature.prompt` | prompt (8 ops: prompt.submit, prompt.resolve_unknown, prompt.background, prompt.btw, +4) | feature | absent | prompt | e2e | `apps/desktop/src/api/canonical-protocol.ts:32` |
-| `desktop.feature.reaction` | reaction (1 ops: reaction) | feature | absent | reaction | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts:136` |
-| `desktop.feature.reasoning` | reasoning (2 ops: reasoning.delta, reasoning.available) | feature | built | reasoning | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/index.ts:52` |
-| `desktop.feature.request` | request (1 ops: request.cancel) | feature | absent | request | e2e | `apps/desktop/src/app/chat/right-rail/preview-typing-abort.ts:6` |
+| `desktop.feature.attachments` | attachments: images and files into a message, uploads, media (15 ops: file.attach, image.attach_byte | feature | built | attachments | e2e | `apps/desktop/src/api/client.ts:85` |
+| `desktop.feature.checkpoints` | filesystem checkpoints: list, diff, restore (3 ops: rollback.list, rollback.diff, rollback.restore) | feature | absent | checkpoints | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/slash-desktop-commands.ts:17` |
+| `desktop.feature.commands` | slash commands: catalog, completion, dispatch (5 ops: slash.exec, commands.catalog, complete.path, c | feature | built | commands | e2e | `apps/desktop/src/api/canonical-protocol.ts:246` |
+| `desktop.feature.config` | config.yaml: read, write, schema, defaults, issues (9 ops: config.set, config.get, GET /api/config,  | feature | built | config | e2e | `apps/desktop/src/api/canonical-protocol.ts:87` |
+| `desktop.feature.connections` | connection requests from other devices (3 ops: connection.request, connection.respond, connection.up | feature | absent | connections | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/input-requests.ts:48` |
+| `desktop.feature.connectors` | connectors: catalog, connect, accounts, policy (11 ops: connectors.connect, connectors.operation.sta | feature | absent | connectors | e2e | `apps/desktop/src/api/canonical-protocol.ts:187` |
+| `desktop.feature.device` | computer use on this device: authorize, exec, release (4 ops: device.authorize, device.exec, device. | feature | absent | device | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/device-requests.ts:137` |
+| `desktop.feature.notifications` | notices and notifications pushed to the app (3 ops: notice, notification.clear, notification.show) | feature | built | notifications | e2e | `apps/desktop/src/app/capabilities/catalog/catalog-browser.tsx:106` |
+| `desktop.feature.processes` | background processes: list, stop, kill (3 ops: process.list, process.kill, process.stop) | feature | absent | processes | e2e | `apps/desktop/src/app/chat/composer/status-stack/use-background-process-sync.ts:31` |
 | `desktop.feature.review` | review (1 ops: review.summary) | feature | absent | review | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:101` |
-| `desktop.feature.rollback` | rollback (3 ops: rollback.list, rollback.diff, rollback.restore) | feature | absent | rollback | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/slash-desktop-commands.ts:17` |
-| `desktop.feature.session` | session (48 ops: session.resume, session.create, session.info, session.info, +44) | feature | built | session | e2e | `apps/desktop/src/api/canonical-protocol.ts:321` |
-| `desktop.feature.setup-beat` | setup beat (1 ops: setup_beat) | feature | absent | setup-beat | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/tools.ts:59` |
-| `desktop.feature.slash` | slash (1 ops: slash.exec) | feature | absent | slash | e2e | `apps/desktop/src/api/canonical-protocol.ts:246` |
-| `desktop.feature.subagent` | subagent (9 ops: subagent.complete, subagent.start, subagent.progress, subagent.roster, +5) | feature | absent | subagent | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/tools.ts:255` |
-| `desktop.feature.sudo` | sudo (1 ops: sudo) | feature | absent | sudo | e2e | `apps/desktop/electron/connection-config.ts:63` |
-| `desktop.feature.terminal` | terminal (2 ops: terminal.close, terminal.read) | feature | absent | terminal | e2e | `apps/desktop/src/app/right-sidebar/terminal/terminals.ts:539` |
-| `desktop.feature.theme` | theme (2 ops: theme.pick, theme.apply) | feature | absent | theme | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts:832` |
-| `desktop.feature.thinking` | thinking (1 ops: thinking.delta) | feature | absent | thinking | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/index.ts:53` |
-| `desktop.feature.tip` | tip (1 ops: tip.show) | feature | absent | tip | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/desktop-bridge.ts:28` |
-| `desktop.feature.todo` | todo (1 ops: todo.updated) | feature | absent | todo | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/tools.ts:148` |
-| `desktop.feature.tool` | tool (16 ops: tool.complete, tool.start, tool.generating, tool.progress, +12) | feature | built | tool | e2e | `apps/desktop/src/app/contrib/hooks/use-background-sync.ts:1036` |
-| `desktop.feature.tour` | tour (1 ops: tour) | feature | absent | tour | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts:21` |
-| `desktop.feature.vault` | vault (12 ops: vault.preview.fill, vault.sources, vault.code, vault.list, +8) | feature | absent | vault | e2e | `apps/desktop/src/app/chat/right-rail/preview-vault-picker.tsx:7` |
-| `desktop.feature.window` | window (1 ops: window.read) | feature | absent | window | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts:113` |
+| `desktop.feature.session` | sessions: list, search, open, resume, history, title, archive, branch, compress, export, delete (51  | feature | built | session | e2e | `apps/desktop/src/api/canonical-protocol.ts:321` |
+| `desktop.feature.subagents` | subagents: spawn tree, progress, roster, tail (12 ops: subagent.complete, subagent.start, agent.term | feature | absent | subagents | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/tools.ts:255` |
+| `desktop.feature.vault` | password vault: unlock, list, add, fill, sources (12 ops: vault.preview.fill, vault.sources, vault.c | feature | absent | vault | e2e | `apps/desktop/src/app/chat/right-rail/preview-vault-picker.tsx:7` |
 | `desktop.library.@assistant-ui/core/internal.fromThreadMessageLike` | @assistant-ui/core/internal: fromThreadMessageLike | library | absent |  | property | `apps/desktop/src/app/chat/runtime-repository.ts:1` |
 | `desktop.library.@assistant-ui/core/internal.getAutoStatus` | @assistant-ui/core/internal: getAutoStatus | library | absent |  | property | `apps/desktop/src/app/chat/runtime-repository.ts:1` |
 | `desktop.library.@assistant-ui/core/react.useActionBarReload` | @assistant-ui/core/react: useActionBarReload | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:1` |
@@ -622,7 +537,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.webapp-sidebar-project-paging.webapp-sidebar-pages-25-chats-per-project-with-stable-cursor` | webapp-sidebar-project-paging: Webapp sidebar pages 25 chats per project with stable cursors, shelf  | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-sidebar-project-paging.spec.ts:294` |
 | `desktop.scenario.webapp-tool-output-previews.webapp-loads-2-kb-previews-on-initial-transcript-open-keeps-` | webapp-tool-output-previews: Webapp loads 2 KB previews on initial transcript open, keeps patch diff | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-tool-output-previews.spec.ts:74` |
 
-## sessions (163 rows)
+## sessions (161 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
@@ -632,7 +547,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.dialog.dialog.D15-session-actions-rename-delete-archive` | session actions (rename, delete, archive) | dialog | absent | session | e2e | `apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx:1` |
 | `desktop.dialog.dialog.D16-project-create-edit-worktree` | project create / edit / worktree | dialog | absent |  | e2e | `apps/desktop/src/app/chat/sidebar/project-dialog.tsx:1` |
 | `desktop.dialog.dialog.D17-profile-switcher-remote-override` | profile switcher, remote override | dialog | proven |  | screenshot:dialogs/profile-switcher | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1` |
-| `desktop.dialog.dialog.D31-right-sidebar-file-actions-remote-picker` | right sidebar: file actions, remote picker, review | dialog | absent | agent,error,status,terminal | e2e | `apps/desktop/src/app/right-sidebar:1` |
+| `desktop.dialog.dialog.D31-right-sidebar-file-actions-remote-picker` | right sidebar: file actions, remote picker, review | dialog | absent | app-control,client,subagents,turn | e2e | `apps/desktop/src/app/right-sidebar:1` |
 | `desktop.setting.local.hermes.desktop.botChatSessions.v1` | remembered in localStorage: hermes.desktop.botChatSessions.v1 | setting | absent |  | property | `apps/desktop/src/store/session-states.ts:1826` |
 | `desktop.setting.local.hermes.desktop.composer.fast` | remembered in localStorage: hermes.desktop.composer.fast | setting | absent |  | property | `apps/desktop/src/store/session.ts:55` |
 | `desktop.setting.local.hermes.desktop.composer.model` | remembered in localStorage: hermes.desktop.composer.model | setting | absent |  | property | `apps/desktop/src/store/session.ts:51` |
@@ -722,21 +637,19 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.shortcut.view.toggleRightSidebar` | Toggle file browser | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:267` |
 | `desktop.shortcut.view.toggleSidebar` | Toggle sessions sidebar | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:263` |
 | `desktop.shortcut.view.toggleTabStrip` | Toggle tabs | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:279` |
-| `desktop.menu-item.menu.M12-right-sidebar-file-tree-terminal-rail` | right sidebar file tree, terminal rail | menu-item | absent | agent,error,status,terminal | e2e | `apps/desktop/src/app/right-sidebar:1` |
+| `desktop.menu-item.menu.M12-right-sidebar-file-tree-terminal-rail` | right sidebar file tree, terminal rail | menu-item | absent | app-control,client,subagents,turn | e2e | `apps/desktop/src/app/right-sidebar:1` |
 | `desktop.menu-item.menu.M14-compact-tab-picker-panes` | compact tab picker (panes) | menu-item | absent |  | e2e | `apps/desktop/src/components/pane-shell/tree/renderer/compact-tab-picker.tsx:1` |
 | `desktop.menu-item.menu.M6-session-row-actions-project-menu-base-br` | session row actions, project menu, base-branch picker | menu-item | proven | session | screenshot:dialogs/session-row-menu | `apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx:1` |
 | `desktop.menu-item.menu.M7-conversation-header-tab-overflow-portal` | conversation header, tab overflow (portal) | menu-item | absent |  | e2e | `apps/desktop/src/app/redesign/portal-conversation-header.tsx:1` |
-| `desktop.ipc.applyConnectionConfig` | window.hermesDesktop.applyConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:297` |
-| `desktop.ipc.oauthLogoutConnectionConfig` | window.hermesDesktop.oauthLogoutConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:341` |
-| `desktop.ipc.onConnectionApplied` | window.hermesDesktop.onConnectionApplied | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:720` |
-| `desktop.ipc.sanitizeWorkspaceCwd` | window.hermesDesktop.sanitizeWorkspaceCwd | ipc | absent | error,message,session | e2e | `apps/desktop/electron/preload.ts:501` |
+| `desktop.ipc.applyConnectionConfig` | window.hermesDesktop.applyConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:297` |
+| `desktop.ipc.oauthLogoutConnectionConfig` | window.hermesDesktop.oauthLogoutConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:341` |
+| `desktop.ipc.onConnectionApplied` | window.hermesDesktop.onConnectionApplied | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:720` |
+| `desktop.ipc.sanitizeWorkspaceCwd` | window.hermesDesktop.sanitizeWorkspaceCwd | ipc | absent | session,turn | e2e | `apps/desktop/electron/preload.ts:501` |
 | `desktop.extension.area.sessionRow.leading` | plugin contribution area `sessionRow.leading` (SESSION_ROW_AREAS.leading) | extension | absent |  | e2e | `apps/desktop/src/lib/session-row-slots.ts:19` |
 | `desktop.extension.area.sessionRow.trailing` | plugin contribution area `sessionRow.trailing` (SESSION_ROW_AREAS.trailing) | extension | absent |  | e2e | `apps/desktop/src/lib/session-row-slots.ts:19` |
 | `desktop.extension.area.sidebar.nav` | plugin contribution area `sidebar.nav` (SIDEBAR_NAV_AREA) | extension | absent |  | e2e | `apps/desktop/src/app/routes.ts:140` |
 | `desktop.extension.area.sidebarNav.prefs` | plugin contribution area `sidebarNav.prefs` (SIDEBAR_NAV_PREFS_AREA) | extension | absent |  | e2e | `apps/desktop/src/store/sidebar-nav.ts:18` |
-| `desktop.feature.gateway-connection` | gateway connection (4 ops: GET /api/gateway-connections, POST /api/gateway-connections, DELETE /api/ | feature | absent | gateway-connection | e2e | `apps/desktop/electron/gateway-connections-store.ts:6` |
-| `desktop.feature.inbox` | inbox (2 ops: inbox.list, inbox.read) | feature | absent | inbox | e2e | `apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11` |
-| `desktop.feature.messaging` | messaging (12 ops: GET /api/messaging/platforms, DELETE /api/messaging/telegram/onboarding/{pairing_ | feature | absent | messaging | e2e | `apps/desktop/src/api/messaging.ts:27` |
+| `desktop.feature.inbox` | inbox: list, read (2 ops: inbox.list, inbox.read) | feature | absent | inbox | e2e | `apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11` |
 | `desktop.library.@dnd-kit/core.DndContext` | @dnd-kit/core: DndContext | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1` |
 | `desktop.library.@dnd-kit/core.KeyboardSensor` | @dnd-kit/core: KeyboardSensor | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/index.tsx:1` |
 | `desktop.library.@dnd-kit/core.PointerSensor` | @dnd-kit/core: PointerSensor | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/index.tsx:1` |
@@ -790,70 +703,70 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.webapp-tab-wake-recovery.paired-visibilitychange-focus-fires-one-gateway-ping-on-the-` | webapp-tab-wake-recovery: paired visibilitychange + focus fires one gateway.ping on the real Webapp  | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-tab-wake-recovery.spec.ts:63` |
 | `desktop.scenario.webapp-tab-wake-recovery.webapp-reconnect-retains-a-wake-nudge-without-superseding-th` | webapp-tab-wake-recovery: Webapp reconnect retains a wake nudge without superseding the active mint  | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-tab-wake-recovery.spec.ts:115` |
 
-## settings (286 rows)
+## settings (283 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./settings` | Update channel | overlay | proven | approval,billing,cloud,error,model,pet,plugin,secret,subscription,tool,tour,vaul | screenshot:routes/settings | `apps/desktop/src/app/routes.ts:76` |
-| `desktop.dialog.dialog.D23-settings-provider-config-plugin-install-` | settings: provider config, plugin install, vault, personality, pet, model route, cloud mode, connect | dialog | absent | approval,billing,cloud,error,model,pet,plugin,secret,subscription,tool,tour,vaul | e2e | `apps/desktop/src/app/settings:1` |
+| `desktop.route./settings` | Update channel | overlay | proven | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | screenshot:routes/settings | `apps/desktop/src/app/routes.ts:76` |
+| `desktop.dialog.dialog.D23-settings-provider-config-plugin-install-` | settings: provider config, plugin install, vault, personality, pet, model route, cloud mode, connect | dialog | absent | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | e2e | `apps/desktop/src/app/settings:1` |
 | `desktop.settings-page.about` | About | settings-page | proven |  | screenshot:settings/about | `apps/desktop/src/app/settings/types.ts:8` |
 | `desktop.settings-page.about.uninstall` | Uninstall | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:37` |
 | `desktop.settings-page.about.updates` | Version & updates | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:36` |
-| `desktop.settings-page.backup` | Backup & Transfer | settings-page | proven | error | screenshot:settings/backup | `apps/desktop/src/app/settings/types.ts:9` |
-| `desktop.settings-page.billing` | Billing | settings-page | proven | billing,error,subscription | screenshot:settings/billing | `apps/desktop/src/app/settings/types.ts:10` |
-| `desktop.settings-page.config:advanced` | Advanced | settings-page | proven | error | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:848` |
-| `desktop.settings-page.config:advanced.desktop` | Desktop & startup | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:82` |
-| `desktop.settings-page.config:advanced.output` | Output limits | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:90` |
-| `desktop.settings-page.config:advanced.runtime` | Agent limits | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:84` |
-| `desktop.settings-page.config:advanced.terminal` | Terminal backend | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:89` |
-| `desktop.settings-page.config:advanced.tools` | Tool access | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:88` |
-| `desktop.settings-page.config:appearance` | Appearance | settings-page | proven | error | screenshot:settings/config-appearance | `apps/desktop/src/app/settings/constants.ts:733` |
-| `desktop.settings-page.config:appearance.chat-display` | Chat display | settings-page | built | error | screenshot:settings-pages/appearance-chat-display | `apps/desktop/src/app/settings/appearance-subpages.ts:6` |
-| `desktop.settings-page.config:appearance.general` | General | settings-page | built | error | e2e | `apps/desktop/src/app/settings/appearance-subpages.ts:2` |
-| `desktop.settings-page.config:appearance.pet` | Pet | settings-page | built | error | screenshot:settings-pages/appearance-pet | `apps/desktop/src/app/settings/appearance-subpages.ts:7` |
-| `desktop.settings-page.config:appearance.theme` | Theme | settings-page | built | error | screenshot:settings-pages/appearance-theme | `apps/desktop/src/app/settings/appearance-subpages.ts:3` |
-| `desktop.settings-page.config:appearance.typography` | Typography | settings-page | built | error | screenshot:settings-pages/appearance-typography | `apps/desktop/src/app/settings/appearance-subpages.ts:4` |
-| `desktop.settings-page.config:appearance.window-layout` | Window & layout | settings-page | built | error | screenshot:settings-pages/appearance-window-layout | `apps/desktop/src/app/settings/appearance-subpages.ts:5` |
-| `desktop.settings-page.config:browser` | Browser | settings-page | proven | error | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:768` |
-| `desktop.settings-page.config:browser.network` | Local & private URLs | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:58` |
-| `desktop.settings-page.config:browser.profile` | Browser profile | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:56` |
-| `desktop.settings-page.config:chat` | Chat | settings-page | proven | error | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:727` |
-| `desktop.settings-page.config:chat.attachments` | Attachments | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:30` |
-| `desktop.settings-page.config:chat.behavior` | Behavior | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:26` |
-| `desktop.settings-page.config:memory` | Memory & Context | settings-page | proven | error,secret | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:774` |
-| `desktop.settings-page.config:memory.context` | Context & compression | settings-page | built | error,secret | e2e | `apps/desktop/src/app/settings/config-subpages.ts:66` |
-| `desktop.settings-page.config:memory.persistent` | Persistent memory | settings-page | built | error,secret | e2e | `apps/desktop/src/app/settings/config-subpages.ts:64` |
-| `desktop.settings-page.config:model` | Model | settings-page | proven | error | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
-| `desktop.settings-page.config:model.auxiliary` | Auxiliary models | settings-page | built | error | screenshot:settings-pages/model-auxiliary | `apps/desktop/src/app/settings/config-subpages.ts:20` |
-| `desktop.settings-page.config:model.delegation` | Subagents | settings-page | built | error | screenshot:settings-pages/model-delegation | `apps/desktop/src/app/settings/config-subpages.ts:21` |
-| `desktop.settings-page.config:model.main` | Main model | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:15` |
-| `desktop.settings-page.config:model.moa` | Mixture of Agents | settings-page | built | error | screenshot:settings-pages/model-moa | `apps/desktop/src/app/settings/config-subpages.ts:22` |
-| `desktop.settings-page.config:safety` | Safety | settings-page | proven | error | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:754` |
-| `desktop.settings-page.config:safety.approvals` | Approvals | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:51` |
-| `desktop.settings-page.config:safety.checkpoints` | Checkpoints | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:53` |
-| `desktop.settings-page.config:safety.privacy` | Privacy & network | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:52` |
-| `desktop.settings-page.config:voice` | Voice | settings-page | proven | error | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:793` |
-| `desktop.settings-page.config:voice.conversation` | Voice conversation | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:73` |
-| `desktop.settings-page.config:voice.speech` | Text to speech | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:79` |
-| `desktop.settings-page.config:voice.transcription` | Speech to text | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:78` |
-| `desktop.settings-page.config:workspace` | Workspace | settings-page | proven | error | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:739` |
-| `desktop.settings-page.config:workspace.files` | Files & execution | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:45` |
-| `desktop.settings-page.config:workspace.projects` | Projects & discovery | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:34` |
-| `desktop.settings-page.config:workspace.shell` | Shell environment | settings-page | built | error | e2e | `apps/desktop/src/app/settings/config-subpages.ts:40` |
+| `desktop.settings-page.backup` | Backup & Transfer | settings-page | proven | turn | screenshot:settings/backup | `apps/desktop/src/app/settings/types.ts:9` |
+| `desktop.settings-page.billing` | Billing | settings-page | proven | billing,turn | screenshot:settings/billing | `apps/desktop/src/app/settings/types.ts:10` |
+| `desktop.settings-page.config:advanced` | Advanced | settings-page | proven | turn | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:848` |
+| `desktop.settings-page.config:advanced.desktop` | Desktop & startup | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:82` |
+| `desktop.settings-page.config:advanced.output` | Output limits | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:90` |
+| `desktop.settings-page.config:advanced.runtime` | Agent limits | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:84` |
+| `desktop.settings-page.config:advanced.terminal` | Terminal backend | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:89` |
+| `desktop.settings-page.config:advanced.tools` | Tool access | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:88` |
+| `desktop.settings-page.config:appearance` | Appearance | settings-page | proven | turn | screenshot:settings/config-appearance | `apps/desktop/src/app/settings/constants.ts:733` |
+| `desktop.settings-page.config:appearance.chat-display` | Chat display | settings-page | built | turn | screenshot:settings-pages/appearance-chat-display | `apps/desktop/src/app/settings/appearance-subpages.ts:6` |
+| `desktop.settings-page.config:appearance.general` | General | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/appearance-subpages.ts:2` |
+| `desktop.settings-page.config:appearance.pet` | Pet | settings-page | built | turn | screenshot:settings-pages/appearance-pet | `apps/desktop/src/app/settings/appearance-subpages.ts:7` |
+| `desktop.settings-page.config:appearance.theme` | Theme | settings-page | built | turn | screenshot:settings-pages/appearance-theme | `apps/desktop/src/app/settings/appearance-subpages.ts:3` |
+| `desktop.settings-page.config:appearance.typography` | Typography | settings-page | built | turn | screenshot:settings-pages/appearance-typography | `apps/desktop/src/app/settings/appearance-subpages.ts:4` |
+| `desktop.settings-page.config:appearance.window-layout` | Window & layout | settings-page | built | turn | screenshot:settings-pages/appearance-window-layout | `apps/desktop/src/app/settings/appearance-subpages.ts:5` |
+| `desktop.settings-page.config:browser` | Browser | settings-page | proven | turn | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:768` |
+| `desktop.settings-page.config:browser.network` | Local & private URLs | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:58` |
+| `desktop.settings-page.config:browser.profile` | Browser profile | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:56` |
+| `desktop.settings-page.config:chat` | Chat | settings-page | proven | turn | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:727` |
+| `desktop.settings-page.config:chat.attachments` | Attachments | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:30` |
+| `desktop.settings-page.config:chat.behavior` | Behavior | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:26` |
+| `desktop.settings-page.config:memory` | Memory & Context | settings-page | proven | prompts,turn | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:774` |
+| `desktop.settings-page.config:memory.context` | Context & compression | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:66` |
+| `desktop.settings-page.config:memory.persistent` | Persistent memory | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:64` |
+| `desktop.settings-page.config:model` | Model | settings-page | proven | turn | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
+| `desktop.settings-page.config:model.auxiliary` | Auxiliary models | settings-page | built | turn | screenshot:settings-pages/model-auxiliary | `apps/desktop/src/app/settings/config-subpages.ts:20` |
+| `desktop.settings-page.config:model.delegation` | Subagents | settings-page | built | turn | screenshot:settings-pages/model-delegation | `apps/desktop/src/app/settings/config-subpages.ts:21` |
+| `desktop.settings-page.config:model.main` | Main model | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:15` |
+| `desktop.settings-page.config:model.moa` | Mixture of Agents | settings-page | built | turn | screenshot:settings-pages/model-moa | `apps/desktop/src/app/settings/config-subpages.ts:22` |
+| `desktop.settings-page.config:safety` | Safety | settings-page | proven | turn | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:754` |
+| `desktop.settings-page.config:safety.approvals` | Approvals | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:51` |
+| `desktop.settings-page.config:safety.checkpoints` | Checkpoints | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:53` |
+| `desktop.settings-page.config:safety.privacy` | Privacy & network | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:52` |
+| `desktop.settings-page.config:voice` | Voice | settings-page | proven | turn | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:793` |
+| `desktop.settings-page.config:voice.conversation` | Voice conversation | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:73` |
+| `desktop.settings-page.config:voice.speech` | Text to speech | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:79` |
+| `desktop.settings-page.config:voice.transcription` | Speech to text | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:78` |
+| `desktop.settings-page.config:workspace` | Workspace | settings-page | proven | turn | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:739` |
+| `desktop.settings-page.config:workspace.files` | Files & execution | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:45` |
+| `desktop.settings-page.config:workspace.projects` | Projects & discovery | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:34` |
+| `desktop.settings-page.config:workspace.shell` | Shell environment | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:40` |
 | `desktop.settings-page.connections` | connections | settings-page | built |  | e2e | `apps/desktop/src/app/settings/types.ts:11` |
-| `desktop.settings-page.gateway` | Gateways | settings-page | proven | error | screenshot:settings/gateway | `apps/desktop/src/app/settings/types.ts:12` |
-| `desktop.settings-page.gateway.connection` | Primary gateway | settings-page | built | error | e2e | `apps/desktop/src/app/settings/other-subpages.ts:14` |
-| `desktop.settings-page.gateway.devices` | Saved connections | settings-page | built | error | screenshot:settings-pages/gateway-devices | `apps/desktop/src/app/settings/other-subpages.ts:15` |
-| `desktop.settings-page.gateway.managed-updates` | Remote updates | settings-page | built | error | screenshot:settings-pages/gateway-managed-updates | `apps/desktop/src/app/settings/other-subpages.ts:16` |
+| `desktop.settings-page.gateway` | Gateways | settings-page | proven | turn | screenshot:settings/gateway | `apps/desktop/src/app/settings/types.ts:12` |
+| `desktop.settings-page.gateway.connection` | Primary gateway | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:14` |
+| `desktop.settings-page.gateway.devices` | Saved connections | settings-page | built | turn | screenshot:settings-pages/gateway-devices | `apps/desktop/src/app/settings/other-subpages.ts:15` |
+| `desktop.settings-page.gateway.managed-updates` | Remote updates | settings-page | built | turn | screenshot:settings-pages/gateway-managed-updates | `apps/desktop/src/app/settings/other-subpages.ts:16` |
 | `desktop.settings-page.keybinds` | Keyboard Shortcuts | settings-page | proven |  | screenshot:settings/keybinds | `apps/desktop/src/app/settings/types.ts:13` |
 | `desktop.settings-page.keybinds.hud-gesture` | HUD gesture | settings-page | built |  | screenshot:settings-pages/keybinds-hud-gesture | `apps/desktop/src/app/settings/other-subpages.ts:20` |
 | `desktop.settings-page.keybinds.screen-capture` | Screen capture | settings-page | built |  | screenshot:settings-pages/keybinds-screen-capture | `apps/desktop/src/app/settings/other-subpages.ts:21` |
 | `desktop.settings-page.keybinds.shortcuts` | Key bindings | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:19` |
 | `desktop.settings-page.keys` | Search API keys... | settings-page | proven |  | screenshot:settings/keys | `apps/desktop/src/app/settings/types.ts:14` |
-| `desktop.settings-page.notifications` | Notifications | settings-page | proven | approval,error | screenshot:settings/notifications | `apps/desktop/src/app/settings/types.ts:15` |
-| `desktop.settings-page.notifications.alerts` | Desktop alerts | settings-page | built | approval,error | e2e | `apps/desktop/src/app/settings/other-subpages.ts:24` |
-| `desktop.settings-page.notifications.sounds` | Sounds | settings-page | built | approval,error | e2e | `apps/desktop/src/app/settings/other-subpages.ts:25` |
-| `desktop.settings-page.plugins` | Plugins | settings-page | proven | error,plugin | screenshot:settings/plugins | `apps/desktop/src/app/settings/types.ts:16` |
+| `desktop.settings-page.notifications` | Notifications | settings-page | proven | prompts,turn | screenshot:settings/notifications | `apps/desktop/src/app/settings/types.ts:15` |
+| `desktop.settings-page.notifications.alerts` | Desktop alerts | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:24` |
+| `desktop.settings-page.notifications.sounds` | Sounds | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:25` |
+| `desktop.settings-page.plugins` | Plugins | settings-page | proven | plugins,turn | screenshot:settings/plugins | `apps/desktop/src/app/settings/types.ts:16` |
 | `desktop.settings-page.providers` | Providers | settings-page | proven |  | screenshot:settings/providers | `apps/desktop/src/app/settings/types.ts:17` |
 | `desktop.settings-page.sessions` | Sessions | settings-page | proven |  | screenshot:settings/sessions | `apps/desktop/src/app/settings/types.ts:18` |
 | `desktop.settings-page.sessions.archived` | Archive & retention | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:28` |
@@ -869,13 +782,13 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.advanced.keep-awake` | Keep computer awake | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:362` |
 | `desktop.setting.advanced.quick-entry` | quick entry | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:374` |
 | `desktop.setting.advanced.quick-entry-shortcut` | quick entry shortcut | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:380` |
-| `desktop.setting.agent.api_max_retries` | API Retries | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:864` |
-| `desktop.setting.agent.image_input_mode` | Image Attachments | setting | proven | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
-| `desktop.setting.agent.max_turns` | Max Agent Steps | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:863` |
+| `desktop.setting.agent.api_max_retries` | API Retries | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:864` |
+| `desktop.setting.agent.image_input_mode` | Image Attachments | setting | built | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
+| `desktop.setting.agent.max_turns` | Max Agent Steps | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:863` |
 | `desktop.setting.agent.personalities` | agent.personalities | setting | absent | config | property | `apps/desktop/src/types/hermes.ts:539` |
 | `desktop.setting.agent.reasoning_effort` | agent.reasoning_effort | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:17` |
-| `desktop.setting.agent.service_tier` | Service Tier | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:865` |
-| `desktop.setting.agent.tool_use_enforcement` | Tool-Use Enforcement | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:866` |
+| `desktop.setting.agent.service_tier` | Service Tier | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:865` |
+| `desktop.setting.agent.tool_use_enforcement` | Tool-Use Enforcement | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:866` |
 | `desktop.setting.appearance.app-actions` | App Actions | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:233` |
 | `desktop.setting.appearance.artwork` | artwork | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:338` |
 | `desktop.setting.appearance.backdrop` | Chat Backdrop | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:252` |
@@ -911,41 +824,41 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.appearance.user-bubble` | Message Bubble | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:263` |
 | `desktop.setting.appearance.vibe-hearts` | Vibe Hearts | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:287` |
 | `desktop.setting.approvals` | approvals | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:51` |
-| `desktop.setting.approvals.mcp_reload_confirm` | Confirm MCP Reloads | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:760` |
-| `desktop.setting.approvals.mode` | Approval Mode | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:758` |
-| `desktop.setting.approvals.timeout` | Approval Timeout | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:759` |
+| `desktop.setting.approvals.mcp_reload_confirm` | Confirm MCP Reloads | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:760` |
+| `desktop.setting.approvals.mode` | Approval Mode | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:758` |
+| `desktop.setting.approvals.timeout` | Approval Timeout | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:759` |
 | `desktop.setting.attachments` | attachments | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:30` |
-| `desktop.setting.auxiliary.compression.timeout` | Compression model timeout (s) | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:789` |
-| `desktop.setting.browser.allow_private_urls` | Browser Private URLs | setting | proven | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
-| `desktop.setting.browser.auto_local_for_private_urls` | Local Browser For Private URLs | setting | proven | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
-| `desktop.setting.browser.use_real_profile` | Use My Real Browser Profile | setting | proven | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
+| `desktop.setting.auxiliary.compression.timeout` | Compression model timeout (s) | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:789` |
+| `desktop.setting.browser.allow_private_urls` | Browser Private URLs | setting | built | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
+| `desktop.setting.browser.auto_local_for_private_urls` | Local Browser For Private URLs | setting | built | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
+| `desktop.setting.browser.use_real_profile` | Use My Real Browser Profile | setting | built | config | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:771` |
 | `desktop.setting.chat.attachment-size` | Max preview / image load size | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:355` |
-| `desktop.setting.checkpoints.enabled` | File Checkpoints | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:764` |
-| `desktop.setting.checkpoints.max_snapshots` | Checkpoint Limit | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:862` |
-| `desktop.setting.code_execution.mode` | Code Execution Mode | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:747` |
-| `desktop.setting.command_allowlist` | Command Allowlist | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:761` |
-| `desktop.setting.compression.codex_gpt55_autoraise` | Codex Compression Auto-Raise | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:786` |
-| `desktop.setting.compression.enabled` | Auto-Compression | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:784` |
-| `desktop.setting.compression.protect_last_n` | Protected Recent Messages | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:788` |
-| `desktop.setting.compression.target_ratio` | Compression Target | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:787` |
-| `desktop.setting.compression.threshold` | Compression Threshold | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:785` |
-| `desktop.setting.context.engine` | Context Engine | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:783` |
+| `desktop.setting.checkpoints.enabled` | File Checkpoints | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:764` |
+| `desktop.setting.checkpoints.max_snapshots` | Checkpoint Limit | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:862` |
+| `desktop.setting.code_execution.mode` | Code Execution Mode | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:747` |
+| `desktop.setting.command_allowlist` | Command Allowlist | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:761` |
+| `desktop.setting.compression.codex_gpt55_autoraise` | Codex Compression Auto-Raise | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:786` |
+| `desktop.setting.compression.enabled` | Auto-Compression | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:784` |
+| `desktop.setting.compression.protect_last_n` | Protected Recent Messages | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:788` |
+| `desktop.setting.compression.target_ratio` | Compression Target | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:787` |
+| `desktop.setting.compression.threshold` | Compression Threshold | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:785` |
+| `desktop.setting.context.engine` | Context Engine | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:783` |
 | `desktop.setting.daybreak` | daybreak | setting | absent | config | property | `apps/desktop/src/store/daybreak.ts:70` |
-| `desktop.setting.delegation.child_timeout_seconds` | Subagent Timeout | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:722` |
-| `desktop.setting.delegation.max_concurrent_children` | Parallel Subagents | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:721` |
-| `desktop.setting.delegation.max_iterations` | Subagent Turn Limit | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:720` |
-| `desktop.setting.delegation.model` | Subagent Model | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:718` |
-| `desktop.setting.delegation.provider` | Subagent Provider | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:719` |
-| `desktop.setting.delegation.reasoning_effort` | Subagent Reasoning Effort | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:723` |
-| `desktop.setting.desktop.repo_scan_enabled` | Automatic Repository Discovery | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:744` |
-| `desktop.setting.desktop.repo_scan_exclude_paths` | Excluded Repository Paths | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:746` |
-| `desktop.setting.desktop.repo_scan_roots` | Repository Discovery Roots | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:745` |
-| `desktop.setting.display.personality` | Personality | setting | proven | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
+| `desktop.setting.delegation.child_timeout_seconds` | Subagent Timeout | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:722` |
+| `desktop.setting.delegation.max_concurrent_children` | Parallel Subagents | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:721` |
+| `desktop.setting.delegation.max_iterations` | Subagent Turn Limit | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:720` |
+| `desktop.setting.delegation.model` | Subagent Model | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:718` |
+| `desktop.setting.delegation.provider` | Subagent Provider | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:719` |
+| `desktop.setting.delegation.reasoning_effort` | Subagent Reasoning Effort | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:723` |
+| `desktop.setting.desktop.repo_scan_enabled` | Automatic Repository Discovery | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:744` |
+| `desktop.setting.desktop.repo_scan_exclude_paths` | Excluded Repository Paths | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:746` |
+| `desktop.setting.desktop.repo_scan_roots` | Repository Discovery Roots | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:745` |
+| `desktop.setting.display.personality` | Personality | setting | built | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
 | `desktop.setting.display.platforms` | display.platforms | setting | absent | config | property | `apps/desktop/src/types/hermes.ts:545` |
-| `desktop.setting.display.show_reasoning` | Reasoning Blocks | setting | proven | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
+| `desktop.setting.display.show_reasoning` | Reasoning Blocks | setting | built | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
 | `desktop.setting.display.tool_progress` | display.tool_progress | setting | absent | config | property | `apps/desktop/src/types/hermes.ts:551` |
-| `desktop.setting.fallback_providers` | Fallback Models | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:717` |
-| `desktop.setting.file_read_max_chars` | File Read Limit | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:750` |
+| `desktop.setting.fallback_providers` | Fallback Models | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:717` |
+| `desktop.setting.file_read_max_chars` | File Read Limit | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:750` |
 | `desktop.setting.gateway.connection-mode` | connection mode | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:462` |
 | `desktop.setting.gateway.diagnostics` | diagnostics | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:490` |
 | `desktop.setting.gateway.gateway-autostart` | gateway autostart | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:496` |
@@ -954,13 +867,13 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.keybinds.screenshot` | screenshot | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:394` |
 | `desktop.setting.local.hermes.desktop.settingsHomeBannerDismissed` | remembered in localStorage: hermes.desktop.settingsHomeBannerDismissed | setting | absent |  | property | `apps/desktop/src/app/settings/settings-home.tsx:47` |
 | `desktop.setting.local.hermes.desktop.staleAuxDismissal.v1` | remembered in localStorage: hermes.desktop.staleAuxDismissal.v1 | setting | absent |  | property | `apps/desktop/src/app/settings/stale-aux-dismissal.ts:14` |
-| `desktop.setting.memory.memory_char_limit` | Memory Budget | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:780` |
-| `desktop.setting.memory.memory_enabled` | Persistent Memory | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:778` |
-| `desktop.setting.memory.provider` | Memory Provider | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:782` |
-| `desktop.setting.memory.user_char_limit` | Profile Budget | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:781` |
-| `desktop.setting.memory.user_profile_enabled` | User Profile | setting | proven | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:779` |
-| `desktop.setting.model` | Default Model | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
-| `desktop.setting.model_context_length` | Main model context window (override) | setting | proven | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:716` |
+| `desktop.setting.memory.memory_char_limit` | Memory Budget | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:780` |
+| `desktop.setting.memory.memory_enabled` | Persistent Memory | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:778` |
+| `desktop.setting.memory.provider` | Memory Provider | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:782` |
+| `desktop.setting.memory.user_char_limit` | Profile Budget | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:781` |
+| `desktop.setting.memory.user_profile_enabled` | User Profile | setting | built | config | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:779` |
+| `desktop.setting.model` | Default Model | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
+| `desktop.setting.model_context_length` | Main model context window (override) | setting | built | config | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:716` |
 | `desktop.setting.notifications.browser-permission` | browser permission | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:420` |
 | `desktop.setting.notifications.completion-sound` | completion sound | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:445` |
 | `desktop.setting.notifications.enable-all` | enable all | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:402` |
@@ -968,111 +881,108 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.notifications.phone-presence` | phone presence | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:429` |
 | `desktop.setting.profile` | profile | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:56` |
 | `desktop.setting.reasoning` | reasoning | setting | built | config | property | `apps/desktop/src/lib/reasoning-step.ts:76` |
-| `desktop.setting.security.allow_private_urls` | Allow Private URLs | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:763` |
-| `desktop.setting.security.redact_secrets` | Redact Secrets | setting | proven | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:762` |
+| `desktop.setting.security.allow_private_urls` | Allow Private URLs | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:763` |
+| `desktop.setting.security.redact_secrets` | Redact Secrets | setting | built | config | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:762` |
 | `desktop.setting.sessions.auto-archive` | Auto-archive stale chats | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:455` |
 | `desktop.setting.speech` | speech | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:79` |
-| `desktop.setting.stt.deepinfra.model` | DeepInfra STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:838` |
-| `desktop.setting.stt.echo_transcripts` | Echo Transcripts | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:802` |
-| `desktop.setting.stt.elevenlabs.diarize` | Speaker Diarization | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:842` |
-| `desktop.setting.stt.elevenlabs.language_code` | ElevenLabs Language | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:840` |
-| `desktop.setting.stt.elevenlabs.model_id` | ElevenLabs STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:839` |
-| `desktop.setting.stt.elevenlabs.tag_audio_events` | Tag Audio Events | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:841` |
-| `desktop.setting.stt.enabled` | Speech To Text | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:801` |
-| `desktop.setting.stt.groq.model` | Groq STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:835` |
-| `desktop.setting.stt.local.language` | Transcription Language | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:832` |
-| `desktop.setting.stt.local.model` | Local Transcription Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:831` |
-| `desktop.setting.stt.mistral.model` | Mistral STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:836` |
-| `desktop.setting.stt.openai.model` | OpenAI STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:833` |
-| `desktop.setting.stt.openai.streaming_model` | OpenAI Live Transcription Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:834` |
-| `desktop.setting.stt.provider` | Speech-To-Text Provider | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:803` |
-| `desktop.setting.stt.streaming` | Live Transcription | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:804` |
-| `desktop.setting.stt.xai.model` | xAI STT Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:837` |
+| `desktop.setting.stt.deepinfra.model` | DeepInfra STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:838` |
+| `desktop.setting.stt.echo_transcripts` | Echo Transcripts | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:802` |
+| `desktop.setting.stt.elevenlabs.diarize` | Speaker Diarization | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:842` |
+| `desktop.setting.stt.elevenlabs.language_code` | ElevenLabs Language | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:840` |
+| `desktop.setting.stt.elevenlabs.model_id` | ElevenLabs STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:839` |
+| `desktop.setting.stt.elevenlabs.tag_audio_events` | Tag Audio Events | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:841` |
+| `desktop.setting.stt.enabled` | Speech To Text | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:801` |
+| `desktop.setting.stt.groq.model` | Groq STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:835` |
+| `desktop.setting.stt.local.language` | Transcription Language | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:832` |
+| `desktop.setting.stt.local.model` | Local Transcription Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:831` |
+| `desktop.setting.stt.mistral.model` | Mistral STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:836` |
+| `desktop.setting.stt.openai.model` | OpenAI STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:833` |
+| `desktop.setting.stt.openai.streaming_model` | OpenAI Live Transcription Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:834` |
+| `desktop.setting.stt.provider` | Speech-To-Text Provider | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:803` |
+| `desktop.setting.stt.streaming` | Live Transcription | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:804` |
+| `desktop.setting.stt.xai.model` | xAI STT Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:837` |
 | `desktop.setting.system.gateway-autostart` | gateway autostart | setting | absent |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:504` |
-| `desktop.setting.terminal.backend` | Execution Backend | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:853` |
-| `desktop.setting.terminal.cwd` | Working Directory | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:743` |
-| `desktop.setting.terminal.daytona_image` | Daytona Image | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:858` |
-| `desktop.setting.terminal.docker_image` | Docker Image | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:855` |
-| `desktop.setting.terminal.env_passthrough` | Environment Passthrough | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:749` |
-| `desktop.setting.terminal.modal_image` | Modal Image | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:857` |
-| `desktop.setting.terminal.persistent_shell` | Persistent Shell | setting | proven | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:748` |
-| `desktop.setting.terminal.singularity_image` | Singularity Image | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:856` |
-| `desktop.setting.terminal.timeout` | Command Timeout | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:854` |
-| `desktop.setting.timezone` | Timezone | setting | proven | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
-| `desktop.setting.tool_output.max_bytes` | Terminal Output Limit | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:859` |
-| `desktop.setting.tool_output.max_line_length` | Line Length Limit | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:861` |
-| `desktop.setting.tool_output.max_lines` | File Page Limit | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:860` |
+| `desktop.setting.terminal.backend` | Execution Backend | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:853` |
+| `desktop.setting.terminal.cwd` | Working Directory | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:743` |
+| `desktop.setting.terminal.daytona_image` | Daytona Image | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:858` |
+| `desktop.setting.terminal.docker_image` | Docker Image | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:855` |
+| `desktop.setting.terminal.env_passthrough` | Environment Passthrough | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:749` |
+| `desktop.setting.terminal.modal_image` | Modal Image | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:857` |
+| `desktop.setting.terminal.persistent_shell` | Persistent Shell | setting | built | config | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:748` |
+| `desktop.setting.terminal.singularity_image` | Singularity Image | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:856` |
+| `desktop.setting.terminal.timeout` | Command Timeout | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:854` |
+| `desktop.setting.timezone` | Timezone | setting | built | config | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:730` |
+| `desktop.setting.tool_output.max_bytes` | Terminal Output Limit | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:859` |
+| `desktop.setting.tool_output.max_line_length` | Line Length Limit | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:861` |
+| `desktop.setting.tool_output.max_lines` | File Page Limit | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:860` |
 | `desktop.setting.tools` | tools | setting | built | config | property | `apps/desktop/src/app/settings/config-subpages.ts:88` |
-| `desktop.setting.toolsets` | Enabled Toolsets | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:852` |
-| `desktop.setting.tts.deepinfra.model` | DeepInfra TTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:829` |
-| `desktop.setting.tts.deepinfra.voice` | DeepInfra Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:830` |
-| `desktop.setting.tts.edge.voice` | Edge Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:806` |
-| `desktop.setting.tts.elevenlabs.model_id` | ElevenLabs Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:810` |
-| `desktop.setting.tts.elevenlabs.voice_id` | ElevenLabs Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:809` |
-| `desktop.setting.tts.gemini.model` | Gemini TTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:822` |
-| `desktop.setting.tts.gemini.voice` | Gemini Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:823` |
-| `desktop.setting.tts.kittentts.model` | KittenTTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:826` |
-| `desktop.setting.tts.kittentts.voice` | KittenTTS Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:827` |
-| `desktop.setting.tts.minimax.model` | MiniMax TTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:818` |
-| `desktop.setting.tts.minimax.voice_id` | MiniMax Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:819` |
-| `desktop.setting.tts.mistral.model` | Mistral TTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:820` |
-| `desktop.setting.tts.mistral.voice_id` | Mistral Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:821` |
-| `desktop.setting.tts.neutts.device` | NeuTTS Device | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:825` |
-| `desktop.setting.tts.neutts.model` | NeuTTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:824` |
-| `desktop.setting.tts.openai.model` | OpenAI TTS Model | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:807` |
-| `desktop.setting.tts.openai.voice` | OpenAI Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:808` |
-| `desktop.setting.tts.piper.voice` | Piper Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:828` |
-| `desktop.setting.tts.provider` | Text-To-Speech Provider | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:800` |
-| `desktop.setting.tts.xai.auto_speech_tags` | xAI Auto Speech Tags | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:814` |
-| `desktop.setting.tts.xai.bit_rate` | xAI Bit Rate | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:817` |
-| `desktop.setting.tts.xai.language` | xAI Language | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:812` |
-| `desktop.setting.tts.xai.optimize_streaming_latency` | xAI Streaming Latency Optimization | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:815` |
-| `desktop.setting.tts.xai.sample_rate` | xAI Sample Rate | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:816` |
-| `desktop.setting.tts.xai.speed` | xAI Playback Speed | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:813` |
-| `desktop.setting.tts.xai.voice_id` | xAI (Grok) Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:811` |
-| `desktop.setting.updates.non_interactive_local_changes` | In-App Update Local Changes | setting | proven | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:867` |
-| `desktop.setting.voice.auto_tts` | Read Responses Aloud | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:805` |
-| `desktop.setting.voice.client_direct` | voice.client_direct | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:844` |
-| `desktop.setting.voice.gpt_live.instructions` | GPT-Live Persona | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:799` |
-| `desktop.setting.voice.gpt_live.voice` | GPT-Live Voice | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:798` |
-| `desktop.setting.voice.max_recording_seconds` | Max Recording Length | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:843` |
-| `desktop.setting.voice.voice_chat_mode` | Voice Chat Mode | setting | proven | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:797` |
+| `desktop.setting.toolsets` | Enabled Toolsets | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:852` |
+| `desktop.setting.tts.deepinfra.model` | DeepInfra TTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:829` |
+| `desktop.setting.tts.deepinfra.voice` | DeepInfra Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:830` |
+| `desktop.setting.tts.edge.voice` | Edge Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:806` |
+| `desktop.setting.tts.elevenlabs.model_id` | ElevenLabs Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:810` |
+| `desktop.setting.tts.elevenlabs.voice_id` | ElevenLabs Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:809` |
+| `desktop.setting.tts.gemini.model` | Gemini TTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:822` |
+| `desktop.setting.tts.gemini.voice` | Gemini Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:823` |
+| `desktop.setting.tts.kittentts.model` | KittenTTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:826` |
+| `desktop.setting.tts.kittentts.voice` | KittenTTS Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:827` |
+| `desktop.setting.tts.minimax.model` | MiniMax TTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:818` |
+| `desktop.setting.tts.minimax.voice_id` | MiniMax Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:819` |
+| `desktop.setting.tts.mistral.model` | Mistral TTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:820` |
+| `desktop.setting.tts.mistral.voice_id` | Mistral Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:821` |
+| `desktop.setting.tts.neutts.device` | NeuTTS Device | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:825` |
+| `desktop.setting.tts.neutts.model` | NeuTTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:824` |
+| `desktop.setting.tts.openai.model` | OpenAI TTS Model | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:807` |
+| `desktop.setting.tts.openai.voice` | OpenAI Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:808` |
+| `desktop.setting.tts.piper.voice` | Piper Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:828` |
+| `desktop.setting.tts.provider` | Text-To-Speech Provider | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:800` |
+| `desktop.setting.tts.xai.auto_speech_tags` | xAI Auto Speech Tags | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:814` |
+| `desktop.setting.tts.xai.bit_rate` | xAI Bit Rate | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:817` |
+| `desktop.setting.tts.xai.language` | xAI Language | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:812` |
+| `desktop.setting.tts.xai.optimize_streaming_latency` | xAI Streaming Latency Optimization | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:815` |
+| `desktop.setting.tts.xai.sample_rate` | xAI Sample Rate | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:816` |
+| `desktop.setting.tts.xai.speed` | xAI Playback Speed | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:813` |
+| `desktop.setting.tts.xai.voice_id` | xAI (Grok) Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:811` |
+| `desktop.setting.updates.non_interactive_local_changes` | In-App Update Local Changes | setting | built | config | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:867` |
+| `desktop.setting.voice.auto_tts` | Read Responses Aloud | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:805` |
+| `desktop.setting.voice.client_direct` | voice.client_direct | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:844` |
+| `desktop.setting.voice.gpt_live.instructions` | GPT-Live Persona | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:799` |
+| `desktop.setting.voice.gpt_live.voice` | GPT-Live Voice | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:798` |
+| `desktop.setting.voice.max_recording_seconds` | Max Recording Length | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:843` |
+| `desktop.setting.voice.voice_chat_mode` | Voice Chat Mode | setting | built | config | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:797` |
 | `desktop.setting.yolo` | yolo | setting | absent | config | property | `apps/desktop/src/lib/yolo-session.ts:21` |
 | `desktop.command.nav-settings` | nav settings | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:982` |
 | `desktop.shortcut.nav.settings` | Open settings | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:251` |
 | `desktop.slash.config` | /config: Show current configuration | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:363` |
-| `desktop.menu-item.menu.M11-settings-comboboxes-searchable-select-pr` | settings comboboxes, searchable select, profile scope | menu-item | absent | approval,billing,cloud,error,model,pet,plugin,secret,subscription,tool,tour,vaul | e2e | `apps/desktop/src/app/settings:1` |
-| `desktop.ipc.cloud` | window.hermesDesktop.cloud (7 channels) | ipc | built | cloud,error,ops | e2e | `apps/desktop/electron/preload.ts:344` |
-| `desktop.ipc.desktopPluginsRoot` | window.hermesDesktop.desktopPluginsRoot | ipc | absent | error,plugin | e2e | `apps/desktop/electron/preload.ts:539` |
-| `desktop.ipc.gatewayService` | window.hermesDesktop.gatewayService (3 channels) | ipc | built | tour | e2e | `apps/desktop/electron/preload.ts:453` |
+| `desktop.menu-item.menu.M11-settings-comboboxes-searchable-select-pr` | settings comboboxes, searchable select, profile scope | menu-item | absent | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | e2e | `apps/desktop/src/app/settings:1` |
+| `desktop.ipc.cloud` | window.hermesDesktop.cloud (7 channels) | ipc | built | cloud,maintenance,turn | e2e | `apps/desktop/electron/preload.ts:344` |
+| `desktop.ipc.desktopPluginsRoot` | window.hermesDesktop.desktopPluginsRoot | ipc | absent | plugins,turn | e2e | `apps/desktop/electron/preload.ts:539` |
+| `desktop.ipc.gatewayService` | window.hermesDesktop.gatewayService (3 channels) | ipc | built | app-control | e2e | `apps/desktop/electron/preload.ts:453` |
 | `desktop.ipc.getSecretStorageEncryption` | window.hermesDesktop.getSecretStorageEncryption | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:307` |
-| `desktop.ipc.hudModifier` | window.hermesDesktop.hudModifier (4 channels) | ipc | absent | tour | e2e | `apps/desktop/electron/preload.ts:202` |
+| `desktop.ipc.hudModifier` | window.hermesDesktop.hudModifier (4 channels) | ipc | absent | app-control | e2e | `apps/desktop/electron/preload.ts:202` |
 | `desktop.ipc.installDesktopPlugin` | window.hermesDesktop.installDesktopPlugin | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:673` |
-| `desktop.ipc.minimizeToTray` | window.hermesDesktop.minimizeToTray (3 channels) | ipc | absent | tour | e2e | `apps/desktop/electron/preload.ts:443` |
+| `desktop.ipc.minimizeToTray` | window.hermesDesktop.minimizeToTray (3 channels) | ipc | absent | app-control | e2e | `apps/desktop/electron/preload.ts:443` |
 | `desktop.ipc.probePluginRepo` | window.hermesDesktop.probePluginRepo | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:672` |
-| `desktop.ipc.reconcileDesktopPlugins` | window.hermesDesktop.reconcileDesktopPlugins | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:540` |
+| `desktop.ipc.reconcileDesktopPlugins` | window.hermesDesktop.reconcileDesktopPlugins | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:540` |
 | `desktop.ipc.reconcileDesktopPluginsReport` | window.hermesDesktop.reconcileDesktopPluginsReport | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:541` |
-| `desktop.ipc.recycleBackend` | window.hermesDesktop.recycleBackend | ipc | built | error | e2e | `apps/desktop/electron/preload.ts:764` |
-| `desktop.ipc.saveConnectionConfig` | window.hermesDesktop.saveConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:296` |
-| `desktop.ipc.screenshot` | window.hermesDesktop.screenshot (7 channels) | ipc | absent | error,tour | e2e | `apps/desktop/electron/preload.ts:214` |
-| `desktop.ipc.setDisableF12` | window.hermesDesktop.setDisableF12 | ipc | absent | tour | e2e | `apps/desktop/electron/preload.ts:463` |
-| `desktop.ipc.setKeepAwake` | window.hermesDesktop.setKeepAwake | ipc | absent | tour | e2e | `apps/desktop/electron/preload.ts:435` |
+| `desktop.ipc.recycleBackend` | window.hermesDesktop.recycleBackend | ipc | built | turn | e2e | `apps/desktop/electron/preload.ts:764` |
+| `desktop.ipc.saveConnectionConfig` | window.hermesDesktop.saveConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:296` |
+| `desktop.ipc.screenshot` | window.hermesDesktop.screenshot (7 channels) | ipc | absent | app-control,turn | e2e | `apps/desktop/electron/preload.ts:214` |
+| `desktop.ipc.setDisableF12` | window.hermesDesktop.setDisableF12 | ipc | absent | app-control | e2e | `apps/desktop/electron/preload.ts:463` |
+| `desktop.ipc.setKeepAwake` | window.hermesDesktop.setKeepAwake | ipc | absent | app-control | e2e | `apps/desktop/electron/preload.ts:435` |
 | `desktop.ipc.setSecretStorageEncryption` | window.hermesDesktop.setSecretStorageEncryption | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:308` |
-| `desktop.ipc.settings` | window.hermesDesktop.settings (3 channels) | ipc | built | message,session | e2e | `apps/desktop/electron/preload.ts:502` |
-| `desktop.ipc.sshConfigHosts` | window.hermesDesktop.sshConfigHosts | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:332` |
-| `desktop.ipc.sshResolveHost` | window.hermesDesktop.sshResolveHost | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:333` |
-| `desktop.ipc.testConnectionConfig` | window.hermesDesktop.testConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:298` |
-| `desktop.ipc.themes` | window.hermesDesktop.themes (2 channels) | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:821` |
+| `desktop.ipc.settings` | window.hermesDesktop.settings (3 channels) | ipc | built | session,turn | e2e | `apps/desktop/electron/preload.ts:502` |
+| `desktop.ipc.sshConfigHosts` | window.hermesDesktop.sshConfigHosts | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:332` |
+| `desktop.ipc.sshResolveHost` | window.hermesDesktop.sshResolveHost | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:333` |
+| `desktop.ipc.testConnectionConfig` | window.hermesDesktop.testConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:298` |
+| `desktop.ipc.themes` | window.hermesDesktop.themes (2 channels) | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:821` |
 | `desktop.ipc.uninstall` | window.hermesDesktop.uninstall (3 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:784` |
 | `desktop.extension.area.appearance.extra` | plugin contribution area `appearance.extra` (APPEARANCE_AREAS.extra) | extension | absent |  | e2e | `apps/desktop/src/app/settings/appearance-contrib.tsx:14` |
 | `desktop.extension.area.settings.plugins` | plugin contribution area `settings.plugins` (SETTINGS_PLUGINS_AREA) | extension | absent |  | e2e | `apps/desktop/src/contrib/settings-pages.ts:33` |
-| `desktop.feature.billing` | billing (7 ops: billing.state, billing.auto_reload, billing.charge, billing.charge_status, +3) | feature | absent | billing | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343` |
-| `desktop.feature.cloud` | cloud (6 ops: GET /api/cloud/machines, POST /api/cloud/machines/refresh, * /api/cloud/agents, POST / | feature | absent | cloud | e2e | `apps/desktop/electron/cloud-gateway-machines.ts:7` |
-| `desktop.feature.env` | env (4 ops: DELETE /api/env, GET /api/env, PUT /api/env, POST /api/env/reveal) | feature | absent | env | e2e | `apps/desktop/src/api/config.ts:227` |
-| `desktop.feature.log` | log (1 ops: GET /api/logs) | feature | absent | log | e2e | `apps/desktop/src/api/config.ts:131` |
+| `desktop.feature.billing` | billing and subscription: state, charge, auto-reload, plans (11 ops: billing.state, subscription.res | feature | absent | billing | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343` |
+| `desktop.feature.credentials` | API keys and credentials in .env: list, set, reveal, delete (4 ops: DELETE /api/env, GET /api/env, P | feature | built | credentials | e2e | `apps/desktop/src/api/config.ts:227` |
 | `desktop.feature.provider` | provider (13 ops: GET /api/providers/custom-endpoints, GET /api/providers/oauth, POST /api/providers | feature | absent | provider | e2e | `apps/desktop/src/api/config.ts:288` |
-| `desktop.feature.secret` | secret (1 ops: secret) | feature | absent | secret | e2e | `apps/desktop/electron/link-title-guard.ts:256` |
-| `desktop.feature.subscription` | subscription (4 ops: subscription.resume, subscription.state, subscription.change, subscription.prev | feature | absent | subscription | e2e | `apps/desktop/src/app/settings/billing/api.ts:166` |
+| `desktop.feature.toolsets` | toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets,  | feature | absent | toolsets | e2e | `apps/desktop/electron/connection-config.ts:1` |
 | `desktop.library.@tailwindcss/vite.default` | @tailwindcss/vite: default | library | absent |  | property | `apps/desktop/vite.config.ts:37` |
 | `desktop.library.@tanstack/react-query` | @tanstack/react-query: 11 symbols in 80 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:2` |
 | `desktop.scenario.at-rest-connection-token.with-keychain-encryption-opted-in-a-newly-configured-token-i` | at-rest-connection-token: with keychain encryption opted IN, a newly configured token is never writt | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:481` |
@@ -1081,24 +991,24 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.webapp-browser-local-models.webapp-shows-and-selects-configured-local-models-in-portal-a` | webapp-browser-local-models: Webapp shows and selects configured Local models in Portal and Classic  | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-browser-local-models.spec.ts:11` |
 | `desktop.scenario.webapp-preload-ui-prefs.webapp-preloads-main-bundle-during-ui-preferences-boot-downl` | webapp-preload-ui-prefs: Webapp preloads main bundle during ui-preferences boot, downloads assets on | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-preload-ui-prefs.spec.ts:32` |
 
-## shell (445 rows)
+## shell (429 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.window.browser` | browser window (?win=browser) | window | proven | error,fs,preview,request,vault | screenshot:window-browser/browser | `apps/desktop/src/app/chat/browser-popout-shell.tsx:12` |
+| `desktop.window.browser` | browser window (?win=browser) | window | proven | host-files,preview,turn,vault | screenshot:window-browser/browser | `apps/desktop/src/app/chat/browser-popout-shell.tsx:12` |
 | `desktop.window.hud` | hud window (?win=hud) | window | built |  | screenshot:window-hud/hud | `apps/desktop/src/main.tsx:105` |
-| `desktop.window.main` | main window | window | built | approval,command,complete,error,file,fs,health,hermes-bots,image,inbox,model,pre | e2e | `apps/desktop/src/main.tsx:103` |
+| `desktop.window.main` | main window | window | built | attachments,client,commands,hermes-bots,host-files,inbox,model,onboarding,previe | e2e | `apps/desktop/src/main.tsx:103` |
 | `desktop.window.overlay` | overlay window (?win=overlay) | window | proven |  | screenshot:window-overlay/overlay | `apps/desktop/src/app/pet-overlay/overlay-root.tsx:11` |
 | `desktop.window.quick` | quick window (?win=quick) | window | proven |  | screenshot:window-quick/quick | `apps/desktop/src/app/quick-entry/quick-entry-root.tsx:11` |
-| `desktop.window.secondary` | secondary window (?win=secondary) | window | built | approval,command,complete,error,file,fs,hermes-bots,image,inbox,model,preview,pr | screenshot:window-secondary/secondary | `apps/desktop/src/store/windows.ts:177` |
+| `desktop.window.secondary` | secondary window (?win=secondary) | window | built | attachments,commands,hermes-bots,host-files,inbox,model,preview,processes,projec | screenshot:window-secondary/secondary | `apps/desktop/src/store/windows.ts:177` |
 | `desktop.window.wake` | wake window (?win=wake) | window | proven |  | screenshot:window-wake/wake | `apps/desktop/src/main.tsx:127` |
 | `desktop.route./design-system` | design-system | route | built |  | screenshot:routes/design-system | `apps/desktop/src/app/routes.ts:88` |
 | `desktop.dialog.dialog.D1-confirm-generic-host` | confirm (generic host) | dialog | absent |  | e2e | `apps/desktop/src/components/confirm-host.tsx:1` |
-| `desktop.dialog.dialog.D2-model-picker-model-visibility` | model picker / model visibility | dialog | absent | error | e2e | `apps/desktop/src/components/model-picker.tsx:1` |
+| `desktop.dialog.dialog.D2-model-picker-model-visibility` | model picker / model visibility | dialog | absent | turn | e2e | `apps/desktop/src/components/model-picker.tsx:1` |
 | `desktop.dialog.dialog.D3-language-switcher` | language switcher | dialog | absent | i18n | e2e | `apps/desktop/src/components/language-switcher.tsx:1` |
-| `desktop.dialog.dialog.D32-preview-vault-picker-real-profile-consen` | preview vault picker, real profile consent | dialog | absent | error,fs,preview,request,vault | e2e | `apps/desktop/src/app/chat/right-rail/:1` |
-| `desktop.dialog.dialog.D33-updates-overlay` | updates overlay | dialog | absent | error | e2e | `apps/desktop/src/app/updates-overlay.tsx:1` |
-| `desktop.dialog.dialog.D6-send-diagnostics` | send diagnostics | dialog | absent | error | e2e | `apps/desktop/src/components/send-diagnostics-dialog.tsx:1` |
+| `desktop.dialog.dialog.D32-preview-vault-picker-real-profile-consen` | preview vault picker, real profile consent | dialog | absent | host-files,preview,turn,vault | e2e | `apps/desktop/src/app/chat/right-rail/:1` |
+| `desktop.dialog.dialog.D33-updates-overlay` | updates overlay | dialog | absent | turn | e2e | `apps/desktop/src/app/updates-overlay.tsx:1` |
+| `desktop.dialog.dialog.D6-send-diagnostics` | send diagnostics | dialog | absent | turn | e2e | `apps/desktop/src/components/send-diagnostics-dialog.tsx:1` |
 | `desktop.dialog.dialog.D7-shared-metrics-consent` | shared-metrics consent | dialog | absent |  | e2e | `apps/desktop/src/components/shared-metrics/consent-dialog.tsx:1` |
 | `desktop.dialog.dialog.D8-external-open-failed` | external open failed | dialog | absent |  | e2e | `apps/desktop/src/components/external-open-failed-dialog.tsx:1` |
 | `desktop.overlay.shared-metrics-consent-dialog` | Shared Metrics Consent Dialog | dialog | absent |  | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:38` |
@@ -1302,50 +1212,50 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.menu-item.context.page.copyPageUrl` | Context menu › Copy page URL | menu-item | absent |  | e2e | `apps/desktop/src/i18n/en.ts:4709` |
 | `desktop.menu-item.context.page.inspectElement` | Context menu › Inspect element | menu-item | absent |  | e2e | `apps/desktop/src/i18n/en.ts:4710` |
 | `desktop.menu-item.menu.M1-command-palette-k-42-run-rows-settings-d` | command palette (⌘K; 42 `run:` rows, settings destinations, sessions) | menu-item | absent |  | screenshot:dialogs/command-palette | `apps/desktop/src/app/command-palette/index.tsx:1` |
-| `desktop.menu-item.menu.M13-tab-dropdown-split-button-actions-menu-t` | tab dropdown, split button, actions menu, tip bubble | menu-item | absent | error,ping | e2e | `apps/desktop/src/components/ui/:1` |
+| `desktop.menu-item.menu.M13-tab-dropdown-split-button-actions-menu-t` | tab dropdown, split button, actions menu, tip bubble | menu-item | absent | client,turn | e2e | `apps/desktop/src/components/ui/:1` |
 | `desktop.menu-item.menu.M2-app-context-menu` | app context menu | menu-item | absent |  | e2e | `apps/desktop/src/app/context-menu/app-context-menu.tsx:1` |
 | `desktop.menu-item.menu.M4-status-bar-and-portal-status-menu` | status bar and portal status menu | menu-item | absent |  | e2e | `apps/desktop/src/app/shell/statusbar-controls.tsx:1` |
 | `desktop.menu-item.menu.M9-notification-tray` | notification tray | menu-item | absent |  | screenshot:dialogs/notifications | `apps/desktop/src/app/discovery/notification-tray.tsx:1` |
 | `desktop.menu-item.tray.quit-hermes` | Tray › Quit Hermes | menu-item | built |  | e2e | `apps/desktop/electron/minimize-to-tray.ts:192` |
 | `desktop.menu-item.tray.show-hermes` | Tray › Show Hermes | menu-item | built |  | e2e | `apps/desktop/electron/minimize-to-tray.ts:189` |
-| `desktop.ipc.api` | window.hermesDesktop.api | ipc | absent | action,analytic,approval,audio,clarify,client,cloud,config,curator,delegation,en | e2e | `apps/desktop/electron/preload.ts:377` |
+| `desktop.ipc.api` | window.hermesDesktop.api | ipc | absent | actions,attachments,client,cloud,config,credentials,embeds,host-files,maintenanc | e2e | `apps/desktop/electron/preload.ts:377` |
 | `desktop.ipc.beginPreviewGuestActivity` | window.hermesDesktop.beginPreviewGuestActivity | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:474` |
 | `desktop.ipc.capturePreview` | window.hermesDesktop.capturePreview | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:410` |
 | `desktop.ipc.claimAmbientCue` | window.hermesDesktop.claimAmbientCue | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:94` |
-| `desktop.ipc.connections` | window.hermesDesktop.connections (10 channels) | ipc | built | approval,bot-relay,error,gateway,mcp,model,ops,profile,session,ws | e2e | `apps/desktop/electron/preload.ts:310` |
-| `desktop.ipc.contextMenuCopyImage` | window.hermesDesktop.contextMenuCopyImage | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:399` |
+| `desktop.ipc.connections` | window.hermesDesktop.connections (10 channels) | ipc | built | client,hermes-bots,maintenance,mcp,messaging,model,profiles,prompts,session,turn | e2e | `apps/desktop/electron/preload.ts:310` |
+| `desktop.ipc.contextMenuCopyImage` | window.hermesDesktop.contextMenuCopyImage | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:399` |
 | `desktop.ipc.contextMenuEdit` | window.hermesDesktop.contextMenuEdit | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:398` |
-| `desktop.ipc.contextMenuGuestAddWord` | window.hermesDesktop.contextMenuGuestAddWord | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:401` |
+| `desktop.ipc.contextMenuGuestAddWord` | window.hermesDesktop.contextMenuGuestAddWord | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:401` |
 | `desktop.ipc.contextMenuSpellcheck` | window.hermesDesktop.contextMenuSpellcheck | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:400` |
 | `desktop.ipc.dataUrlReadMax` | window.hermesDesktop.dataUrlReadMax (2 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:385` |
-| `desktop.ipc.desktopMetrics` | window.hermesDesktop.desktopMetrics (3 channels) | ipc | absent | shared-metric | e2e | `apps/desktop/electron/preload.ts:816` |
-| `desktop.ipc.dropPreviewSigninsForProfile` | window.hermesDesktop.dropPreviewSigninsForProfile | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:480` |
+| `desktop.ipc.desktopMetrics` | window.hermesDesktop.desktopMetrics (3 channels) | ipc | absent | telemetry | e2e | `apps/desktop/electron/preload.ts:816` |
+| `desktop.ipc.dropPreviewSigninsForProfile` | window.hermesDesktop.dropPreviewSigninsForProfile | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:480` |
 | `desktop.ipc.endPreviewGuestActivity` | window.hermesDesktop.endPreviewGuestActivity | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:475` |
 | `desktop.ipc.executePreviewGuestScript` | window.hermesDesktop.executePreviewGuestScript | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:476` |
 | `desktop.ipc.fetchLinkTitle` | window.hermesDesktop.fetchLinkTitle | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:499` |
-| `desktop.ipc.getAgentRoster` | window.hermesDesktop.getAgentRoster | ipc | absent | approval,bot-relay,error,model,profile,session,ws | e2e | `apps/desktop/electron/preload.ts:74` |
-| `desktop.ipc.getConnection` | window.hermesDesktop.getConnection | ipc | absent | audio,error,gateway,hermes-bots,image,message,plugin,profile,session,ws | e2e | `apps/desktop/electron/preload.ts:56` |
-| `desktop.ipc.getConnectionFor` | window.hermesDesktop.getConnectionFor | ipc | absent | audio,error,gateway,hermes-bots,image,message,plugin,profile,session,ws | e2e | `apps/desktop/electron/preload.ts:60` |
+| `desktop.ipc.getAgentRoster` | window.hermesDesktop.getAgentRoster | ipc | absent | client,hermes-bots,model,profiles,prompts,session,turn | e2e | `apps/desktop/electron/preload.ts:74` |
+| `desktop.ipc.getConnection` | window.hermesDesktop.getConnection | ipc | absent | attachments,client,hermes-bots,messaging,plugins,profiles,session,turn,voice | e2e | `apps/desktop/electron/preload.ts:56` |
+| `desktop.ipc.getConnectionFor` | window.hermesDesktop.getConnectionFor | ipc | absent | attachments,client,hermes-bots,messaging,plugins,profiles,session,turn,voice | e2e | `apps/desktop/electron/preload.ts:60` |
 | `desktop.ipc.getGatewayWsUrl` | window.hermesDesktop.getGatewayWsUrl | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:64` |
-| `desktop.ipc.getGatewayWsUrlFor` | window.hermesDesktop.getGatewayWsUrlFor | ipc | absent | audio,error,gateway,hermes-bots,message,session,ws | e2e | `apps/desktop/electron/preload.ts:70` |
+| `desktop.ipc.getGatewayWsUrlFor` | window.hermesDesktop.getGatewayWsUrlFor | ipc | absent | client,hermes-bots,messaging,session,turn,voice | e2e | `apps/desktop/electron/preload.ts:70` |
 | `desktop.ipc.getMachineProfile` | window.hermesDesktop.getMachineProfile | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:782` |
 | `desktop.ipc.getOnBattery` | window.hermesDesktop.getOnBattery | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:733` |
-| `desktop.ipc.getProfileRoutes` | window.hermesDesktop.getProfileRoutes | ipc | absent | approval,bot-relay,error,gateway,model,profile,session,ws | e2e | `apps/desktop/electron/preload.ts:61` |
-| `desktop.ipc.getRecentLogs` | window.hermesDesktop.getRecentLogs | ipc | absent | diagnostic,error | e2e | `apps/desktop/electron/preload.ts:530` |
+| `desktop.ipc.getProfileRoutes` | window.hermesDesktop.getProfileRoutes | ipc | absent | client,hermes-bots,messaging,model,profiles,prompts,session,turn | e2e | `apps/desktop/electron/preload.ts:61` |
+| `desktop.ipc.getRecentLogs` | window.hermesDesktop.getRecentLogs | ipc | absent | maintenance,turn | e2e | `apps/desktop/electron/preload.ts:530` |
 | `desktop.ipc.getRemoteDisplayReason` | window.hermesDesktop.getRemoteDisplayReason | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:783` |
-| `desktop.ipc.getVersion` | window.hermesDesktop.getVersion | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:780` |
-| `desktop.ipc.git` | window.hermesDesktop.git (21 channels) | ipc | built | chat,file,fs,git | e2e | `apps/desktop/electron/preload.ts:558` |
-| `desktop.ipc.gitRoot` | window.hermesDesktop.gitRoot | ipc | built | file,fs,git | e2e | `apps/desktop/electron/preload.ts:536` |
+| `desktop.ipc.getVersion` | window.hermesDesktop.getVersion | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:780` |
+| `desktop.ipc.git` | window.hermesDesktop.git (21 channels) | ipc | built | attachments,host-files | e2e | `apps/desktop/electron/preload.ts:558` |
+| `desktop.ipc.gitRoot` | window.hermesDesktop.gitRoot | ipc | built | attachments,host-files | e2e | `apps/desktop/electron/preload.ts:536` |
 | `desktop.ipc.glassSupported` | window.hermesDesktop.glassSupported | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:34` |
 | `desktop.ipc.hud` | window.hermesDesktop.hud (15 channels) | ipc | built |  | e2e | `apps/desktop/electron/preload.ts:145` |
 | `desktop.ipc.launchId` | window.hermesDesktop.launchId | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:43` |
 | `desktop.ipc.localModelsEnabled` | window.hermesDesktop.localModelsEnabled | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:38` |
-| `desktop.ipc.localSkin` | window.hermesDesktop.localSkin | ipc | absent | gateway,skin | e2e | `apps/desktop/electron/preload.ts:44` |
-| `desktop.ipc.logLine` | window.hermesDesktop.logLine | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:534` |
-| `desktop.ipc.migratePreviewSigninsForProfile` | window.hermesDesktop.migratePreviewSigninsForProfile | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:478` |
-| `desktop.ipc.normalizePreviewTarget` | window.hermesDesktop.normalizePreviewTarget | ipc | absent | ping | e2e | `apps/desktop/electron/preload.ts:420` |
-| `desktop.ipc.notify` | window.hermesDesktop.notify | ipc | built | approval | e2e | `apps/desktop/electron/preload.ts:378` |
-| `desktop.ipc.oauthLoginConnectionConfig` | window.hermesDesktop.oauthLoginConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:339` |
+| `desktop.ipc.localSkin` | window.hermesDesktop.localSkin | ipc | absent | app-control,messaging | e2e | `apps/desktop/electron/preload.ts:44` |
+| `desktop.ipc.logLine` | window.hermesDesktop.logLine | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:534` |
+| `desktop.ipc.migratePreviewSigninsForProfile` | window.hermesDesktop.migratePreviewSigninsForProfile | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:478` |
+| `desktop.ipc.normalizePreviewTarget` | window.hermesDesktop.normalizePreviewTarget | ipc | absent | client | e2e | `apps/desktop/electron/preload.ts:420` |
+| `desktop.ipc.notify` | window.hermesDesktop.notify | ipc | built | prompts | e2e | `apps/desktop/electron/preload.ts:378` |
+| `desktop.ipc.oauthLoginConnectionConfig` | window.hermesDesktop.oauthLoginConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:339` |
 | `desktop.ipc.onBatteryChanged` | window.hermesDesktop.onBatteryChanged | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:734` |
 | `desktop.ipc.onClosePreviewRequested` | window.hermesDesktop.onClosePreviewRequested | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:624` |
 | `desktop.ipc.onContextMenuSpellcheck` | window.hermesDesktop.onContextMenuSpellcheck | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:403` |
@@ -1360,35 +1270,35 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.onOpenFindBarRequested` | window.hermesDesktop.onOpenFindBarRequested | ipc | absent | config,session | e2e | `apps/desktop/electron/preload.ts:842` |
 | `desktop.ipc.onOpenFolderRequested` | window.hermesDesktop.onOpenFolderRequested | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:636` |
 | `desktop.ipc.onOpenUpdatesRequested` | window.hermesDesktop.onOpenUpdatesRequested | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:642` |
-| `desktop.ipc.onPowerResume` | window.hermesDesktop.onPowerResume | ipc | absent | error,gateway,terminal | e2e | `apps/desktop/electron/preload.ts:726` |
-| `desktop.ipc.onPreviewFileChanged` | window.hermesDesktop.onPreviewFileChanged | ipc | absent | error,fs | e2e | `apps/desktop/electron/preload.ts:705` |
+| `desktop.ipc.onPowerResume` | window.hermesDesktop.onPowerResume | ipc | absent | app-control,messaging,turn | e2e | `apps/desktop/electron/preload.ts:726` |
+| `desktop.ipc.onPreviewFileChanged` | window.hermesDesktop.onPreviewFileChanged | ipc | absent | host-files,turn | e2e | `apps/desktop/electron/preload.ts:705` |
 | `desktop.ipc.onPreviewNav` | window.hermesDesktop.onPreviewNav | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:630` |
-| `desktop.ipc.onWindowStateChanged` | window.hermesDesktop.onWindowStateChanged | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:675` |
+| `desktop.ipc.onWindowStateChanged` | window.hermesDesktop.onWindowStateChanged | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:675` |
 | `desktop.ipc.openBrowserWindow` | window.hermesDesktop.openBrowserWindow | ipc | built |  | e2e | `apps/desktop/electron/preload.ts:78` |
-| `desktop.ipc.openExternal` | window.hermesDesktop.openExternal | ipc | absent | billing,connection,connector,error,free-tier,reload,secret,setup,tool | e2e | `apps/desktop/electron/preload.ts:482` |
+| `desktop.ipc.openExternal` | window.hermesDesktop.openExternal | ipc | absent | billing,connections,connectors,onboarding,prompts,reload,toolsets,turn | e2e | `apps/desktop/electron/preload.ts:482` |
 | `desktop.ipc.openSessionInTerminal` | window.hermesDesktop.openSessionInTerminal | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:76` |
 | `desktop.ipc.openSessionWindow` | window.hermesDesktop.openSessionWindow | ipc | built |  | e2e | `apps/desktop/electron/preload.ts:75` |
 | `desktop.ipc.openWindow` | window.hermesDesktop.openWindow | ipc | built |  | e2e | `apps/desktop/electron/preload.ts:77` |
 | `desktop.ipc.presence` | window.hermesDesktop.presence (2 channels) | ipc | absent | client | e2e | `apps/desktop/electron/preload.ts:741` |
-| `desktop.ipc.probeConnectionConfig` | window.hermesDesktop.probeConnectionConfig | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:334` |
+| `desktop.ipc.probeConnectionConfig` | window.hermesDesktop.probeConnectionConfig | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:334` |
 | `desktop.ipc.probeLocalBackend` | window.hermesDesktop.probeLocalBackend | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:762` |
 | `desktop.ipc.quickEntry` | window.hermesDesktop.quickEntry (8 channels) | ipc | built |  | e2e | `apps/desktop/electron/preload.ts:251` |
 | `desktop.ipc.reachPreviewUrl` | window.hermesDesktop.reachPreviewUrl | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:497` |
 | `desktop.ipc.readClipboard` | window.hermesDesktop.readClipboard | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:395` |
-| `desktop.ipc.readDir` | window.hermesDesktop.readDir | ipc | absent | error,file,fs,git | e2e | `apps/desktop/electron/preload.ts:535` |
-| `desktop.ipc.readFileText` | window.hermesDesktop.readFileText | ipc | absent | error,file,fs,git | e2e | `apps/desktop/electron/preload.ts:389` |
-| `desktop.ipc.readPluginSource` | window.hermesDesktop.readPluginSource | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:390` |
-| `desktop.ipc.relaunchApp` | window.hermesDesktop.relaunchApp | ipc | built | error | e2e | `apps/desktop/electron/preload.ts:781` |
-| `desktop.ipc.removeDesktopPlugin` | window.hermesDesktop.removeDesktopPlugin | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:674` |
-| `desktop.ipc.renamePath` | window.hermesDesktop.renamePath | ipc | built | file,fs,git | e2e | `apps/desktop/electron/preload.ts:543` |
-| `desktop.ipc.repairBootstrap` | window.hermesDesktop.repairBootstrap | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:772` |
+| `desktop.ipc.readDir` | window.hermesDesktop.readDir | ipc | absent | attachments,host-files,turn | e2e | `apps/desktop/electron/preload.ts:535` |
+| `desktop.ipc.readFileText` | window.hermesDesktop.readFileText | ipc | absent | attachments,host-files,turn | e2e | `apps/desktop/electron/preload.ts:389` |
+| `desktop.ipc.readPluginSource` | window.hermesDesktop.readPluginSource | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:390` |
+| `desktop.ipc.relaunchApp` | window.hermesDesktop.relaunchApp | ipc | built | turn | e2e | `apps/desktop/electron/preload.ts:781` |
+| `desktop.ipc.removeDesktopPlugin` | window.hermesDesktop.removeDesktopPlugin | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:674` |
+| `desktop.ipc.renamePath` | window.hermesDesktop.renamePath | ipc | built | attachments,host-files | e2e | `apps/desktop/electron/preload.ts:543` |
+| `desktop.ipc.repairBootstrap` | window.hermesDesktop.repairBootstrap | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:772` |
 | `desktop.ipc.reportRendererError` | window.hermesDesktop.reportRendererError | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:533` |
-| `desktop.ipc.resetBootstrap` | window.hermesDesktop.resetBootstrap | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:765` |
+| `desktop.ipc.resetBootstrap` | window.hermesDesktop.resetBootstrap | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:765` |
 | `desktop.ipc.resolveFavicon` | window.hermesDesktop.resolveFavicon | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:500` |
-| `desktop.ipc.revealLogs` | window.hermesDesktop.revealLogs | ipc | built | error,gateway,tool | e2e | `apps/desktop/electron/preload.ts:529` |
-| `desktop.ipc.saveGatewayFile` | window.hermesDesktop.saveGatewayFile | ipc | absent | fs,media,ops | e2e | `apps/desktop/electron/preload.ts:396` |
+| `desktop.ipc.revealLogs` | window.hermesDesktop.revealLogs | ipc | built | messaging,toolsets,turn | e2e | `apps/desktop/electron/preload.ts:529` |
+| `desktop.ipc.saveGatewayFile` | window.hermesDesktop.saveGatewayFile | ipc | absent | attachments,host-files,maintenance | e2e | `apps/desktop/electron/preload.ts:396` |
 | `desktop.ipc.saveImageFromUrl` | window.hermesDesktop.saveImageFromUrl | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:397` |
-| `desktop.ipc.selectPaths` | window.hermesDesktop.selectPaths | ipc | absent | file,fs,git,profile | e2e | `apps/desktop/electron/preload.ts:391` |
+| `desktop.ipc.selectPaths` | window.hermesDesktop.selectPaths | ipc | absent | attachments,host-files,profiles | e2e | `apps/desktop/electron/preload.ts:391` |
 | `desktop.ipc.setActiveWork` | window.hermesDesktop.setActiveWork | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:424` |
 | `desktop.ipc.setF12ShortcutActive` | window.hermesDesktop.setF12ShortcutActive | ipc | absent | config,session | e2e | `apps/desktop/electron/preload.ts:464` |
 | `desktop.ipc.setNativeTheme` | window.hermesDesktop.setNativeTheme | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:433` |
@@ -1397,22 +1307,22 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.setTitleBarTheme` | window.hermesDesktop.setTitleBarTheme | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:432` |
 | `desktop.ipc.setTranslucency` | window.hermesDesktop.setTranslucency | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:434` |
 | `desktop.ipc.signalDeepLinkReady` | window.hermesDesktop.signalDeepLinkReady | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:654` |
-| `desktop.ipc.stopPreviewFileWatch` | window.hermesDesktop.stopPreviewFileWatch | ipc | absent | error,fs | e2e | `apps/desktop/electron/preload.ts:423` |
-| `desktop.ipc.terminal` | window.hermesDesktop.terminal (6 channels) | ipc | built | terminal | e2e | `apps/desktop/electron/preload.ts:586` |
+| `desktop.ipc.stopPreviewFileWatch` | window.hermesDesktop.stopPreviewFileWatch | ipc | absent | host-files,turn | e2e | `apps/desktop/electron/preload.ts:423` |
+| `desktop.ipc.terminal` | window.hermesDesktop.terminal (6 channels) | ipc | built | app-control | e2e | `apps/desktop/electron/preload.ts:586` |
 | `desktop.ipc.translucencySupported` | window.hermesDesktop.translucencySupported | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:35` |
-| `desktop.ipc.trashPath` | window.hermesDesktop.trashPath | ipc | built | file,fs,git | e2e | `apps/desktop/electron/preload.ts:545` |
-| `desktop.ipc.uiPreferences` | window.hermesDesktop.uiPreferences (3 channels) | ipc | absent | ui-preference | e2e | `apps/desktop/electron/preload.ts:45` |
+| `desktop.ipc.trashPath` | window.hermesDesktop.trashPath | ipc | built | attachments,host-files | e2e | `apps/desktop/electron/preload.ts:545` |
+| `desktop.ipc.uiPreferences` | window.hermesDesktop.uiPreferences (3 channels) | ipc | absent | config | e2e | `apps/desktop/electron/preload.ts:45` |
 | `desktop.ipc.updateHold` | window.hermesDesktop.updateHold (3 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:766` |
-| `desktop.ipc.updates` | window.hermesDesktop.updates (10 channels) | ipc | built | error,session,shared-metric,wake | e2e | `apps/desktop/electron/preload.ts:789` |
+| `desktop.ipc.updates` | window.hermesDesktop.updates (10 channels) | ipc | built | session,telemetry,turn,voice | e2e | `apps/desktop/electron/preload.ts:789` |
 | `desktop.ipc.userDevice` | window.hermesDesktop.userDevice (9 channels) | ipc | absent | device | e2e | `apps/desktop/electron/preload.ts:608` |
 | `desktop.ipc.wakeIndicator` | window.hermesDesktop.wakeIndicator (3 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:101` |
-| `desktop.ipc.watchDirectory` | window.hermesDesktop.watchDirectory | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:422` |
-| `desktop.ipc.watchPreviewFile` | window.hermesDesktop.watchPreviewFile | ipc | absent | error,fs | e2e | `apps/desktop/electron/preload.ts:421` |
-| `desktop.ipc.windowControls` | window.hermesDesktop.windowControls | ipc | built | session,wake | e2e | `apps/desktop/electron/preload.ts:95` |
-| `desktop.ipc.windowRelay` | window.hermesDesktop.windowRelay | ipc | built | error,hermes-bots | e2e | `apps/desktop/electron/preload.ts:79` |
-| `desktop.ipc.writeClipboard` | window.hermesDesktop.writeClipboard | ipc | absent | file,fs,git,llm,profile,project,session | e2e | `apps/desktop/electron/preload.ts:394` |
-| `desktop.ipc.writeTextFile` | window.hermesDesktop.writeTextFile | ipc | built | file,fs,git | e2e | `apps/desktop/electron/preload.ts:544` |
-| `desktop.ipc.zoom` | window.hermesDesktop.zoom (3 channels) | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:513` |
+| `desktop.ipc.watchDirectory` | window.hermesDesktop.watchDirectory | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:422` |
+| `desktop.ipc.watchPreviewFile` | window.hermesDesktop.watchPreviewFile | ipc | absent | host-files,turn | e2e | `apps/desktop/electron/preload.ts:421` |
+| `desktop.ipc.windowControls` | window.hermesDesktop.windowControls | ipc | built | session,voice | e2e | `apps/desktop/electron/preload.ts:95` |
+| `desktop.ipc.windowRelay` | window.hermesDesktop.windowRelay | ipc | built | hermes-bots,turn | e2e | `apps/desktop/electron/preload.ts:79` |
+| `desktop.ipc.writeClipboard` | window.hermesDesktop.writeClipboard | ipc | absent | attachments,host-files,llm,profiles,projects,session | e2e | `apps/desktop/electron/preload.ts:394` |
+| `desktop.ipc.writeTextFile` | window.hermesDesktop.writeTextFile | ipc | built | attachments,host-files | e2e | `apps/desktop/electron/preload.ts:544` |
+| `desktop.ipc.zoom` | window.hermesDesktop.zoom (3 channels) | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:513` |
 | `desktop.extension.area.keybinds` | plugin contribution area `keybinds` (KEYBINDS_AREA) | extension | built |  | e2e | `apps/desktop/src/lib/keybinds/actions.ts:377` |
 | `desktop.extension.area.layouts` | plugin contribution area `layouts` (LAYOUTS_AREA) | extension | absent |  | e2e | `apps/desktop/src/components/pane-shell/tree/presets.ts:29` |
 | `desktop.extension.area.modelMenu.row` | plugin contribution area `modelMenu.row` (MODEL_MENU_ROW_AREA) | extension | absent |  | e2e | `apps/desktop/src/app/shell/model-menu-row-decorations.tsx:18` |
@@ -1426,42 +1336,26 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.extension.area.titleBar.left` | plugin contribution area `titleBar.left` (TITLEBAR_AREAS.left) | extension | absent |  | e2e | `apps/desktop/src/sdk/areas.ts:11` |
 | `desktop.extension.area.titleBar.right` | plugin contribution area `titleBar.right` (TITLEBAR_AREAS.right) | extension | absent |  | e2e | `apps/desktop/src/sdk/areas.ts:11` |
 | `desktop.extension.area.workspace.pageHeader` | plugin contribution area `workspace.pageHeader` (WORKSPACE_PAGE_HEADER_AREA) | extension | absent |  | e2e | `apps/desktop/src/app/routes.ts:349` |
-| `desktop.feature.action` | action (1 ops: GET /api/actions/{name}/status) | feature | absent | action | e2e | `apps/desktop/electron/connection-config.ts:821` |
-| `desktop.feature.analytic` | analytic (1 ops: GET /api/analytics/usage) | feature | absent | analytic | e2e | `apps/desktop/src/api/models.ts:31` |
-| `desktop.feature.audio` | audio (10 ops: * /api/audio/speak-stream, * /api/audio/transcribe-stream, GET /api/audio/voice-confi | feature | absent | audio | e2e | `apps/desktop/electron/local-gateway.ts:356` |
-| `desktop.feature.bot-relay` | bot relay (5 ops: bot_relay.deliver, bot_relay.outbox.pending, bot_relay.roster.sync, bot_relay.outb | feature | absent | bot-relay | e2e | `apps/desktop/src/api/canonical-protocol.ts:139` |
-| `desktop.feature.chat` | chat (4 ops: POST /api/chat/image-upload, * /api/chat/workspaces, GET /api/chat/workspaces, POST /ap | feature | absent | chat | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/upload-server-image.ts:53` |
-| `desktop.feature.client` | client (3 ops: client.capabilities, client.hello, client.activity) | feature | absent | client | e2e | `apps/desktop/src/api/client.ts:653` |
-| `desktop.feature.curator` | curator (3 ops: GET /api/curator, POST /api/curator/run, PUT /api/curator/paused) | feature | absent | curator | e2e | `apps/desktop/src/api/system.ts:125` |
-| `desktop.feature.delegation` | delegation (4 ops: GET /api/delegation/routing, PUT /api/delegation/backend, PUT /api/delegation/bac | feature | absent | delegation | e2e | `apps/desktop/src/api/delegation.ts:6` |
-| `desktop.feature.diagnostic` | diagnostic (1 ops: diagnostics.share_nous) | feature | absent | diagnostic | e2e | `apps/desktop/src/store/send-diagnostics.ts:5` |
-| `desktop.feature.fs` | fs (8 ops: GET /api/fs/download, HEAD /api/fs/download, GET /api/fs/read-data-url, GET /api/fs/stat, | feature | absent | fs | e2e | `apps/desktop/electron/gateway-file-download.ts:104` |
-| `desktop.feature.gateway` | gateway (2 ops: gateway.ready, POST /api/gateway/restart) | feature | absent | gateway | e2e | `apps/desktop/electron/bootstrap-repair-guard.ts:12` |
-| `desktop.feature.git` | git (3 ops: * /api/git, GET /api/git/file-diff, GET /api/git/github-pr) | feature | absent | git | e2e | `apps/desktop/src/lib/desktop-git.ts:18` |
-| `desktop.feature.herme` | herme (5 ops: POST /api/hermes/update, * /api/hermes/update/check, GET /api/hermes/update/active-wor | feature | absent | herme | e2e | `apps/desktop/electron/main.ts:14400` |
-| `desktop.feature.host-terminal` | host terminal (1 ops: * /api/host-terminal) | feature | absent | host-terminal | e2e | `apps/desktop/src/lib/browser-desktop-bridge.ts:333` |
-| `desktop.feature.i18n` | i18n (2 ops: i18n.languages, i18n.catalog) | feature | absent | i18n | e2e | `apps/desktop/src/components/language-switcher.tsx:46` |
-| `desktop.feature.linear` | linear (1 ops: GET /api/linear/issue) | feature | absent | linear | e2e | `apps/desktop/src/lib/linear-issue-links.ts:2` |
-| `desktop.feature.llm` | llm (1 ops: llm.oneshot) | feature | absent | llm | e2e | `apps/desktop/src/lib/oneshot.ts:51` |
-| `desktop.feature.local-model` | local model (18 ops: DELETE /api/local-models/models/{model_id}, GET /api/local-models/catalog, GET  | feature | absent | local-model | e2e | `apps/desktop/src/api/local-models.ts:80` |
-| `desktop.feature.memory` | memory (6 ops: GET /api/memory/providers/{name}/config, PUT /api/memory/providers/{name}/config, GET | feature | absent | memory | e2e | `apps/desktop/src/api/system.ts:65` |
-| `desktop.feature.model` | model (8 ops: model.options, GET /api/model/auxiliary, GET /api/model/moa, GET /api/model/options, + | feature | absent | model | e2e | `apps/desktop/src/app/chat/composer/model-pill.tsx:44` |
-| `desktop.feature.notification` | notification (2 ops: notification.clear, notification.show) | feature | absent | notification | e2e | `apps/desktop/src/app/contrib/dev/credits-notice-demo.ts:3` |
-| `desktop.feature.ops` | ops (11 ops: GET /api/ops/backup/download, POST /api/ops/backup, * /api/ops/..., GET /api/ops/backup | feature | absent | ops | e2e | `apps/desktop/electron/gateway-file-download.ts:107` |
-| `desktop.feature.ping` | ping (1 ops: ping) | feature | absent | ping | e2e | `apps/desktop/electron/link-metadata.ts:55` |
-| `desktop.feature.portal` | portal (1 ops: GET /api/portal) | feature | absent | portal | e2e | `apps/desktop/src/lib/browser-cloud.ts:28` |
-| `desktop.feature.preview` | preview (7 ops: preview.act, preview.open, preview.read, preview.restart, +3) | feature | absent | preview | e2e | `apps/desktop/src/app/chat/right-rail/preview-typing-abort.ts:4` |
-| `desktop.feature.project` | project (11 ops: projects.tree, projects.project_sessions, projects.changed, projects.list, +7) | feature | absent | project | e2e | `apps/desktop/src/app/chat/sidebar/index.tsx:706` |
-| `desktop.feature.root` | root (1 ops: GET /{full_path}) | feature | absent | root | e2e | `apps/desktop/src/lib/browser-client-log-redaction.ts:1` |
-| `desktop.feature.runtime` | runtime (1 ops: runtime.describe) | feature | absent | runtime | e2e | `apps/shared/src/gateway-contract.openrpc.json:1` |
-| `desktop.feature.setup` | setup (3 ops: setup.ready, setup.runtime_check, setup.status) | feature | absent | setup | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/lifecycle.ts:167` |
-| `desktop.feature.shared-metric` | shared metric (12 ops: shared_metrics.desktop_daily, shared_metrics.status, shared_metrics.desktop_o | feature | absent | shared-metric | e2e | `apps/desktop/src/store/desktop-metrics-daily.ts:12` |
-| `desktop.feature.skin` | skin (1 ops: skin.changed) | feature | absent | skin | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/lifecycle.ts:167` |
-| `desktop.feature.ui-preference` | ui preference (2 ops: GET /api/ui-preferences, PATCH /api/ui-preferences) | feature | absent | ui-preference | e2e | `apps/desktop/electron/ui-preferences.ts:4` |
-| `desktop.feature.wake` | wake (7 ops: wake.start, wake.status, wake.stop, wake.feed, +3) | feature | absent | wake | e2e | `apps/desktop/src/app/session/hooks/use-prompt-actions/slash.ts:1158` |
-| `desktop.feature.webapp` | webapp (2 ops: POST /api/webapp/socket-ticket, POST /api/webapp/window-ticket) | feature | absent | webapp | e2e | `apps/desktop/src/lib/browser-plugin-ws.ts:74` |
-| `desktop.feature.webapp-access` | webapp access (4 ops: GET /api/webapp-access/status, POST /api/webapp-access/restart, POST /api/weba | feature | absent | webapp-access | e2e | `apps/desktop/src/api/webapp-access.ts:56` |
-| `desktop.feature.ws` | ws (1 ops: * /api/ws) | feature | absent | ws | e2e | `apps/desktop/electron/gateway-ws-probe.ts:10` |
+| `desktop.feature.actions` | action status (1 ops: GET /api/actions/{name}/status) | feature | absent | actions | e2e | `apps/desktop/electron/connection-config.ts:821` |
+| `desktop.feature.app-control` | the agent drives the app: theme, tour, panes, windows, terminal reads, skin (9 ops: tour, skin.chang | feature | absent | app-control | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts:21` |
+| `desktop.feature.client` | the connection itself: handshake, capabilities, ping, health, the socket (13 ops: GET /api/status, * | feature | built | client | e2e | `apps/desktop/electron/backend-health.ts:19` |
+| `desktop.feature.cloud` | Hermes cloud: agents, machines, connect (11 ops: GET /api/cloud/machines, POST /api/cloud/machines/r | feature | absent | cloud | e2e | `apps/desktop/electron/cloud-gateway-machines.ts:7` |
+| `desktop.feature.embeds` | link embeds: Linear issues, GitHub PRs (1 ops: GET /api/linear/issue) | feature | absent | embeds | e2e | `apps/desktop/src/lib/linear-issue-links.ts:2` |
+| `desktop.feature.host-files` | files on the agent's host: read, write, rename, download, default folder (12 ops: GET /api/fs/downlo | feature | absent | host-files | e2e | `apps/desktop/electron/gateway-file-download.ts:104` |
+| `desktop.feature.i18n` | languages and the catalog (2 ops: i18n.languages, i18n.catalog) | feature | absent | i18n | e2e | `apps/desktop/src/components/language-switcher.tsx:46` |
+| `desktop.feature.llm` | one-shot model calls the app makes (1 ops: llm.oneshot) | feature | absent | llm | e2e | `apps/desktop/src/lib/oneshot.ts:51` |
+| `desktop.feature.local-models` | local models: hardware, catalog, download jobs, runtime (18 ops: DELETE /api/local-models/models/{mo | feature | absent | local-models | e2e | `apps/desktop/src/api/local-models.ts:80` |
+| `desktop.feature.maintenance` | backup, import, doctor, debug share, security audit, logs, diagnostics (13 ops: GET /api/ops/backup/ | feature | absent | maintenance | e2e | `apps/desktop/electron/gateway-file-download.ts:107` |
+| `desktop.feature.memory` | memory: read, reset, memory providers (10 ops: DELETE /api/learning/node, GET /api/learning/node, PU | feature | built | memory | e2e | `apps/desktop/src/api/skills.ts:79` |
+| `desktop.feature.messaging` | messaging platforms: setup, relay, pairing, webhooks, gateway restart (28 ops: gateway.ready, GET /a | feature | absent | messaging | e2e | `apps/desktop/electron/bootstrap-repair-guard.ts:12` |
+| `desktop.feature.model` | models: options, default, auxiliary, mixture of agents (12 ops: model.options, GET /api/model/auxili | feature | built | model | e2e | `apps/desktop/src/app/chat/composer/model-pill.tsx:44` |
+| `desktop.feature.preview` | the in-app browser preview: open, close, read, act, restart (9 ops: preview.act, preview.open, previ | feature | absent | preview | e2e | `apps/desktop/src/app/chat/right-rail/preview-typing-abort.ts:4` |
+| `desktop.feature.projects` | projects: folders, repos, worktrees, the project tree (11 ops: projects.tree, projects.project_sessi | feature | absent | projects | e2e | `apps/desktop/src/app/chat/sidebar/index.tsx:706` |
+| `desktop.feature.telemetry` | shared metrics the desktop reports (12 ops: shared_metrics.desktop_daily, shared_metrics.status, sha | feature | absent | telemetry | e2e | `apps/desktop/src/store/desktop-metrics-daily.ts:12` |
+| `desktop.feature.turn` | send a message and watch the reply: submit, queue, steer, cancel, background, side question (32 ops: | feature | built | turn | e2e | `apps/desktop/electron/app-installer-file.ts:13` |
+| `desktop.feature.updates` | updating Hermes: check, apply, cancel, channel (5 ops: POST /api/hermes/update, * /api/hermes/update | feature | absent | updates | e2e | `apps/desktop/electron/main.ts:14400` |
+| `desktop.feature.usage` | usage analytics (1 ops: GET /api/analytics/usage) | feature | absent | usage | e2e | `apps/desktop/src/api/models.ts:31` |
+| `desktop.feature.voice` | voice: speak, transcribe, live voice, wake word (17 ops: * /api/audio/speak-stream, * /api/audio/tra | feature | built | voice | e2e | `apps/desktop/electron/local-gateway.ts:356` |
 | `desktop.library.@assistant-ui/core/internal.AssistantRuntimeImpl` | @assistant-ui/core/internal: AssistantRuntimeImpl | library | absent |  | property | `apps/desktop/src/lib/incremental-external-store-runtime.ts:1` |
 | `desktop.library.@assistant-ui/core/internal.BaseAssistantRuntimeCore` | @assistant-ui/core/internal: BaseAssistantRuntimeCore | library | absent |  | property | `apps/desktop/src/lib/incremental-external-store-runtime.ts:1` |
 | `desktop.library.@assistant-ui/core/internal.ExternalStoreThreadListRuntimeCore` | @assistant-ui/core/internal: ExternalStoreThreadListRuntimeCore | library | absent |  | property | `apps/desktop/src/lib/incremental-external-store-runtime.ts:1` |
@@ -1531,13 +1425,13 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.virtual.file-tree` | virtualized list in file-tree | library | absent |  | property | `apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216` |
 | `desktop.library.yaml` | yaml: 0 symbols in 0 files | library | built |  | property | `apps/desktop/package.json:170` |
 
-## capabilities (38 rows)
+## capabilities (35 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./capabilities` | capabilities | route | built | clarify,connection,connector,error,mcp,notice,plugin,provider,reload,secret,skil | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
-| `desktop.route./connections` | connections | route | built | connection,connector,error,mcp,notice,provider | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
-| `desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets` | connectors add / connect / disconnect / sheets | dialog | absent | connection,connector,error,mcp,notice,provider | e2e | `apps/desktop/src/app/capabilities/connectors:1` |
+| `desktop.route./capabilities` | capabilities | route | built | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
+| `desktop.route./connections` | connections | route | built | connections,connectors,mcp,notifications,provider,turn | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
+| `desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets` | connectors add / connect / disconnect / sheets | dialog | absent | connections,connectors,mcp,notifications,provider,turn | e2e | `apps/desktop/src/app/capabilities/connectors:1` |
 | `desktop.dialog.dialog.D20-catalog-detail` | catalog detail | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/catalog/catalog-detail-dialog.tsx:1` |
 | `desktop.dialog.dialog.D21-toolset-config` | toolset config | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/toolsets/toolsets-tab.tsx:1` |
 | `desktop.dialog.dialog.D22-mcp-install-deep-link-plugin-preview-con` | MCP install deep link, plugin preview consent | dialog | absent |  | e2e | `contracts/desktop/INVENTORY.md` |
@@ -1553,19 +1447,16 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.command.nav-capabilities` | nav capabilities | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:999` |
 | `desktop.command.nav-skills` | nav skills | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:1009` |
 | `desktop.shortcut.nav.capabilities` | Open skills | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:253` |
-| `desktop.slash.learning` | /learning (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:44` |
-| `desktop.slash.skills` | /skills: Review staged skill writes and approval mode | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:404` |
-| `desktop.menu-item.menu.M10-capabilities-filters-catalog-filters-con` | capabilities filters, catalog filters, connector category picker | menu-item | absent | clarify,connection,connector,error,mcp,notice,plugin,provider,reload,secret,skil | e2e | `apps/desktop/src/app/capabilities:1` |
-| `desktop.menu-item.menu.M15-bot-mode-and-kanban-menus` | Bot Mode and Kanban menus | menu-item | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins:1` |
-| `desktop.ipc.getPluginWsUrl` | window.hermesDesktop.getPluginWsUrl | ipc | absent | plugin | e2e | `apps/desktop/electron/preload.ts:72` |
-| `desktop.ipc.mcpOauth` | window.hermesDesktop.mcpOauth (3 channels) | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:488` |
-| `desktop.ipc.pluginFiles` | window.hermesDesktop.pluginFiles (5 channels) | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:546` |
-| `desktop.feature.desktop-plugin` | desktop plugin (3 ops: * /api/desktop-plugins, GET /api/desktop-plugins/root, POST /api/desktop-plug | feature | absent | desktop-plugin | e2e | `apps/desktop/src/lib/browser-desktop-plugins.ts:42` |
-| `desktop.feature.learning` | learning (4 ops: DELETE /api/learning/node, GET /api/learning/node, PUT /api/learning/node, GET /api | feature | absent | learning | e2e | `apps/desktop/src/api/skills.ts:79` |
-| `desktop.feature.mcp` | mcp (16 ops: mcp.servers.status, GET /api/mcp/servers, POST /api/mcp/servers, PUT /api/mcp/servers,  | feature | absent | mcp | e2e | `apps/desktop/src/app/capabilities/connectors/data/rpc.ts:180` |
-| `desktop.feature.plugin` | plugin (8 ops: plugins.manage, plugins.catalog.lookup, plugin.card, * /api/plugins, +4) | feature | absent | plugin | e2e | `apps/desktop/src/api/client.ts:619` |
-| `desktop.feature.reload` | reload (2 ops: reload.mcp, reload.env) | feature | absent | reload | e2e | `apps/desktop/src/app/capabilities/index.tsx:204` |
-| `desktop.feature.skill` | skill (15 ops: GET /api/skills, GET /api/skills/hub/sources, POST /api/skills, GET /api/skills/conte | feature | absent | skill | e2e | `apps/desktop/src/api/skills.ts:17` |
+| `desktop.slash.learning` | /learning (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:44` |
+| `desktop.slash.skills` | /skills: Review staged skill writes and approval mode | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:404` |
+| `desktop.menu-item.menu.M10-capabilities-filters-catalog-filters-con` | capabilities filters, catalog filters, connector category picker | menu-item | absent | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | e2e | `apps/desktop/src/app/capabilities:1` |
+| `desktop.menu-item.menu.M15-bot-mode-and-kanban-menus` | Bot Mode and Kanban menus | menu-item | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins:1` |
+| `desktop.ipc.getPluginWsUrl` | window.hermesDesktop.getPluginWsUrl | ipc | absent | plugins | e2e | `apps/desktop/electron/preload.ts:72` |
+| `desktop.ipc.mcpOauth` | window.hermesDesktop.mcpOauth (3 channels) | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:488` |
+| `desktop.ipc.pluginFiles` | window.hermesDesktop.pluginFiles (5 channels) | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:546` |
+| `desktop.feature.mcp` | MCP servers: list, add, auth, reload (17 ops: reload.mcp, mcp.servers.status, GET /api/mcp/servers,  | feature | absent | mcp | e2e | `apps/desktop/src/app/capabilities/index.tsx:204` |
+| `desktop.feature.plugins` | plugins: catalog, install, manage, plugin pages and cards (11 ops: plugins.manage, plugins.catalog.l | feature | built | plugins | e2e | `apps/desktop/src/api/client.ts:619` |
+| `desktop.feature.skills` | skills: list, view, edit, toggle, hub search, install, update; curator (18 ops: GET /api/skills, GET | feature | built | skills | e2e | `apps/desktop/src/api/skills.ts:17` |
 | `desktop.library.@assistant-ui/core/internal.isRecord` | @assistant-ui/core/internal: isRecord | library | absent |  | property | `apps/desktop/src/lib/connector-tools.ts:1` |
 | `desktop.scenario.catalog-desktop-plugin-install.a-desktop-only-catalog-plugin-shows-installed-turns-on-and-a` | catalog-desktop-plugin-install: a desktop-only catalog plugin shows installed, turns on, and an olde | scenario | absent |  | e2e | `apps/desktop/e2e/catalog-desktop-plugin-install.spec.ts:84` |
 | `desktop.scenario.desktop-plugin-contract-probe.the-probe-s-contributions-reach-the-shell-shell-in-mode-mode` | desktop-plugin-contract-probe: the probe's contributions reach the ${shell} shell in ${mode} mode | scenario | absent |  | e2e | `apps/desktop/e2e/desktop-plugin-contract-probe.spec.ts:38` |
@@ -1578,51 +1469,49 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./cron` | Scheduled jobs | overlay | proven | cron,error | screenshot:routes/cron | `apps/desktop/src/app/routes.ts:83` |
-| `desktop.dialog.dialog.D25-routine-sheet-portal-cron-dialogs-classi` | routine sheet (portal) / cron dialogs (classic) | dialog | absent | error | e2e | `apps/desktop/src/app/routines/routine-sheet.tsx:1` |
+| `desktop.route./cron` | Scheduled jobs | overlay | proven | cron,turn | screenshot:routes/cron | `apps/desktop/src/app/routes.ts:83` |
+| `desktop.dialog.dialog.D25-routine-sheet-portal-cron-dialogs-classi` | routine sheet (portal) / cron dialogs (classic) | dialog | absent | turn | e2e | `apps/desktop/src/app/routines/routine-sheet.tsx:1` |
 | `desktop.setting.local.hermes.desktop.routines.heldDeletes.v1` | remembered in localStorage: hermes.desktop.routines.heldDeletes.v1 | setting | absent |  | property | `apps/desktop/src/app/routines/routine-held-delete.ts:43` |
 | `desktop.setting.local.hermes.desktop.sidebarCronOpen` | remembered in localStorage: hermes.desktop.sidebarCronOpen | setting | absent |  | property | `apps/desktop/src/store/layout.ts:51` |
 | `desktop.command.nav-cron` | nav cron | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:1034` |
 | `desktop.shortcut.nav.cron` | Open scheduled jobs | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:256` |
-| `desktop.feature.cron` | cron (15 ops: GET /api/cron/jobs, POST /api/cron/jobs, cron.manage, DELETE /api/cron/jobs/{job_id},  | feature | absent | cron | e2e | `apps/desktop/electron/profile-session-routing.ts:1691` |
+| `desktop.feature.cron` | cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs (15 ops: GET /api/cr | feature | built | cron | e2e | `apps/desktop/electron/profile-session-routing.ts:1691` |
 | `desktop.scenario.webapp-sheet-motion.hadesk-408-routine-and-connections-sheets-slide-fade-reveal-` | webapp-sheet-motion: HADESK-408: Routine and Connections sheets slide+fade, reveal line by line, swe | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-sheet-motion.spec.ts:378` |
 
-## messaging (49 rows)
+## messaging (47 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./messaging` | Team Gateway | route | built | error | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
-| `desktop.route./webhooks` | webhooks | overlay | proven | error | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
+| `desktop.route./messaging` | Team Gateway | route | built | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
+| `desktop.route./webhooks` | webhooks | overlay | proven | turn | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
 | `desktop.dialog.dialog.D24-messaging-sheets` | messaging sheets | dialog | absent |  | e2e | `apps/desktop/src/app/messaging/sheets.tsx:1` |
-| `desktop.dialog.dialog.D26-webhooks` | webhooks | dialog | absent | error | e2e | `apps/desktop/src/app/webhooks/index.tsx:1` |
-| `desktop.dialog.dialog.D36-bot-mode-dialogs-create-edit-profile-gro` | Bot Mode dialogs (create, edit profile, group room, members, peers) | dialog | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/:1` |
+| `desktop.dialog.dialog.D26-webhooks` | webhooks | dialog | absent | turn | e2e | `apps/desktop/src/app/webhooks/index.tsx:1` |
+| `desktop.dialog.dialog.D36-bot-mode-dialogs-create-edit-profile-gro` | Bot Mode dialogs (create, edit profile, group room, members, peers) | dialog | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/:1` |
 | `desktop.setting.local.hermes.desktop.canonicalGroupSends.v1` | remembered in localStorage: hermes.desktop.canonicalGroupSends.v1 | setting | absent |  | property | `apps/desktop/src/plugins/hermes-bots/canonical-group-send.ts:6` |
 | `desktop.setting.local.hermes.desktop.gatewaySurvivor` | remembered in localStorage: hermes.desktop.gatewaySurvivor | setting | absent |  | property | `apps/desktop/src/app/gateway/hooks/gateway-hmr-survivor.ts:17` |
 | `desktop.setting.local.hermes.desktop.sidebarHideMessaging` | remembered in localStorage: hermes.desktop.sidebarHideMessaging | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:52` |
 | `desktop.setting.local.hermes.desktop.sidebarMessagingOpen` | remembered in localStorage: hermes.desktop.sidebarMessagingOpen | setting | absent |  | property | `apps/desktop/src/store/layout.ts:52` |
 | `desktop.command.nav-messaging` | nav messaging | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:1018` |
 | `desktop.shortcut.nav.messaging` | Open messaging | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:254` |
-| `desktop.ipc.claimStartupLatency` | window.hermesDesktop.claimStartupLatency | ipc | absent | shared-metric | e2e | `apps/desktop/electron/preload.ts:380` |
-| `desktop.ipc.getBootProgress` | window.hermesDesktop.getBootProgress | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:294` |
-| `desktop.ipc.onBackendExit` | window.hermesDesktop.onBackendExit | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:711` |
-| `desktop.ipc.onBootProgress` | window.hermesDesktop.onBootProgress | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:750` |
-| `desktop.ipc.revalidateConnection` | window.hermesDesktop.revalidateConnection | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:62` |
-| `desktop.ipc.setActiveConnectionRoute` | window.hermesDesktop.setActiveConnectionRoute | ipc | absent | error,gateway | e2e | `apps/desktop/electron/preload.ts:498` |
-| `desktop.extension.plugin.hermes-bots.chat-empty` | hermes-bots plugin: chat-empty in CHAT_EMPTY_AREA | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:799` |
-| `desktop.extension.plugin.hermes-bots.chat-header-identity` | hermes-bots plugin: chat-header-identity in CHAT_HEADER_IDENTITY_AREA | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:810` |
-| `desktop.extension.plugin.hermes-bots.mention-completions` | hermes-bots plugin: mention-completions in COMPOSER_AREAS.atCompletions | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:154` |
-| `desktop.extension.plugin.hermes-bots.mention-middleware` | hermes-bots plugin: mention-middleware in COMPOSER_AREAS.middleware | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:839` |
-| `desktop.extension.plugin.hermes-bots.new-agent` | hermes-bots plugin: new-agent in PALETTE_AREA | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:816` |
-| `desktop.extension.plugin.hermes-bots.open-screen` | hermes-bots plugin: open-screen in PALETTE_AREA | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:469` |
-| `desktop.extension.plugin.hermes-bots.pane` | hermes-bots plugin: pane in panes | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:486` |
-| `desktop.extension.plugin.hermes-bots.routines` | hermes-bots plugin: routines in panes | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:571` |
-| `desktop.extension.plugin.hermes-bots.screen-portal` | hermes-bots plugin: screen-portal in SIDEBAR_PROFILE_GROUP_HEADER_AREA | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:439` |
-| `desktop.extension.plugin.hermes-bots.teammate-waits` | hermes-bots plugin: teammate-waits in COMPOSER_AREAS.top | extension | absent | approval,audio,bot-relay,clarify,cron,error,file,gateway,hermes-bots,image,mcp,m | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:430` |
-| `desktop.feature.approval` | approval (5 ops: approval, approval.respond, approval.pending, approval.received, +1) | feature | absent | approval | e2e | `apps/desktop/src/api/canonical-protocol.ts:194` |
-| `desktop.feature.hermes-bots` | hermes bots (42 ops: groups.capabilities, display.status, display.status, groups.create, +38) | feature | absent | hermes-bots | e2e | `apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40` |
-| `desktop.feature.image` | image (4 ops: image.attach_bytes, image.generate, image.attach, image.detach) | feature | absent | image | e2e | `apps/desktop/src/api/client.ts:86` |
-| `desktop.feature.profile` | profile (22 ops: GET /api/profiles, POST /api/profiles, GET /api/profiles/sessions, profiles.configu | feature | built | profile | e2e | `apps/desktop/electron/backend-json-fetch.ts:68` |
-| `desktop.feature.webhook` | webhook (5 ops: GET /api/webhooks, POST /api/webhooks, DELETE /api/webhooks/{name}, POST /api/webhoo | feature | absent | webhook | e2e | `apps/desktop/electron/connection-config.ts:851` |
+| `desktop.ipc.claimStartupLatency` | window.hermesDesktop.claimStartupLatency | ipc | absent | telemetry | e2e | `apps/desktop/electron/preload.ts:380` |
+| `desktop.ipc.getBootProgress` | window.hermesDesktop.getBootProgress | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:294` |
+| `desktop.ipc.onBackendExit` | window.hermesDesktop.onBackendExit | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:711` |
+| `desktop.ipc.onBootProgress` | window.hermesDesktop.onBootProgress | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:750` |
+| `desktop.ipc.revalidateConnection` | window.hermesDesktop.revalidateConnection | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:62` |
+| `desktop.ipc.setActiveConnectionRoute` | window.hermesDesktop.setActiveConnectionRoute | ipc | absent | messaging,turn | e2e | `apps/desktop/electron/preload.ts:498` |
+| `desktop.extension.plugin.hermes-bots.chat-empty` | hermes-bots plugin: chat-empty in CHAT_EMPTY_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:799` |
+| `desktop.extension.plugin.hermes-bots.chat-header-identity` | hermes-bots plugin: chat-header-identity in CHAT_HEADER_IDENTITY_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:810` |
+| `desktop.extension.plugin.hermes-bots.mention-completions` | hermes-bots plugin: mention-completions in COMPOSER_AREAS.atCompletions | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:154` |
+| `desktop.extension.plugin.hermes-bots.mention-middleware` | hermes-bots plugin: mention-middleware in COMPOSER_AREAS.middleware | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:839` |
+| `desktop.extension.plugin.hermes-bots.new-agent` | hermes-bots plugin: new-agent in PALETTE_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:816` |
+| `desktop.extension.plugin.hermes-bots.open-screen` | hermes-bots plugin: open-screen in PALETTE_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:469` |
+| `desktop.extension.plugin.hermes-bots.pane` | hermes-bots plugin: pane in panes | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:486` |
+| `desktop.extension.plugin.hermes-bots.routines` | hermes-bots plugin: routines in panes | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:571` |
+| `desktop.extension.plugin.hermes-bots.screen-portal` | hermes-bots plugin: screen-portal in SIDEBAR_PROFILE_GROUP_HEADER_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:439` |
+| `desktop.extension.plugin.hermes-bots.teammate-waits` | hermes-bots plugin: teammate-waits in COMPOSER_AREAS.top | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:430` |
+| `desktop.feature.hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery (47 ops: groups.capabiliti | feature | absent | hermes-bots | e2e | `apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40` |
+| `desktop.feature.profiles` | profiles: list, create, rename, delete, export, import, soul, assets (22 ops: GET /api/profiles, POS | feature | built | profiles | e2e | `apps/desktop/electron/backend-json-fetch.ts:68` |
+| `desktop.feature.prompts` | the agent asks the user: approvals, clarify questions, sudo, secrets (10 ops: approval, secret, clar | feature | built | prompts | e2e | `apps/desktop/src/api/canonical-protocol.ts:194` |
 | `desktop.library.@novnc/novnc.(lazy)` | @novnc/novnc: (lazy) | library | absent |  | property | `apps/desktop/src/plugins/hermes-bots/screen-pane.tsx:81` |
 | `desktop.library.qrcode.(lazy)` | qrcode: (lazy) | library | absent |  | property | `apps/desktop/src/app/messaging/relay-link.tsx:38` |
 | `desktop.scenario.bot-screen-stale-status-reply.a-stale-portal-display-status-reply-does-not-roll-back-the-n` | bot-screen-stale-status-reply: a stale portal display.status reply does not roll back the newer stop | scenario | absent |  | e2e | `apps/desktop/e2e/bot-screen-stale-status-reply.spec.ts:242` |
@@ -1646,10 +1535,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
 | `desktop.overlay.desktop-install-overlay` | Desktop Install Overlay | overlay | absent |  | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:30` |
-| `desktop.overlay.desktop-onboarding-overlay` | Desktop Onboarding Overlay | overlay | absent | error,free-tier,onboarding,setup,shared-metric | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:31` |
+| `desktop.overlay.desktop-onboarding-overlay` | Desktop Onboarding Overlay | overlay | absent | onboarding,telemetry,turn | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:31` |
 | `desktop.overlay.onboarding-end` | Onboarding End | overlay | absent |  | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:37` |
 | `desktop.dialog.dialog.D11-setup-form` | setup form | dialog | absent |  | e2e | `apps/desktop/src/components/ui/setup-form-dialog.tsx:1` |
-| `desktop.dialog.dialog.D4-onboarding-surface-guide-end` | onboarding surface, guide, end | dialog | absent | free-tier,shared-metric | e2e | `apps/desktop/src/components/onboarding/surface.tsx:1` |
+| `desktop.dialog.dialog.D4-onboarding-surface-guide-end` | onboarding surface, guide, end | dialog | absent | onboarding,telemetry | e2e | `apps/desktop/src/components/onboarding/surface.tsx:1` |
 | `desktop.dialog.dialog.D5-free-tier-sign-in` | free-tier sign-in | dialog | absent |  | e2e | `apps/desktop/src/components/free-tier/sign-in-dialog.tsx:1` |
 | `desktop.overlay.free-tier-sign-in-dialog` | Free Tier Sign In Dialog | dialog | absent |  | e2e | `apps/desktop/src/app/contrib/main-window-overlays.tsx:39` |
 | `desktop.setting.local.hermes-desktop-onboarded-v1` | remembered in localStorage: hermes-desktop-onboarded-v1 | setting | absent |  | property | `apps/desktop/src/store/onboarding.ts:135` |
@@ -1660,15 +1549,15 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.chatOnboarding` | window.hermesDesktop.chatOnboarding | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:111` |
 | `desktop.ipc.cloudSignInDone` | window.hermesDesktop.cloudSignInDone | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:665` |
 | `desktop.ipc.continueBootstrapLocal` | window.hermesDesktop.continueBootstrapLocal | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:763` |
-| `desktop.ipc.freeTierChallenge` | window.hermesDesktop.freeTierChallenge | ipc | absent | error,free-tier | e2e | `apps/desktop/electron/preload.ts:483` |
+| `desktop.ipc.freeTierChallenge` | window.hermesDesktop.freeTierChallenge | ipc | absent | onboarding,turn | e2e | `apps/desktop/electron/preload.ts:483` |
 | `desktop.ipc.onBootstrapEvent` | window.hermesDesktop.onBootstrapEvent | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:774` |
 | `desktop.ipc.onCloudSignInRequested` | window.hermesDesktop.onCloudSignInRequested | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:658` |
 | `desktop.ipc.onCloudSignedIn` | window.hermesDesktop.onCloudSignedIn | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:666` |
 | `desktop.ipc.requestCloudSignIn` | window.hermesDesktop.requestCloudSignIn | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:656` |
-| `desktop.ipc.syncPreviewSignins` | window.hermesDesktop.syncPreviewSignins | ipc | absent | error | e2e | `apps/desktop/electron/preload.ts:477` |
+| `desktop.ipc.syncPreviewSignins` | window.hermesDesktop.syncPreviewSignins | ipc | absent | turn | e2e | `apps/desktop/electron/preload.ts:477` |
 | `desktop.ipc.takeCloudSignInRequest` | window.hermesDesktop.takeCloudSignInRequest | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:657` |
-| `desktop.feature.free-tier` | free tier (6 ops: free_tier.status, free_tier.challenge_result, free_tier.provision, free_tier.ack_n | feature | absent | free-tier | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/lifecycle.ts:183` |
-| `desktop.feature.onboarding` | onboarding (5 ops: onboarding.state, onboarding.start, onboarding.ended, onboarding.set_run, +1) | feature | absent | onboarding | e2e | `apps/desktop/src/store/onboarding-intro.ts:8` |
+| `desktop.feature.onboarding` | first run: onboarding steps, setup checks, free tier (15 ops: onboarding.state, setup.ready, onboard | feature | absent | onboarding | e2e | `apps/desktop/src/store/onboarding-intro.ts:8` |
+| `desktop.feature.reload` | reload (1 ops: reload.env) | feature | absent | reload | e2e | `apps/desktop/src/store/free-tier-sign-in.ts:439` |
 | `desktop.library.web-haptics/react.useWebHaptics` | web-haptics/react: useWebHaptics | library | absent |  | property | `apps/desktop/src/components/haptics-provider.tsx:3` |
 | `desktop.scenario.at-rest-connection-token.an-install-whose-connection-json-predates-owner-only-mode-is` | at-rest-connection-token: an install whose connection.json predates owner-only mode is tightened on  | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:688` |
 | `desktop.scenario.discovery-splash-smoke.signinrecovery-data-splash-recovery-fails-immediately-withou` | discovery-splash-smoke: SignInRecovery (data-splash="recovery") fails immediately without pressing E | scenario | absent |  | e2e | `apps/desktop/e2e/core/discovery-splash-smoke.spec.ts:197` |
@@ -1689,10 +1578,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./agents` | Spawn tree | overlay | proven | cron,error,messaging | screenshot:routes/agents | `apps/desktop/src/app/routes.ts:86` |
+| `desktop.route./agents` | Spawn tree | overlay | proven | cron,messaging,turn | screenshot:routes/agents | `apps/desktop/src/app/routes.ts:86` |
 | `desktop.route./profiles` | Profiles | overlay | built |  | screenshot:routes/profiles | `apps/desktop/src/app/routes.ts:85` |
 | `desktop.dialog.dialog.D18-profiles-create-rename-delete` | profiles create / rename / delete | dialog | absent |  | e2e | `contracts/desktop/INVENTORY.md` |
-| `desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc` | agent settings dialogs (new agent, instructions, overview sheets) | dialog | absent | cron,error,messaging | e2e | `apps/desktop/src/app/agent-settings/:1` |
+| `desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc` | agent settings dialogs (new agent, instructions, overview sheets) | dialog | absent | cron,messaging,turn | e2e | `apps/desktop/src/app/agent-settings/:1` |
 | `desktop.setting.local.hermes-desktop-active-profile-v1` | remembered in localStorage: hermes-desktop-active-profile-v1 | setting | absent |  | property | `apps/desktop/src/themes/context.tsx:61` |
 | `desktop.setting.local.hermes-desktop-profile-modes-v1` | remembered in localStorage: hermes-desktop-profile-modes-v1 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:25` |
 | `desktop.setting.local.hermes-desktop-profile-themes-v1` | remembered in localStorage: hermes-desktop-profile-themes-v1 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:24` |
@@ -1735,9 +1624,9 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.clearProfileBackend` | window.hermesDesktop.clearProfileBackend | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:303` |
 | `desktop.ipc.confirmClearProfileBackend` | window.hermesDesktop.confirmClearProfileBackend | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:304` |
 | `desktop.ipc.confirmSetProfileBackend` | window.hermesDesktop.confirmSetProfileBackend | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:302` |
-| `desktop.ipc.getConnectionConfig` | window.hermesDesktop.getConnectionConfig | ipc | absent | error,image,profile | e2e | `apps/desktop/electron/preload.ts:295` |
-| `desktop.ipc.profile` | window.hermesDesktop.profile (8 channels) | ipc | absent | config,error,gateway,image,process,profile,rollback,session,slash,subagent | e2e | `apps/desktop/electron/preload.ts:353` |
-| `desktop.ipc.selectSavePath` | window.hermesDesktop.selectSavePath | ipc | absent | profile | e2e | `apps/desktop/electron/preload.ts:392` |
+| `desktop.ipc.getConnectionConfig` | window.hermesDesktop.getConnectionConfig | ipc | absent | attachments,profiles,turn | e2e | `apps/desktop/electron/preload.ts:295` |
+| `desktop.ipc.profile` | window.hermesDesktop.profile (8 channels) | ipc | absent | attachments,checkpoints,commands,config,messaging,processes,profiles,session,sub | e2e | `apps/desktop/electron/preload.ts:353` |
+| `desktop.ipc.selectSavePath` | window.hermesDesktop.selectSavePath | ipc | absent | profiles | e2e | `apps/desktop/electron/preload.ts:392` |
 | `desktop.ipc.setProfileBackend` | window.hermesDesktop.setProfileBackend | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:301` |
 | `desktop.extension.area.sidebar.profileGroup.header` | plugin contribution area `sidebar.profileGroup.header` (SIDEBAR_PROFILE_GROUP_HEADER_AREA) | extension | absent |  | e2e | `apps/desktop/src/app/routes.ts:160` |
 | `desktop.scenario.cross-gateway-group.leg-1-this-device-a-named-profile-on-another-gateway-both-an` | cross-gateway-group: leg 1: this device + a named profile on another gateway, both answer once | scenario | absent |  | e2e | `apps/desktop/e2e/cross-gateway-group.spec.ts:401` |
@@ -1760,7 +1649,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.webapp-saved-ssh-connections.a-cold-saved-ssh-machine-lists-and-opens-profiles-end-to-end` | webapp-saved-ssh-connections: a cold saved SSH machine lists and opens profiles end to end in the We | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-saved-ssh-connections.spec.ts:260` |
 | `desktop.scenario.webapp-scaled-poppers.profile-dropdown-stays-inside-the-viewport-and-scrolls-via-m` | webapp-scaled-poppers: profile dropdown stays inside the viewport and scrolls via mouse wheel and to | scenario | absent |  | e2e | `apps/desktop/e2e/core/webapp-scaled-poppers.spec.ts:100` |
 
-## main-process (84 rows)
+## main-process (80 rows)
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
@@ -1830,10 +1719,6 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.scheduleStreamWorkWake` | window.hermesDesktop.scheduleStreamWorkWake | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:425` |
 | `desktop.ipc.spellcheckDictionary` | window.hermesDesktop.spellcheckDictionary | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:402` |
 | `desktop.ipc.stopFindInPage` | window.hermesDesktop.stopFindInPage | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:832` |
-| `desktop.feature.auth` | auth (2 ops: GET /api/auth/providers, GET /api/auth/me) | feature | absent | auth | e2e | `apps/desktop/electron/global-remote-session-route.ts:116` |
-| `desktop.feature.error` | error (1 ops: error) | feature | absent | error | e2e | `apps/desktop/electron/app-installer-file.ts:13` |
-| `desktop.feature.health` | health (1 ops: GET /api/health) | feature | absent | health | e2e | `apps/desktop/electron/backend-health.ts:39` |
-| `desktop.feature.status` | status (2 ops: GET /api/status, status.update) | feature | absent | status | e2e | `apps/desktop/electron/backend-health.ts:19` |
 | `desktop.library.@simple-git/argv-parser.isGitEnvKey` | @simple-git/argv-parser: isGitEnvKey | library | absent |  | property | `apps/desktop/electron/git-review-ops.ts:11` |
 | `desktop.library.dbus-native.Variant` | dbus-native: Variant | library | absent |  | property | `apps/desktop/electron/notification-linux.ts:3` |
 | `desktop.library.dbus-native.createClient` | dbus-native: createClient | library | absent |  | property | `apps/desktop/electron/notification-linux.ts:3` |
@@ -1860,9 +1745,9 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.route./starmap` | Memory Graph | overlay | proven |  | screenshot:routes/starmap | `apps/desktop/src/app/routes.ts:87` |
 | `desktop.dialog.dialog.D27-command-center-dialogs` | command center dialogs | dialog | absent |  | e2e | `apps/desktop/src/app/command-center/index.tsx:1` |
 | `desktop.dialog.dialog.D28-usage-stats` | usage stats | dialog | absent |  | e2e | `apps/desktop/src/app/discovery/usage-stats-dialog.tsx:1` |
-| `desktop.dialog.dialog.D30-pet-generate` | pet generate | dialog | absent | error | e2e | `apps/desktop/src/app/pet-generate/:1` |
+| `desktop.dialog.dialog.D30-pet-generate` | pet generate | dialog | absent | turn | e2e | `apps/desktop/src/app/pet-generate/:1` |
 | `desktop.dialog.dialog.D34-starmap-share-node-context` | starmap share, node context | dialog | absent |  | e2e | `apps/desktop/src/app/starmap/:1` |
-| `desktop.dialog.dialog.D37-kanban-board-drawer-board-switcher` | Kanban board, drawer, board switcher | dialog | absent | error,plugin | e2e | `apps/desktop/src/plugins/kanban/:1` |
+| `desktop.dialog.dialog.D37-kanban-board-drawer-board-switcher` | Kanban board, drawer, board switcher | dialog | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/:1` |
 | `desktop.setting.local.hermes.desktop.pet-overlay-active.v1` | remembered in localStorage: hermes.desktop.pet-overlay-active.v1 | setting | absent |  | property | `apps/desktop/src/store/pet-overlay.ts:67` |
 | `desktop.setting.local.hermes.desktop.pet-overlay-bounds.v1` | remembered in localStorage: hermes.desktop.pet-overlay-bounds.v1 | setting | absent |  | property | `apps/desktop/src/store/pet-overlay.ts:68` |
 | `desktop.setting.local.hermes.desktop.pet-position.v2` | remembered in localStorage: hermes.desktop.pet-position.v2 | setting | absent |  | property | `apps/desktop/src/components/pet/pet-bounds.ts:12` |
@@ -1876,20 +1761,20 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.command.nav-starmap` | Memory Graph | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:1043` |
 | `desktop.command.session-import` | Import session | command | built |  | e2e | `apps/desktop/src/app/command-palette/index.tsx:1070` |
 | `desktop.shortcut.nav.artifacts` | Open artifacts | shortcut | built |  | property | `apps/desktop/src/lib/keybinds/actions.ts:255` |
-| `desktop.slash.billing` | /billing (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:8` |
+| `desktop.slash.billing` | /billing (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:8` |
 | `desktop.slash.pet` | /pet: Toggle or adopt a petdex mascot (/pet, /pet list, /pet boba) | slash | built |  | e2e | `apps/desktop/src/lib/desktop-slash-commands.ts:336` |
-| `desktop.slash.usage` | /usage (runs on the backend) | slash | built | slash | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:100` |
+| `desktop.slash.usage` | /usage (runs on the backend) | slash | built | commands | e2e | `apps/desktop/src/lib/desktop-slash-registry.json:100` |
 | `desktop.ipc.petOverlay` | window.hermesDesktop.petOverlay (7 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:114` |
 | `desktop.extension.area.kanban.card.badges` | plugin contribution area `kanban.card.badges` (KANBAN_CARD_AREAS.badges) | extension | absent |  | e2e | `apps/desktop/src/contrib/kanban-card-badges.tsx:23` |
 | `desktop.extension.plugin.hello-runtime.chip` | hello-runtime plugin: chip in statusBar.right | extension | built |  | e2e | `apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:52` |
 | `desktop.extension.plugin.hello-runtime.settings-page` | hello-runtime plugin: a settings page | extension | absent |  | e2e | `apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:9` |
-| `desktop.extension.plugin.kanban.count` | kanban plugin: count in STATUSBAR_AREAS.right | extension | absent | error,plugin | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:116` |
-| `desktop.extension.plugin.kanban.kanban-newtask` | kanban plugin: kanban.newTask in PALETTE_AREA | extension | absent | error,plugin | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:142` |
-| `desktop.extension.plugin.kanban.kanban-open` | kanban plugin: kanban.open in PALETTE_AREA | extension | absent | error,plugin | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:132` |
-| `desktop.extension.plugin.kanban.nav` | kanban plugin: nav in SIDEBAR_NAV_AREA | extension | absent | error,plugin | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:126` |
-| `desktop.extension.plugin.kanban.page` | kanban plugin: page in ROUTES_AREA | extension | built | error,plugin | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:110` |
-| `desktop.extension.plugin.radio.player` | radio plugin: player in STATUSBAR_AREAS.right | extension | absent | error | e2e | `apps/desktop/src/plugins/radio/plugin.js:696` |
-| `desktop.feature.pet` | pet (17 ops: pet.info, pet.changed, pet.gallery, pet.remove, +13) | feature | absent | pet | e2e | `apps/desktop/src/app/settings/pet-settings.tsx:49` |
+| `desktop.extension.plugin.kanban.count` | kanban plugin: count in STATUSBAR_AREAS.right | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:116` |
+| `desktop.extension.plugin.kanban.kanban-newtask` | kanban plugin: kanban.newTask in PALETTE_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:142` |
+| `desktop.extension.plugin.kanban.kanban-open` | kanban plugin: kanban.open in PALETTE_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:132` |
+| `desktop.extension.plugin.kanban.nav` | kanban plugin: nav in SIDEBAR_NAV_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:126` |
+| `desktop.extension.plugin.kanban.page` | kanban plugin: page in ROUTES_AREA | extension | built | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:110` |
+| `desktop.extension.plugin.radio.player` | radio plugin: player in STATUSBAR_AREAS.right | extension | absent | turn | e2e | `apps/desktop/src/plugins/radio/plugin.js:696` |
+| `desktop.feature.pet` | pets: gallery, hatch, generate, rename, export (17 ops: pet.info, pet.changed, pet.gallery, pet.remo | feature | absent | pet | e2e | `apps/desktop/src/app/settings/pet-settings.tsx:49` |
 | `desktop.library.d3-force.forceCollide` | d3-force: forceCollide | library | absent |  | property | `apps/desktop/src/app/starmap/simulation.ts:1` |
 | `desktop.library.d3-force.forceLink` | d3-force: forceLink | library | absent |  | property | `apps/desktop/src/app/starmap/simulation.ts:1` |
 | `desktop.library.d3-force.forceManyBody` | d3-force: forceManyBody | library | absent |  | property | `apps/desktop/src/app/starmap/simulation.ts:1` |

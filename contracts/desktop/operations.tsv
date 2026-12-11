@@ -1,76 +1,76 @@
 op	kind	group	areas	sites	new
-agent.terminal.output	event	agent	conversation,shell	4	
-approval.cancelled	event	approval	conversation	2	
-background.complete	event	background	conversation	1	
+agent.terminal.output	event	subagents	conversation,shell	4	
+approval.cancelled	event	prompts	conversation	2	prompt.closed
+background.complete	event	turn	conversation	1	
 billing.step_up.verification	event	billing	settings	1	
-bot_relay.outbox.pending	event	bot-relay	messaging	4	
-browser.progress	event	browser	shell	1	
-btw.complete	event	btw	conversation	1	
-connection.request	event	connection	conversation,shell	8	
-connection.update	event	connection	conversation,shell	5	
+bot_relay.outbox.pending	event	hermes-bots	messaging	4	
+browser.progress	event	preview	shell	1	
+btw.complete	event	turn	conversation	1	
+connection.request	event	connections	conversation,shell	8	
+connection.update	event	connections	conversation,shell	5	
 cron.changed	event	cron	conversation,shell	4	
 display.install.done	event	hermes-bots	messaging	2	
 display.install.log	event	hermes-bots	messaging	2	
 display.lease	event	hermes-bots	messaging	6	
 display.status	event	hermes-bots	messaging	10	
-error	event	error	capabilities,conversation,cron,main-process,messaging,onboarding,other,profiles,sessions,settings,shell	681	
-free_tier.challenge	event	free-tier	conversation,onboarding	2	
-gateway.ready	event	gateway	conversation,main-process,messaging,onboarding,shell	53	
+error	event	turn	capabilities,conversation,cron,main-process,messaging,onboarding,other,profiles,sessions,settings,shell	681	
+free_tier.challenge	event	onboarding	conversation,onboarding	2	
+gateway.ready	event	messaging	conversation,main-process,messaging,onboarding,shell	53	
 groups.changed	event	hermes-bots	messaging	1	
-message.complete	event	message	conversation,messaging,other,sessions,shell	26	
-message.delta	event	message	conversation,messaging,shell	6	
-message.interim	event	message	conversation,messaging,shell	8	
-message.reaction	event	message	conversation,shell	2	
-message.start	event	message	conversation,shell	26	
-moa.aggregating	event	moa	conversation	2	
-moa.phase	event	moa	conversation	2	
-moa.progress	event	moa	conversation	2	
-moa.reference	event	moa	conversation	3	
-notice	event	notice	capabilities,conversation,sessions,shell	18	notice
-notification.clear	event	notification	conversation,shell	7	
-notification.show	event	notification	conversation,shell	6	
+message.complete	event	turn	conversation,messaging,other,sessions,shell	26	message.committed
+message.delta	event	turn	conversation,messaging,shell	6	text.delta
+message.interim	event	turn	conversation,messaging,shell	8	
+message.reaction	event	turn	conversation,shell	2	
+message.start	event	turn	conversation,shell	26	message.started
+moa.aggregating	event	turn	conversation	2	
+moa.phase	event	turn	conversation	2	
+moa.progress	event	turn	conversation	2	
+moa.reference	event	turn	conversation	3	
+notice	event	notifications	capabilities,conversation,sessions,shell	18	notice
+notification.clear	event	notifications	conversation,shell	7	
+notification.show	event	notifications	conversation,shell	6	notice
 onboarding.ended	event	onboarding	conversation,onboarding	4	
-pairing.changed	event	pairing	conversation	1	
-pane.reveal	event	pane	conversation	1	
+pairing.changed	event	messaging	conversation	1	
+pane.reveal	event	app-control	conversation	1	
 pet.changed	event	pet	conversation,other,shell	7	
 pet.generate.progress	event	pet	other	1	
 pet.hatch.progress	event	pet	other	1	
-platforms.changed	event	platform	conversation	2	
-plugin.card	event	plugin	capabilities,conversation	2	
+platforms.changed	event	messaging	conversation	2	
+plugin.card	event	plugins	capabilities,conversation	2	plugin.event
 preview.close	event	preview	conversation	1	
 preview.open	event	preview	conversation,main-process	2	
 preview.restart.complete	event	preview	conversation	1	
 preview.restart.progress	event	preview	conversation	1	
-projects.changed	event	project	conversation,sessions,shell	10	
-reaction	event	reaction	conversation	3	
-reasoning.available	event	reasoning	conversation,shell	4	
-reasoning.delta	event	reasoning	conversation,shell	5	reasoning.delta
-request.cancel	event	request	conversation,onboarding,shell	8	
+projects.changed	event	projects	conversation,sessions,shell	10	
+reaction	event	turn	conversation	3	
+reasoning.available	event	turn	conversation,shell	4	
+reasoning.delta	event	turn	conversation,shell	5	reasoning.delta
+request.cancel	event	turn	conversation,onboarding,shell	8	
 review.summary	event	review	conversation,shell	3	
 session.control.update	event	session	conversation	1	
-session.info	event	session	conversation,messaging,sessions,shell	33	
+session.info	event	session	conversation,messaging,sessions,shell	33	session.info
 session.reclaimed	event	session	conversation,messaging,sessions,settings,shell	10	
-session.title	event	session	conversation,messaging,sessions,shell	9	
-session.usage	event	session	conversation,shell	7	
+session.title	event	session	conversation,messaging,sessions,shell	9	sessions.update
+session.usage	event	session	conversation,shell	7	session.updated
 sessions.changed	event	session	conversation,other,sessions,shell	13	sessions.changed
-setup.ready	event	setup	conversation,onboarding,shell	9	
-skin.changed	event	skin	conversation,shell	6	
-status.update	event	status	conversation,shell	3	
-subagent.complete	event	subagent	conversation,shell	7	
-subagent.progress	event	subagent	conversation,shell	4	
-subagent.spawn_requested	event	subagent	conversation	2	
-subagent.start	event	subagent	conversation	5	
-subagent.thinking	event	subagent	conversation,shell	2	
-subagent.tool	event	subagent	conversation	1	
-terminal.close	event	terminal	conversation,shell	2	
-thinking.delta	event	thinking	conversation,shell	5	
-tip.show	event	tip	conversation	1	
-todo.updated	event	todo	conversation	1	
-tool.complete	event	tool	conversation,shell	21	
-tool.generating	event	tool	conversation,shell	5	
-tool.progress	event	tool	conversation,shell	4	tool.progress
-tool.start	event	tool	conversation,messaging,shell	17	
-wake.detected	event	wake	shell	1	
+setup.ready	event	onboarding	conversation,onboarding,shell	9	
+skin.changed	event	app-control	conversation,shell	6	
+status.update	event	turn	conversation,shell	3	
+subagent.complete	event	subagents	conversation,shell	7	
+subagent.progress	event	subagents	conversation,shell	4	
+subagent.spawn_requested	event	subagents	conversation	2	
+subagent.start	event	subagents	conversation	5	
+subagent.thinking	event	subagents	conversation,shell	2	
+subagent.tool	event	subagents	conversation	1	
+terminal.close	event	app-control	conversation,shell	2	
+thinking.delta	event	turn	conversation,shell	5	
+tip.show	event	app-control	conversation	1	
+todo.updated	event	turn	conversation	1	
+tool.complete	event	turn	conversation,shell	21	tool.finished
+tool.generating	event	turn	conversation,shell	5	
+tool.progress	event	turn	conversation,shell	4	tool.progress
+tool.start	event	turn	conversation,messaging,shell	17	tool.started
+wake.detected	event	voice	shell	1	
 hermes:active-work	ipc	main.set-active-work	main-process	1	
 hermes:agents:roster	ipc	main.agent	main-process	1	
 hermes:ambient:claim	ipc	main.ambient	main-process	1	
@@ -378,88 +378,88 @@ hermes:writeClipboard	ipc	main.write-clipboard	main-process	1
 hermes:zoom:changed	ipc	main.zoom	main-process	1	
 hermes:zoom:get	ipc	main.zoom	main-process	1	
 hermes:zoom:set-percent	ipc	main.zoom	main-process	1	
-* /api/agents	rest	agent	main-process	1	
-* /api/audio/speak-stream	rest	audio	conversation,main-process,messaging,shell	11	
-* /api/audio/transcribe-stream	rest	audio	conversation,main-process,shell	9	
-* /api/chat/workspaces	rest	chat	shell	1	
+* /api/agents	rest	subagents	main-process	1	
+* /api/audio/speak-stream	rest	voice	conversation,main-process,messaging,shell	11	
+* /api/audio/transcribe-stream	rest	voice	conversation,main-process,shell	9	
+* /api/chat/workspaces	rest	attachments	shell	1	
 * /api/cloud/agents	rest	cloud	shell	1	
-* /api/desktop-plugins	rest	desktop-plugin	capabilities	1	
+* /api/desktop-plugins	rest	plugins	capabilities	1	
 * /api/display/ws	rest	hermes-bots	messaging,shell	3	
-* /api/fs	rest	fs	shell	2	
-* /api/git	rest	git	shell	2	
-* /api/hermes/update/check	rest	herme	shell	1	
-* /api/host-terminal	rest	host-terminal	shell	4	
-* /api/ops/...	rest	ops	shell	1	
-* /api/plugins	rest	plugin		1	
-* /api/plugins/kanban	rest	plugin	other	1	
-* /api/plugins/{}	rest	plugin	capabilities	1	
-* /api/plugins/{}/status	rest	plugin	shell	1	
-* /api/tools	rest	tool	main-process	1	
-* /api/ws	rest	ws	conversation,main-process,messaging,shell	25	
-DELETE /api/cron/jobs/{job_id}	rest	cron	cron,profiles	4	
-DELETE /api/env	rest	env	settings	3	
-DELETE /api/gateway-connections/{connection_id}/oauth	rest	gateway-connection	onboarding	1	
-DELETE /api/learning/node	rest	learning	capabilities	3	
-DELETE /api/local-models/models/{model_id}	rest	local-model	shell	1	
+* /api/fs	rest	host-files	shell	2	
+* /api/git	rest	host-files	shell	2	
+* /api/hermes/update/check	rest	updates	shell	1	
+* /api/host-terminal	rest	host-files	shell	4	
+* /api/ops/...	rest	maintenance	shell	1	
+* /api/plugins	rest	plugins		1	
+* /api/plugins/kanban	rest	plugins	other	1	
+* /api/plugins/{}	rest	plugins	capabilities	1	
+* /api/plugins/{}/status	rest	plugins	shell	1	
+* /api/tools	rest	toolsets	main-process	1	
+* /api/ws	rest	client	conversation,main-process,messaging,shell	25	
+DELETE /api/cron/jobs/{job_id}	rest	cron	cron,profiles	4	cron.delete
+DELETE /api/env	rest	credentials	settings	3	
+DELETE /api/gateway-connections/{connection_id}/oauth	rest	messaging	onboarding	1	
+DELETE /api/learning/node	rest	memory	capabilities	3	
+DELETE /api/local-models/models/{model_id}	rest	local-models	shell	1	
 DELETE /api/mcp/oauth/flows/{flow_id}	rest	mcp	capabilities	1	
 DELETE /api/messaging/relay/{platform}/accounts/{platform_user_id}	rest	messaging	messaging	1	
 DELETE /api/messaging/telegram/onboarding/{pairing_id}	rest	messaging	messaging	2	
-DELETE /api/profiles/{name}	rest	profile	main-process,profiles	3	
+DELETE /api/profiles/{name}	rest	profiles	main-process,profiles	3	profiles.delete
 DELETE /api/providers/custom-endpoints/{endpoint_id}	rest	provider	settings	1	
 DELETE /api/providers/oauth/sessions/{session_id}	rest	provider	settings	1	
 DELETE /api/providers/oauth/{provider_id}	rest	provider	settings	1	
-DELETE /api/sessions/{session_id}	rest	session	sessions,shell	4	
-DELETE /api/webhooks/{name}	rest	webhook	messaging	1	
-GET /api/actions/{name}/status	rest	action	main-process,shell	3	
-GET /api/analytics/usage	rest	analytic	shell	1	
-GET /api/audio/elevenlabs/voices	rest	audio	shell	1	
-GET /api/audio/voice-config	rest	audio	conversation	2	
-GET /api/audio/voice-live/status	rest	audio	conversation	1	
-GET /api/auth/me	rest	auth	shell	1	
-GET /api/auth/providers	rest	auth	main-process	4	
-GET /api/chat/workspaces	rest	chat	shell	1	
+DELETE /api/sessions/{session_id}	rest	session	sessions,shell	4	sessions.delete
+DELETE /api/webhooks/{name}	rest	messaging	messaging	1	
+GET /api/actions/{name}/status	rest	actions	main-process,shell	3	
+GET /api/analytics/usage	rest	usage	shell	1	
+GET /api/audio/elevenlabs/voices	rest	voice	shell	1	
+GET /api/audio/voice-config	rest	voice	conversation	2	
+GET /api/audio/voice-live/status	rest	voice	conversation	1	
+GET /api/auth/me	rest	client	shell	1	
+GET /api/auth/providers	rest	client	main-process	4	
+GET /api/chat/workspaces	rest	attachments	shell	1	
 GET /api/cloud/machines	rest	cloud	main-process,settings,shell	4	
-GET /api/config	rest	config	conversation,settings	8	
+GET /api/config	rest	config	conversation,settings	8	config.get
 GET /api/config/defaults	rest	config	conversation,settings	3	
 GET /api/config/issues	rest	config	settings	1	
-GET /api/config/schema	rest	config	settings	1	
+GET /api/config/schema	rest	config	settings	1	config.schema
 GET /api/cron/blueprints	rest	cron	cron	1	
 GET /api/cron/delivery-targets	rest	cron	cron	2	
-GET /api/cron/jobs	rest	cron	cron,main-process,profiles	8	
+GET /api/cron/jobs	rest	cron	cron,main-process,profiles	8	cron.list
 GET /api/cron/jobs/{job_id}	rest	cron	cron,profiles	4	
 GET /api/cron/jobs/{job_id}/runs	rest	cron	cron	1	
-GET /api/curator	rest	curator	shell	1	
-GET /api/delegation/routing	rest	delegation	shell	1	
-GET /api/desktop-plugins/root	rest	desktop-plugin	capabilities	1	
-GET /api/env	rest	env	settings	3	
-GET /api/files/stream	rest	file	shell	1	
-GET /api/fs/default-cwd	rest	fs	shell	2	
-GET /api/fs/download	rest	fs	main-process,shell	6	
-GET /api/fs/read-data-url	rest	fs	conversation,main-process,shell	4	
-GET /api/fs/stat	rest	fs	shell	4	
-GET /api/gateway-connections	rest	gateway-connection	main-process,sessions,shell	4	
-GET /api/gateway-connections/{connection_id}/oauth	rest	gateway-connection	onboarding	1	
-GET /api/git/file-diff	rest	git	shell	1	
-GET /api/git/github-pr	rest	git	shell	1	
-GET /api/health	rest	health	main-process,shell	5	
-GET /api/hermes/update/active-work	rest	herme	shell	1	
-GET /api/learning/graph	rest	learning	capabilities	1	
-GET /api/learning/node	rest	learning	capabilities	3	
-GET /api/linear/issue	rest	linear	shell	1	
-GET /api/local-models/catalog	rest	local-model	shell	1	
-GET /api/local-models/hardware	rest	local-model	shell	1	
-GET /api/local-models/jobs	rest	local-model	shell	1	
-GET /api/local-models/jobs/{job_id}	rest	local-model	shell	1	
-GET /api/local-models/search	rest	local-model	shell	1	
-GET /api/local-models/search/files	rest	local-model	shell	1	
-GET /api/local-models/status	rest	local-model	shell	1	
-GET /api/logs	rest	log	settings	2	
+GET /api/curator	rest	skills	shell	1	
+GET /api/delegation/routing	rest	model	shell	1	
+GET /api/desktop-plugins/root	rest	plugins	capabilities	1	
+GET /api/env	rest	credentials	settings	3	secrets.list
+GET /api/files/stream	rest	attachments	shell	1	
+GET /api/fs/default-cwd	rest	host-files	shell	2	
+GET /api/fs/download	rest	host-files	main-process,shell	6	
+GET /api/fs/read-data-url	rest	host-files	conversation,main-process,shell	4	
+GET /api/fs/stat	rest	host-files	shell	4	
+GET /api/gateway-connections	rest	messaging	main-process,sessions,shell	4	
+GET /api/gateway-connections/{connection_id}/oauth	rest	messaging	onboarding	1	
+GET /api/git/file-diff	rest	host-files	shell	1	
+GET /api/git/github-pr	rest	host-files	shell	1	
+GET /api/health	rest	client	main-process,shell	5	
+GET /api/hermes/update/active-work	rest	updates	shell	1	
+GET /api/learning/graph	rest	memory	capabilities	1	
+GET /api/learning/node	rest	memory	capabilities	3	
+GET /api/linear/issue	rest	embeds	shell	1	
+GET /api/local-models/catalog	rest	local-models	shell	1	
+GET /api/local-models/hardware	rest	local-models	shell	1	
+GET /api/local-models/jobs	rest	local-models	shell	1	
+GET /api/local-models/jobs/{job_id}	rest	local-models	shell	1	
+GET /api/local-models/search	rest	local-models	shell	1	
+GET /api/local-models/search/files	rest	local-models	shell	1	
+GET /api/local-models/status	rest	local-models	shell	1	
+GET /api/logs	rest	maintenance	settings	2	
 GET /api/mcp/oauth/callback/{server_name}	rest	mcp	capabilities	1	
 GET /api/mcp/oauth/flows/{flow_id}	rest	mcp	capabilities	1	
 GET /api/mcp/servers	rest	mcp	capabilities	2	
-GET /api/media	rest	media	conversation	1	
-GET /api/media/proxy	rest	media	shell	1	
-GET /api/memory	rest	memory	shell	1	
+GET /api/media	rest	attachments	conversation	1	
+GET /api/media/proxy	rest	attachments	shell	1	
+GET /api/memory	rest	memory	shell	1	memory.get
 GET /api/memory/providers/{name}/config	rest	memory	shell	2	
 GET /api/memory/providers/{provider}/oauth/status	rest	memory	shell	1	
 GET /api/messaging/platforms	rest	messaging	messaging,profiles,sessions	3	
@@ -469,94 +469,94 @@ GET /api/messaging/telegram/onboarding/{pairing_id}	rest	messaging	messaging	2
 GET /api/model/auxiliary	rest	model	settings,shell	2	
 GET /api/model/info	rest	model	shell	1	
 GET /api/model/moa	rest	model	shell	2	
-GET /api/model/options	rest	model	shell	2	
+GET /api/model/options	rest	model	shell	2	models.list
 GET /api/model/recommended-default	rest	model	shell	1	
-GET /api/ops/backup/chunk	rest	ops	shell	1	
-GET /api/ops/backup/download	rest	ops	main-process,shell	3	
-GET /api/pairing	rest	pairing	messaging	1	
-GET /api/plugins/kanban/board	rest	plugin	capabilities	1	
-GET /api/portal	rest	portal	shell	1	
-GET /api/profiles	rest	profile	main-process,messaging,profiles,shell	27	
-GET /api/profiles/active	rest	profile	main-process,profiles,shell	3	
-GET /api/profiles/projects/tree	rest	profile	main-process,shell	3	
-GET /api/profiles/sessions	rest	profile	main-process,sessions,shell	24	
-GET /api/profiles/sessions/sidebar	rest	profile	main-process,sessions	11	
-GET /api/profiles/{name}/setup-command	rest	profile	profiles	1	
-GET /api/profiles/{name}/soul	rest	profile	profiles	2	
+GET /api/ops/backup/chunk	rest	maintenance	shell	1	
+GET /api/ops/backup/download	rest	maintenance	main-process,shell	3	
+GET /api/pairing	rest	messaging	messaging	1	
+GET /api/plugins/kanban/board	rest	plugins	capabilities	1	kanban.board
+GET /api/portal	rest	cloud	shell	1	
+GET /api/profiles	rest	profiles	main-process,messaging,profiles,shell	27	profiles.list
+GET /api/profiles/active	rest	profiles	main-process,profiles,shell	3	
+GET /api/profiles/projects/tree	rest	profiles	main-process,shell	3	
+GET /api/profiles/sessions	rest	profiles	main-process,sessions,shell	24	
+GET /api/profiles/sessions/sidebar	rest	profiles	main-process,sessions	11	
+GET /api/profiles/{name}/setup-command	rest	profiles	profiles	1	
+GET /api/profiles/{name}/soul	rest	profiles	profiles	2	
 GET /api/providers/custom-endpoints	rest	provider	settings	2	
 GET /api/providers/oauth	rest	provider	capabilities,settings	2	
 GET /api/providers/oauth/nous/handoff	rest	provider	settings	1	
 GET /api/providers/oauth/{provider_id}/poll/{session_id}	rest	provider	settings	1	
-GET /api/sessions	rest	session	main-process,sessions,shell	16	
-GET /api/sessions/search	rest	session	sessions	2	
-GET /api/sessions/{session_id}	rest	session	sessions,shell	4	
-GET /api/sessions/{session_id}/messages	rest	session	conversation,sessions	3	
+GET /api/sessions	rest	session	main-process,sessions,shell	16	sessions.list
+GET /api/sessions/search	rest	session	sessions	2	sessions.search
+GET /api/sessions/{session_id}	rest	session	sessions,shell	4	sessions.get
+GET /api/sessions/{session_id}/messages	rest	session	conversation,sessions	3	sessions.messages
 GET /api/sessions/{session_id}/messages/around	rest	session	conversation	1	
 GET /api/sessions/{session_id}/messages/{message_id}	rest	session	sessions	1	
 GET /api/sessions/{session_id}/mutation-snapshot	rest	session	sessions	1	
 GET /api/sessions/{session_id}/timeline	rest	session	conversation	1	
-GET /api/skills	rest	skill	capabilities,conversation	2	
-GET /api/skills/content	rest	skill	capabilities	1	
-GET /api/skills/hub/official	rest	skill	capabilities	1	
-GET /api/skills/hub/preview	rest	skill	capabilities	1	
-GET /api/skills/hub/scan	rest	skill	capabilities	1	
-GET /api/skills/hub/search	rest	skill	capabilities	1	
-GET /api/skills/hub/sources	rest	skill	capabilities	2	
-GET /api/skills/hub/updates	rest	skill	capabilities	1	
-GET /api/status	rest	status	main-process,profiles,settings,shell	38	
-GET /api/tools/computer-use/status	rest	tool	capabilities	1	
-GET /api/tools/terminal/backends	rest	tool	capabilities	1	
-GET /api/tools/toolsets	rest	tool	capabilities,main-process	2	
-GET /api/tools/toolsets/{name}/config	rest	tool	capabilities	1	
-GET /api/tools/toolsets/{name}/models	rest	tool	capabilities	1	
-GET /api/ui-preferences	rest	ui-preference	main-process,settings,shell	5	
-GET /api/webapp-access/status	rest	webapp-access	shell	1	
-GET /api/webhooks	rest	webhook	main-process,messaging	4	
-GET /{full_path}	rest	root	shell	1	
-HEAD /api/files/stream	rest	file	shell	1	
-HEAD /api/fs/download	rest	fs	main-process,shell	6	
-PATCH /api/profiles/{name}	rest	profile	main-process,profiles	3	
-PATCH /api/sessions/{session_id}	rest	session	sessions,shell	4	
-PATCH /api/ui-preferences	rest	ui-preference	main-process,settings,shell	5	
-POST /api/audio/speak	rest	audio	shell	1	
-POST /api/audio/stt-lease	rest	audio	shell	1	
-POST /api/audio/transcribe	rest	audio	shell	1	
-POST /api/audio/tts-lease	rest	audio	shell	1	
-POST /api/audio/voice-live/session	rest	audio	conversation	1	
-POST /api/chat/file-upload	rest	chat	shell	1	
-POST /api/chat/image-upload	rest	chat	conversation,shell	2	
+GET /api/skills	rest	skills	capabilities,conversation	2	skills.list
+GET /api/skills/content	rest	skills	capabilities	1	skills.view
+GET /api/skills/hub/official	rest	skills	capabilities	1	
+GET /api/skills/hub/preview	rest	skills	capabilities	1	
+GET /api/skills/hub/scan	rest	skills	capabilities	1	
+GET /api/skills/hub/search	rest	skills	capabilities	1	
+GET /api/skills/hub/sources	rest	skills	capabilities	2	
+GET /api/skills/hub/updates	rest	skills	capabilities	1	
+GET /api/status	rest	client	main-process,profiles,settings,shell	38	gateway.status
+GET /api/tools/computer-use/status	rest	toolsets	capabilities	1	
+GET /api/tools/terminal/backends	rest	toolsets	capabilities	1	
+GET /api/tools/toolsets	rest	toolsets	capabilities,main-process	2	tools.list
+GET /api/tools/toolsets/{name}/config	rest	toolsets	capabilities	1	
+GET /api/tools/toolsets/{name}/models	rest	toolsets	capabilities	1	
+GET /api/ui-preferences	rest	config	main-process,settings,shell	5	
+GET /api/webapp-access/status	rest	cloud	shell	1	
+GET /api/webhooks	rest	messaging	main-process,messaging	4	
+GET /{full_path}	rest	client	shell	1	
+HEAD /api/files/stream	rest	attachments	shell	1	
+HEAD /api/fs/download	rest	host-files	main-process,shell	6	
+PATCH /api/profiles/{name}	rest	profiles	main-process,profiles	3	profiles.rename
+PATCH /api/sessions/{session_id}	rest	session	sessions,shell	4	sessions.update
+PATCH /api/ui-preferences	rest	config	main-process,settings,shell	5	
+POST /api/audio/speak	rest	voice	shell	1	voice.speak
+POST /api/audio/stt-lease	rest	voice	shell	1	
+POST /api/audio/transcribe	rest	voice	shell	1	voice.transcribe
+POST /api/audio/tts-lease	rest	voice	shell	1	
+POST /api/audio/voice-live/session	rest	voice	conversation	1	
+POST /api/chat/file-upload	rest	attachments	shell	1	
+POST /api/chat/image-upload	rest	attachments	conversation,shell	2	
 POST /api/cloud/agents/{agent_id}/connect	rest	cloud	shell	1	
 POST /api/cloud/agents/{agent_id}/start	rest	cloud	shell	1	
 POST /api/cloud/agents/{agent_id}/token	rest	cloud	main-process	1	
 POST /api/cloud/machines/refresh	rest	cloud	main-process,shell	2	
 POST /api/cron/blueprints/instantiate	rest	cron	cron	1	
-POST /api/cron/jobs	rest	cron	cron,main-process,profiles	8	
+POST /api/cron/jobs	rest	cron	cron,main-process,profiles	8	cron.save
 POST /api/cron/jobs/{job_id}/cancel	rest	cron	cron	1	
 POST /api/cron/jobs/{job_id}/pause	rest	cron	cron	1	
 POST /api/cron/jobs/{job_id}/resume	rest	cron	cron	1	
-POST /api/cron/jobs/{job_id}/trigger	rest	cron	cron	1	
-POST /api/curator/run	rest	curator	shell	1	
-POST /api/desktop-plugins/reconcile	rest	desktop-plugin	capabilities	1	
-POST /api/env/reveal	rest	env	settings	1	
-POST /api/files/mkdir	rest	file	shell	1	
-POST /api/files/ticket	rest	file	shell	1	
-POST /api/fs/rename	rest	fs	shell	3	
-POST /api/fs/write-text	rest	fs	shell	1	
-POST /api/gateway-connections	rest	gateway-connection	main-process,sessions,shell	4	
-POST /api/gateway/restart	rest	gateway	shell	1	
-POST /api/hermes/update	rest	herme	main-process,shell	2	
-POST /api/hermes/update/cancel	rest	herme	shell	1	
-POST /api/hermes/update/channel	rest	herme	shell	1	
-POST /api/local-models/activate	rest	local-model	shell	1	
-POST /api/local-models/download	rest	local-model	shell	1	
-POST /api/local-models/download-browsed	rest	local-model	shell	1	
-POST /api/local-models/download/pause	rest	local-model	shell	1	
-POST /api/local-models/download/resume	rest	local-model	shell	1	
-POST /api/local-models/eject	rest	local-model	shell	1	
-POST /api/local-models/quickstart	rest	local-model	shell	1	
-POST /api/local-models/runtime/install	rest	local-model	shell	1	
-POST /api/local-models/server	rest	local-model	shell	1	
-POST /api/local-models/sideload	rest	local-model	shell	1	
+POST /api/cron/jobs/{job_id}/trigger	rest	cron	cron	1	cron.run
+POST /api/curator/run	rest	skills	shell	1	
+POST /api/desktop-plugins/reconcile	rest	plugins	capabilities	1	
+POST /api/env/reveal	rest	credentials	settings	1	
+POST /api/files/mkdir	rest	attachments	shell	1	
+POST /api/files/ticket	rest	attachments	shell	1	
+POST /api/fs/rename	rest	host-files	shell	3	
+POST /api/fs/write-text	rest	host-files	shell	1	
+POST /api/gateway-connections	rest	messaging	main-process,sessions,shell	4	
+POST /api/gateway/restart	rest	messaging	shell	1	
+POST /api/hermes/update	rest	updates	main-process,shell	2	
+POST /api/hermes/update/cancel	rest	updates	shell	1	
+POST /api/hermes/update/channel	rest	updates	shell	1	
+POST /api/local-models/activate	rest	local-models	shell	1	
+POST /api/local-models/download	rest	local-models	shell	1	
+POST /api/local-models/download-browsed	rest	local-models	shell	1	
+POST /api/local-models/download/pause	rest	local-models	shell	1	
+POST /api/local-models/download/resume	rest	local-models	shell	1	
+POST /api/local-models/eject	rest	local-models	shell	1	
+POST /api/local-models/quickstart	rest	local-models	shell	1	
+POST /api/local-models/runtime/install	rest	local-models	shell	1	
+POST /api/local-models/server	rest	local-models	shell	1	
+POST /api/local-models/sideload	rest	local-models	shell	1	
 POST /api/mcp/servers	rest	mcp	capabilities	2	
 POST /api/mcp/servers/{name}/auth	rest	mcp	capabilities	1	
 POST /api/mcp/servers/{name}/test	rest	mcp	capabilities	1	
@@ -567,23 +567,23 @@ POST /api/messaging/platforms/{platform_id}/test	rest	messaging	messaging	1
 POST /api/messaging/relay/{platform}/link	rest	messaging	messaging	1	
 POST /api/messaging/telegram/onboarding/start	rest	messaging	messaging	1	
 POST /api/messaging/telegram/onboarding/{pairing_id}/apply	rest	messaging	messaging	1	
-POST /api/model/set	rest	model	shell	2	
-POST /api/ops/backup	rest	ops	shell	2	
-POST /api/ops/debug-share	rest	ops	shell	1	
-POST /api/ops/doctor	rest	ops	shell	1	
-POST /api/ops/import	rest	ops	shell	1	
-POST /api/ops/prompt-size	rest	ops	main-process	1	
-POST /api/ops/security-audit	rest	ops	shell	1	
-POST /api/ops/transfer/chunk	rest	ops	shell	1	
-POST /api/ops/transfer/restore	rest	ops	shell	1	
-POST /api/pairing/approve	rest	pairing	messaging	1	
-POST /api/pairing/revoke	rest	pairing	messaging	1	
-POST /api/profiles	rest	profile	main-process,messaging,profiles,shell	27	
-POST /api/profiles/active	rest	profile	main-process,profiles,shell	3	
-POST /api/profiles/import	rest	profile	profiles	1	
-POST /api/profiles/sessions/pull-requests	rest	profile	main-process,sessions	2	
-POST /api/profiles/{name}/export	rest	profile	profiles	1	
-POST /api/profiles/{name}/export/download	rest	profile	profiles	3	
+POST /api/model/set	rest	model	shell	2	models.set_default
+POST /api/ops/backup	rest	maintenance	shell	2	
+POST /api/ops/debug-share	rest	maintenance	shell	1	
+POST /api/ops/doctor	rest	maintenance	shell	1	
+POST /api/ops/import	rest	maintenance	shell	1	
+POST /api/ops/prompt-size	rest	maintenance	main-process	1	
+POST /api/ops/security-audit	rest	maintenance	shell	1	
+POST /api/ops/transfer/chunk	rest	maintenance	shell	1	
+POST /api/ops/transfer/restore	rest	maintenance	shell	1	
+POST /api/pairing/approve	rest	messaging	messaging	1	
+POST /api/pairing/revoke	rest	messaging	messaging	1	
+POST /api/profiles	rest	profiles	main-process,messaging,profiles,shell	27	profiles.create
+POST /api/profiles/active	rest	profiles	main-process,profiles,shell	3	profiles.activate
+POST /api/profiles/import	rest	profiles	profiles	1	
+POST /api/profiles/sessions/pull-requests	rest	profiles	main-process,sessions	2	
+POST /api/profiles/{name}/export	rest	profiles	profiles	1	
+POST /api/profiles/{name}/export/download	rest	profiles	profiles	3	
 POST /api/providers/custom-endpoints	rest	provider	settings	2	
 POST /api/providers/custom-endpoints/validate	rest	provider	settings	1	
 POST /api/providers/custom-endpoints/{endpoint_id}/activate	rest	provider	settings	1	
@@ -591,46 +591,46 @@ POST /api/providers/oauth/{provider_id}/start	rest	provider	settings	1
 POST /api/providers/oauth/{provider_id}/submit	rest	provider	settings	1	
 POST /api/providers/validate	rest	provider	settings	1	
 POST /api/sessions/owner-backfill	rest	session	sessions	1	
-POST /api/skills	rest	skill	capabilities,conversation	2	
-POST /api/skills/hub/install	rest	skill	capabilities	1	
-POST /api/skills/hub/uninstall	rest	skill	capabilities	1	
-POST /api/skills/hub/update	rest	skill	capabilities	1	
-POST /api/tools/computer-use/permissions/grant	rest	tool	capabilities	1	
-POST /api/tools/toolsets/{name}/post-setup	rest	tool	capabilities,settings	2	
-POST /api/webapp-access/restart	rest	webapp-access	shell	1	
-POST /api/webapp-access/start	rest	webapp-access	shell	1	
-POST /api/webapp-access/stop	rest	webapp-access	shell	1	
-POST /api/webapp/socket-ticket	rest	webapp	capabilities,shell	3	
-POST /api/webapp/window-ticket	rest	webapp	shell	1	
-POST /api/webhooks	rest	webhook	main-process,messaging	4	
-POST /api/webhooks/enable	rest	webhook	messaging	1	
-PUT /api/config	rest	config	conversation,settings	8	
-PUT /api/cron/jobs/{job_id}	rest	cron	cron,profiles	4	
-PUT /api/curator/paused	rest	curator	shell	1	
-PUT /api/delegation/backend	rest	delegation	shell	1	
-PUT /api/delegation/backends/model_map	rest	delegation	shell	1	
-PUT /api/delegation/backends/profile_routes	rest	delegation	shell	1	
-PUT /api/env	rest	env	settings	3	
-PUT /api/learning/node	rest	learning	capabilities	3	
+POST /api/skills	rest	skills	capabilities,conversation	2	
+POST /api/skills/hub/install	rest	skills	capabilities	1	
+POST /api/skills/hub/uninstall	rest	skills	capabilities	1	
+POST /api/skills/hub/update	rest	skills	capabilities	1	
+POST /api/tools/computer-use/permissions/grant	rest	toolsets	capabilities	1	
+POST /api/tools/toolsets/{name}/post-setup	rest	toolsets	capabilities,settings	2	
+POST /api/webapp-access/restart	rest	cloud	shell	1	
+POST /api/webapp-access/start	rest	cloud	shell	1	
+POST /api/webapp-access/stop	rest	cloud	shell	1	
+POST /api/webapp/socket-ticket	rest	client	capabilities,shell	3	
+POST /api/webapp/window-ticket	rest	client	shell	1	
+POST /api/webhooks	rest	messaging	main-process,messaging	4	
+POST /api/webhooks/enable	rest	messaging	messaging	1	
+PUT /api/config	rest	config	conversation,settings	8	config.set
+PUT /api/cron/jobs/{job_id}	rest	cron	cron,profiles	4	cron.save
+PUT /api/curator/paused	rest	skills	shell	1	
+PUT /api/delegation/backend	rest	model	shell	1	
+PUT /api/delegation/backends/model_map	rest	model	shell	1	
+PUT /api/delegation/backends/profile_routes	rest	model	shell	1	
+PUT /api/env	rest	credentials	settings	3	secrets.set
+PUT /api/learning/node	rest	memory	capabilities	3	
 PUT /api/mcp/servers	rest	mcp	capabilities	2	
 PUT /api/mcp/servers/{name}/enabled	rest	mcp	capabilities	2	
 PUT /api/mcp/servers/{name}/tools	rest	mcp	capabilities	1	
 PUT /api/memory/providers/{name}/config	rest	memory	shell	2	
 PUT /api/messaging/platforms/{platform_id}	rest	messaging	messaging	1	
 PUT /api/model/moa	rest	model	shell	2	
-PUT /api/profiles/{name}/soul	rest	profile	profiles	2	
-PUT /api/skills/content	rest	skill	capabilities	1	
-PUT /api/skills/lock	rest	skill	capabilities	1	
-PUT /api/skills/toggle	rest	skill	capabilities	1	
-PUT /api/tools/terminal/backend	rest	tool	capabilities	1	
-PUT /api/tools/toolsets/{name}	rest	tool	capabilities	1	
-PUT /api/tools/toolsets/{name}/model	rest	tool	capabilities	1	
-PUT /api/tools/toolsets/{name}/provider	rest	tool	capabilities	1	
-PUT /api/webhooks/{name}/enabled	rest	webhook	messaging	1	
-agents.list	rpc	agent	conversation	1	
-approval.pending	rpc	approval	conversation,shell	8	
-approval.received	rpc	approval	conversation	3	
-approval.respond	rpc	approval	conversation,messaging,shell	18	
+PUT /api/profiles/{name}/soul	rest	profiles	profiles	2	
+PUT /api/skills/content	rest	skills	capabilities	1	
+PUT /api/skills/lock	rest	skills	capabilities	1	
+PUT /api/skills/toggle	rest	skills	capabilities	1	skills.enable
+PUT /api/tools/terminal/backend	rest	toolsets	capabilities	1	
+PUT /api/tools/toolsets/{name}	rest	toolsets	capabilities	1	tools.enable
+PUT /api/tools/toolsets/{name}/model	rest	toolsets	capabilities	1	
+PUT /api/tools/toolsets/{name}/provider	rest	toolsets	capabilities	1	
+PUT /api/webhooks/{name}/enabled	rest	messaging	messaging	1	
+agents.list	rpc	subagents	conversation	1	
+approval.pending	rpc	prompts	conversation,shell	8	
+approval.received	rpc	prompts	conversation	3	
+approval.respond	rpc	prompts	conversation,messaging,shell	18	turn.respond
 billing.auto_reload	rpc	billing	settings	1	
 billing.charge	rpc	billing	settings	1	
 billing.charge_status	rpc	billing	settings	1	
@@ -638,37 +638,37 @@ billing.keep_going_on_credits	rpc	billing	settings	1
 billing.state	rpc	billing	conversation,settings	3	
 billing.step_up	rpc	billing	settings	1	
 bot_delivery.list	rpc	hermes-bots	messaging	4	
-bot_relay.deliver	rpc	bot-relay	messaging,shell	5	
-bot_relay.outbox.drain	rpc	bot-relay	messaging	1	
-bot_relay.reply	rpc	bot-relay	messaging	1	
-bot_relay.roster.sync	rpc	bot-relay	messaging	2	
-browser.manage	rpc	browser	conversation	1	
-clarify.lock	rpc	clarify	conversation,messaging,shell	6	
-clarify.respond	rpc	clarify	shell	8	
+bot_relay.deliver	rpc	hermes-bots	messaging,shell	5	
+bot_relay.outbox.drain	rpc	hermes-bots	messaging	1	
+bot_relay.reply	rpc	hermes-bots	messaging	1	
+bot_relay.roster.sync	rpc	hermes-bots	messaging	2	
+browser.manage	rpc	preview	conversation	1	
+clarify.lock	rpc	prompts	conversation,messaging,shell	6	
+clarify.respond	rpc	prompts	shell	8	turn.respond
 cli.exec	rpc	hermes-bots	messaging	8	
 client.activity	rpc	client	shell	5	
 client.capabilities	rpc	client	shell	21	
-client.hello	rpc	client		7	
-command.dispatch	rpc	command	conversation	4	
-commands.catalog	rpc	command	conversation	7	
-complete.path	rpc	complete	conversation	7	
-complete.slash	rpc	complete	conversation	7	
+client.hello	rpc	client		7	hello
+command.dispatch	rpc	commands	conversation	4	commands.run
+commands.catalog	rpc	commands	conversation	7	commands.list
+complete.path	rpc	commands	conversation	7	files.complete
+complete.slash	rpc	commands	conversation	7	commands.list
 config.get	rpc	config	conversation,shell	12	config.get
 config.set	rpc	config	conversation,sessions,shell	31	config.set
-connection.respond	rpc	connection	capabilities,conversation,shell	7	
-connectors.accounts	rpc	connector	capabilities	1	
-connectors.accounts.remove	rpc	connector	capabilities	1	
-connectors.accounts.rename	rpc	connector	capabilities	1	
-connectors.catalog	rpc	connector	capabilities	1	
-connectors.connect	rpc	connector	capabilities,conversation,shell	5	
-connectors.list	rpc	connector	capabilities	1	
-connectors.operation.status	rpc	connector	capabilities,shell	4	
-connectors.operation.wake	rpc	connector	capabilities,conversation,shell	4	
-connectors.policy.get	rpc	connector	capabilities	1	
-connectors.policy.set	rpc	connector	capabilities	1	
-connectors.tools	rpc	connector	capabilities	1	
-cron.manage	rpc	cron	messaging	5	
-diagnostics.share_nous	rpc	diagnostic	shell	1	
+connection.respond	rpc	connections	capabilities,conversation,shell	7	
+connectors.accounts	rpc	connectors	capabilities	1	
+connectors.accounts.remove	rpc	connectors	capabilities	1	
+connectors.accounts.rename	rpc	connectors	capabilities	1	
+connectors.catalog	rpc	connectors	capabilities	1	
+connectors.connect	rpc	connectors	capabilities,conversation,shell	5	
+connectors.list	rpc	connectors	capabilities	1	
+connectors.operation.status	rpc	connectors	capabilities,shell	4	
+connectors.operation.wake	rpc	connectors	capabilities,conversation,shell	4	
+connectors.policy.get	rpc	connectors	capabilities	1	
+connectors.policy.set	rpc	connectors	capabilities	1	
+connectors.tools	rpc	connectors	capabilities	1	
+cron.manage	rpc	cron	messaging	5	cron.save
+diagnostics.share_nous	rpc	maintenance	shell	1	
 display.install	rpc	hermes-bots	messaging	2	
 display.lease.acquire	rpc	hermes-bots	messaging	1	
 display.lease.release	rpc	hermes-bots	messaging	1	
@@ -677,12 +677,12 @@ display.start	rpc	hermes-bots	messaging	2
 display.status	rpc	hermes-bots	messaging	10	
 display.switchSandboxImage	rpc	hermes-bots	messaging	1	
 display.thumbnail	rpc	hermes-bots	messaging,sessions	3	
-file.attach	rpc	file	conversation,messaging,shell	7	
-free_tier.ack_notice	rpc	free-tier	onboarding	2	
-free_tier.challenge_result	rpc	free-tier	main-process,onboarding	4	
-free_tier.claim_nudge	rpc	free-tier	onboarding	1	
-free_tier.provision	rpc	free-tier	onboarding	3	
-free_tier.status	rpc	free-tier	conversation,onboarding,shell	6	
+file.attach	rpc	attachments	conversation,messaging,shell	7	attachments.add_path
+free_tier.ack_notice	rpc	onboarding	onboarding	2	
+free_tier.challenge_result	rpc	onboarding	main-process,onboarding	4	
+free_tier.claim_nudge	rpc	onboarding	onboarding	1	
+free_tier.provision	rpc	onboarding	onboarding	3	
+free_tier.status	rpc	onboarding	conversation,onboarding,shell	6	
 groups.approve	rpc	hermes-bots	messaging	4	
 groups.attachment.download	rpc	hermes-bots	messaging	6	
 groups.attachment.upload	rpc	hermes-bots	messaging	5	
@@ -707,15 +707,15 @@ groups.retry	rpc	hermes-bots	messaging	4
 groups.send	rpc	hermes-bots	messaging	4	
 groups.state	rpc	hermes-bots	messaging	9	
 groups.stop	rpc	hermes-bots	messaging	4	
-handoff.fail	rpc	handoff	conversation	1	
-handoff.request	rpc	handoff	conversation	1	
-handoff.state	rpc	handoff	conversation	2	
+handoff.fail	rpc	session	conversation	1	
+handoff.request	rpc	session	conversation	1	
+handoff.state	rpc	session	conversation	2	
 i18n.catalog	rpc	i18n	shell	5	
 i18n.languages	rpc	i18n	profiles,shell	7	
-image.attach	rpc	image	conversation,profiles	3	
-image.attach_bytes	rpc	image	conversation,messaging,shell	7	
-image.detach	rpc	image	conversation	1	
-image.generate	rpc	image	messaging	7	
+image.attach	rpc	attachments	conversation,profiles	3	attachments.add_path
+image.attach_bytes	rpc	attachments	conversation,messaging,shell	7	attachments.put
+image.detach	rpc	attachments	conversation	1	
+image.generate	rpc	attachments	messaging	7	
 inbox.list	rpc	inbox	other,sessions	6	
 inbox.read	rpc	inbox	other	3	
 llm.oneshot	rpc	llm	shell	2	
@@ -725,8 +725,8 @@ mcp.servers.oauth.start	rpc	mcp	main-process	1
 mcp.servers.set_api_key	rpc	mcp	capabilities	1	
 mcp.servers.status	rpc	mcp	capabilities	3	
 mcp.servers.test	rpc	mcp	messaging	1	
-message.react	rpc	message	shell	1	
-model.options	rpc	model	conversation,messaging,shell	11	
+message.react	rpc	turn	shell	1	
+model.options	rpc	model	conversation,messaging,shell	11	models.list
 onboarding.set_run	rpc	onboarding	onboarding	4	
 onboarding.skip	rpc	onboarding	onboarding	2	
 onboarding.start	rpc	onboarding	onboarding	7	
@@ -746,50 +746,50 @@ pet.rename	rpc	pet	other	2
 pet.scale	rpc	pet	other	1	
 pet.select	rpc	pet	other	5	
 pet.thumb	rpc	pet	messaging,other	4	
-ping	rpc	ping	main-process,shell	8	ping
-plugins.catalog.lookup	rpc	plugin	capabilities	4	
-plugins.manage	rpc	plugin	capabilities,conversation,messaging,settings,shell	28	
+ping	rpc	client	main-process,shell	8	ping
+plugins.catalog.lookup	rpc	plugins	capabilities	4	
+plugins.manage	rpc	plugins	capabilities,conversation,messaging,settings,shell	28	
 preview.restart	rpc	preview	conversation,shell	2	
-process.kill	rpc	process	conversation	2	
-process.list	rpc	process	conversation,shell	13	
-process.stop	rpc	process	conversation	2	
-profiles.configure	rpc	profile	messaging,shell	23	
-profiles.create	rpc	profile	messaging,profiles	6	profiles.create
-profiles.describe	rpc	profile	messaging	7	
-profiles.get_asset	rpc	profile	conversation,messaging,shell	5	
-profiles.list	rpc	profile	conversation,messaging,shell	18	profiles.list
-profiles.set_asset	rpc	profile	messaging,shell	11	
-projects.add_folder	rpc	project	shell	2	
-projects.create	rpc	project	shell	4	
-projects.delete	rpc	project	shell	2	
-projects.discover_repos	rpc	project	shell	2	
-projects.list	rpc	project	sessions,shell	8	
-projects.project_sessions	rpc	project	sessions,shell	15	
-projects.record_repos	rpc	project	shell	1	
-projects.set_active	rpc	project	shell	1	
-projects.tree	rpc	project	sessions,shell	25	
-projects.update	rpc	project	shell	4	
-prompt.background	rpc	prompt	conversation,shell	2	
-prompt.btw	rpc	prompt	conversation,shell	2	
-prompt.cancel	rpc	prompt	conversation,shell	2	
-prompt.replace_queued	rpc	prompt	conversation,shell	2	
-prompt.resolve_unknown	rpc	prompt	conversation,shell	3	
-prompt.resume_queue	rpc	prompt	conversation,shell	2	
-prompt.steer_queued	rpc	prompt	conversation,shell	2	
-prompt.submit	rpc	prompt	conversation,messaging,sessions,shell	41	
+process.kill	rpc	processes	conversation	2	
+process.list	rpc	processes	conversation,shell	13	
+process.stop	rpc	processes	conversation	2	
+profiles.configure	rpc	profiles	messaging,shell	23	
+profiles.create	rpc	profiles	messaging,profiles	6	profiles.create
+profiles.describe	rpc	profiles	messaging	7	
+profiles.get_asset	rpc	profiles	conversation,messaging,shell	5	
+profiles.list	rpc	profiles	conversation,messaging,shell	18	profiles.list
+profiles.set_asset	rpc	profiles	messaging,shell	11	
+projects.add_folder	rpc	projects	shell	2	
+projects.create	rpc	projects	shell	4	
+projects.delete	rpc	projects	shell	2	
+projects.discover_repos	rpc	projects	shell	2	
+projects.list	rpc	projects	sessions,shell	8	
+projects.project_sessions	rpc	projects	sessions,shell	15	
+projects.record_repos	rpc	projects	shell	1	
+projects.set_active	rpc	projects	shell	1	
+projects.tree	rpc	projects	sessions,shell	25	
+projects.update	rpc	projects	shell	4	
+prompt.background	rpc	turn	conversation,shell	2	
+prompt.btw	rpc	turn	conversation,shell	2	
+prompt.cancel	rpc	turn	conversation,shell	2	turn.unqueue
+prompt.replace_queued	rpc	turn	conversation,shell	2	
+prompt.resolve_unknown	rpc	turn	conversation,shell	3	
+prompt.resume_queue	rpc	turn	conversation,shell	2	
+prompt.steer_queued	rpc	turn	conversation,shell	2	turn.send
+prompt.submit	rpc	turn	conversation,messaging,sessions,shell	41	turn.send
 reload.env	rpc	reload	onboarding	3	
-reload.mcp	rpc	reload	capabilities,conversation	5	
-rollback.diff	rpc	rollback	conversation	3	
-rollback.list	rpc	rollback	conversation	4	
-rollback.restore	rpc	rollback	conversation	2	
-runtime.describe	rpc	runtime		6	
+reload.mcp	rpc	mcp	capabilities,conversation	5	
+rollback.diff	rpc	checkpoints	conversation	3	
+rollback.list	rpc	checkpoints	conversation	4	
+rollback.restore	rpc	checkpoints	conversation	2	
+runtime.describe	rpc	client		6	
 session.activate	rpc	session	conversation,sessions,shell	20	
 session.active_list	rpc	session	sessions,shell	7	
-session.archive	rpc	session	sessions,shell	18	
-session.branch	rpc	session	conversation,shell	6	
+session.archive	rpc	session	sessions,shell	18	sessions.update
+session.branch	rpc	session	conversation,shell	6	sessions.branch
 session.branch_stored	rpc	session	conversation,shell	6	
 session.branch_whole	rpc	session	conversation,shell	5	
-session.close	rpc	session	conversation	7	
+session.close	rpc	session	conversation	7	session.unfollow
 session.compress	rpc	session	conversation,messaging,shell	10	
 session.context_breakdown	rpc	session	shell	2	
 session.control	rpc	session	sessions	1	
@@ -798,44 +798,44 @@ session.create	rpc	session	conversation,messaging,shell	37
 session.cwd.set	rpc	session	conversation,shell	4	
 session.detach	rpc	session		1	
 session.events.since	rpc	session	conversation,shell	12	
-session.export	rpc	session	conversation	1	
-session.history	rpc	session	conversation,messaging	3	
+session.export	rpc	session	conversation	1	sessions.export
+session.history	rpc	session	conversation,messaging	3	sessions.messages
 session.info	rpc	session	conversation,messaging,sessions,shell	33	session.info
-session.interrupt	rpc	session	conversation,messaging,sessions,shell	15	
-session.list	rpc	session	messaging	6	
+session.interrupt	rpc	session	conversation,messaging,sessions,shell	15	turn.interrupt
+session.list	rpc	session	messaging	6	sessions.list
 session.mutate	rpc	session	shell	6	
-session.redirect	rpc	session	conversation,shell	7	
-session.resume	rpc	session	conversation,messaging,sessions,shell	68	
+session.redirect	rpc	session	conversation,shell	7	turn.send
+session.resume	rpc	session	conversation,messaging,sessions,shell	68	session.follow
 session.save	rpc	session	conversation	2	
 session.stats	rpc	session		1	
 session.status	rpc	session	conversation	2	
-session.steer	rpc	session	conversation,shell	12	
-session.title	rpc	session	conversation,messaging,sessions,shell	9	
-session.usage	rpc	session	conversation,shell	7	
+session.steer	rpc	session	conversation,shell	12	turn.send
+session.title	rpc	session	conversation,messaging,sessions,shell	9	sessions.update
+session.usage	rpc	session	conversation,shell	7	session.updated
 session.workspace.move	rpc	session	shell	8	
 session.worktrees	rpc	session	conversation,sessions	4	
-setup.runtime_check	rpc	setup	conversation,messaging,shell	6	
-setup.status	rpc	setup	conversation,shell	2	
-shared_metrics.desktop_connections	rpc	shared-metric	shell	1	
-shared_metrics.desktop_daily	rpc	shared-metric	shell	3	
-shared_metrics.desktop_dislike	rpc	shared-metric	shell	1	
-shared_metrics.desktop_feature_use	rpc	shared-metric	shell	1	
-shared_metrics.desktop_friction	rpc	shared-metric	shell	1	
-shared_metrics.desktop_long_frames	rpc	shared-metric	shell	1	
-shared_metrics.desktop_onboarding	rpc	shared-metric	shell	2	
-shared_metrics.set	rpc	shared-metric	shell	1	
-shared_metrics.slash_command	rpc	shared-metric	conversation	1	
-shared_metrics.startup_latency	rpc	shared-metric	messaging	2	
-shared_metrics.status	rpc	shared-metric	onboarding,shell	3	
-shared_metrics.update_run	rpc	shared-metric	main-process,shell	2	
-slash.exec	rpc	slash	conversation,shell	14	
-subagent.list	rpc	subagent	conversation,shell	3	
-subagent.roster	rpc	subagent	conversation,shell	4	
-subagent.tail	rpc	subagent	conversation	1	
-subscription.change	rpc	subscription	settings	1	
-subscription.preview	rpc	subscription	settings	1	
-subscription.resume	rpc	subscription	settings	3	
-subscription.state	rpc	subscription	conversation,settings	2	
+setup.runtime_check	rpc	onboarding	conversation,messaging,shell	6	
+setup.status	rpc	onboarding	conversation,shell	2	
+shared_metrics.desktop_connections	rpc	telemetry	shell	1	
+shared_metrics.desktop_daily	rpc	telemetry	shell	3	
+shared_metrics.desktop_dislike	rpc	telemetry	shell	1	
+shared_metrics.desktop_feature_use	rpc	telemetry	shell	1	
+shared_metrics.desktop_friction	rpc	telemetry	shell	1	
+shared_metrics.desktop_long_frames	rpc	telemetry	shell	1	
+shared_metrics.desktop_onboarding	rpc	telemetry	shell	2	
+shared_metrics.set	rpc	telemetry	shell	1	
+shared_metrics.slash_command	rpc	telemetry	conversation	1	
+shared_metrics.startup_latency	rpc	telemetry	messaging	2	
+shared_metrics.status	rpc	telemetry	onboarding,shell	3	
+shared_metrics.update_run	rpc	telemetry	main-process,shell	2	
+slash.exec	rpc	commands	conversation,shell	14	commands.run
+subagent.list	rpc	subagents	conversation,shell	3	
+subagent.roster	rpc	subagents	conversation,shell	4	
+subagent.tail	rpc	subagents	conversation	1	
+subscription.change	rpc	billing	settings	1	
+subscription.preview	rpc	billing	settings	1	
+subscription.resume	rpc	billing	settings	3	
+subscription.state	rpc	billing	conversation,settings	2	
 vault.add	rpc	vault	settings	1	
 vault.list	rpc	vault	settings,shell	2	
 vault.lock	rpc	vault	settings	1	
@@ -845,14 +845,14 @@ vault.source.set	rpc	vault	settings	1
 vault.sources	rpc	vault	settings,shell	3	
 vault.unlock	rpc	vault	settings,shell	2	
 vault.update	rpc	vault	settings	2	
-wake.feed	rpc	wake	shell	3	
-wake.pause	rpc	wake	conversation	1	
-wake.resume	rpc	wake	shell	2	
-wake.start	rpc	wake	conversation,shell	6	
-wake.status	rpc	wake	conversation,shell	6	
-wake.stop	rpc	wake	conversation,shell	5	
-approval	server-request	approval	conversation,messaging,sessions,settings,shell	31	
-clarify	server-request	clarify	capabilities,conversation,messaging,shell	19	
+wake.feed	rpc	voice	shell	3	
+wake.pause	rpc	voice	conversation	1	
+wake.resume	rpc	voice	shell	2	
+wake.start	rpc	voice	conversation,shell	6	
+wake.status	rpc	voice	conversation,shell	6	
+wake.stop	rpc	voice	conversation,shell	5	
+approval	server-request	prompts	conversation,messaging,sessions,settings,shell	31	prompt.opened
+clarify	server-request	prompts	capabilities,conversation,messaging,shell	19	prompt.opened
 device.authorize	server-request	device	conversation,shell	5	
 device.cancel	server-request	device	conversation	1	
 device.exec	server-request	device	conversation,main-process,shell	5	
@@ -860,14 +860,14 @@ device.release	server-request	device	conversation	1
 display.install.sudo	server-request	hermes-bots	conversation,messaging	2	
 preview.act	server-request	preview	conversation,shell	5	
 preview.read	server-request	preview	conversation	2	
-secret	server-request	secret	capabilities,main-process,settings,shell	21	
-setup_beat	server-request	setup-beat	conversation,onboarding	6	
-sudo	server-request	sudo	conversation,main-process,messaging	3	
-terminal.read	server-request	terminal	conversation	2	
-theme.apply	server-request	theme	conversation	2	
-theme.pick	server-request	theme	conversation,shell	3	
-tour	server-request	tour	conversation,settings,shell	9	
+secret	server-request	prompts	capabilities,main-process,settings,shell	21	prompt.opened
+setup_beat	server-request	onboarding	conversation,onboarding	6	
+sudo	server-request	prompts	conversation,main-process,messaging	3	prompt.opened
+terminal.read	server-request	app-control	conversation	2	
+theme.apply	server-request	app-control	conversation	2	
+theme.pick	server-request	app-control	conversation,shell	3	
+tour	server-request	app-control	conversation,settings,shell	9	
 vault.code	server-request	vault	conversation	2	
 vault.save_login	server-request	vault	conversation	2	
 vault.unlock_prompt	server-request	vault	conversation	2	
-window.read	server-request	window	conversation	3	
+window.read	server-request	app-control	conversation	3	

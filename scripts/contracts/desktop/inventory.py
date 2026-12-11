@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import seam  # noqa: E402  (the seam's own file walker and bridge-member patterns)
+import seam
 
 AREAS = (
     "conversation",
@@ -90,7 +90,10 @@ AREA_BY_KEYWORD = (
     (r"messaging|webhook|bot|platform|pairing|relay", "messaging"),
     (r"onboarding|first-run|setup|install|sign-?in|provider|free-tier|oauth", "onboarding"),
     (r"kanban|starmap|artifact|library|inbox|command-center|session-import|design-system|pet|billing|usage", "other"),
-    (r"composer|transcript|message|approval|clarify|attachment|voice|prompt|thread|reasoning|tool|chat|slash", "conversation"),
+    (
+        r"composer|transcript|message|approval|clarify|attachment|voice|prompt|thread|reasoning|tool|chat|slash",
+        "conversation",
+    ),
     (r"session|sidebar|tab|search|archive|pin", "sessions"),
     (r"settings|config|preference", "settings"),
 )
@@ -262,11 +265,11 @@ class Locale:
         cut = (sub + ".") if sub else ""
         for path, value in leaves.items():
             if path.startswith(cut):
-                self.flat[prefix + path[len(cut):]] = value
+                self.flat[prefix + path[len(cut) :]] = value
         for path, target in refs.items():
             if not path.startswith(cut) and "..." not in path:
                 continue
-            here = path[len(cut):] if path.startswith(cut) else path
+            here = path[len(cut) :] if path.startswith(cut) else path
             if "..." in here:
                 head = here.split("...")[0]
                 self._expand(prefix + (head + "." if head else ""), target, consts, depth + 1)
@@ -291,9 +294,8 @@ class Locale:
     def suffix(self, key: str, under: str = "") -> str:
         """The first catalog string whose path ends with `.key` (optionally under a prefix)."""
         for path in sorted(self.flat):
-            if path.endswith("." + key) and path.startswith(under):
-                if value := self.get(path):
-                    return value
+            if path.endswith("." + key) and path.startswith(under) and (value := self.get(path)):
+                return value
         return ""
 
 
@@ -351,7 +353,9 @@ ROUTE_CAPTURE = {"new": "chat"}
 
 
 def routes(m: Main, locale: Locale) -> list[Row]:
-    """Routes: `APP_ROUTES` in routes.ts plus the chat routes in surfaces.tsx; an `OVERLAY_VIEWS` view is kind `overlay`."""
+    """Routes: `APP_ROUTES` in routes.ts plus the chat routes in surfaces.tsx.
+
+    A view in `OVERLAY_VIEWS` is kind `overlay`."""
     rel = "src/app/routes.ts"
     text = m.text(rel)
     overlay = set(re.findall(r"'([a-z-]+)'", text.split("export const OVERLAY_VIEWS", 1)[1].split("])", 1)[0]))
@@ -363,7 +367,9 @@ def routes(m: Main, locale: Locale) -> list[Row]:
         rid, const, view = r.groups()
         path = re.search(rf"export const {const} = '([^']*)'", text).group(1)
         homes = [h for h in [f"src/app/{rid}"] if (m.desktop / h).exists()] + ROUTE_EXTRA_HOMES.get(rid, [])
-        label = locale.get(f"{camel(rid.replace('-', '_'))}.title") or locale.suffix("title", camel(rid.replace("-", "_")))
+        label = locale.get(f"{camel(rid.replace('-', '_'))}.title") or locale.suffix(
+            "title", camel(rid.replace("-", "_"))
+        )
         rows.append(
             Row(
                 id=f"desktop.route.{path}",
@@ -384,9 +390,10 @@ def routes(m: Main, locale: Locale) -> list[Row]:
             rows.append(
                 Row(
                     id=f"desktop.route.{p}",
-                    label={"/:sessionId": "a chat (transcript and composer)", "/*": "unknown path: back to a new chat"}.get(
-                        p, f"{p} (redirect)"
-                    ),
+                    label={
+                        "/:sessionId": "a chat (transcript and composer)",
+                        "/*": "unknown path: back to a new chat",
+                    }.get(p, f"{p} (redirect)"),
                     where=m.where(srel, i),
                     kind="route",
                     area="conversation" if p in ("/:sessionId", "/new") else "sessions",
@@ -402,9 +409,7 @@ def main_window_overlays(m: Main, locale: Locale) -> list[Row]:
     """Overlays the main window always mounts (`app/contrib/main-window-overlays.tsx`)."""
     rel = "src/app/contrib/main-window-overlays.tsx"
     text = m.text(rel)
-    imports = dict(
-        (name, path) for name, path in re.findall(r"import \{ (\w+) \} from '@/([^']+)'", text)
-    )
+    imports = dict((name, path) for name, path in re.findall(r"import \{ (\w+) \} from '@/([^']+)'", text))
     rows = []
     for i, line in enumerate(m.lines(rel), 1):
         for name in re.findall(r"<([A-Z]\w+)", line):
@@ -445,7 +450,7 @@ def hand_inventory(tree: Path) -> dict[str, list[tuple[str, list[str]]]]:
 
 def expand_braces(path: str) -> list[str]:
     if b := re.search(r"\{([^}]+)\}", path):
-        return [x for part in b.group(1).split(",") for x in expand_braces(path[: b.start()] + part + path[b.end():])]
+        return [x for part in b.group(1).split(",") for x in expand_braces(path[: b.start()] + part + path[b.end() :])]
     return [path.replace("/**", "").replace("**", "").replace("*", "")]
 
 
@@ -476,7 +481,12 @@ def hand_rows(m: Main, tree: Path) -> list[Row]:
     """Dialogs (D ids), renderer menus (M ids), chat states (C ids) and flows (F ids) from INVENTORY.md."""
     inv = hand_inventory(tree)
     rows = []
-    spec = {"D": ("dialog", "dialog"), "M": ("menu-item", "menu"), "C": ("scenario", "chat-state"), "F": ("scenario", "flow")}
+    spec = {
+        "D": ("dialog", "dialog"),
+        "M": ("menu-item", "menu"),
+        "C": ("scenario", "chat-state"),
+        "F": ("scenario", "flow"),
+    }
     for letter, (kind, tag) in spec.items():
         for ident, cells, paths in inv.get(letter, []):
             title = cells[0] if letter in "DMCF" else ident
@@ -513,14 +523,27 @@ def settings_pages(m: Main, locale: Locale) -> list[Row]:
         if s := re.match(r"^    id: '([a-z-]+)',", clines[i]):
             label = re.match(r"^    label: '([^']+)'", clines[i + 1])
             sections.append(s.group(1))
-            rows.append(page_row(m, f"config:{s.group(1)}", label.group(1) if label else s.group(1), m.where(crel, i + 1), "settings", f"config-{s.group(1)}"))
+            rows.append(
+                page_row(
+                    m,
+                    f"config:{s.group(1)}",
+                    label.group(1) if label else s.group(1),
+                    m.where(crel, i + 1),
+                    "settings",
+                    f"config-{s.group(1)}",
+                )
+            )
     trel = "src/app/settings/types.ts"
     tlines = m.lines(trel)
     t0 = m.find(trel, "export type SettingsView")
     for i in range(t0, t0 + 30):
         if v := re.match(r"^  \| '([a-z-]+)'$", tlines[i - 1]):
             name = v.group(1)
-            label = locale.get(f"settings.nav.{camel(name.replace('-', '_'))}") or locale.suffix(camel(name.replace("-", "_")), "settings.") or name
+            label = (
+                locale.get(f"settings.nav.{camel(name.replace('-', '_'))}")
+                or locale.suffix(camel(name.replace("-", "_")), "settings.")
+                or name
+            )
             rows.append(page_row(m, name, label, m.where(trel, i), "settings", name))
     for rel, base in (
         ("src/app/settings/config-subpages.ts", "config:"),
@@ -609,7 +632,18 @@ def config_keys(m: Main) -> dict[str, str]:
     leaves, _ = flatten_block(hl, h0)
     for path in leaves:
         if re.fullmatch(r"[a-z_]+(\.[a-z0-9_]+)*", path):
-            line = h0 + 1 + next((j for j, l in enumerate(hl[h0:]) if re.match(rf"\s*{re.escape(path.split('.')[-1])}\??:", l)), 0)
+            line = (
+                h0
+                + 1
+                + next(
+                    (
+                        j
+                        for j, text in enumerate(hl[h0:])
+                        if re.match(rf"\s*{re.escape(path.split('.')[-1])}\??:", text)
+                    ),
+                    0,
+                )
+            )
             out.setdefault(path, m.where(hrel, line))
     return out
 
@@ -741,9 +775,15 @@ def shortcuts(m: Main, locale: Locale) -> list[Row]:
         ids += [(a, c) for a, c in re.findall(r"(?:hostAction|historyAction)\('([\w.]+)', '(\w+)'", line)]
         ids += [(a, "navigation") for a in re.findall(r"historyAction\('([\w.]+)', '[^']*'", line)]
         for slot in re.findall(r"`([\w.]+)\.\$\{(?:slot|i \+ 1)\}`", line):
-            const = "PROFILE_SLOT_COUNT" if slot.startswith("profile") else "TAB_SLOT_COUNT" if "tab" in slot.lower() else "SESSION_SLOT_COUNT"
+            const = (
+                "PROFILE_SLOT_COUNT"
+                if slot.startswith("profile")
+                else "TAB_SLOT_COUNT"
+                if "tab" in slot.lower()
+                else "SESSION_SLOT_COUNT"
+            )
             ids += [(f"{slot}.{n}", slot.split(".")[0]) for n in range(1, counts.get(const, 9) + 1)]
-        for ident, category in dict.fromkeys(ids):
+        for ident, _category in dict.fromkeys(ids):
             label = locale.get(f"keybinds.actions.{ident}") or locale.get(
                 f"keybinds.actions.{re.sub(r'.[0-9]+$', '', ident)}"
             )
@@ -800,7 +840,9 @@ def slash(m: Main, tree_slash: dict[str, dict]) -> list[Row]:
                 where=m.where(rel, i + 1),
                 kind="slash",
                 area=area_of_words(name, "conversation"),
-                needs={f"@{rpc.group(1)}"} if rpc else ({"@slash.exec"} if surface and surface.group(1) == "exec" else set()),
+                needs={f"@{rpc.group(1)}"}
+                if rpc
+                else ({"@slash.exec"} if surface and surface.group(1) == "exec" else set()),
                 evidence=[name[1:]],
                 judge="e2e",
             )
@@ -842,7 +884,7 @@ def menu_items(m: Main, locale: Locale) -> list[Row]:
             break
         nxt = lines[i + 1] if i + 1 < len(lines) else ""
         lab = re.search(r"label: (?:'([^']+)'|`([^`]+)`|(APP_NAME))", line)
-        if lab and ("submenu:" in nxt or "submenu:" in line and "[" not in line.split("submenu:")[1][:2]):
+        if lab and ("submenu:" in nxt or ("submenu:" in line and "[" not in line.split("submenu:")[1][:2])):
             menu = lab.group(1) or "app"
             if "role: 'help'" in nxt or "role: 'help'" in line:
                 pass
@@ -858,7 +900,7 @@ def menu_items(m: Main, locale: Locale) -> list[Row]:
             rows.append(
                 Row(
                     id=f"desktop.menu-item.app.{slug(menu)}.{slug(name)}",
-                    label=f"{menu} › {name}" + (" (role)" if kind == "role" else ""),
+                    label=f"{menu} \u203a {name}" + (" (role)" if kind == "role" else ""),
                     where=m.where(rel, i + 1),
                     kind="menu-item",
                     area="shell",
@@ -872,7 +914,7 @@ def menu_items(m: Main, locale: Locale) -> list[Row]:
             rows.append(
                 Row(
                     id=f"desktop.menu-item.tray.{slug(name)}",
-                    label=f"Tray › {name}",
+                    label=f"Tray \u203a {name}",
                     where=m.where(trel, i),
                     kind="menu-item",
                     area="shell",
@@ -886,7 +928,7 @@ def menu_items(m: Main, locale: Locale) -> list[Row]:
         rows.append(
             Row(
                 id=f"desktop.menu-item.context.{'.'.join(path.split('.')[1:])}",
-                label=f"Context menu › {locale.get(path)}",
+                label=f"Context menu \u203a {locale.get(path)}",
                 where=m.where(erel, m.find(erel, f"{key}:", 1)),
                 kind="menu-item",
                 area="shell",
@@ -1065,7 +1107,11 @@ def library_usage(m: Main) -> tuple[dict, dict, dict]:
     files: dict[str, set[str]] = collections.defaultdict(set)
     symbols: dict[str, dict[str, str]] = collections.defaultdict(dict)
     paths = m.sources("src") + m.sources("electron")
-    paths += sorted(p.relative_to(m.desktop).as_posix() for p in (m.desktop / "src").rglob("*.css") if "node_modules" not in p.as_posix())
+    paths += sorted(
+        p.relative_to(m.desktop).as_posix()
+        for p in (m.desktop / "src").rglob("*.css")
+        if "node_modules" not in p.as_posix()
+    )
     paths += ["vite.config.ts"]
     for rel in paths:
         text = m.text(rel)
@@ -1118,7 +1164,7 @@ def libraries(m: Main) -> tuple[list[Row], list[list[str]]]:
         table.append([pkg, deps[pkg], str(len(fs)), str(len(syms)), library_job(pkg, set(fs))])
         area = majority_area(fs, "shell")
         if pkg in WHOLE_PACKAGES or not syms:
-            first = next(iter(sorted(syms.values())), f"apps/desktop/package.json:{m.find('package.json', f'\"{pkg}\"')}")
+            first = next(iter(sorted(syms.values())), f"apps/desktop/package.json:{m.find('package.json', f'"{pkg}"')}")
             rows.append(
                 Row(
                     id=f"desktop.library.{pkg}",
@@ -1159,7 +1205,9 @@ def library_details(m: Main) -> list[Row]:
     rel = "src/components/chat/shiki-block.tsx"
     if (m.desktop / rel).exists() and "bundledLanguages" in m.text(rel):
         i = m.find(rel, "loadLanguage")
-        rows.append(lib_row(m, "shiki.languages", "shiki: every bundled language, loaded on first use", rel, i, "shiki"))
+        rows.append(
+            lib_row(m, "shiki.languages", "shiki: every bundled language, loaded on first use", rel, i, "shiki")
+        )
     for rel in m.sources("src"):
         lines = m.lines(rel)
         for i, line in enumerate(lines, 1):
@@ -1168,7 +1216,16 @@ def library_details(m: Main) -> list[Row]:
                 for key in sorted(set(re.findall(r"\b(displayMode|output|strict|throwOnError|trust|macros)\b", opts))):
                     rows.append(lib_row(m, f"katex.option.{key}", f"KaTeX option {key}", rel, i, "katex"))
             if "useVirtualizer(" in line:
-                rows.append(lib_row(m, f"virtual.{Path(rel).stem}", f"virtualized list in {Path(rel).stem}", rel, i, "@tanstack/react-virtual"))
+                rows.append(
+                    lib_row(
+                        m,
+                        f"virtual.{Path(rel).stem}",
+                        f"virtualized list in {Path(rel).stem}",
+                        rel,
+                        i,
+                        "@tanstack/react-virtual",
+                    )
+                )
     rel = "src/components/assistant-ui/embeds/registry.tsx"
     for i, line in enumerate(m.lines(rel), 1):
         if f := re.match(r"^\s+(\w+): lazy\(\(\) => import\('([^']+)'\)\)", line):
@@ -1252,21 +1309,38 @@ def operations(seam_doc: dict, members: list[tuple[str, int, list[str]]]) -> lis
         for row in seam_doc["rpc"][key]:
             if row["sites"] and (kind, row["name"]) not in seen:
                 seen.add((kind, row["name"]))
-                ops.append(Op(row["name"], kind, sorted({rel_desktop(f) for f in row["files"]}), sum(row["sites"].values())))
+                ops.append(
+                    Op(row["name"], kind, sorted({rel_desktop(f) for f in row["files"]}), sum(row["sites"].values()))
+                )
     for route in seam_doc["rest"]:
         if route["sites"]:
             for method in route["methods"]:
                 ops.append(
-                    Op(f"{method} {route['path']}", "rest", sorted({rel_desktop(f) for f in route["files"]}), sum(route["sites"].values()))
+                    Op(
+                        f"{method} {route['path']}",
+                        "rest",
+                        sorted({rel_desktop(f) for f in route["files"]}),
+                        sum(route["sites"].values()),
+                    )
                 )
     for route in seam_doc["rest_unmatched"]:
         path = re.sub(r"[ $].*$", "", route["path"]).rstrip("/") or route["path"]
         if not re.fullmatch(r"/api/[\w./{}-]*", path) or any(o.op == f"* {path}" for o in ops):
             continue
-        ops.append(Op(f"* {path}", "rest", sorted({rel_desktop(f) for f in route["files"]}), sum(route["sites"].values())))
+        ops.append(
+            Op(f"* {path}", "rest", sorted({rel_desktop(f) for f in route["files"]}), sum(route["sites"].values()))
+        )
     member_of = {c: n for n, _, chans in members for c in chans}
     for ch in seam_doc["ipc"]["channels"]:
-        ops.append(Op(ch["channel"], "ipc", ["electron/preload.ts"], ch["preload_sites"], group=member_of.get(ch["channel"], "")))
+        ops.append(
+            Op(
+                ch["channel"],
+                "ipc",
+                ["electron/preload.ts"],
+                ch["preload_sites"],
+                group=member_of.get(ch["channel"], ""),
+            )
+        )
     return sorted(ops, key=lambda o: (o.kind, o.op))
 
 
@@ -1292,7 +1366,17 @@ def mechanical_group(op: Op) -> str:
 
 
 # Directories that host many features: a namespace living there is not merged by directory.
-MULTI_FEATURE_DIRS = {"settings", "chat", "session", "shell", "contrib", "redesign", "hooks", "right-sidebar", "overlays"}
+MULTI_FEATURE_DIRS = {
+    "settings",
+    "chat",
+    "session",
+    "shell",
+    "contrib",
+    "redesign",
+    "hooks",
+    "right-sidebar",
+    "overlays",
+}
 
 
 def feature_dir(path: str) -> str:
@@ -1366,9 +1450,7 @@ def apply_wire(ops: list[Op], wire_tsv: Path, new: dict) -> None:
                 o.new = new_op
                 break
         else:
-            if o.kind in ("rpc", "server-request") and o.op in methods:
-                o.new = o.op
-            elif o.kind == "event" and o.op in events:
+            if (o.kind in ("rpc", "server-request") and o.op in methods) or (o.kind == "event" and o.op in events):
                 o.new = o.op
             elif o.kind == "ipc":
                 hit = sorted(c for c in channels if tokens(o.op) == tokens(c))
@@ -1511,7 +1593,9 @@ def newest_judge_log(roots: list[Path]) -> Path | None:
 def judge_results(log: Path | None) -> dict[str, bool]:
     out = {}
     if log:
-        for scenario, capture, verdict in re.findall(r"^([\w-]+)/([\w-]+): structure: (equal|differs)", log.read_text(), re.M):
+        for scenario, capture, verdict in re.findall(
+            r"^([\w-]+)/([\w-]+): structure: (equal|differs)", log.read_text(), re.M
+        ):
             out[f"{scenario}/{capture}"] = verdict == "equal"
     return out
 
@@ -1535,7 +1619,9 @@ def e2e_names(tree: Path) -> str:
     return "\n".join(text)
 
 
-def judge_rows(rows: list[Row], index: list[dict], results: dict[str, bool], literals, libs, channels, e2e: str) -> None:
+def judge_rows(
+    rows: list[Row], index: list[dict], results: dict[str, bool], literals, libs, channels, e2e: str
+) -> None:
     """State and judge per row: `proven` only when every capture of the row is structure-equal in the
     judge log (and, for a flow, an e2e test here names it); `built` on evidence; else `absent`."""
     for row in rows:
@@ -1548,9 +1634,12 @@ def judge_rows(rows: list[Row], index: list[dict], results: dict[str, bool], lit
         ran = [c for c in caps if c in results]
         equal = bool(ran) and len(ran) == len(caps) and all(results[c] for c in ran)
         named = not row.flow or any(e and e in e2e for e in row.evidence)
-        if equal and named:
+        # A setting is something the user changes: its page's screenshot shows the control, it does not
+        # show the value reaching config. Until an e2e or property judge writes it, a setting stays `built`.
+        shown_only = row.kind == "setting"
+        if equal and named and not shown_only:
             row.state, row.tests = "proven", ran
-        elif built(row, literals, libs, channels) or (equal and not named):
+        elif built(row, literals, libs, channels) or equal:
             row.state = "built"
         else:
             row.state = "absent"
@@ -1567,6 +1656,10 @@ def write_tsv(path: Path, header: list[str], rows: list[list[str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = ["\t".join(header)] + ["\t".join(clean(c) for c in r) for r in rows]
     path.write_text("\n".join(body) + "\n")
+
+
+def md_row(*cells: object) -> str:
+    return "| " + " | ".join(str(c) for c in cells) + " |"
 
 
 def md_cell(text: str) -> str:
@@ -1609,7 +1702,8 @@ def render(rows: list[Row], ops: list[Op], log: Path | None, group_labels: dict[
         "`package.json`, a slash command this tree's composer offers, or a counterpart method the renderer",
         "calls; `judge_rows` makes a row `proven` only when every judge capture mapped to it (`captured`, the",
         "`CAPTURE_ROWS` table for dialogs and flows) is structure-equal in the judge log, and, for a flow, an",
-        "e2e test here names it.",
+        "e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the",
+        "control, not the value reaching config).",
         "",
         f"Judge log: `{log}`." if log else "Judge log: none found (nothing is `proven`).",
         "",
@@ -1626,8 +1720,10 @@ def render(rows: list[Row], ops: list[Op], log: Path | None, group_labels: dict[
         "## Operation groups",
         "",
         f"Backend operations used by `main`'s desktop: **{len(backend)}** (rpc {sum(o.kind == 'rpc' for o in backend)},"
-        f" server-request {sum(o.kind == 'server-request' for o in backend)}, event {sum(o.kind == 'event' for o in backend)},"
-        f" rest {sum(o.kind == 'rest' for o in backend)}) in **{len(groups)} groups**; **{len(with_new)}** groups have a"
+        f" server-request {sum(o.kind == 'server-request' for o in backend)},"
+        f" event {sum(o.kind == 'event' for o in backend)},"
+        f" rest {sum(o.kind == 'rest' for o in backend)}) in **{len(groups)} groups**;"
+        f" **{len(with_new)}** groups have a"
         f" counterpart on this tree's wire for at least one operation ({sum(1 for o in backend if o.new)} operations)."
         f" Main-process IPC: {sum(o.kind == 'ipc' for o in ops)} channels in {len(ipc_groups)} namespaces.",
         "",
@@ -1637,13 +1733,31 @@ def render(rows: list[Row], ops: list[Op], log: Path | None, group_labels: dict[
     for g in groups:
         mine = [o for o in backend if o.group == g]
         areas = sorted({area_of_path(f) for o in mine for f in o.files if not f.startswith("shared/")})
-        out.append(f"| `{g}` | {md_cell(group_labels.get(g, ''))} | {len(mine)} | {sum(1 for o in mine if o.new)} | {', '.join(areas)} |")
+        out.append(
+            md_row(
+                f"`{g}`", md_cell(group_labels.get(g, "")), len(mine), sum(1 for o in mine if o.new), ", ".join(areas)
+            )
+        )
     for area in AREAS:
         mine = [r for r in rows if r.area == area]
-        out += ["", f"## {area} ({len(mine)} rows)", "", "| id | label | kind | state | needs | judge | where |", "|---|---|---|---|---|---|---|"]
+        out += [
+            "",
+            f"## {area} ({len(mine)} rows)",
+            "",
+            "| id | label | kind | state | needs | judge | where |",
+            "|---|---|---|---|---|---|---|",
+        ]
         for r in mine:
             out.append(
-                f"| `{r.id}` | {md_cell(r.label)[:100]} | {r.kind} | {r.state} | {md_cell(','.join(sorted(r.needs)))[:80]} | {md_cell(r.judge)} | `{r.where}` |"
+                md_row(
+                    f"`{r.id}`",
+                    md_cell(r.label)[:100],
+                    r.kind,
+                    r.state,
+                    md_cell(",".join(sorted(r.needs)))[:80],
+                    md_cell(r.judge),
+                    f"`{r.where}`",
+                )
             )
     return "\n".join(out) + "\n"
 
@@ -1655,7 +1769,9 @@ def count_table(rows: list[Row], attr: str, columns: tuple[str, ...]) -> list[st
     for a in AREAS:
         cells = [str(counts[(a, c)]) for c in cols]
         out.append(f"| {a} | " + " | ".join(cells) + f" | {sum(counts[(a, c)] for c in cols)} |")
-    out.append("| **total** | " + " | ".join(str(sum(counts[(a, c)] for a in AREAS)) for c in cols) + f" | {len(rows)} |")
+    out.append(
+        "| **total** | " + " | ".join(str(sum(counts[(a, c)] for a in AREAS)) for c in cols) + f" | {len(rows)} |"
+    )
     return out
 
 
@@ -1709,7 +1825,21 @@ def main() -> int:
     write_tsv(
         tree / "contracts/parity/inventory/desktop.tsv",
         ["surface", "id", "label", "where", "state", "tests", "area", "kind", "needs", "judge"],
-        [["desktop", r.id, r.label, r.where, r.state, ",".join(r.tests), r.area, r.kind, ",".join(sorted(r.needs)), r.judge] for r in rows],
+        [
+            [
+                "desktop",
+                r.id,
+                r.label,
+                r.where,
+                r.state,
+                ",".join(r.tests),
+                r.area,
+                r.kind,
+                ",".join(sorted(r.needs)),
+                r.judge,
+            ]
+            for r in rows
+        ],
     )
     areas_of = {o.op: sorted({area_of_path(f) for f in o.files if not f.startswith("shared/")}) for o in ops}
     write_tsv(
@@ -1720,9 +1850,14 @@ def main() -> int:
     write_tsv(tree / "contracts/desktop/libraries.tsv", ["name", "version", "files", "imports", "job"], lib_table)
     doc = render(rows, ops, log, labels)
     (tree / "contracts/desktop/INVENTORY-GENERATED.md").write_text(doc + hand_checked(tree))
-    print("\n".join(doc.split("## Counts by area x state\n\n", 1)[1].split("\n## Counts by area x kind")[0].split("\n")))
+    print(
+        "\n".join(doc.split("## Counts by area x state\n\n", 1)[1].split("\n## Counts by area x kind")[0].split("\n"))
+    )
     backend = [o for o in ops if o.kind != "ipc"]
-    print(f"rows {len(rows)}; operation groups {len({o.group for o in backend})}, with a counterpart {len({o.group for o in backend if o.new})}")
+    print(
+        f"rows {len(rows)}; operation groups {len({o.group for o in backend})},"
+        f" with a counterpart {len({o.group for o in backend if o.new})}"
+    )
     return 0
 
 
