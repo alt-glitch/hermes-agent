@@ -366,6 +366,22 @@ class ModelEntry:
     context_length: int | None = None
 
 
+type CredentialState = Literal["ready", "refresh_due", "cooling", "sign_in_again", "missing"]
+"""The model layer's `hermes.model.views.CredentialState` as the wire says it (the values are held equal by
+`tests/property/test_rpc_contract.py`; the wire does not import the model layer, 60 ms): a turn would send it as it
+is; an OAuth login the next turn refreshes first; every key is benched until `until`; the login is spent or revoked
+(sign in again); nothing set."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Credential:
+    state: CredentialState
+    until: float | None = None
+    """`cooling`: when the first key is usable again (Unix seconds)."""
+    source: str = ""
+    """Where it comes from: `env:<VAR>`, `pool:<row id>`, `providers.<id>`; "" when missing or unknown."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderEntry:
     id: str
@@ -373,6 +389,8 @@ class ProviderEntry:
     configured: bool
     """Credentials for it are present."""
     models: tuple[ModelEntry, ...] = ()
+    credential: Credential | None = None
+    """Its credential's state (a provider of the model layer's catalogue); None for a named endpoint of the user's."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

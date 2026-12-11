@@ -97,3 +97,16 @@ def test_first_uses_of_the_agent_stack_at_once_never_deadlock(stdio: Any) -> Non
         replies = peer.replies
         peer.pump(lambda replies=replies, idents=idents: all(ident in replies for ident in idents), timeout=60)
         assert [("result" in replies[ident]) for ident in idents] == [True] * len(names)
+
+
+def test_a_providers_credential_reaches_the_picker_as_its_state(stdio: Any) -> None:
+    """§12 on the wire: each catalogue provider carries its credential state (`ready`, `refresh_due`, `cooling`
+    with `until`, `sign_in_again`, `missing`), not only `configured`; the fake provider's custom endpoint is ready,
+    a provider with nothing set is missing."""
+    peer, _log = stdio([])
+    providers = {p["id"]: p for p in peer.call("models.list")["providers"]}
+    states = {ident: p["credential"]["state"] for ident, p in providers.items() if p.get("credential")}
+    assert states and set(states.values()) <= {"ready", "refresh_due", "cooling", "sign_in_again", "missing"}
+    assert "missing" in states.values()
+    assert all((p["credential"]["state"] != "missing") == p["configured"] or ident == "custom"
+               for ident, p in providers.items() if p.get("credential"))

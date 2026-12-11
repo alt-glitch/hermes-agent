@@ -19,7 +19,7 @@ from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
-from hermes.rpc.types import ConfigField, ModelChoice, ModelEntry, Profile, ProviderEntry, SecretEntry
+from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, Profile, ProviderEntry, SecretEntry
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
@@ -106,7 +106,9 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
         if current_model and current_provider == view.id and current_model not in view.models:
             models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)
         configured = view.usable or (view.id == "custom" and bool(section.get("base_url")))
-        entries[view.id] = ProviderEntry(id=view.id, name=view.label, configured=configured, models=models)
+        entries[view.id] = ProviderEntry(id=view.id, name=view.label, configured=configured, models=models,
+                                         credential=Credential(state=view.state.value, until=view.until,
+                                                               source=view.source))
     for slug, entry in _named_providers(merged):
         entries.setdefault(slug, ProviderEntry(
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
