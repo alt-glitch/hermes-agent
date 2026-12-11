@@ -4,6 +4,7 @@ stays flagged however the line spells it)."""
 from __future__ import annotations
 
 import base64
+import sys
 import time
 
 from hypothesis import example, given, settings
@@ -130,16 +131,30 @@ def test_ts01_data_is_never_refused(seed: str, template: str) -> None:
     assert scan(command).hardline is None, command
 
 
-UNITS = ("$(}#", "sudo ", "<<", "$'", "-o ")
+UNITS = ("$(}#", "sudo ", "<<", "$'", "-o ", " $d", "env ", "timeout 5 ", "sudo -u x ")
 
 
-def _seconds(command: str) -> float:
-    best = float("inf")
-    for _ in range(5):
-        start = time.perf_counter()
+def _steps(command: str) -> int:
+    """The detector's work on `command`: Python calls started plus backward jumps (loop turns),
+    counted with `sys.monitoring`. Unlike wall time, a busy machine cannot move it (the first form
+    of this test timed `scan` and failed at load 8)."""
+    tool = next(i for i in range(2, 6) if sys.monitoring.get_tool(i) is None)
+    count = [0]
+
+    def tick(*_: object) -> None:
+        count[0] += 1
+
+    events = sys.monitoring.events.PY_START | sys.monitoring.events.JUMP
+    sys.monitoring.use_tool_id(tool, "ts02-steps")
+    try:
+        sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, tick)
+        sys.monitoring.register_callback(tool, sys.monitoring.events.JUMP, tick)
+        sys.monitoring.set_events(tool, events)
         scan(command)
-        best = min(best, time.perf_counter() - start)
-    return best
+    finally:
+        sys.monitoring.set_events(tool, 0)
+        sys.monitoring.free_tool_id(tool)
+    return count[0]
 
 
 @settings(max_examples=40, deadline=None)
@@ -147,13 +162,33 @@ def _seconds(command: str) -> float:
        k=st.integers(40, 100))
 @example(unit="$(}#", k=100)
 @example(unit="sudo ", k=100)
+@example(unit=" $d", k=89)
+@example(unit="env ", k=125)
 def test_ts02_detection_is_linear(unit: str, k: int) -> None:
     """TS02. Baseline counterexample: `'$(}#' * 800` took 11.2 s in `detect_hardline_command`
     (`'sudo ' * 800` 7.7 s); each doubling cost 4-6x. Here eight times the input costs at most
-    twelve times the time, and a 4 KB command is read in under 50 ms."""
-    small, large = _seconds(unit * k), _seconds(unit * (8 * k))
-    assert large <= 12 * small + 0.002, (unit, k, small, large)
-    assert _seconds((unit * 4096)[:4096]) < 0.05, unit
+    twelve times the work. Found by this test on the rewrite: `' $d' * 712` (each rule re-built a
+    command's argument list per index) and launcher chains (`'env ' * 1000`: each peel copied the
+    rest of the argv) cost 15-33x."""
+    small, large = _steps(unit * k), _steps(unit * (8 * k))
+    assert large <= 12 * small + 2_000, (unit, k, small, large)
+
+
+@settings(max_examples=10, deadline=None)
+@given(unit=st.sampled_from(UNITS))
+def test_ts02_a_4kb_command_never_stalls(unit: str) -> None:
+    """TS02, the regex side `_steps` cannot see (a backtracking regex runs in C): a 4 KB command is
+    read in well under a second (main: 11 s). The bound is twenty times today's worst case so load
+    does not move the verdict; a catastrophic pattern costs seconds."""
+    command = (unit * 4096)[:4096]
+    best = min(_seconds(command) for _ in range(3))
+    assert best < 1.0, (unit, best)
+
+
+def _seconds(command: str) -> float:
+    start = time.perf_counter()
+    scan(command)
+    return time.perf_counter() - start
 
 
 GATEWAY = ("hermes gateway restart", "hermes gateway stop", "systemctl --user restart hermes-gateway",

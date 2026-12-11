@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Sequence
 
 from hermes.tools.approval.detect import _paths as paths
 from hermes.tools.approval.detect._lex import Cmd, Script
@@ -277,7 +278,7 @@ def _upload_value(st: Stream, j: int) -> bool:
     return _upload_value_args(args, 0)
 
 
-def _upload_value_args(args: list[str], k: int) -> bool:
+def _upload_value_args(args: Sequence[str], k: int) -> bool:
     v = args[k]
     if _UPLOAD_SHORT.match(v):
         m = _UPLOAD_SHORT.match(v)
