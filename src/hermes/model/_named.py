@@ -13,9 +13,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
 from hermes.core.endpoint import ProviderId
+from hermes.core.json import JsonMapping
 from hermes.model.types import ApiMode
 
 CUSTOM = "custom:"
@@ -34,7 +34,7 @@ class NamedEndpoint:
     declares_key: bool = False
     wire: ApiMode | None = None
     model: str = ""
-    body: Mapping[str, Any] = field(default_factory=dict)
+    body: JsonMapping = field(default_factory=dict)
     headers: tuple[tuple[str, str], ...] = ()
     pools: tuple[str, ...] = ()
 
@@ -57,23 +57,23 @@ def aliases(name: str, key: str = "") -> frozenset[str]:
     return frozenset(found)
 
 
-def _wire(raw: Any) -> ApiMode | None:
+def _wire(raw: object) -> ApiMode | None:
     try:
         return ApiMode(str(raw).strip().lower()) if raw else None
     except ValueError:
         return None
 
 
-def _text(value: Any) -> str:
+def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _headers(raw: Any) -> tuple[tuple[str, str], ...]:
+def _headers(raw: object) -> tuple[tuple[str, str], ...]:
     pairs = raw.items() if isinstance(raw, Mapping) else ()
     return tuple((str(k).strip(), str(v)) for k, v in pairs if str(k).strip() and v is not None)
 
 
-def _entry(name: str, url: str, entry: Mapping[str, Any], pools: tuple[str, ...], model: str) -> NamedEndpoint:
+def _entry(name: str, url: str, entry: Mapping[str, object], pools: tuple[str, ...], model: str) -> NamedEndpoint:
     key_env = _text(entry.get("key_env") or entry.get("api_key_env"))
     body = entry.get("extra_body")
     return NamedEndpoint(
@@ -94,7 +94,7 @@ def _shadowed(name: str, builtins: frozenset[str]) -> bool:
         return False
 
 
-def find(config: Mapping[str, Any], requested: str, builtins: frozenset[str]) -> NamedEndpoint | None:
+def find(config: Mapping[str, object], requested: str, builtins: frozenset[str]) -> NamedEndpoint | None:
     """The entry *requested* names, or None (then it is a built-in, or unknown)."""
     wanted = slug(requested)
     if not wanted or wanted in ("auto", "custom"):

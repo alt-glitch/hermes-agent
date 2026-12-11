@@ -59,7 +59,7 @@ def generate(ctx: ToolContext, r: Request, provider: str, endpoints: Endpoints =
     try:
         route = resolve(RouteRequest(provider=provider, model=CHAIN[0]), ctx.environ,
                         auth=AuthStore.at(ctx.home.path).read())
-        key, base = route.api_key.value, endpoints.url(route.endpoint.url.rstrip("/"))
+        key, base = route.api_key.reveal(), endpoints.url(route.endpoint.url.rstrip("/"))
     except Exception as error:
         return failure(f"Could not resolve {display} credentials: {error}", "missing_api_key", provider, r, prompt="")
     if not key or not base:

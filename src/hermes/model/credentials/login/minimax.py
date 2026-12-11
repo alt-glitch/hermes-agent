@@ -166,7 +166,7 @@ def _poll(
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float, post: Post
 ) -> tuple[TokenRequest, ...]:
     portal = str(home.get("portal_base_url") or PORTAL).rstrip("/")
     return (

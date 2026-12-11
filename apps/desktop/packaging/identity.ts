@@ -7,7 +7,8 @@
  * (a canary tag `canary.YYYYMMDDTHHMMSSZ-vX.Y.Z` or a commit tag `commit.…`), `HERMES_BUILD_COMMIT`.
  */
 
-export type Variant = '' | 'light' | 'bundled' | 'store'
+const VARIANTS = ['', 'light', 'bundled', 'store'] as const
+export type Variant = (typeof VARIANTS)[number]
 
 export interface BuildIdentity {
   readonly variant: Variant
@@ -37,9 +38,10 @@ const STORE_PUBLISHER = 'CN=EE6D86E4-606F-4E38-B940-AD7248C9D519'
 const CANARY_TAG = /^canary\.20\d{6}T\d{6}Z-v\d+\.\d+\.\d+$/
 
 export function buildIdentity(env: Readonly<Record<string, string | undefined>>): BuildIdentity {
-  const variant = (env['HERMES_DESKTOP_VARIANT'] ?? '') as Variant
-  if (!['', 'light', 'bundled', 'store'].includes(variant)) {
-    throw new Error(`Unknown HERMES_DESKTOP_VARIANT ${variant}: expected '', light, bundled or store`)
+  const named = env['HERMES_DESKTOP_VARIANT'] ?? ''
+  const variant = VARIANTS.find(candidate => candidate === named)
+  if (variant === undefined) {
+    throw new Error(`Unknown HERMES_DESKTOP_VARIANT ${named}: expected '', light, bundled or store`)
   }
   const tag = env['HERMES_PAYLOAD_TAG'] ?? ''
   const commitEnv = env['HERMES_BUILD_COMMIT'] ?? ''

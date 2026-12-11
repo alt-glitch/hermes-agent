@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Provider, catalog
+from hermes.model._catalog import Catalog, Provider, catalog
 from hermes.model.credentials import (
     SPECS,
     AuthSnapshot,
@@ -101,22 +101,24 @@ def models(provider: str) -> tuple[str, ...]:
     return _models().get(provider, ())
 
 
-def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str, str], *,
-              request: RouteRequest | None = None, now: float | None = None) -> Inventory:
+def inventory(home: str | Path, config: Mapping[str, object], environ: Mapping[str, str], *,
+              request: RouteRequest | None = None, now: float | None = None, table: Catalog | None = None
+              ) -> Inventory:
     """The view for *home* under the merged *config*. *request*: the turn's own request when the
-    caller has overrides (`--model`, `--provider`); else the `model` section's."""
+    caller has overrides (`--model`, `--provider`); else the `model` section's. *table*: the provider
+    table a session of the profile resolves against (its plugins' providers added), else the shipped one."""
     snapshot = AuthStore.at(home).read()
     now = time.time() if now is None else now
     route, problem = None, ""
     try:
-        route = resolve(request or turn_request(config), environ, auth=snapshot)
+        route = resolve(request or turn_request(config), environ, auth=snapshot, table=table)
     except RouteError as error:
         problem = str(error)
-    views = tuple(_view(row, snapshot, environ, now) for row in catalog().providers.values())
+    views = tuple(_view(row, snapshot, environ, now) for row in (table or catalog()).providers.values())
     return Inventory(route, problem, views)
 
 
-def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str, ...]:
+def borrowed(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[str, ...]:
     """The providers a login another program keeps signs in to: Claude Code's for `anthropic` (when
     `auth.adopt_external_logins` allows), the Qwen CLI's for `qwen-oauth`. `main`'s picker offers
     them whether or not the pool holds a row yet; the pool adopts the login on the first turn that
@@ -139,7 +141,7 @@ def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str
     return tuple(found)
 
 
-def turn_request(config: Mapping[str, Any]) -> RouteRequest:
+def turn_request(config: Mapping[str, object]) -> RouteRequest:
     """The request a turn makes of the `model` section (a bare string is the model)."""
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, Mapping) else {"default": section}

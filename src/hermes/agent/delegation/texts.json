@@ -78,7 +78,6 @@
     "header": "=== Hermes subagent live transcript ===\ndelegation: {id}   task: {index}\ngoal: {goal}\nstarted: {started}\n(append-only; streams while the subagent runs — tail -f me)\n========================================\n"
   },
   "frame": {
-    "batch_title": "[ASYNC DELEGATION BATCH COMPLETE — {id}]",
     "batch_intro": "A background fan-out unit you dispatched earlier — {unit} — has finished; its consolidated results are below. Any other units from the same delegate_task call report separately as they finish. You may have moved on since dispatching — act on these or re-dispatch if things have changed. If you are still waiting on siblings, end your turn after acting on this one.",
     "truncated_note": "[TRUNCATED — subagent hit its iteration cap; the summary below may be incomplete. Verify before relying on it, or re-dispatch the unfinished part.]",
     "transcript": "Full live transcript (complete tool/assistant trace): {path}",

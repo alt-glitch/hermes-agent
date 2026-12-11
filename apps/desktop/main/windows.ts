@@ -377,16 +377,13 @@ export class Windows {
         maximized: window.isMaximized(),
         fullscreen: window.isFullScreen(),
       })
-    for (const event of [
-      'focus',
-      'blur',
-      'maximize',
-      'unmaximize',
-      'enter-full-screen',
-      'leave-full-screen',
-    ] as const) {
-      window.on(event as 'focus', state)
-    }
+    // One call per event: Electron types `on` as one overload per event name.
+    window.on('focus', state)
+    window.on('blur', state)
+    window.on('maximize', state)
+    window.on('unmaximize', state)
+    window.on('enter-full-screen', state)
+    window.on('leave-full-screen', state)
     contents.on('did-finish-load', () => {
       if (policy.zoom) contents.setZoomLevel(settings.get().zoomLevel)
       const published =

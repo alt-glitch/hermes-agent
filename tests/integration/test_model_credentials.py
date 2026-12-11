@@ -208,7 +208,7 @@ def test_keys_go_only_to_the_origin_they_were_issued_for(tmp_path: Path) -> None
     first, second = router.add("sk-or-first-01").id, router.add("sk-or-second-2").id
     router.mark(first, Failure(429))
     found = credential_for(store, "openrouter", Endpoint.parse("https://eu.openrouter.ai/api/v1"), {}, now=NOW)
-    assert found is not None and found.row_id == second and found.secret.value == "sk-or-second-2"
+    assert found is not None and found.row_id == second and found.secret.reveal() == "sk-or-second-2"
 
 
 @pytest.fixture
@@ -229,7 +229,7 @@ def test_a_refresh_commits_the_login_and_its_mirror_in_one_write(tmp_path: Path,
     assert login["tokens"]["id_token"] == "idt" and "refresh_intent" not in login
     assert server.posts == {"rt-0": 1}
     again = credential_for(store, "openai-codex", CODEX_URL, {})
-    assert again is not None and not again.refresh_due and again.secret.value == fresh.access_token
+    assert again is not None and not again.refresh_due and again.secret.reveal() == fresh.access_token
     assert refresh(store, CODEX, http_post(server.url)).refresh_token == "rt-1" and server.posts == {"rt-0": 1}
     assert refresh(store, CODEX, http_post(server.url), failed_access_token="an-older-token").refresh_token == "rt-1"
     assert server.posts == {"rt-0": 1}

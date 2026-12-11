@@ -9,7 +9,8 @@
  */
 
 import type { UpdateStatus } from '@hermes/desktop-ipc'
-import type { Logger } from './log.ts'
+import { s } from '@hermes/desktop-ipc'
+import type { Logger } from '../log.ts'
 import type { UpdateMechanism } from './updater.ts'
 
 export interface HandoffDeps {
@@ -20,7 +21,7 @@ export interface HandoffDeps {
   readonly run: (command: string, args: readonly string[]) => Promise<{ code: number | null; stdout: string }>
   /** Starts `hermes` with args, detached from the app. */
   readonly runDetached: (command: string, args: readonly string[]) => void
-  /** Notes the hand-off, so the next launch reports how it ended (`update-report.ts`). */
+  /** Notes the hand-off, so the next launch reports how it ended (`updates/report.ts`). */
   readonly recordHandoff: () => void
   readonly pid: number
   /** The executable and arguments that start this app again. */
@@ -32,15 +33,13 @@ export interface HandoffDeps {
 /** `hermes update --check --json`: `{"available": bool, "current": str, "latest": str | null}`. */
 export function parseCheck(stdout: string): { available: boolean; latest: string | null } | null {
   const line = stdout.trim().split('\n').at(-1) ?? ''
-  try {
-    const value = JSON.parse(line) as Record<string, unknown>
-    if (typeof value['available'] !== 'boolean') return null
-    return {
-      available: value['available'],
-      latest: typeof value['latest'] === 'string' ? value['latest'] : null,
-    }
-  } catch {
-    return null
+  const parsed = s.parseJsonText(s.jsonObject, line)
+  if (!parsed.ok) return null
+  const value = parsed.value
+  if (typeof value['available'] !== 'boolean') return null
+  return {
+    available: value['available'],
+    latest: typeof value['latest'] === 'string' ? value['latest'] : null,
   }
 }
 

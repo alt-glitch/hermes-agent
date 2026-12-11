@@ -16,6 +16,7 @@ import pytest
 from main_tree import requires_main
 from test_model_recovery_vs_main import ONE_KEY, PRIMARY, run
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -45,8 +46,8 @@ def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -
     main = run("main", tmp_path, PRIMARY, ONE_KEY, steps)
     ours = run("ours", tmp_path, PRIMARY, ONE_KEY, steps)
     assert (ours["stdout"], ours["exit"]) == (main["stdout"], main["exit"])
-    assert ours["sent"] == main["sent"]
-    assert tails(tmp_path, "ours") == tails(tmp_path, "main")
+    assert ours["sent"] == as_intended(main["sent"])
+    assert tails(tmp_path, "ours") == as_intended(tails(tmp_path, "main"))
 
 
 CAPPED = {
@@ -70,4 +71,4 @@ def test_an_output_cap_is_continued_as_on_main(tmp_path: Path, name: str) -> Non
     def typed(bodies: list[dict]) -> list[list[dict]]:
         return [[m for m in b["messages"] if m["role"] != "system"] for b in bodies if b.get("tools")]
 
-    assert typed(sent_ours) == typed(sent_main)
+    assert typed(sent_ours) == as_intended(typed(sent_main))
