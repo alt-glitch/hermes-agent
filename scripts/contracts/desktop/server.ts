@@ -4,6 +4,8 @@
 // - POST /__judge/api        the preload bridge's REST door (`hermesDesktop.api`), answered by MainBackend;
 // - GET|PUT /__judge/prefs   the machine's shared UI preferences, kept here so they survive reloads;
 // - GET /api/ws              the gateway WebSocket (JSON-RPC 2.0), answered by MainBackend.
+// For `new`, when given:
+// - GET /__judge/picks       main's random picks for the next capture (main/draws.ts).
 // Nothing else is served; the browser blocks every request to any other origin (runner.ts).
 
 import { join, normalize } from 'node:path'
@@ -38,6 +40,7 @@ export function startServer(options: {
   dist: string
   backend: MainBackend | null
   prefs?: Record<string, string>
+  picks?: () => Record<string, number>
 }): JudgeServer {
   const { backend, dist } = options
   const sockets = new Map<number, ServerWebSocket<SocketData>>()
@@ -89,6 +92,10 @@ export function startServer(options: {
           rpcLog.push(`REST ${body.method} ${body.path}`)
 
           return Response.json(backend.rest(body))
+        }
+
+        if (options.picks && url.pathname === '/__judge/picks') {
+          return Response.json(options.picks())
         }
 
         if (backend && url.pathname === '/__judge/prefs') {

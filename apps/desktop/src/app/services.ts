@@ -28,7 +28,15 @@ export interface AppDeps {
   }
   /** Milliseconds since the epoch (the judge's page clock in a judge run). */
   readonly clock: () => number
+  /** The judge's value for a named pick (main's, behind the text main shows); undefined: draw. */
+  readonly pick?: (site: PickSite) => number | undefined
 }
+
+/**
+ * A random pick the UI shows, by name: the resting composer placeholder, the intro line's seed,
+ * the search field's first hint. Named so the judge can give each the value main drew for it.
+ */
+export type PickSite = 'composer.placeholder' | 'intro.seed' | 'search.hint'
 
 /** The machine's UI preferences that decide what the shell looks like. */
 export interface Look {
@@ -52,6 +60,8 @@ export interface Services {
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
   readonly clock: () => number
+  /** A number in [0, 1) for a named random pick (see PickSite). */
+  draw(site: PickSite): number
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -132,6 +142,7 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     clock: deps.clock,
+    draw: site => deps.pick?.(site) ?? Math.random(),
   }
 }
 

@@ -86,6 +86,10 @@ export interface TargetSession {
   push(pages: Page[], push: Push): Promise<void>
   /** Requests the target is still answering. */
   inFlight(): number
+  /** Before each step: the name of the next capture step from here on (null: none left). */
+  upcoming?(capture: null | string): void
+  /** Right after a capture was taken on the page `tag`. */
+  captured?(tag: PageTag, capture: string): void
   close(): Promise<void>
 }
 
@@ -167,6 +171,7 @@ export class ScenarioRun {
   /** Page time since CLOCK_START; a page opened later starts its clock here. */
   private elapsedMs = 0
   private relaying = 0
+  private stepIndex = 0
   private readonly requests: WindowRequest[] = []
   private readonly pageErrors: string[] = []
   readonly log: string[] = []
@@ -369,6 +374,11 @@ export class ScenarioRun {
   }
 
   async step(step: Step): Promise<Capture | null> {
+    const at = this.scenario.steps.indexOf(step, this.stepIndex)
+    this.stepIndex = at < 0 ? this.stepIndex : at + 1
+    const next = this.scenario.steps.slice(at < 0 ? this.stepIndex : at).find(item => item.do === 'capture')
+    this.target.upcoming?.(next && next.do === 'capture' ? next.name : null)
+
     switch (step.do) {
       case 'navigate':
         await this.navigate(step.path)
@@ -449,6 +459,7 @@ export class ScenarioRun {
         const aria = await this.page.locator('body').ariaSnapshot({ timeout: 10_000 })
         const facts = await pageFacts(this.page)
         const layout = this.options.layout?.(step.name) ? await collectLayout(this.page) : undefined
+        this.target.captured?.(this.current.tag, step.name)
 
         return {
           aria: `${aria.trimEnd()}\n`,

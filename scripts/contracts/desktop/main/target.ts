@@ -7,6 +7,7 @@ import type { Push, Scenario, Settings } from '../scenario'
 import { startServer } from '../server'
 import { type Backdrop, MainBackend } from './backend'
 import { installFakeBridge } from './bridge'
+import { type CapturePicks, installDrawRecorder, siteTable } from './draws'
 
 const BACKDROP = new URL('./backdrop.json', import.meta.url)
 
@@ -34,17 +35,33 @@ export interface MainTargetSession extends TargetSession {
   backend: MainBackend
   bridgeLog: Map<string, number>
   rpcLog: string[]
+  /** Per capture, the values behind main's named random picks on screen, when recorded (./draws.ts). */
+  picks: CapturePicks
 }
 
-export async function mainTarget(dist: string, scenario: Scenario): Promise<MainTargetSession> {
+export async function mainTarget(
+  dist: string,
+  scenario: Scenario,
+  options: { recordDraws?: boolean } = {}
+): Promise<MainTargetSession> {
   const backdrop = (await Bun.file(BACKDROP).json()) as Backdrop
   const backend = new MainBackend(scenario, backdrop)
   const server = startServer({ backend, dist, prefs: preferencesFor(scenario.settings) })
   const bridgeLog = new Map<string, number>()
+  const spans = options.recordDraws ? siteTable(dist) : null
+  const picks: CapturePicks = {}
+  /** Per page: each named site's latest draw. */
+  const latest = new Map<string, Record<string, number>>()
 
   return {
     backend,
     bridgeLog,
+    captured(tag: PageTag, capture: string) {
+      if (spans && Object.keys(latest.get(tag) ?? {}).length) {
+        picks[capture] = { ...latest.get(tag) }
+      }
+    },
+    picks,
     close: async () => server.stop(),
     inFlight: () => server.inFlight(),
     origin: server.origin,
@@ -53,6 +70,13 @@ export async function mainTarget(dist: string, scenario: Scenario): Promise<Main
         const key = `${kind} ${path}`
         bridgeLog.set(key, (bridgeLog.get(key) ?? 0) + 1)
       })
+
+      if (spans) {
+        await page.exposeBinding('__judgeDraw', (_source, site: string, value: number) => {
+          latest.set(tag, { ...latest.get(tag), [site]: value })
+        })
+        await page.addInitScript(installDrawRecorder, spans)
+      }
       await page.addInitScript(installFakeBridge, {
         defaultProjectDir: scenario.seed.cwd,
         files: scenario.seed.files ?? {},
