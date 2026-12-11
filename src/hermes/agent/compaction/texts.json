@@ -48,7 +48,8 @@
   "end": "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---",
   "prior_header": "[PRIOR CONTEXT — for reference only; not a new message]",
   "delimiter": "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]",
-  "in_progress": "[STILL IN PROGRESS — this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]"
+  "in_progress": "[STILL IN PROGRESS — this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]",
+  "steer": "[OUT-OF-BAND USER MESSAGE"
  },
  "post": {
   "snapshot_heading": "## Historical Task Snapshot",

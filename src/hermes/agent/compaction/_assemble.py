@@ -139,11 +139,14 @@ def _paired(rows: list[dict[str, Any]], carrier: dict[str, Any]) -> Assembled:
 
 
 def _in_flight(rows: Sequence[Row]) -> str | None:
-    """The newest request when no text reply has answered it yet (the turn is mid-way), as typed."""
-    marker = texts()["frame"]["in_progress"]
+    """The newest request when no text reply has answered it yet (the turn is mid-way), as typed.
+    A steer belongs to the turn it was sent into and never stands for its request. A request an
+    earlier compaction moved onto its summary row (restated, or merged after the end marker) counts:
+    that row is then its only copy."""
     for i in range(len(rows) - 1, -1, -1):
-        text = text_of(rows[i])
-        if is_real_user(rows[i]) or (is_carrier(rows[i]) and marker in text):
+        task = _carried_request(rows[i]) if is_carrier(rows[i]) else text_of(rows[i]) if _is_request(rows[i]) \
+            else None
+        if task is not None:
             break
     else:
         return None
@@ -152,19 +155,40 @@ def _in_flight(rows: Sequence[Row]) -> str | None:
             break
         if text_of(row).strip():
             return None
-    task = text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
     return task if task.strip() else None
+
+
+def _is_request(row: Row) -> bool:
+    return is_real_user(row) and not _is_steer(text_of(row))
+
+
+def _is_steer(text: str) -> bool:
+    return text.lstrip().startswith(texts()["frame"]["steer"])
+
+
+def _carried_request(row: Row) -> str | None:
+    """The request a user-role summary row carries after its last end marker, without the restating
+    frame; None when nothing follows the marker but a steer."""
+    frame = texts()["frame"]
+    text = text_of(row)
+    if row.get("role") != "user" or frame["end"] not in text:
+        return None
+    after = text.rsplit(frame["end"], 1)[1]
+    if frame["in_progress"] in after:
+        return after.rsplit(frame["in_progress"], 1)[1].removeprefix("\n")
+    return after.removeprefix("\n\n") if after.strip() and not _is_steer(after) else None
 
 
 def _restate(built: Assembled, task: str | None) -> Assembled:
     """A request the summary swallowed while it was still being worked on is said again after the
     summary (whose prefix tells the model to act only on what follows it): merged onto the summary
-    row when the rows end on a user turn, else as its own user row. The old copy kept ahead of the
-    summary is dropped."""
+    row, ahead of a steer it carries, when the rows end on a user turn, else as its own user row. The
+    old copy kept ahead of the summary is dropped."""
     frame = texts()["frame"]
     rows, carrier = list(built.rows), built.rows[built.carrier]
-    after = text_of(carrier).split(frame["end"], 1)
-    if task is None or any(map(is_real_user, rows[built.carrier + 1:])) or len(after) < 2 or after[1].strip():
+    text = text_of(carrier)
+    if task is None or frame["end"] not in text or any(map(_is_request, rows[built.carrier + 1:])) \
+            or _carried_request(carrier) is not None:
         return built
     last_visible = next((r for r in map(visible_role, reversed(rows)) if r is not None), None)
     kept = [row for row in rows if row is carrier or row.get("role") != "user" or text_of(row) != task]
@@ -181,7 +205,8 @@ def _restate(built: Assembled, task: str | None) -> Assembled:
             last_visible = next((r for r in map(visible_role, reversed(kept)) if r is not None), None)
     restated = f"{frame['in_progress']}\n{task}"
     if last_visible == "user":
-        carrier["content"] = f"{text_of(carrier)}\n\n{restated}"
+        summary, end, steer = text.rpartition(frame["end"])
+        carrier["content"] = f"{summary}{end}\n\n{restated}{steer}"
     else:
         kept.append({"role": "user", "content": restated})
     return Assembled(tuple(kept), next(i for i, row in enumerate(kept) if row is carrier))
