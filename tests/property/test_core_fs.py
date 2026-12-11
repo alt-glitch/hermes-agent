@@ -294,3 +294,17 @@ def test_a_new_file_follows_the_umask_and_a_secret_stays_owner_only(tmp_path, um
     subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=60)
     modes = {p.name: stat.S_IMODE(p.stat().st_mode) for p in tmp_path.iterdir()}
     assert modes == {"plain": mode, "secret": 0o600, "kept": 0o604}
+
+
+@given(st.dictionaries(st.text(max_size=6), st.text(st.characters(codec=None, categories=["Cs", "L", "N"]),
+                                                     max_size=8), max_size=4))
+@example({"cwd": "a\udcffb", "plain": "café"})
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_lone_surrogate_round_trips_through_write_json(tmp_path, value):
+    """`os.fsdecode` of a non-UTF-8 cwd or argv gives a lone surrogate; the JSON writer stores it
+    escaped and the reader gives back the same string (main 4157494d2f: the write raised
+    UnicodeEncodeError, which callers guarding OSError never saw, and the file was not written)."""
+    path = Path(tempfile.mkdtemp(dir=tmp_path)) / "crumb.json"
+    fs.write_json(path, value)
+    assert fs.read_json(path) == value
+    assert [p.name for p in path.parent.iterdir()] == ["crumb.json"]
