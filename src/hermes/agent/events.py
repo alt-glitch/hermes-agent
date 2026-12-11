@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import Classified, ReasoningDelta, TextDelta, ToolCall, Usage
 from hermes.tools import Status
@@ -86,11 +87,13 @@ class UsageReported:
 @dataclass(frozen=True, slots=True)
 class RowStored:
     """A transcript row reached `state.db` (before anything acts on it): its wire shape and the
-    `messages.id` it was stored under."""
+    `messages.id` it was stored under; a user row also as its typed parts (`message`), so a client
+    renders each part by its kind instead of reading `row["content"]` back."""
 
     row: Mapping[str, Any]
     message_id: int
     uid: str = ""
+    message: UserMessage | None = None
 
 
 @dataclass(frozen=True, slots=True)

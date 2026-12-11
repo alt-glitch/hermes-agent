@@ -65,6 +65,7 @@ class RowMeta:
     shown: str | None = None           # what a client shows when it differs from what the model is sent
     display_kind: str | None = None    # `messages.display_kind` (`failed_turn`, `hidden`, ...)
     metadata: JsonObject | None = None  # `messages.display_metadata`: a user row's parts (`conversation.codec`)
+    message: UserMessage | None = None  # a user row's typed parts
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -221,7 +222,8 @@ class Transcript:
         content, row = wire.sent(message), wire.stored(message)
         shown = None if content == row.content else row.content
         self._append({"role": "user", "content": content}, RowMeta(uid=uid, shown=shown, display_kind=row.display_kind,
-                                                                   metadata=encode(message, row)), message)
+                                                                   metadata=encode(message, row), message=message),
+                     message)
 
     def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None, shown: str | None = None,
                          display_kind: str | None = None) -> tuple[ToolCall, ...]:

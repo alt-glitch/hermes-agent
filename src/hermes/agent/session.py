@@ -737,8 +737,8 @@ class Session:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def _stored(self, row: Mapping[str, object], message_id: int, uid: str) -> None:
-        self._emit(RowStored(row, message_id, uid))
+    def _stored(self, row: Mapping[str, object], message_id: int, uid: str, message: UserMessage | None) -> None:
+        self._emit(RowStored(row, message_id, uid, message))
 
 
 class _Inbox:

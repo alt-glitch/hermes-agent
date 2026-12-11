@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.images import durable
 from hermes.agent.memory import Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
@@ -465,7 +466,7 @@ class Sink:
     per row."""
 
     def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
-                 stored: Callable[[Mapping[str, Any], int, str], None]) -> None:
+                 stored: Callable[[Mapping[str, Any], int, str, UserMessage | None], None]) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
@@ -477,4 +478,4 @@ class Sink:
         else:
             message_id = self.store.create(self.session, message)
             self.created = True
-        self.stored(row, message_id, message.uid or "")
+        self.stored(row, message_id, message.uid or "", meta.message)
