@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
-from hermes.core.config import layers, schema
+from hermes.core.config import backups, layers, schema
 from hermes.core.config.env import EnvFile
 from hermes.core.config.yaml import Document, YamlError, same
 from hermes.core.fs import FileLock, atomic_write, write_secret
@@ -113,6 +113,7 @@ def _read_tree(path: Path) -> tuple[bytes, dict[str, Any]]:
         _PARSED[key] = (raw, data)
     return raw, data
 _EFFECTIVE: dict[str, tuple[Any, Config]] = {}
+_KEPT: dict[str, bytes] = {}  # per config path: the content last kept as its good copy
 _CACHE_GUARD = threading.Lock()
 
 
@@ -170,9 +171,21 @@ class ConfigStore:
 
     def _user(self) -> tuple[bytes, dict[str, Any]]:
         try:
-            return _read_tree(self.config_path)
+            raw, tree = _read_tree(self.config_path)
         except FileNotFoundError:
             return b"", {}
+        if self.config_name == "config.yaml":
+            self._keep_good(raw)
+        return raw, tree
+
+    def _keep_good(self, raw: bytes) -> None:
+        """A profile's own file that parsed is kept as its last good copy, once per content."""
+        key = str(self.config_path)
+        with _CACHE_GUARD:
+            if _KEPT.get(key) == raw:
+                return
+            _KEPT[key] = raw
+        backups.keep_copy(self.config_path, "good", raw)
 
     def load(self, *, lookup: layers.Lookup, managed: Mapping[str, Any] | None = None,
              managed_lookup: layers.Lookup | None = None) -> Config:
