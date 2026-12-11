@@ -16,8 +16,9 @@ ROUTES = {"gh": {"events": ["push"], "secret": "s3cr3t", "deliver": "log"}, "oth
 def _run(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "WEBHOOK_"))}
     env.update(HERMES_HOME=str(home), HOME=str(home / "user"))
-    return subprocess.run([str(HERMES), "webhook", *args], env=env, capture_output=True, text=True, timeout=60,
-                          check=False)
+    return subprocess.run(
+        [str(HERMES), "webhook", *args], env=env, capture_output=True, text=True, timeout=60, check=False
+    )
 
 
 def test_remove_drops_one_route_and_keeps_the_rest(tmp_path: Path) -> None:
@@ -29,8 +30,10 @@ def test_remove_drops_one_route_and_keeps_the_rest(tmp_path: Path) -> None:
     assert path.read_text() == json.dumps({"other": {"deliver": "log"}}, indent=2)
     assert path.stat().st_mode & 0o777 == 0o600
     missing = _run(tmp_path, "rm", "nope")
-    assert (missing.returncode, missing.stdout) == (0, "  No subscription named 'nope'.\n"
-                                                       "  Note: Static routes from config.yaml cannot be removed here.\n")
+    assert (missing.returncode, missing.stdout) == (
+        0,
+        "  No subscription named 'nope'.\n  Note: Static routes from config.yaml cannot be removed here.\n",
+    )
 
 
 def test_remove_with_the_platform_off_says_how_to_turn_it_on(tmp_path: Path) -> None:
