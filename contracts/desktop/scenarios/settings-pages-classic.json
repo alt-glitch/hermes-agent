@@ -1,0 +1,172 @@
+{
+  "name": "settings-pages-classic",
+  "description": "Settings sub-pages and search boxes, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=general"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search appearance…"
+      },
+      "text": "font"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-search",
+      "description": "Appearance filtered by \"font\"."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:advanced"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search advanced…"
+      },
+      "text": "quick"
+    },
+    {
+      "do": "capture",
+      "name": "advanced-search",
+      "description": "Advanced filtered by \"quick\"."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=providers&pview=keys"
+    },
+    {
+      "do": "capture",
+      "name": "providers-keys",
+      "description": "Providers › API keys."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=providers&pview=custom-endpoints"
+    },
+    {
+      "do": "capture",
+      "name": "providers-custom-endpoints",
+      "description": "Providers › Custom endpoints."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:model&page=auxiliary"
+    },
+    {
+      "do": "capture",
+      "name": "model-auxiliary",
+      "description": "Model › Auxiliary."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:model&page=delegation"
+    },
+    {
+      "do": "capture",
+      "name": "model-delegation",
+      "description": "Model › Subagents."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:model&page=moa"
+    },
+    {
+      "do": "capture",
+      "name": "model-moa",
+      "description": "Model › Mixture of Agents."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=theme"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-theme",
+      "description": "Appearance › Theme."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=typography"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-typography",
+      "description": "Appearance › Typography."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=window-layout"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-window-layout",
+      "description": "Appearance › Window layout."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=chat-display"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-chat-display",
+      "description": "Appearance › Chat display."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance&page=pet"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-pet",
+      "description": "Appearance › Pet."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=keybinds&page=hud-gesture"
+    },
+    {
+      "do": "capture",
+      "name": "keybinds-hud-gesture",
+      "description": "Shortcuts › HUD gesture."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=keybinds&page=screen-capture"
+    },
+    {
+      "do": "capture",
+      "name": "keybinds-screen-capture",
+      "description": "Shortcuts › Screen capture."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=gateway&page=devices"
+    },
+    {
+      "do": "capture",
+      "name": "gateway-devices",
+      "description": "Machines › Devices."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=gateway&page=managed-updates"
+    },
+    {
+      "do": "capture",
+      "name": "gateway-managed-updates",
+      "description": "Machines › Managed updates."
+    }
+  ]
+}

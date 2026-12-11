@@ -11,7 +11,7 @@ import type { Services } from '../app/services'
 
 export interface ChatRef {
   readonly profile: string
-  readonly session: string
+  readonly session: SessionId
 }
 
 const write = async (
@@ -21,7 +21,7 @@ const write = async (
 ): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   try {
-    await client.call('sessions.update', { session: chat.session as SessionId, ...change })
+    await client.call('sessions.update', { session: chat.session, ...change })
   } finally {
     void services.sessions(chat.profile).load(chat.profile)
   }
@@ -43,7 +43,7 @@ export const archiveChat = async (services: Services, chat: ChatRef): Promise<vo
 export const deleteChat = async (services: Services, chat: ChatRef): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   try {
-    await client.call('sessions.delete', { session: chat.session as SessionId })
+    await client.call('sessions.delete', { session: chat.session })
   } finally {
     void services.sessions(chat.profile).load(chat.profile)
   }
@@ -54,7 +54,7 @@ export const deleteChat = async (services: Services, chat: ChatRef): Promise<voi
 export const branchChat = async (services: Services, chat: ChatRef): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   const branch = await client.call('sessions.branch', {
-    session: chat.session as SessionId,
+    session: chat.session,
     request: newRequestId(),
     new_session: newSessionId(),
   })
@@ -66,7 +66,7 @@ export const branchChat = async (services: Services, chat: ChatRef): Promise<voi
 export const exportChat = async (services: Services, chat: ChatRef): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   const file = await client.call('sessions.export', {
-    session: chat.session as SessionId,
+    session: chat.session,
     format: 'markdown',
   })
   const path = await services.bridge.invoke('dialog.save', {

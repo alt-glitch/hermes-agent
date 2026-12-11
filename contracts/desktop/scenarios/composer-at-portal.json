@@ -1,0 +1,29 @@
+{
+  "name": "composer-at-portal",
+  "description": "The composer's `@` reference list, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "@"
+    },
+    {
+      "do": "capture",
+      "name": "open",
+      "description": "The reference list open after `@`."
+    }
+  ]
+}

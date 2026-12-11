@@ -27,14 +27,16 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol, TypeVar
+from typing import Any, NewType, Protocol, TypeVar
 
 from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, read_json, write_secret
+from hermes.core.secret import Secret
+from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.lending import NOTHING_LENT, Lent, has_rows, layered, lends_login, split
 
 T = TypeVar("T")
 STORE_VERSION = 1
-LOCK_TIMEOUT = 15.0
+LOCK_TIMEOUT = seconds(15.0)
 
 
 class RowStatus(enum.StrEnum):
@@ -91,6 +93,22 @@ def _int(value: Any, default: int = 0) -> int:
     return int(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
 
 
+RowId = NewType("RowId", str)
+"""A `credential_pool.<provider>[].id`: which row of one provider's pool (`main` writes six hex digits; any
+non-blank text a file holds is kept as it is)."""
+
+
+class InvalidRowId(ValueError):
+    """Text that cannot name a pool row."""
+
+
+def row_id(text: object) -> RowId:
+    """A pool row's id as a file or a command line holds it; refuses a blank or one with surrounding space."""
+    if not isinstance(text, str) or not text or text != text.strip():
+        raise InvalidRowId(f"not a pool row id: {text!r}")
+    return RowId(text)
+
+
 @dataclass(frozen=True, slots=True)
 class PoolRow:
     """One `credential_pool.<provider>[]` row. `secret` is what goes on the wire: the row's own token,
@@ -98,12 +116,12 @@ class PoolRow:
     refers to, filled in by whoever built the view."""
 
     provider: str
-    id: str
+    id: RowId
     label: str
     source: str
     auth_type: str
     priority: int
-    secret: str = field(repr=False)
+    secret: Secret
     refresh_token: str = field(default="", repr=False)
     base_url: str = ""
     status: RowStatus | None = None
@@ -124,20 +142,21 @@ class PoolRow:
     def is_oauth(self) -> bool:
         return self.auth_type == "oauth"
 
-    def with_secret(self, secret: str) -> PoolRow:
+    def with_secret(self, secret: Secret) -> PoolRow:
         return dataclasses.replace(self, secret=secret)
 
 
 def parse_row(provider: str, raw: Mapping[str, object]) -> PoolRow | None:
-    row_id = _text(raw.get("id"))
-    if not row_id:
+    found = raw.get("id")
+    if not isinstance(found, str) or not found.strip():
         return None
+    held = RowId(found.strip())    # the reader of the file is this id's boundary: no second check
     status = raw.get("last_status")
     code = raw.get("last_error_code")
     return PoolRow(
-        provider=provider, id=row_id, label=_text(raw.get("label")) or _text(raw.get("source")) or provider,
+        provider=provider, id=held, label=_text(raw.get("label")) or _text(raw.get("source")) or provider,
         source=_text(raw.get("source")) or "manual", auth_type=_text(raw.get("auth_type")) or "api_key",
-        priority=_int(raw.get("priority")), secret=_text(raw.get("access_token")),
+        priority=_int(raw.get("priority")), secret=Secret(_text(raw.get("access_token"))),
         refresh_token=_text(raw.get("refresh_token")), base_url=_text(raw.get("base_url")),
         status=RowStatus(status) if status in RowStatus.__members__.values() else None,
         status_at=epoch(raw.get("last_status_at")), error_code=code if isinstance(code, int) else None,
@@ -170,7 +189,7 @@ class AuthSnapshot:
             pools[provider] = tuple(sorted((r for r in parsed if r), key=lambda r: r.priority))
         return cls(frozen, MappingProxyType(pools), corrupt, lent, lender)
 
-    def borrows(self, provider: str, row_id: str | None = None) -> bool:
+    def borrows(self, provider: str, row_id: RowId | None = None) -> bool:
         """The login (*row_id* None) or the pool row is the root's, read through the profile."""
         return provider in (self.lent.logins if row_id is None else self.lent.pools)
 
@@ -260,7 +279,7 @@ class AuthStore:
     Reads take no lock (every write is an atomic replace); each write is one locked re-read, change
     and replace."""
 
-    def __init__(self, path: str | os.PathLike[str], *, lock_timeout: float = LOCK_TIMEOUT,
+    def __init__(self, path: str | os.PathLike[str], *, lock_timeout: Seconds = LOCK_TIMEOUT,
                  lender: AuthStore | None = None) -> None:
         self.path = Path(path)
         self.lock_timeout = lock_timeout
@@ -275,19 +294,19 @@ class AuthStore:
         lender = None if found.profile.is_default else cls(found.root / "auth.json")
         return cls(Path(home) / "auth.json", lender=lender)
 
-    def _own_lock(self, timeout: float | None) -> FileLock:
+    def _own_lock(self, timeout: Seconds | None) -> FileLock:
         # `main` locks `<real auth.json>` with its suffix swapped, so homes linking one store share it.
         real = Path(os.path.realpath(self.path)) if self.path.is_symlink() else self.path
         return FileLock(real.with_suffix(".lock"), timeout=self.lock_timeout if timeout is None else timeout)
 
-    def lock(self, timeout: float | None = None) -> AbstractContextManager[object]:
+    def lock(self, timeout: Seconds | None = None) -> AbstractContextManager[object]:
         """This store's lock, then the root's when it borrows from one that exists (`main`'s order)."""
         if self.lender is None:
             return self._own_lock(timeout)
         return self._both(timeout)
 
     @contextmanager
-    def _both(self, timeout: float | None) -> Generator[None]:
+    def _both(self, timeout: Seconds | None) -> Generator[None]:
         with self._own_lock(timeout):
             if self.lender is not None and self.lender.path.exists():
                 with self.lender.lock(timeout):
@@ -312,7 +331,7 @@ class AuthStore:
         view, lent = layered(document, self.lender._document()[0])
         return AuthSnapshot.parse(view, corrupt=not sound, lent=lent, lender=self.lender.path.parent)
 
-    def holder(self, provider: str, row_id: str | None = None) -> AuthStore:
+    def holder(self, provider: str, row_id: RowId | None = None) -> AuthStore:
         """The store whose file holds a login (*row_id* None) or a pool row, as the files say now: the
         root's for a login this profile lacks, or a row of a pool it owns no row of."""
         if self.lender is None:
@@ -338,7 +357,7 @@ class AuthStore:
             raise CorruptFile(self.path, Corrupt(json.dumps(value).encode(), "auth.json is not an object"))
         return normalized(value)
 
-    def transact(self, change: Callable[[dict[str, Any]], T], *, timeout: float | None = None,
+    def transact(self, change: Callable[[dict[str, Any]], T], *, timeout: Seconds | None = None,
                  now: float | None = None) -> T:
         """Run *change* on the current document under the lock; write it back only if it changed.
         A profile's change sees what it borrows, and each file gets its part (`lending.split`)."""
@@ -366,16 +385,16 @@ class AuthStore:
         document["updated_at"] = iso_now(datetime.now(UTC).timestamp() if now is None else now)
         write_secret(self.path, render(document))
 
-    def apply(self, provider: str, row_id: str, change: RowChange, *, now: float) -> PoolRow | None:
+    def apply(self, provider: str, row_id: RowId, change: RowChange, *, now: float) -> PoolRow | None:
         """Apply *change* to the row the store holds now. None when the row is gone (removed by
         anyone): an operation on a removed row is refused, never a resurrection."""
         return self.apply_many(provider, [(row_id, change)], now=now).get(row_id)
 
-    def apply_many(self, provider: str, changes: list[tuple[str, RowChange]], *, now: float
-                   ) -> dict[str, PoolRow | None]:
-        def edit(document: dict[str, Any]) -> dict[str, PoolRow | None]:
+    def apply_many(self, provider: str, changes: list[tuple[RowId, RowChange]], *, now: float
+                   ) -> dict[RowId, PoolRow | None]:
+        def edit(document: dict[str, Any]) -> dict[RowId, PoolRow | None]:
             rows = pool_rows(document, provider)
-            done: dict[str, PoolRow | None] = {}
+            done: dict[RowId, PoolRow | None] = {}
             for row_id, change in changes:
                 index = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("id") == row_id), None)
                 if index is None:

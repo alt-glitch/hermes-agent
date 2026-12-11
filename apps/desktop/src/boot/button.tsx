@@ -4,7 +4,7 @@ import type { ButtonHTMLAttributes } from 'react'
 
 import './button.css'
 
-export type Variant = 'default' | 'secondary' | 'ghost' | 'text'
+export type Variant = 'default' | 'secondary' | 'ghost' | 'text' | 'destructive'
 export type Size = 'default' | 'sm' | 'xs'
 
 export const Button = ({

@@ -19,11 +19,13 @@ from typing import Any
 from urllib.parse import urlparse
 
 from hermes.core.fs import write_secret
+from hermes.core.units import EpochSeconds, Seconds, UnitError, epoch_seconds, seconds
 from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
     DevicePoll,
     LoginFailed,
+    Tls,
     device_instructions,
     form,
     poll_device,
@@ -46,6 +48,7 @@ from hermes.model.credentials.store import epoch
 
 PORTAL = "https://portal.nousresearch.com"
 INFERENCE = "https://inference-api.nousresearch.com/v1"
+WELCOME = "https://welcome-api.nousresearch.com/v1"
 CLIENT_ID = "hermes-cli"
 INVOKE, CLOUD = "inference:invoke", "cloud_agents:manage"
 INFERENCE_HOSTS = frozenset({"inference-api.nousresearch.com", "welcome-api.nousresearch.com"})
@@ -83,8 +86,13 @@ REUSED = (
 )
 
 
-def iso(epoch_seconds: float) -> str:
-    return datetime.fromtimestamp(epoch_seconds, UTC).isoformat()
+def iso(at: EpochSeconds) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat()
+
+
+def later(now: EpochSeconds, wait: float) -> EpochSeconds:
+    """*now* plus *wait* seconds (a lifetime the server reported)."""
+    return epoch_seconds(now + wait)
 
 
 def scopes(raw: Any) -> set[str]:
@@ -114,16 +122,19 @@ def refresh_scope(granted: Any, environ: Mapping[str, str]) -> str | None:
     return install_scope(granted, environ)
 
 
-def jwt_deadline(token: str, obtained_at: Any) -> float | None:
+def jwt_deadline(token: str, obtained_at: Any) -> EpochSeconds | None:
     """When the token stops working on this machine's clock: arrival plus issued lifetime when known."""
     claims = jwt_claims(token)
     exp, iat = claims.get("exp"), claims.get("iat")
     if not isinstance(exp, int | float):
         return None
     received = epoch(obtained_at) if isinstance(obtained_at, str) else None
-    if isinstance(iat, int | float) and received is not None and exp > iat:
-        return received + (float(exp) - float(iat))
-    return float(exp)
+    try:
+        if isinstance(iat, int | float) and received is not None and exp > iat:
+            return epoch_seconds(received + (float(exp) - float(iat)))
+        return epoch_seconds(float(exp))
+    except UnitError:
+        return None  # a deadline past 2103 (or before 1970) is not one this clock can name
 
 
 def invoke_deadline(state: Mapping[str, Any]) -> float:
@@ -138,7 +149,7 @@ def invoke_deadline(state: Mapping[str, Any]) -> float:
     return deadline if deadline is not None else (epoch(state.get("expires_at")) or 0.0)
 
 
-def invoke_problem(token: str, state: Mapping[str, Any], now: float) -> str | None:
+def invoke_problem(token: str, state: Mapping[str, Any], now: EpochSeconds) -> str | None:
     """None when *token* is a usable inference JWT for two more minutes, else why not."""
     claims = jwt_claims(token)
     if not claims:
@@ -152,7 +163,7 @@ def invoke_problem(token: str, state: Mapping[str, Any], now: float) -> str | No
     return "invoke_jwt_expiry_unknown_or_expiring" if expires is None or expires <= now + SKEW else None
 
 
-def with_agent_key(state: dict[str, Any], now: float) -> dict[str, Any]:
+def with_agent_key(state: dict[str, Any], now: EpochSeconds) -> dict[str, Any]:
     """Name the access token as the inference key, with its deadline."""
     access = state.get("access_token")
     if not isinstance(access, str) or not access.strip():
@@ -200,12 +211,12 @@ def inference_url(raw: Any, environ: Mapping[str, str]) -> str | None:
     return cleaned.rstrip("/") if allowed else None
 
 
-def refresh_horizon(payload: Mapping[str, Any], now: float) -> str | None:
+def refresh_horizon(payload: Mapping[str, Any], now: EpochSeconds) -> str | None:
     reported = payload.get("refresh_token_expires_in")
     if reported is None or isinstance(reported, bool):
         return None
     ttl = _ttl(reported)
-    return iso(now + ttl) if 0 < ttl <= 10 * 366 * 86400 else None
+    return iso(later(now, ttl)) if 0 < ttl <= 10 * 366 * 86400 else None
 
 
 # Refresh --------------------------------------------------------------------------------------
@@ -225,7 +236,7 @@ def portal_of(home: Mapping[str, Any], environ: Mapping[str, str]) -> str:
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: Seconds, post: Post
 ) -> tuple[TokenRequest, ...]:
     import os
 
@@ -251,7 +262,7 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
         return Tokens(
             str(body["access_token"]),
             str(body.get("refresh_token") or ""),
-            refreshed_fields(body, time.time(), dict(os.environ)),
+            refreshed_fields(body, epoch_seconds(time.time()), dict(os.environ)),
         )
     if 500 <= reply.status <= 599:
         return Refused(
@@ -283,7 +294,7 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
     return Refused(str(code or "refresh_failed"), description, code in DEAD_CODES)
 
 
-def refreshed_fields(payload: Mapping[str, Any], now: float, environ: Mapping[str, str]) -> dict[str, Any]:
+def refreshed_fields(payload: Mapping[str, Any], now: EpochSeconds, environ: Mapping[str, str]) -> dict[str, Any]:
     """What a refresh writes beside the pair, in `main`'s shape."""
     ttl = _ttl(payload.get("expires_in"))
     fields: dict[str, Any] = {
@@ -291,7 +302,7 @@ def refreshed_fields(payload: Mapping[str, Any], now: float, environ: Mapping[st
         "inference_base_url": inference_url(payload.get("inference_base_url"), environ) or INFERENCE,
         "obtained_at": iso(now),
         "expires_in": ttl,
-        "expires_at": iso(now + ttl),
+        "expires_at": iso(later(now, ttl)),
     }
     if payload.get("scope"):
         fields["scope"] = payload["scope"]
@@ -306,7 +317,7 @@ def refreshed_fields(payload: Mapping[str, Any], now: float, environ: Mapping[st
 
 
 def _device_code(
-    console: Console, post: Post, portal: str, client_id: str, scope: str, timeout: float
+    console: Console, post: Post, portal: str, client_id: str, scope: str, timeout: Seconds
 ) -> dict[str, Any]:
     url = f"{portal}/api/oauth/device/code"
     reply = post(form(url, {"client_id": client_id, **({"scope": scope} if scope else {})}, timeout))
@@ -370,16 +381,16 @@ def sign_in(
     console: Console,
     post: Post,
     *,
-    portal_url: str | None,
-    inference: str | None,
-    client_id: str | None,
-    scope: str | None,
+    portal_url: str,
+    inference: str,
+    client_id: str,
+    scope: str,
     open_browser: bool,
-    timeout: float,
-    insecure: bool,
-    ca_bundle: str | None,
+    timeout: Seconds,
+    tls: Tls,
 ) -> dict[str, Any]:
-    """Run the device flow and return the login's state (`providers.nous`) without storing it."""
+    """Run the device flow and return the login's state (`providers.nous`) without storing it. Each of
+    *portal_url*, *inference*, *client_id* and *scope* is "" for the default."""
     env = console.environ
     portal = (portal_url or env.get("HERMES_PORTAL_BASE_URL") or env.get("NOUS_PORTAL_BASE_URL") or PORTAL).rstrip("/")
     requested = (inference or env.get("NOUS_INFERENCE_BASE_URL") or INFERENCE).rstrip("/")
@@ -387,10 +398,10 @@ def sign_in(
     scope = scope or install_scope(INVOKE, env)
     console.say("Starting Hermes login via Nous Portal...")
     console.say(f"Portal: {portal}")
-    if insecure:
+    if tls.insecure:
         console.say("TLS verification: disabled (--insecure)")
-    elif ca_bundle:
-        console.say(f"TLS verification: custom CA bundle ({ca_bundle})")
+    elif tls.ca_bundle:
+        console.say(f"TLS verification: custom CA bundle ({tls.ca_bundle})")
     data = _device_code(console, post, portal, client_id, scope, timeout)
     device_instructions(
         console,
@@ -398,7 +409,7 @@ def sign_in(
         str(data["user_code"]),
         open_browser=open_browser and not console.remote,
         dash="—",
-        expires_in=float(data.get("expires_in") or 0) or None,
+        expires_in=seconds(float(data.get("expires_in") or 0)) or None,
     )
     console.say("Waiting for approval (polling every 1s)...")
     token = poll_device(console, post, _poll(portal, client_id, str(data["device_code"]), data, timeout))
@@ -416,9 +427,9 @@ def sign_in(
         "access_token": token["access_token"],
         "refresh_token": token.get("refresh_token"),
         "obtained_at": iso(now),
-        "expires_at": iso(now + ttl),
+        "expires_at": iso(later(now, ttl)),
         "expires_in": ttl,
-        "tls": {"insecure": bool(insecure), "ca_bundle": ca_bundle if not insecure and ca_bundle else None},
+        "tls": tls.block(),
         "grant_obtained_at": iso(now),
         "refresh_expires_at": refresh_horizon(token, now),
     }
@@ -430,7 +441,7 @@ def _base(value: Any) -> str | None:
     return cleaned or None
 
 
-def _poll(portal: str, client_id: str, device_code: str, data: Mapping[str, Any], timeout: float) -> DevicePoll:
+def _poll(portal: str, client_id: str, device_code: str, data: Mapping[str, Any], timeout: Seconds) -> DevicePoll:
     def success(payload: dict[str, Any]) -> None:
         if "access_token" not in payload:
             raise ValueError("Token response did not include access_token")
@@ -440,8 +451,8 @@ def _poll(portal: str, client_id: str, device_code: str, data: Mapping[str, Any]
         request=lambda: form(
             url, {"grant_type": DEVICE_GRANT, "client_id": client_id, "device_code": device_code}, timeout
         ),
-        expires_in=float(int(data["expires_in"])),
-        interval=float(max(1, min(int(data["interval"]), 1))),
+        expires_in=seconds(int(data["expires_in"])),
+        interval=seconds(max(1, min(int(data["interval"]), 1))),
         success=success,
         error=lambda _reply, payload: refusal(
             str(payload.get("error", "") or ""), str(payload.get("error_description") or "Unknown authentication error")
@@ -451,7 +462,7 @@ def _poll(portal: str, client_id: str, device_code: str, data: Mapping[str, Any]
     )
 
 
-def settle(src: Mapping[str, Any], post: Post, timeout: float, now: float) -> dict[str, Any]:
+def settle(src: Mapping[str, Any], post: Post, timeout: Seconds, now: EpochSeconds) -> dict[str, Any]:
     """The state with its defaults filled and its inference key named; refreshed first only when the
     access token is not a usable inference JWT."""
     held_tls = src.get("tls")
@@ -494,7 +505,7 @@ def unusable(reason: str, *, no_refresh: bool = False) -> LoginFailed:
     )
 
 
-def _refresh_now(state: dict[str, Any], post: Post, timeout: float, now: float) -> dict[str, Any]:
+def _refresh_now(state: dict[str, Any], post: Post, timeout: Seconds, now: EpochSeconds) -> dict[str, Any]:
     from hermes.model.credentials.specs import SPECS
 
     for request in refresh_requests(SPECS["nous"], state, str(state["refresh_token"]), "hermes-cli", timeout, post):
@@ -537,16 +548,17 @@ def shared_shape(state: Mapping[str, Any]) -> dict[str, Any]:
         "client_id": state.get("client_id") or CLIENT_ID,
         "portal_base_url": state.get("portal_base_url") or PORTAL,
         "inference_base_url": state.get("inference_base_url")
-        or ("https://welcome-api.nousresearch.com/v1" if guest else INFERENCE),
+        or (WELCOME if guest else INFERENCE),
         "obtained_at": state.get("obtained_at"),
         "expires_at": state.get("expires_at"),
         **{k: state[k] for k in SHARED_KEYS if state.get(k) not in (None, "")},
     }
 
 
-def write_shared(state: Mapping[str, Any], places: Places, now: float) -> None:
-    """Best effort, as in `main`: the profile's own store stays the source of truth."""
-    if not (state.get("access_token") and state.get("refresh_token")):
+def write_shared(state: Mapping[str, Any], places: Places, now: EpochSeconds) -> None:
+    """Best effort, as in `main`: the profile's own store stays the source of truth. Nothing is shared without
+    refresh material: an account's pair, or a free tier's `anon_` credential (its whole identity)."""
+    if not (state.get("access_token") and state.get("refresh_token")) and not state.get("anon_token"):
         return
     document = {"_schema": 1, **shared_shape(state), "updated_at": iso(now)}
     try:
@@ -572,7 +584,19 @@ def forget_shared(places: Places) -> None:
         return
 
 
-def after(event: str, home: Mapping[str, Any], places: Places, now: float) -> None:
+def settle_login(login: dict[str, Any], environ: Mapping[str, str]) -> None:
+    """The login as `main` normalizes it before every refresh, kept whatever the refresh's outcome: its `tls`
+    block, and its inference URL checked as a network-provided one (https and a Nous host, or the host
+    `NOUS_INFERENCE_BASE_URL` names), else reset to the default (the free tier's welcome host for a guest)."""
+    held = login.get("tls")
+    tls: Mapping[str, Any] = held if isinstance(held, Mapping) else {}
+    login["tls"] = {"insecure": bool(tls.get("insecure")), "ca_bundle": tls.get("ca_bundle")}
+    guest = login.get("auth_method") == "anonymous"
+    login["inference_base_url"] = inference_url(login.get("inference_base_url"), environ) or (
+        WELCOME if guest else INFERENCE)
+
+
+def after(event: str, home: Mapping[str, Any], places: Places, now: EpochSeconds) -> None:
     if event == "commit":
         write_shared(home, places, now)
     elif event == "dead":
@@ -586,7 +610,7 @@ SPEC = RefreshSpec(
     read=read_reply,
     build=refresh_requests,
     spent=SPENT,
-    defaults={"tls": {"insecure": False, "ca_bundle": None}},
+    settle=settle_login,
     mirror_keys=("expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
                  "obtained_at", "expires_in", "agent_key_id", "agent_key_expires_in", "agent_key_reused",
                  "agent_key_obtained_at"),

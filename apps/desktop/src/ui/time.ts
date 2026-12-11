@@ -14,3 +14,11 @@ export const rowAge = (t: Translator, now: number, then: number): string => {
   if (ms >= MINUTE) return `${Math.floor(ms / MINUTE)}${t.t('sidebar.row.ageMin')}`
   return t.t('sidebar.row.ageNow')
 }
+
+/** "11:38 AM" today, "Nov 29, 4:00 PM" on another day (main's message timestamps). */
+export const clockTime = (seconds: number | null, locale: string, now: number): string => {
+  const at = new Date((seconds ?? 0) * 1000)
+  const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  if (at.toDateString() === new Date(now).toDateString()) return time
+  return `${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
+}

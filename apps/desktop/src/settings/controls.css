@@ -1571,7 +1571,7 @@
   content: '';
 }
 
-:root:not([data-theme='dark']) .s-mode-art::before {
+:root:not(.dark) .s-mode-art::before {
   background: var(--portal-surface-brand);
   mask: var(--mode-art) 0 0 / 100% 100% no-repeat luminance;
   mix-blend-mode: normal;

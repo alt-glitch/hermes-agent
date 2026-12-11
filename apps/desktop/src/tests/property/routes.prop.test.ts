@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
+import { isId, type SessionId } from '@hermes/wire'
 import fc from 'fast-check'
 
 import { formatRoute, PAGES, parseRoute, type Route } from '../../app/routes'
@@ -23,7 +24,8 @@ const sessionId = fc
     minLength: 1,
     maxLength: 12,
   })
-  .filter(id => !RESERVED.has(id) && id.trim() === id)
+  .filter(id => !RESERVED.has(id))
+  .filter((id): id is SessionId => isId('SessionId', id))
 
 const name = fc
   .string({ unit: fc.constantFrom('a', 'b', '-', '_', '1', ' ', '&', '='), minLength: 1, maxLength: 6 })
@@ -50,6 +52,14 @@ const route: fc.Arbitrary<Route> = fc.oneof(
 )
 
 describe('routes', () => {
+  test('counterexample: a session named like a page keeps its long form and stays a session', () => {
+    for (const hash of ['#/sessions/settings', '#/sessions/new', '#/sessions/sessions', '#/sessions/cron']) {
+      const parsed = parseRoute(hash)
+      expect(parsed.kind).toBe('session')
+      expect(parseRoute(`#${formatRoute(parsed)}`)).toEqual(parsed)
+    }
+  })
+
   test('a route the app makes comes back from its location unchanged', () => {
     holds(
       fc.property(route, r => {
@@ -92,7 +102,9 @@ describe('routes', () => {
   })
 
   test('counterexample: a session id holding a slash or a question mark is one session, not a path and a query', () => {
-    const r: Route = { kind: 'session', session: 'a/b?c=1', owner: null }
+    const id = 'a/b?c=1'
+    if (!isId('SessionId', id)) throw new Error('a valid session id')
+    const r: Route = { kind: 'session', session: id, owner: null }
     expect(parseRoute(formatRoute(r))).toEqual(r)
   })
 })

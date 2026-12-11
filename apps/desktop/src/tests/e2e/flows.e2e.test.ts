@@ -6,8 +6,10 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+
+import { field, parseJson } from '@hermes/wire'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow, type Step } from './world'
@@ -111,6 +113,35 @@ for (const shell of SHELLS) {
 
 const LONG = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
 
+const TALL = Array.from({ length: 150 }, (_, i) => `para${i}`).join('\n\n')
+
+/** How far the transcript sits from its end, in pixels. */
+const fromEnd = `(() => { const s = document.querySelector('.thread-scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight })()`
+
+// main's transcript follows a streaming reply only while the reader is at the end (use-stick-to-bottom);
+// scrolling up to read must not be undone by the next delta.
+run(
+  'scroll up while a reply streams and stay there',
+  [{ text: TALL, chunk_delay: 0.03 }],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'Write a tall answer')
+    await window.waitFor(has('para100'), 'the reply to fill the view')
+    // The transcript itself scrolls (the reply is taller than the view), and sits at its end.
+    expect(
+      await window.eval<number>(
+        `(() => { const s = document.querySelector('.thread-scroll'); return s.scrollHeight - s.clientHeight })()`,
+      ),
+    ).toBeGreaterThan(200)
+    expect(await window.eval<number>(fromEnd)).toBeLessThan(8)
+    await window.eval(
+      `(() => { const s = document.querySelector('.thread-scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000, bubbles: true })); s.scrollTop = 0; return true })()`,
+    )
+    await window.waitFor(has('para149'), 'the reply to finish')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    expect(await window.eval<number>(`document.querySelector('.thread-scroll').scrollTop`)).toBeLessThan(40)
+  },
+)
+
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window, shell) => {
   await sendPrompt(window, shell, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
@@ -135,6 +166,89 @@ run(
     await window.click('.approval-run')
     await window.waitFor(has('The folder is gone.'), 'the reply after approving')
     await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave')
+  },
+)
+
+run(
+  'an approval nobody answers expires and its card leaves',
+  [
+    { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+    { text: 'The command was not run.' },
+  ],
+  async (w, window, shell) => {
+    await sendPrompt(window, shell, 'Clean the build folder.')
+    await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
+    // The server closes it at `expires_at` (`prompt.closed{expired}`); nobody clicks.
+    await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave', 30_000)
+    await window.waitFor(has('The command was not run.'), 'the reply after the expiry')
+    const last = w.requests().findLast(r => r.body['stream'] === true)
+    expect(JSON.stringify(last?.body['messages'])).toContain('rm -rf build-output/')
+  },
+  w => appendFileSync(join(w.home, 'config.yaml'), 'approvals:\n  timeout: 3\n'),
+)
+
+run(
+  'what a background review saved shows once as its note',
+  [
+    { text: 'Noted.' },
+    {
+      tool_calls: [
+        {
+          name: 'memory',
+          arguments: { target: 'user', operations: [{ action: 'add', content: 'Likes green tea.' }] },
+        },
+      ],
+    },
+    { text: 'Saved.' },
+  ],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'I like green tea.')
+    await window.waitFor(has('Noted.'), 'the reply')
+    await window.waitFor(`!!document.querySelector('.review-note')`, 'the review note', 60_000)
+    const note = await window.eval<string>(`document.querySelector('.review-note').innerText`)
+    expect(note).toContain('Self-improvement review')
+    expect(note).not.toContain('\u{1F4BE}')
+    expect(await window.eval<number>(`document.querySelectorAll('.review-note').length`)).toBe(1)
+  },
+  w =>
+    appendFileSync(
+      join(w.home, 'config.yaml'),
+      'memory:\n  nudge_interval: 1\nskills:\n  creation_nudge_interval: 0\n',
+    ),
+)
+
+run(
+  'the backend stops: the toast restarts it and the chat goes on',
+  [{ text: 'First answer.' }, { text: 'Second answer.' }],
+  async (w, window, shell) => {
+    await sendPrompt(window, shell, 'First prompt')
+    await window.waitFor(has('First answer.'), 'the first answer')
+    await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
+    const endpoint = parseJson(readFileSync(join(w.home, 'rpc', 'endpoint.json'), 'utf8'))
+    const pid = field(field(endpoint, 'process'), 'pid')
+    expect(typeof pid).toBe('number')
+    process.kill(Number(pid), 'SIGKILL')
+    // Main notices after three missed health probes, 5 s apart.
+    await window.waitFor(has('Hermes stopped working in the background'), 'the toast', 45_000)
+    await window.click('.toast-action')
+    await window.waitFor(`!${has('Hermes stopped working in the background')}`, 'the toast to leave')
+    // The new server takes a few seconds to start; a send before it answers is refused and its
+    // words stay in the composer, so Enter again until one is taken.
+    await sendPrompt(window, shell, 'Second prompt')
+    const deadline = Date.now() + 60_000
+    let presses = 0
+    while (!(await window.eval<boolean>(has('Second answer.')))) {
+      if (Date.now() > deadline) throw new Error('timed out waiting for the restarted backend')
+      await Bun.sleep(2_000)
+      const waiting = await window.eval<boolean>(
+        `!!document.querySelector('[data-composer-input]')?.value || !!document.querySelector('[data-composer-input]')?.innerText?.trim()`,
+      )
+      if (waiting) {
+        presses += 1
+        await window.press('Enter')
+      }
+    }
+    expect(presses).toBeLessThan(30)
   },
 )
 
@@ -193,8 +307,7 @@ run(
   async (w, window, shell) => {
     const file = join(w.dir, 'notes.txt')
     writeFileSync(file, 'attached contents\n')
-    const target =
-      shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+    const target = '[data-composer-input]'
     await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
     const box = await window.eval<{ x: number; y: number }>(
       `(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 } })()`,

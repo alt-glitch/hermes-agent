@@ -353,12 +353,12 @@
   --artwork-thumb: url('../../assets/artwork-wing-ghost-thumb.avif');
 }
 
-:root:not([data-theme='dark']) .s-artwork-tile[data-art='vanilla'] {
+:root:not(.dark) .s-artwork-tile[data-art='vanilla'] {
   background-color: var(--portal-artwork-ground-light);
   --artwork-blend: difference;
 }
 
-:root:not([data-theme='dark']) .s-artwork-tile[data-art='ascend'] {
+:root:not(.dark) .s-artwork-tile[data-art='ascend'] {
   background:
     linear-gradient(var(--portal-raw-blue), var(--portal-raw-blue)),
     linear-gradient(var(--portal-raw-gray), var(--portal-raw-gray)),

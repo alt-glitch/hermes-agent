@@ -22,6 +22,7 @@ from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
 from hermes.agent.turn import Limits
+from hermes.core import units
 from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
@@ -181,7 +182,7 @@ def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple
     aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
     route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
     language = str(section.get("language") or "").strip()
-    timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
+    timeout = units.seconds(parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0))
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
                           timeout=timeout, response_format=titles.RESPONSE_FORMAT)
     reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
@@ -207,7 +208,7 @@ def guardian(setup: Setup) -> Guardian:
         route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
         request = ChatRequest(({"role": "system", "content": system}, {"role": "user", "content": user}), (),
                               max_tokens=GUARDIAN_MAX_TOKENS, temperature=0.0,
-                              timeout=parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0))
+                              timeout=units.seconds(parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0)))
         reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
         if not reply.text.strip():
             log.warning("smart approval: the reviewer returned an empty answer (finish %s), escalating", reply.finish)
@@ -232,7 +233,7 @@ def sampler(setup: Setup) -> Sampler:
         rows = ([{"role": "system", "content": strip_unicode_tags(system)}] if system else []) + \
             [{"role": role, "content": text} for role, text in messages]
         request = ChatRequest(tuple(rows), (), max_tokens=max_tokens,
-                              timeout=parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0))
+                              timeout=units.seconds(parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0)))
         reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
         return reply.text, route.model
 

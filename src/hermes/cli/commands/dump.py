@@ -156,7 +156,7 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
             tokens = tokens_raw if isinstance(tokens_raw, Mapping) else state
             secret = tokens.get("access_token") or state.get("agent_key") or ""
         else:
-            secret = row.secret or row.raw.get("agent_key") or ""
+            secret = row.secret.reveal() or row.raw.get("agent_key") or ""
         if isinstance(secret, str) and secret.strip():
             return True
     return False

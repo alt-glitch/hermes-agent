@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
+from hermes.core.units import Seconds, seconds
 
 if TYPE_CHECKING:
     from hermes.model.credentials import Credential
@@ -32,13 +33,16 @@ class Purpose(enum.StrEnum):
     AUXILIARY = "auxiliary"
 
 
+_CONNECT, _READ, _TOTAL = seconds(30.0), seconds(120.0), seconds(1800.0)
+
+
 @dataclass(frozen=True, slots=True)
 class Timeouts:
     """Seconds: to connect, between two bytes of a reply, and for a whole request."""
 
-    connect: float = 30.0
-    read: float = 120.0
-    total: float = 1800.0
+    connect: Seconds = _CONNECT
+    read: Seconds = _READ
+    total: Seconds = _TOTAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +57,7 @@ class Route:
     reasoning: Reasoning | None        # after the provider's default for an unset setting
     quirks: Provider                   # the provider row for this model
     purpose: Purpose = Purpose.MAIN
-    task: str | None = None            # the side task (`auxiliary.<task>`), when purpose is auxiliary
+    task: str = ""                     # the side task (`auxiliary.<task>`) when purpose is auxiliary, else ""
     headers: tuple[tuple[str, str], ...] = ()
     timeouts: Timeouts = Timeouts()
     stream_usage: bool = True          # False once the endpoint refused `stream_options`
@@ -76,7 +80,7 @@ class ChatRequest:
     session_id: str | None = None
     max_tokens: int | None = None
     temperature: float | None = None
-    timeout: float | None = None
+    timeout: Seconds | None = None
     extra_body: Mapping[str, Any] | None = None
     system_prefix: str | None = None   # the session-stable head of the system prompt (its own cache breakpoint)
     # OpenAI's structured-output object (`{"type": "json_schema", "json_schema": {...}}` or `json_object`);

@@ -98,7 +98,10 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251", "ASYNC"]
+# Blocking file and path calls, busy waits and dangling tasks in async code are on the operator's list (ASYNC);
+# a `timeout` parameter on an async function is a style choice here, not a hazard.
+ignore = ["ASYNC109"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # Python 3.14 evaluates annotations lazily; the import only spreads by imitation (the operator's rule).

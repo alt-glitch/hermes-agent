@@ -9,7 +9,10 @@ import type { Transcript } from '../transcript/types'
 import { shownStatus } from '../transcript/view'
 import { chatName } from './title'
 
-export const useOpenSession = (profile: string, session: string): { selected: boolean; go: () => void } => {
+export const useOpenSession = (
+  profile: string,
+  session: SessionId,
+): { selected: boolean; go: () => void } => {
   const { route, navigate, backends } = useServices()
   const selected = useStore(route, r => r.kind === 'session' && r.session === session)
   const owner = profile === backends.home() ? null : { connection: 'local', profile }
@@ -26,10 +29,10 @@ const NOTHING: ReadStore<null> = { get: () => null, subscribe: () => () => undef
  */
 export const useRowLive = (
   profile: string,
-  session: string,
+  session: SessionId,
 ): { readonly name: string | null; readonly state: RowState } => {
   const { conversations } = useServices()
-  const live = conversations.peek(profile, session as SessionId)
+  const live = conversations.peek(profile, session)
   const store: ReadStore<Transcript | null> = live?.transcript ?? NOTHING
   const name = useStore(store, t => (t === null ? null : chatName(t)))
   const state = useStore(store, (t): RowState => {

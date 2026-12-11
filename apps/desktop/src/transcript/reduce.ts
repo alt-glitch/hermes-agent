@@ -17,23 +17,38 @@ import type {
   Attachment,
   Event,
   EventFrame,
+  HistoryRewound,
   LiveState,
   Message,
   MessageId,
   MessagePage,
+  PromptClosed,
+  PromptOpened,
   RequestId,
   SessionId,
+  ToolFinished,
+  ToolProgress,
+  ToolStarted,
   TurnFinished,
   TurnId,
 } from '@hermes/wire'
 
-import { isPlaced, mergeStretch, messageOf, placedIds, placeNewest, placeReset, requestOf } from './order'
+import {
+  isPlaced,
+  mergeStretch,
+  messageOf,
+  placedIds,
+  placeNewest,
+  placeReset,
+  requestOf,
+  withoutIds,
+} from './order'
 import type {
   Body,
   Extra,
   LiveTurnMirror,
   NoticeLevel,
-  PageRequest,
+  PageRead,
   PendingPrompt,
   Placed,
   RowKey,
@@ -57,6 +72,8 @@ export const emptyTranscript = (session: SessionId): Transcript => ({
   ended: new Set(),
   header: null,
   nextOrder: 0,
+  removed: new Set(),
+  generation: 0,
 })
 
 const codePoints = (text: string): number => {
@@ -89,7 +106,7 @@ const withExtra = (t: Transcript, row: Extra, after: RowKey | null): Transcript 
 const liveExtra = (t: Transcript, row: Extra): Transcript => ({ ...withExtra(t, row, t.tip), tip: row.key })
 
 const storeContent = (t: Transcript, messages: readonly Message[], turn: TurnId | null): Transcript => {
-  const fresh = messages.filter(m => !t.stored.has(m.id))
+  const fresh = messages.filter(m => !t.stored.has(m.id) && !t.removed.has(m.id))
   const named = turn !== null && messages.some(m => t.turnOf.get(m.id) !== turn)
   if (fresh.length === 0 && !named) return t
   const stored = new Map(t.stored)
@@ -125,11 +142,47 @@ const advance = (t: Transcript, key: RowKey): Transcript => {
 /** The live stream stored `id`: it is the newest message. */
 const placeLive = (t: Transcript, id: MessageId): Transcript => {
   if (isPlaced(t.runs, id)) return advance(t, id)
-  return settlePlaced({ ...t, runs: placeNewest(t.runs, id), tip: id }, [id])
+  return settlePlaced({ ...t, runs: placeNewest(t.runs, id, t.generation), tip: id }, [id])
 }
 
+/** A replayed frame about a message a rewind took back changes nothing (T3). */
 const commit = (t: Transcript, message: Message, turn: TurnId | null): Transcript =>
-  placeLive(storeContent(t, [message], turn), message.id)
+  t.removed.has(message.id) ? t : placeLive(storeContent(t, [message], turn), message.id)
+
+/**
+ * Take stored messages back (a rewind, or a reset or page that shows they are gone): they leave
+ * the order and the content, with every client row placed after one of them, and are remembered
+ * so nothing read before the rewind brings them back.
+ */
+const forget = (t: Transcript, ids: readonly MessageId[]): Transcript => {
+  if (ids.length === 0) return t
+  const gone = new Set<RowKey>(ids)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [key, entry] of t.extras)
+      if (!gone.has(key) && entry.after !== null && gone.has(entry.after)) {
+        gone.add(key)
+        grew = true
+      }
+  }
+  const removed = new Set([...t.removed, ...gone])
+  const stored = new Map(t.stored)
+  const turnOf = new Map(t.turnOf)
+  for (const id of ids) {
+    stored.delete(id)
+    turnOf.delete(id)
+  }
+  const next: Transcript = {
+    ...t,
+    removed,
+    stored,
+    turnOf,
+    runs: withoutIds(t.runs, new Set(ids)),
+    extras: new Map([...t.extras].filter(([key]) => !gone.has(key))),
+    pending: new Map([...t.pending].filter(([request]) => !removed.has(messageOf(request)))),
+  }
+  return t.tip !== null && gone.has(t.tip) ? { ...next, tip: anchors(next).at(-1) ?? null } : next
+}
 
 const editTurn = (t: Transcript, turn: TurnId, edit: (live: LiveTurnMirror) => LiveTurnMirror): Transcript =>
   t.turn === null || t.turn.id !== turn ? t : { ...t, turn: edit(t.turn) }
@@ -177,7 +230,7 @@ const delta = (
   return { ...t, extras }
 }
 
-const toolEvent = (t: Transcript, event: Event): Transcript => {
+const toolEvent = (t: Transcript, event: ToolStarted | ToolProgress | ToolFinished): Transcript => {
   switch (event.kind) {
     case 'tool.started':
       return editTurn(t, event.turn, live =>
@@ -213,8 +266,10 @@ const toolEvent = (t: Transcript, event: Event): Transcript => {
           : { ...tool, status: event.is_error ? ('error' as const) : ('done' as const) }
       return { ...t, turn: { ...live, tools: live.tools.with(at, next) } }
     }
-    default:
-      return t
+    default: {
+      const exhaustive: never = event
+      return exhaustive
+    }
   }
 }
 
@@ -233,7 +288,9 @@ const settleReplies = (t: Transcript, keep: (reply: StreamingReply) => boolean):
 }
 
 const finishTurn = (t: Transcript, event: TurnFinished): Transcript => {
-  const ended = t.ended.has(event.turn) ? t.ended : new Set(t.ended).add(event.turn)
+  // A replayed end changes nothing: its row may have left with a rewind since.
+  if (t.ended.has(event.turn)) return t
+  const ended = new Set(t.ended).add(event.turn)
   const turn = t.turn?.id === event.turn ? null : t.turn
   const settled = settleReplies({ ...t, ended, turn }, reply => reply.turn !== event.turn)
   const key = `end:${event.turn}`
@@ -247,13 +304,12 @@ const finishTurn = (t: Transcript, event: TurnFinished): Transcript => {
   })
 }
 
-const promptEvent = (t: Transcript, event: Event): Transcript => {
+const promptEvent = (t: Transcript, event: PromptOpened | PromptClosed): Transcript => {
   if (event.kind === 'prompt.opened') {
     const id = event.prompt.id
     if (t.closed.has(id) || t.prompts.some(p => p.id === id)) return t
     return { ...t, prompts: [...t.prompts, event.prompt] }
   }
-  if (event.kind !== 'prompt.closed') return t
   const prompts = t.prompts.filter(p => p.id !== event.prompt)
   return {
     ...t,
@@ -305,7 +361,16 @@ const reset = (t: Transcript, state: LiveState | null): Transcript => {
   if (state === null) return t
   const live = state.turn?.messages ?? []
   const liveIds = new Set<RowKey>(live.map(m => m.id))
-  const settled = settleReplies({ ...t, runs: placeReset(t.runs, state.last_message) }, () => false)
+  const generation = t.generation + 1
+  const placed = placeReset(t.runs, state.last_message, generation)
+  // A prompt the server admitted and neither runs nor queues is stored (pages place it) or was
+  // taken back since: either way its drawn copy has done its job.
+  const waiting = new Set([state.turn?.request, ...state.queue.map(q => q.request)])
+  const pending = new Map([...t.pending].filter(([request, p]) => !p.admitted || waiting.has(request)))
+  const settled = settleReplies(
+    forget({ ...t, runs: placed.runs, generation, pending }, placed.removed),
+    () => false,
+  )
   const extras = new Map(settled.extras)
   for (const id of liveIds) extras.delete(id)
   let next: Transcript = { ...settled, extras }
@@ -324,7 +389,26 @@ const reset = (t: Transcript, state: LiveState | null): Transcript => {
   return mirror(next, state)
 }
 
-const applyEvent = (t: Transcript, frame: EventFrame, event: Event): Transcript => {
+/** The end of the stored conversation was taken back: those rows leave; `last_message` is the newest. */
+const rewound = (t: Transcript, event: HistoryRewound): Transcript => {
+  // A repeat (or a replay of one already applied) took nothing back.
+  if (event.removed.every(id => t.removed.has(id))) return t
+  // Only what it names leaves: a page read since may already hold what the server stored after.
+  // `last_message` came right before the first message that left, so where that one began a run,
+  // it begins it now; held nowhere, it is the newest known row and pages read what is around it.
+  const last = event.last_message
+  const first = event.removed[0]
+  const runs =
+    last === null || isPlaced(t.runs, last)
+      ? t.runs
+      : t.runs.map(run => (run.ids[0] === first ? { ...run, ids: [last, ...run.ids], start: false } : run))
+  const next = forget({ ...t, runs }, event.removed)
+  if (last === null) return next
+  if (isPlaced(next.runs, last)) return { ...next, tip: lastDescendant(next, last) }
+  return { ...next, runs: [...next.runs, { ids: [last], start: false, seen: t.generation }] }
+}
+
+const applyEvent = (t: Transcript, event: Event): Transcript => {
   switch (event.kind) {
     case 'reset':
       return reset(t, event.state)
@@ -351,30 +435,65 @@ const applyEvent = (t: Transcript, frame: EventFrame, event: Event): Transcript 
     case 'session.updated':
       return { ...t, header: event.session }
     case 'notice': {
-      const key = `notice:${frame.epoch}:${frame.seq}`
-      if (t.extras.has(key)) return t
-      return liveExtra(t, { kind: 'notice', key, origin: 'server', level: event.level, text: event.text })
+      const key = `notice:${event.id}`
+      if (t.extras.has(key) || t.removed.has(key)) return t
+      return liveExtra(t, {
+        kind: 'notice',
+        key,
+        origin: 'server',
+        level: event.level,
+        text: event.text,
+        command: null,
+      })
     }
-    default:
-      return promptEvent(toolEvent(t, event), event)
+    case 'history.rewound':
+      return rewound(t, event)
+    case 'tool.started':
+    case 'tool.progress':
+    case 'tool.finished':
+      return toolEvent(t, event)
+    case 'prompt.opened':
+    case 'prompt.closed':
+      return promptEvent(t, event)
+    // The server stream's events and plugin events say nothing about one transcript.
+    case 'sessions.changed':
+    case 'config.changed':
+    case 'plugin.event':
+      return t
+    default: {
+      const exhaustive: never = event
+      return exhaustive
+    }
   }
 }
 
 /** One frame of this session's stream, as `WireClient.follow` delivers it. */
 export const receive = (t: Transcript, frame: EventFrame): Transcript =>
-  frame.session === t.session ? applyEvent(t, frame, frame.event) : t
+  frame.session === t.session ? applyEvent(t, frame.event) : t
 
-/** A page read with `sessions.messages{before}`: content always, order where it touches a run. */
-export const receivePage = (t: Transcript, request: PageRequest, page: MessagePage): Transcript => {
-  const withContent = storeContent(t, page.messages, null)
-  const ids = page.messages.map(m => m.id)
-  const stretch = { ids: request.before === null ? ids : [...ids, request.before], start: !page.more }
+/**
+ * A page read with `sessions.messages{before}`: content always, order where it touches a run. What
+ * a rewind took back is not read again; a page read after a reset decides over runs learned before
+ * it (see `mergeStretch`), and what it shows gone is forgotten.
+ */
+export const receivePage = (t: Transcript, read: PageRead, page: MessagePage): Transcript => {
+  if (read.before !== null && t.removed.has(read.before)) return t
+  const messages = page.messages.filter(m => !t.removed.has(m.id))
+  const withContent = storeContent(t, messages, null)
+  const ids = messages.map(m => m.id)
+  const stretch = {
+    ids: read.before === null ? ids : [...ids, read.before],
+    start: !page.more,
+    seen: read.generation,
+  }
   if (stretch.ids.length === 0 && !stretch.start) return withContent
   const merged = mergeStretch(withContent.runs, stretch)
   const runs =
-    merged ?? (withContent.runs.length === 0 && request.before === null ? [stretch] : withContent.runs)
+    merged ?? (withContent.runs.length === 0 && read.before === null ? [stretch] : withContent.runs)
   if (runs === withContent.runs) return withContent
-  return settlePlaced({ ...withContent, runs }, placedIds(runs))
+  const now = placedIds(runs)
+  const lost = [...placedIds(withContent.runs)].filter(id => !now.has(id))
+  return settlePlaced(forget({ ...withContent, runs }, lost), now)
 }
 
 /** The prompt the user sent, drawn at Enter under the request id its `turn.send` carries. */
@@ -387,10 +506,27 @@ export const draw = (
     readonly at?: number
   },
 ): Transcript => {
-  if (t.pending.has(prompt.request) || t.stored.has(messageOf(prompt.request))) return t
+  const id = messageOf(prompt.request)
+  if (t.pending.has(prompt.request) || isPlaced(t.runs, id) || t.removed.has(id)) return t
   const pending = new Map(t.pending)
-  pending.set(prompt.request, { ...prompt, at: prompt.at ?? null, order: t.nextOrder })
+  pending.set(prompt.request, {
+    request: prompt.request,
+    text: prompt.text,
+    attachments: prompt.attachments,
+    at: prompt.at ?? null,
+    order: t.nextOrder,
+    admitted: false,
+  })
   return { ...t, pending, nextOrder: t.nextOrder + 1 }
+}
+
+/** The server admitted the prompt drawn under `request` (its `turn.send` receipt). Idempotent. */
+export const admit = (t: Transcript, request: RequestId): Transcript => {
+  const prompt = t.pending.get(request)
+  if (prompt === undefined || prompt.admitted) return t
+  const pending = new Map(t.pending)
+  pending.set(request, { ...prompt, admitted: true })
+  return { ...t, pending }
 }
 
 /** The send was refused before the server admitted it: its drawn row goes (the composer keeps the text). */
@@ -401,13 +537,28 @@ export const refuse = (t: Transcript, request: RequestId): Transcript => {
   return { ...t, pending }
 }
 
-/** A line from this client, after the last row shown now. Idempotent per id. */
+/**
+ * A line from this client, after the last row shown now (a slash command's output names its
+ * `command`). Idempotent per id.
+ */
 export const notify = (
   t: Transcript,
-  notice: { readonly id: string; readonly level: NoticeLevel; readonly text: string },
+  notice: {
+    readonly id: string
+    readonly level: NoticeLevel
+    readonly text: string
+    readonly command?: string
+  },
 ): Transcript => {
   const key = `local:${notice.id}`
   if (t.extras.has(key)) return t
-  const row = { kind: 'notice', key, origin: 'client', level: notice.level, text: notice.text } as const
+  const row = {
+    kind: 'notice',
+    key,
+    origin: 'client',
+    level: notice.level,
+    text: notice.text,
+    command: notice.command ?? null,
+  } as const
   return withExtra(t, row, anchors(t).at(-1) ?? null)
 }

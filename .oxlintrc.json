@@ -77,6 +77,11 @@
       }
     },
     {
+      // Vite reads its config from the module's default export.
+      "files": ["**/vite.config.ts"],
+      "rules": { "import/no-default-export": "off" }
+    },
+    {
       "files": ["**/tests/**", "**/test/**", "**/*.test.ts", "apps/tui/judge/**", "apps/desktop/src/judge/**"],
       "rules": {
         "no-console": "off",

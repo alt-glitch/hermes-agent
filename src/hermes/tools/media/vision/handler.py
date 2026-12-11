@@ -14,6 +14,7 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from hermes.core import units
 from hermes.core.scalars import parse_float
 from hermes.model import (
     AuthStore,
@@ -66,7 +67,7 @@ def side_model(ctx: ToolContext) -> Ask:
         request = dataclasses.replace(request, model=model)
     aux = availability.section(ctx, "auxiliary").get("vision")
     aux = aux if isinstance(aux, dict) else {}
-    timeout = parse_float(aux.get("timeout"), 120.0)
+    timeout = units.seconds(parse_float(aux.get("timeout"), 120.0))
     temperature = parse_float(aux.get("temperature"), 0.1)
 
     def ask(messages: list[dict[str, Any]]) -> str:

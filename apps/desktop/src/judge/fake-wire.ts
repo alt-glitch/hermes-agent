@@ -31,12 +31,77 @@ import type {
 } from '../../../../scripts/contracts/desktop/scenario'
 
 import configSchema from './config-schema.json' with { type: 'json' }
+import mainOauth from './main-oauth.json' with { type: 'json' }
+import slashRegistry from '../../../../src/hermes/slash/commands.json' with { type: 'json' }
 
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
 const SERVER_STREAM = ''
 
 const seconds = (iso: string): number => Date.parse(iso) / 1000
+
+/** The commands a client draws itself (`hermes.rpc.handlers._slash.CLIENT`). */
+const CLIENT_COMMANDS = new Set(['quit', 'new', 'clear', 'redraw', 'skin'])
+
+/**
+ * `commands.list` as the server answers it (`_slash.listed`): the registry's terminal commands in
+ * order, minus the ones the terminal UI hides, each with its own aliases.
+ */
+const slashListing = (skills: readonly { readonly name: string; readonly description?: string }[]) => {
+  const hidden = new Set<string>(slashRegistry.terminal_ui_hidden)
+  const listed = slashRegistry.commands.flatMap(row => {
+    const surfaces = 'surfaces' in row ? row.surfaces : 'all'
+    if (surfaces === 'gateway' || hidden.has(row.name)) return []
+    return [
+      {
+        name: row.name,
+        description: row.description,
+        aliases: ('aliases' in row ? row.aliases : []).filter(alias => !hidden.has(alias)),
+        args: 'args' in row ? row.args : '',
+        category: row.category,
+        runs: CLIENT_COMMANDS.has(row.name) ? 'client' : 'server',
+        shared: surfaces === 'all',
+      },
+    ]
+  })
+  const known = new Set(listed.flatMap(command => [command.name, ...command.aliases]))
+  const skillRows = skills
+    .filter(skill => !known.has(skill.name))
+    .map(skill => ({
+      name: skill.name,
+      description: skill.description ?? '',
+      aliases: [],
+      args: '',
+      category: 'Skills',
+      runs: 'server',
+      shared: true,
+    }))
+  return { commands: [...listed, ...skillRows] }
+}
+
+/** `files.complete` over the seed's files: entries of the one folder the prefix names. */
+const completePath = (files: readonly string[], base: string, prefix: string): string[] => {
+  const cut = prefix.lastIndexOf('/')
+  const shown = prefix.slice(0, cut + 1)
+  const partial = prefix.slice(cut + 1)
+  const folder = `${base.replace(/\/$/, '')}/${shown}`
+  const entries = new Set<string>()
+  for (const file of files) {
+    if (!file.startsWith(folder)) continue
+    const rest = file.slice(folder.length)
+    const slash = rest.indexOf('/')
+    entries.add(slash < 0 ? rest : rest.slice(0, slash + 1))
+  }
+  const fold = partial === partial.toLowerCase()
+  return [...entries]
+    .filter(
+      name =>
+        (fold ? name.toLowerCase() : name).startsWith(partial) &&
+        (partial.startsWith('.') || !name.startsWith('.')),
+    )
+    .toSorted((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    .map(name => shown + name)
+}
 
 const noUsage: Usage = {
   input_tokens: 0,
@@ -105,10 +170,38 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
   return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
 }
 
+/** One provider of main's recorded `/api/providers/oauth` in the owed `providers.accounts` shape. */
+const oauthAccount = (provider: (typeof mainOauth.providers)[number]) => {
+  const status: { logged_in?: boolean; free_tier?: boolean } = provider.status
+  return {
+    id: provider.id,
+    name: provider.name,
+    flow: provider.flow,
+    logged_in: status.logged_in === true,
+    free_tier: status.free_tier === true,
+    disconnectable: provider.disconnectable,
+    disconnect_command: provider.disconnect_command,
+    disconnect_hint: provider.disconnect_hint,
+    cli_command: provider.cli_command,
+    docs_url: provider.docs_url,
+  }
+}
+
 const preview = (session: SeedSession): string => {
   const first = session.messages.find(message => message.role === 'user')
   const text = first?.parts.find(part => part.kind === 'text')
   return text?.kind === 'text' ? text.text.slice(0, 120) : ''
+}
+
+/** What the scenario's server stored beyond its seed, as the pages share it. */
+interface SharedWire {
+  readonly created: readonly SeedSession[]
+  readonly added: readonly (readonly [string, Message[]])[]
+  readonly pending: readonly (readonly [string, { request: RequestId; text: string; at: number }])[]
+  readonly newIds: readonly string[]
+  /** The session last sent to: where a push without a session goes. */
+  readonly last: string | null
+  readonly aliases: readonly (readonly [string, string])[]
 }
 
 /** One live turn the scenario drives with pushes. */
@@ -134,6 +227,12 @@ export class FakeBackend {
   private readonly pendingRequests = new Map<string, { request: RequestId; text: string; at: number }>()
   private readonly newIds: string[]
   private lastSession: string | null = null
+  /** Messages the server stored after the seed (prompts at turn start, replies at turn end). */
+  private readonly added = new Map<string, Message[]>()
+  /** main's id for a chat the rewrite's client created (the seed's `newSessionIds`) -> its real id. */
+  private readonly aliases = new Map<string, string>()
+  /** Where this server's state lives across the scenario's pages and reloads; null: nowhere. */
+  private wireKey: string | null = null
 
   constructor(
     private readonly seed: Seed,
@@ -153,7 +252,66 @@ export class FakeBackend {
         : { ...scenario.seed, config: { 'display.language': locale, ...scenario.seed.config } }
     const backend = new FakeBackend(seed, clock)
     backend.configKey = `hermes-judge-config:${scenario.name}`
+    backend.wireKey = `hermes-judge-wire:${scenario.name}`
+    backend.restore()
     return backend
+  }
+
+  /**
+   * One server for the whole scenario: every page of it (the main window, the HUD, a pop-out)
+   * runs its own copy of this backend, so what one copy stores (a new chat, its prompts and
+   * replies, a prompt waiting to start) is written to the scenario's shared browser storage and
+   * read by a copy that starts later, as windows of the app share one Hermes server.
+   */
+  private restore(): void {
+    if (this.wireKey === null || typeof localStorage === 'undefined') return
+    const raw = localStorage.getItem(this.wireKey)
+    if (raw === null) return
+    const saved = JSON.parse(raw) as SharedWire
+    for (const session of saved.created) this.sessions.set(session.id, session)
+    for (const [id, messages] of saved.added) {
+      const known = this.added.get(id) ?? []
+      const ids = new Set(known.map(message => message.id))
+      this.added.set(id, [...known, ...messages.filter(message => !ids.has(message.id))])
+    }
+    for (const [id, pending] of saved.pending) this.pendingRequests.set(id, pending)
+    this.newIds.splice(0, this.newIds.length, ...saved.newIds)
+    this.lastSession = saved.last ?? this.lastSession
+    for (const [alias, id] of saved.aliases) this.aliases.set(alias, id)
+  }
+
+  /** The chat a session id names: itself, or the chat main's id for a new chat stands for. */
+  resolve(session: string): string {
+    return this.aliases.get(session) ?? session
+  }
+
+  private persist(): void {
+    if (this.wireKey === null || typeof localStorage === 'undefined') return
+    const seeded = new Set(this.seed.sessions.map(session => session.id))
+    const shared: SharedWire = {
+      created: [...this.sessions.values()].filter(session => !seeded.has(session.id)),
+      added: [...this.added],
+      pending: [...this.pendingRequests],
+      newIds: this.newIds,
+      last: this.lastSession,
+      aliases: [...this.aliases],
+    }
+    localStorage.setItem(this.wireKey, JSON.stringify(shared))
+  }
+
+  /** Store a message once (another page may have stored the same one already). */
+  private store(session: string, message: Message): void {
+    const list = this.added.get(session) ?? []
+    if (list.some(stored => stored.id === message.id)) return
+    this.added.set(session, [...list, message])
+    this.persist()
+  }
+
+  private rowsOf(session: SeedSession): Message[] {
+    return [
+      ...session.messages.flatMap((_, i) => storedRows(session, i)),
+      ...(this.added.get(session.id) ?? []),
+    ]
   }
 
   /**
@@ -180,15 +338,27 @@ export class FakeBackend {
     return flat
   }
 
+  /** The keys config.yaml would set itself: the seed's and every write not yet removed. */
+  private configExplicit(): string[] {
+    const keys = new Set(Object.keys(this.seed.config))
+    for (const [key, value] of Object.entries(this.configWrites())) {
+      if (value === null) keys.delete(key)
+      else keys.add(key)
+    }
+    return [...keys]
+  }
+
   private configGet(keys: Json | undefined): unknown {
     const flat = this.configFlat()
-    if (Array.isArray(keys) && keys.length > 0)
+    const revision = `r${Object.keys(this.configWrites()).length}`
+    if (Array.isArray(keys) && keys.length > 0) {
+      const asked = new Set(keys.flatMap(key => (typeof key === 'string' ? [key] : [])))
       return {
-        values: Object.fromEntries(
-          keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
-        ),
-        revision: `r${Object.keys(this.configWrites()).length}`,
+        values: Object.fromEntries([...asked].flatMap(key => (flat.has(key) ? [[key, flat.get(key)]] : []))),
+        explicit: this.configExplicit().filter(key => asked.has(key)),
+        revision,
       }
+    }
     const nested: Record<string, Json> = {}
     for (const [key, value] of flat) {
       const steps = key.split('.')
@@ -200,7 +370,7 @@ export class FakeBackend {
       }
       node[steps.at(-1) ?? key] = value
     }
-    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+    return { values: nested, explicit: this.configExplicit(), revision }
   }
 
   private configSet(changes: Json | undefined): unknown {
@@ -210,6 +380,37 @@ export class FakeBackend {
     if (this.configKey !== null && typeof sessionStorage !== 'undefined')
       sessionStorage.setItem(this.configKey, JSON.stringify(writes))
     return this.configGet(Object.keys(changes))
+  }
+
+  /**
+   * `sessions.search` as main's stand-in answers `/api/sessions/search` (both from the seed): the
+   * first message of each of the profile's chats whose text holds the query, newest chat first.
+   */
+  private search(profile: string, query: string): unknown[] {
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return []
+    return [...this.sessions.values()]
+      .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
+      .toSorted((a, b) => seconds(b.updatedAt) - seconds(a.updatedAt))
+      .flatMap(session => {
+        for (const message of this.rowsOf(session)) {
+          if (message.role !== 'user' && message.role !== 'assistant') continue
+          const text = message.parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n')
+          const at = text.toLowerCase().indexOf(needle)
+          if (at < 0) continue
+          const snippet = `${text.slice(0, at)}>>>${text.slice(at, at + needle.length)}<<<${text.slice(at + needle.length)}`
+          return [
+            {
+              session: this.wireSession(session),
+              message: message.id,
+              role: message.role,
+              snippet,
+              at: message.created_at,
+            },
+          ]
+        }
+        return []
+      })
   }
 
   private profileOf(session: SeedSession): string {
@@ -308,30 +509,67 @@ export class FakeBackend {
         return { ok: true }
       case 'profiles.list':
         return {
+          // The default profile lives at the home's root, the others under `profiles/`; every
+          // profile runs the seed's model, as main's judge backend serves them.
           profiles: this.seed.profiles.map((p, i) => ({
             name: p.name,
-            path: `/home/user/.hermes/profiles/${p.name}`,
+            path: i === 0 ? '/home/user/.hermes' : `/home/user/.hermes/profiles/${p.name}`,
             active: i === 0,
-            model: null,
+            model: this.seed.currentModel.model,
+            display_name: p.displayName ?? null,
+            description: p.description ?? null,
           })),
           serving: profile,
         }
+      case 'skills.list':
+        return {
+          skills: (this.seed.skills ?? []).map(skill =>
+            Object.assign(
+              { category: '', description: '', enabled: true, source: 'user', available: true },
+              skill,
+            ),
+          ),
+        }
+      case 'cron.list':
+        return {
+          jobs: (this.seed.cronJobs ?? []).map(job => ({
+            id: job.id,
+            name: job.name,
+            schedule: job.schedule,
+            prompt: job.prompt,
+            enabled: job.enabled,
+            next_run_at: job.nextRunAt === undefined ? null : seconds(job.nextRunAt),
+            last_run_at: job.lastRunAt === undefined ? null : seconds(job.lastRunAt),
+            last_status: null,
+            deliver: 'local',
+          })),
+        }
+      case 'kanban.board':
+        return {
+          board: 'default',
+          columns: ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'done'],
+          tasks: [],
+        }
       case 'sessions.list': {
-        const archived = params['archived'] === true
+        // main's stand-in ignores `archived` and answers the archive with the visible chats,
+        // newest first (scripts/contracts/desktop/main/backend.ts `visibleSessions`).
+        const archive = params['archived'] === true
         const rows = [...this.sessions.values()]
-          .filter(s => this.profileOf(s) === profile && (s.archived ?? false) === archived)
+          .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
           .toSorted(
             (a, b) =>
-              Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
-              seconds(b.updatedAt) - seconds(a.updatedAt),
+              (archive ? 0 : Number(b.pinned ?? false) - Number(a.pinned ?? false)) ||
+              seconds(b.updatedAt) - seconds(a.updatedAt) ||
+              a.id.localeCompare(b.id),
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
+      case 'sessions.search':
+        return { hits: this.search(profile, typeof params['query'] === 'string' ? params['query'] : '') }
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {
-        const session = this.session(params['session'])
-        return { messages: session.messages.flatMap((_, i) => storedRows(session, i)), more: false }
+        return { messages: this.rowsOf(this.session(params['session'])), more: false }
       }
       case 'session.info': {
         const id = typeof params['session'] === 'string' ? params['session'] : ''
@@ -353,6 +591,13 @@ export class FakeBackend {
         return this.configSet(params['changes'])
       case 'gateway.status':
         return { running: false, pid: null, platforms: [] }
+      case 'commands.list':
+        return slashListing(this.seed.skills ?? [])
+      case 'files.complete': {
+        const prefix = typeof params['prefix'] === 'string' ? params['prefix'] : ''
+        const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
+        return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
+      }
       case 'memory.get':
         return { memory: '', user: '' }
       case 'secrets.list':
@@ -380,6 +625,17 @@ export class FakeBackend {
       }
       case 'turn.interrupt':
         return { turn: null }
+      // Verbs the contract does not list yet (app/owed.ts), answered with what main was given.
+      case 'providers.accounts':
+        return { accounts: mainOauth.providers.map(oauthAccount) }
+      case 'usage.summary':
+        // main's stand-in answers `/api/analytics/usage` with every chat whatever the profile.
+        return { sessions: this.sessions.size, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+      case 'logs.read':
+        // main's recorded `/api/logs`: the agent log, empty.
+        return { lines: [] }
+      case 'gateway.restart':
+        return { running: false, pid: null, platforms: [] }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }
@@ -392,7 +648,7 @@ export class FakeBackend {
     this.follows.set(connection, set)
     const seq = this.seqs.get(key) ?? 0
     const stored = this.sessions.get(key)
-    const rows = stored === undefined ? [] : stored.messages.flatMap((_, i) => storedRows(stored, i))
+    const rows = stored === undefined ? [] : this.rowsOf(stored)
     const last = rows.at(-1)?.id ?? null
     const state =
       key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
@@ -415,7 +671,10 @@ export class FakeBackend {
     let id = typeof params['session'] === 'string' ? params['session'] : ''
     if (!this.sessions.has(id)) {
       // The rewrite's client mints a new chat's id; main's backend minted it (the seed's ids).
-      const minted = id !== '' ? id : (this.newIds.shift() ?? id)
+      // The seed's id stays an alias of the chat, for a page the judge opens on main's id.
+      const seedId = this.newIds.shift() ?? null
+      const minted = id !== '' ? id : (seedId ?? id)
+      if (seedId !== null && seedId !== minted) this.aliases.set(seedId, minted)
       const now = new Date(this.clock()).toISOString()
       this.sessions.set(minted, { id: minted, title: '', createdAt: now, updatedAt: now, messages: [] })
       id = minted
@@ -423,6 +682,7 @@ export class FakeBackend {
     }
     this.lastSession = id
     this.pendingRequests.set(id, { request, text, at: this.clock() / 1000 })
+    this.persist()
     return { request, status: 'started', turn: null, duplicate: false }
   }
 
@@ -490,6 +750,8 @@ export class FakeBackend {
 
   /** Deliver one scenario push as the wire's events. */
   push(push: Push): void {
+    // Another page may have stored or sent since: read the scenario's server state first.
+    this.restore()
     if (push.type === 'sessions.changed') {
       for (const id of this.sessions.keys())
         this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'updated' })
@@ -510,6 +772,7 @@ export class FakeBackend {
           created_at: pending?.at ?? this.clock() / 1000,
           display_kind: null,
         }
+        this.store(session, message)
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
         return
       }
@@ -581,6 +844,7 @@ export class FakeBackend {
           created_at: this.clock() / 1000,
           display_kind: null,
         }
+        this.store(session, message)
         this.emit(session, { kind: 'message.committed', message, turn: push.turn as TurnId })
         this.emit(session, {
           kind: 'tool.finished',
@@ -618,24 +882,31 @@ export class FakeBackend {
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
-      case 'turn.completed':
-        for (const [message, body] of live?.bodies ?? []) {
+      case 'turn.completed': {
+        // The completed text is the reply's final words (main's `message.complete` carries it):
+        // they replace what the deltas streamed of the last model call.
+        const finished = this.turnFor(session, push.turn)
+        if (push.text !== '') {
+          const last = [...finished.bodies.values()].at(-1)
+          if (last === undefined || last.calls.length > 0)
+            this.body(finished, this.segment(finished, 0)).text = push.text
+          else last.text = push.text
+        }
+        for (const [message, body] of finished.bodies) {
           const parts: Part[] = [
             ...(body.reasoning === '' ? [] : [{ kind: 'reasoning' as const, text: body.reasoning }]),
             ...(body.text === '' ? [] : [{ kind: 'text' as const, text: body.text }]),
             ...body.calls,
           ]
-          this.emit(session, {
-            kind: 'message.committed',
-            message: {
-              id: message,
-              role: 'assistant',
-              parts,
-              created_at: this.clock() / 1000,
-              display_kind: null,
-            },
-            turn: push.turn as TurnId,
-          })
+          const stored: Message = {
+            id: message,
+            role: 'assistant',
+            parts,
+            created_at: this.clock() / 1000,
+            display_kind: null,
+          }
+          this.store(session, stored)
+          this.emit(session, { kind: 'message.committed', message: stored, turn: push.turn as TurnId })
         }
         this.emit(session, {
           kind: 'turn.finished',
@@ -645,11 +916,13 @@ export class FakeBackend {
           usage: noUsage,
         })
         return
+      }
       case 'session.title': {
         const stored = this.sessions.get(session)
         if (stored === undefined) return
         const next = { ...stored, title: push.title }
         this.sessions.set(session, next)
+        this.persist()
         this.emit(session, { kind: 'session.updated', session: this.wireSession(next) })
         this.emit(null, { kind: 'sessions.changed', session: session as SessionId, change: 'updated' })
         return

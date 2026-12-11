@@ -1,7 +1,8 @@
 /**
- * Usage (portal): chats, API calls and tokens over a period, summed from each agent's chat list
- * (`sessions.list` carries every chat's usage). Per-day and per-model breakdowns need a usage
- * method the wire does not have yet, so those panels show main's empty state.
+ * Usage (portal): chats, API calls and tokens over a period for one agent or all of them, from
+ * `usage.summary` (owed by the rpc lead) or, where a backend lacks it, from each agent's chat list
+ * (`sessions.list` carries every chat's usage). Per-day, per-model and per-skill breakdowns come
+ * with `usage.summary`; until then those panels show main's empty state.
  */
 
 import type { Session } from '@hermes/wire'
@@ -13,35 +14,73 @@ import { NONE } from '../../core/store'
 import { useStore } from '../../core/react'
 import { Card } from '../blocks'
 import { Choice } from '../controls'
+import { callOwed, type UsageSummary } from '../owed-verbs'
 import { profileLabel } from '../scope'
+
+/** Where main sends "Billing on the portal" when the billing state names no other page. */
+const PORTAL_BILLING_URL = 'https://portal.nousresearch.com/billing'
 
 const PERIODS = [7, 30, 90] as const
 const ALL = '*'
 
-/** Every agent's chats, read once per page view. */
-const useAllSessions = (profiles: readonly string[]): ReadonlyMap<string, readonly Session[]> => {
-  const { backends } = useServices()
-  const [byProfile, setByProfile] = useState<ReadonlyMap<string, readonly Session[]>>(new Map())
-  const key = profiles.join('\u0000')
+const ZERO: UsageSummary = { sessions: 0, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+
+/** One agent's totals from its chat list, for a backend without `usage.summary`. */
+const fromSessions = (sessions: readonly Session[], since: number): UsageSummary =>
+  sessions
+    .filter(session => session.last_active_at >= since)
+    .reduce(
+      (total, session) => ({
+        sessions: total.sessions + 1,
+        api_calls: total.api_calls + session.usage.api_calls,
+        input_tokens: total.input_tokens + session.usage.input_tokens,
+        output_tokens: total.output_tokens + session.usage.output_tokens,
+      }),
+      ZERO,
+    )
+
+/**
+ * Totals over `days` for each agent in `profiles`, folded together as main folds its per-agent
+ * analytics (`usage/load.ts`): `usage.summary` where the backend answers it, else summed from
+ * the agent's chat list.
+ */
+const useUsage = (profiles: readonly string[], days: number): UsageSummary => {
+  const { backends, clock } = useServices()
+  const [total, setTotal] = useState<UsageSummary>(ZERO)
+  const key = `${profiles.join('\u0000')}|${days}`
   useEffect(() => {
     let live = true
-    void Promise.all(
-      profiles.map(async profile => {
-        const client = await backends.client(profile)
-        const page = await client.call('sessions.list', {})
-        return [profile, page.sessions] as const
-      }),
-    ).then(
-      entries => live && setByProfile(new Map(entries)),
-      () => undefined,
-    )
+    const since = clock() / 1000 - days * 86_400
+    const one = async (profile: string): Promise<UsageSummary> => {
+      const owed = await callOwed(backends, { verb: 'usage.summary', profile, params: { days } })
+      if (owed.kind === 'answered') return owed.value
+      const page = await (await backends.client(profile)).call('sessions.list', {})
+      return fromSessions(page.sessions, since)
+    }
+    const fold = async (): Promise<void> => {
+      const settled = await Promise.allSettled(profiles.map(one))
+      if (!live) return
+      const answered = settled.flatMap(outcome => (outcome.status === 'fulfilled' ? [outcome.value] : []))
+      setTotal(
+        answered.reduce(
+          (sum, item) => ({
+            sessions: sum.sessions + item.sessions,
+            api_calls: sum.api_calls + item.api_calls,
+            input_tokens: sum.input_tokens + item.input_tokens,
+            output_tokens: sum.output_tokens + item.output_tokens,
+          }),
+          ZERO,
+        ),
+      )
+    }
+    void fold()
     return () => {
       live = false
     }
-    // `key` stands for the list of profiles.
+    // `key` stands for the profiles and the period.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [backends, key])
-  return byProfile
+  return total
 }
 
 export type UsagePeriod = (typeof PERIODS)[number]
@@ -72,25 +111,20 @@ export const UsagePeriods = ({
   )
 }
 
-/** Totals over `days` for one agent, or every agent when `agent` is null. */
-export const UsageStats = ({ days, agent }: { readonly days: number; readonly agent: string | null }) => {
-  const { t, profiles, clock } = useServices()
-  const names = useStore(profiles.state, state => state.value?.profiles ?? NONE).map(profile => profile.name)
-  const all = useAllSessions(names)
-  const since = clock() / 1000 - days * 86_400
-  const sessions = [...all.entries()]
-    .filter(([profile]) => agent === null || profile === agent)
-    .flatMap(([, list]) => list)
-    .filter(session => session.last_active_at >= since)
-  const sum = (pick: (session: Session) => number) =>
-    sessions.reduce((total, session) => total + pick(session), 0)
+/** Totals over `days` for the agents in `profiles`. */
+export const UsageStats = ({
+  days,
+  profiles,
+}: {
+  readonly days: number
+  readonly profiles: readonly string[]
+}) => {
+  const { t } = useServices()
+  const usage = useUsage(profiles, days)
   const stats: readonly [string, string][] = [
-    [t.t('commandCenter.statSessions'), String(sessions.length)],
-    [t.t('commandCenter.statApiCalls'), String(sum(s => s.usage.api_calls))],
-    [
-      t.t('commandCenter.statTokens'),
-      `${sum(s => s.usage.input_tokens)} / ${sum(s => s.usage.output_tokens)}`,
-    ],
+    [t.t('commandCenter.statSessions'), String(usage.sessions)],
+    [t.t('commandCenter.statApiCalls'), String(usage.api_calls)],
+    [t.t('commandCenter.statTokens'), `${usage.input_tokens} / ${usage.output_tokens}`],
   ]
   return (
     <div className="s-usage">
@@ -138,7 +172,7 @@ export const UsageStats = ({ days, agent }: { readonly days: number; readonly ag
 }
 
 export const UsagePage = () => {
-  const { t, profiles } = useServices()
+  const { t, profiles, bridge } = useServices()
   const names = useStore(profiles.state, state => state.value?.profiles ?? NONE).map(profile => profile.name)
   const [days, setDays] = useState<UsagePeriod>(30)
   const [agent, setAgent] = useState(ALL)
@@ -157,8 +191,12 @@ export const UsagePage = () => {
         />
       </div>
       <div className="s-usage-body">
-        <UsageStats agent={agent === ALL ? null : agent} days={days} />
-        <button className="s-usage-billing" type="button">
+        <UsageStats days={days} profiles={agent === ALL ? names : [agent]} />
+        <button
+          className="s-usage-billing"
+          onClick={() => void bridge.invoke('shell.openExternal', { url: PORTAL_BILLING_URL })}
+          type="button"
+        >
           {t.t('commandCenter.portalBilling')}
           <IconExternalLink aria-hidden size={14} />
         </button>

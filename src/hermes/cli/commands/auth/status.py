@@ -136,7 +136,7 @@ def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
     rows = pool.load(auth, provider)
     first = pool.peek(rows, time.time())
     ordered = ([first] if first else []) + [r for r in rows if r is not first]
-    return {"logged_in": any(fits(r.secret) for r in ordered)}
+    return {"logged_in": any(fits(r.secret.reveal()) for r in ordered)}
 
 
 # logout ---------------------------------------------------------------------------------------
@@ -253,9 +253,36 @@ def disconnect(auth: pool.Auth, args: pool.Args) -> None:
 
 
 def upgrade(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.context import NotBuilt
+    """`hermes auth upgrade`: sign in with a Nous account (from the free tier, or from nothing), in `main`'s words
+    (`hermes_cli/anon_sign_in_cli.py`); nothing is saved before the token is granted. Exit 0 signed in (or already),
+    1 not, 130 interrupted."""
+    from hermes.cli.commands.auth.logins import console
+    from hermes.core import units
+    from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
+    from hermes.model.credentials.signin import store_nous
 
-    raise NotBuilt("hermes auth upgrade")
+    if free_tier.signed_in_account(auth.store.read().provider_state("nous"), units.epoch_seconds(time.time())):
+        print(free_tier.ALREADY_SIGNED_IN)
+        return
+    terminal = console(auth)
+    timeout = units.seconds(float(getattr(args, "timeout", None) or 15.0))
+    try:
+        done = free_tier.upgrade(terminal, transport(), timeout=timeout,
+                                 open_browser=not getattr(args, "no_browser", False) and not terminal.remote)
+        store_nous(auth.store, auth.sources, done.state, terminal.now())
+    except (KeyboardInterrupt, Cancelled):
+        print(free_tier.CANCELLED)
+        raise Exit(code=130) from None
+    except nous.CodeExpired:
+        print(free_tier.TIMED_OUT)
+        raise Exit(code=1) from None
+    except (LoginFailed, nous.SignInCopy, OSError, ValueError) as error:
+        if isinstance(error, nous.SignInCopy) and error.code == "expired_token":
+            print(free_tier.TIMED_OUT)
+        else:
+            print(f"Sign-in failed: {error}" if str(error) else free_tier.NOT_COMPLETED)
+        raise Exit(code=1) from None
+    print(f"Signed in as {done.email}." if done.email else "Signed in.")
 
 
 # What `auth remove` cleans beyond the row -----------------------------------------------------

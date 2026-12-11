@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from hermes.core.endpoint import Endpoint
 from hermes.model.credentials.oauth import GrantRef, GrantState, Places, read_file, read_grant, site_of, specs
 from hermes.model.credentials.pool import Binding, env_names, hydrate, usable
-from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow
+from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.types import Secret
 
@@ -36,12 +36,12 @@ class Credential:
     secret: Secret
     origin: tuple[str, str, int]       # the origin this key may be sent to: the endpoint asked about
     source: str                        # `env:<VAR>`, `pool:<row id>`, `providers.<id>`
-    row_id: str | None = None
+    row_id: RowId | None = None
     grant: GrantRef | None = None      # the OAuth grant behind the secret, for `oauth.refresh`
     refresh_due: bool = False          # refresh the grant before sending (the secret may be stale or blank)
 
 
-def _lender_places(snapshot: AuthSnapshot, provider: str, row_id: str | None, places: Places | None) -> Places | None:
+def _lender_places(snapshot: AuthSnapshot, provider: str, row_id: RowId | None, places: Places | None) -> Places | None:
     """A grant a profile borrows keeps its files in the root's home (`.anthropic_oauth.json`)."""
     if places is None or snapshot.lender is None or not snapshot.borrows(provider, row_id):
         return places
@@ -61,7 +61,7 @@ def _file_secret(snapshot: AuthSnapshot, row: PoolRow, places: Places | None) ->
     places = _lender_places(snapshot, row.provider, row.id, places)
     site = site_of(spec, row.raw, GrantRef(row.provider, row.id)) if spec and places and not row.secret else None
     data = (site.other.load(places) if site.other else read_file(site.locate(places))) if site and places else None
-    return row.with_secret(site.read(data)[0]) if site and data is not None else row
+    return row.with_secret(Secret(site.read(data)[0])) if site and data is not None else row
 
 
 def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: float,
@@ -73,7 +73,7 @@ def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: flo
     state = _grant_state(snapshot, grant, now, places) if grant else None
     if state in (GrantState.SIGN_IN_AGAIN, GrantState.ABSENT):
         return None
-    return Credential(CredentialKind.POOL, row.provider, Secret(row.secret), endpoint.origin, f"pool:{row.id}",
+    return Credential(CredentialKind.POOL, row.provider, row.secret, endpoint.origin, f"pool:{row.id}",
                       row.id, grant, refresh_due=state not in (None, GrantState.LIVE))
 
 

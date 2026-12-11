@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowStatus, fingerprint, pool_rows
+from hermes.core.secret import Secret
+from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId, RowStatus, fingerprint, pool_rows
 from hermes.model.provider_table import Provider
 
 # Seconds a benched row rests when the provider names no reset time (`main`: agent/credential_pool.py).
@@ -208,13 +209,13 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
     if row.source.startswith("env:"):
         value = environ.get(row.source[4:], "").strip()
         if value and row.secret_fingerprint and fingerprint(value) != row.secret_fingerprint:
-            return dataclasses.replace(row, secret=value, status=None, status_at=None, reset_at=None)
-        return row.with_secret(value)
+            return dataclasses.replace(row, secret=Secret(value), status=None, status_at=None, reset_at=None)
+        return row.with_secret(Secret(value))
     if row.source == "device_code":
         state = snapshot.provider_state(row.provider) or {}
         tokens = state.get("tokens")
         token = tokens.get("access_token") if isinstance(tokens, Mapping) else state.get("access_token")
-        return row.with_secret(token.strip() if isinstance(token, str) else "")
+        return row.with_secret(Secret(token.strip() if isinstance(token, str) else ""))
     return row
 
 
@@ -305,8 +306,8 @@ class Pool:
         self.store, self.provider, self.environ, self.strategy = store, provider, environ, strategy
         self.binding, self.clock, self.flush_every = binding or Binding(), clock, flush_every
         self.rng = rng or random.Random()
-        self._pending: Counter[str] = Counter()
-        self._last: str | None = None
+        self._pending: Counter[RowId] = Counter()
+        self._last: RowId | None = None
         self.rows: tuple[PoolRow, ...] = ()
         self.reload()
 
@@ -354,13 +355,13 @@ class Pool:
     def rotation(self, endpoint: Endpoint | None = None) -> Iterator[PoolRow]:
         """The rows to try for one request, best first, each at most once. The caller marks a row
         that fails before taking the next; a row benched meanwhile is not offered."""
-        tried: set[str] = set()
+        tried: set[RowId] = set()
         while candidates := [r for r in self.available(endpoint) if r.id not in tried]:
             row = self._pick(candidates)
             tried.add(row.id)
             yield self._count(row)
 
-    def _commit(self, changes: list[tuple[str, Any]]) -> dict[str, PoolRow | None]:
+    def _commit(self, changes: list[tuple[RowId, Any]]) -> dict[RowId, PoolRow | None]:
         uses = [(row_id, Use(n)) for row_id, n in self._pending.items() if n]
         self._pending.clear()
         done = self.store.apply_many(self.provider, uses + changes, now=self.clock())
@@ -373,19 +374,19 @@ class Pool:
 
     close = flush
 
-    def mark(self, row_id: str, failure: Failure) -> PoolRow | None:
+    def mark(self, row_id: RowId, failure: Failure) -> PoolRow | None:
         """Bench *row_id* and every row holding the same key. None if the row is gone."""
         row = next((r for r in self.rows if r.id == row_id), None)
         same = [r.id for r in self.rows if row and r.secret and r.secret == row.secret and r.id != row_id]
         return self._commit([(i, Mark(failure)) for i in (row_id, *same)]).get(row_id)
 
-    def revive(self, row_id: str) -> PoolRow | None:
+    def revive(self, row_id: RowId) -> PoolRow | None:
         return self._commit([(row_id, Revived())]).get(row_id)
 
-    def reset(self, row_id: str) -> PoolRow | None:
+    def reset(self, row_id: RowId) -> PoolRow | None:
         return self._commit([(row_id, Reset())]).get(row_id)
 
-    def remove(self, row_id: str) -> PoolRow | None:
+    def remove(self, row_id: RowId) -> PoolRow | None:
         """Drop the row for good; a seeded source is also suppressed so the next seed leaves it out."""
         row = next((r for r in self.rows if r.id == row_id), None)
 

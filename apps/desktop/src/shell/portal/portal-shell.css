@@ -28,9 +28,3 @@
   width: 1px;
   background: var(--portal-stroke-divider);
 }
-
-.portal-toasts {
-  position: fixed;
-  right: 16px;
-  bottom: 48px;
-}
