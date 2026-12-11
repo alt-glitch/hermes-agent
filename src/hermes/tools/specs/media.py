@@ -30,16 +30,9 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
 
 
 def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
-    import json
-    from pathlib import Path
+    from hermes.tools.net import logins
 
-    try:
-        store = json.loads((Path(availability.home_path(ctx)) / "auth.json").read_text(encoding="utf-8-sig"))
-        state = store["providers"][provider]
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-    tokens = state.get("tokens") if isinstance(state, dict) and isinstance(state.get("tokens"), dict) else state
-    return isinstance(tokens, dict) and bool(str(tokens.get("access_token") or "").strip())
+    return bool(logins.access_token(logins.login(availability.home_path(ctx), provider)))
 
 
 def render_image_generate(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:

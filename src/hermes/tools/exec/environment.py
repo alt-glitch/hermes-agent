@@ -6,6 +6,7 @@ down by `ConversationState.close()` (processes first, then the backend)."""
 import contextlib
 import importlib
 import os
+import shlex
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
 from hermes.tools.exec import shell
-from hermes.tools.exec.backends.contract import Backend
+from hermes.tools.exec.backends.contract import Backend, BackendError
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
 from hermes.tools.exec.output import redaction_source
@@ -54,14 +55,30 @@ class Environment:
         self.cwd: str | None = None
         self.lock = threading.Lock()
 
+    def prepare(self) -> None:
+        """Make a remote backend's scratch directory (owner-only: snapshots may hold secrets)."""
+        if not self.backend.caps.host_files:
+            done = self.backend.run(f"mkdir -p -m 700 {shlex.quote(self.backend.scratch)}", cwd="/", timeout=30,
+                                    stop=lambda: False)
+            if done.returncode != 0:
+                raise BackendError(f"could not make the scratch directory {self.backend.scratch}: "
+                                   f"{done.output.decode('utf-8', 'replace').strip()[-300:]}")
+
     def close(self) -> None:
+        """Remove what this conversation left in the environment, then tear the backend down."""
         try:
-            self.backend.close()
+            if not self.backend.caps.host_files:
+                with contextlib.suppress(BackendError, OSError):
+                    self.backend.run(f"rm -rf {shlex.quote(self.backend.scratch)}", cwd="/", timeout=30,
+                                     stop=lambda: False)
         finally:
-            if self.backend.name == "local":
-                for path in (self.snapshot, self.snapshot + ".tmp"):
-                    with contextlib.suppress(OSError):
-                        os.unlink(path)
+            try:
+                self.backend.close()
+            finally:
+                if self.backend.name == "local":
+                    for path in (self.snapshot, self.snapshot + ".tmp"):
+                        with contextlib.suppress(OSError):
+                            os.unlink(path)
 
 
 def _lock(state: ConversationState) -> threading.Lock:
@@ -124,12 +141,15 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
             env.close()
         spec = BACKENDS.get(policy.backend)
         if spec is None:
-            from hermes.tools.exec.backends.contract import BackendError
-
             raise BackendError(unknown_backend(policy.backend))
         built = setup(ctx, policy)
         backend: Backend = importlib.import_module(spec.module).create(policy, built)
         env = Environment(backend, policy, default_cwd(policy, backend, built.host_cwd))
+        try:
+            env.prepare()
+        except BaseException:
+            backend.close()
+            raise
         ctx.state.extra[_ENV] = env
         _register_close(ctx.state)
         return env

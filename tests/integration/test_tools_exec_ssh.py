@@ -40,7 +40,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     (base / "sshd_config").write_text(
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {base / 'host_key'}\nPidFile {base / 'sshd.pid'}\n"
         f"AuthorizedKeysFile {base / 'authorized_keys'}\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nUsePAM no\n")
+        "KbdInteractiveAuthentication no\nUsePAM no\nAcceptEnv *\n")  # a server that takes any SendEnv
     daemon = subprocess.Popen([SSHD, "-D", "-e", "-f", str(base / "sshd_config")], stderr=subprocess.PIPE)
     bindir = base / "bin"
     bindir.mkdir()
@@ -101,3 +101,7 @@ def test_an_unreachable_host_is_degraded(server: tuple[Path, int], tmp_path: Pat
         assert answer["error"].startswith("Terminal backend degraded: SSH connection")
     finally:
         ctx.state.close()
+
+
+# TS12 (no credential reaches the shell or a file) is pinned for every backend in
+# `test_tools_exec_conformance.py::test_no_credential_reaches_a_shell_or_a_file`.

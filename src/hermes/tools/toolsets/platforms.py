@@ -15,7 +15,6 @@ which also drops any toolset whose every tool it strips.
 """
 
 import ast
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,15 +38,9 @@ class Facts:
         """Offline: `XAI_API_KEY`, else an xAI login in the profile's `auth.json`."""
         if (environ.get("XAI_API_KEY") or "").strip():
             return cls(xai_credentials=True)
-        try:
-            store = json.loads((home / "auth.json").read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            return cls()
-        if not isinstance(store, dict):
-            return cls()
-        state = (store.get("providers") or {}).get("xai-oauth")
-        pool = (store.get("credential_pool") or {}).get("xai-oauth")
-        states = [state, *(pool if isinstance(pool, list) else ())]
+        from hermes.tools.net import logins
+
+        states = [logins.login(home, "xai-oauth"), *logins.pool(home, "xai-oauth")]
         return cls(xai_credentials=any(_tokens(s) for s in states))
 
 

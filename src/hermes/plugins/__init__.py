@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 # the rest of the host (or the SDK).
 _WHERE = {
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
+    "mcp_servers": "bindings.env",
     "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog", "Origin": "runtime.discover",
     "has_any": "runtime.discover", "unloaded": "runtime.discover", "previous_api": "runtime.discover",
     "previous_api_notice": "runtime.discover", "FetchError": "installation.fetch", "Source": "installation.fetch", "Entry": "runtime.host",
@@ -52,6 +53,7 @@ __all__ = [
     "enable",
     "has_any",
     "install",
+    "mcp_servers",
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",
@@ -73,6 +75,7 @@ def __getattr__(name: str) -> Any:
 
 
 if TYPE_CHECKING:
+    from hermes.plugins.bindings.env import mcp_servers
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry

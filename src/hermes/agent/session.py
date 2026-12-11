@@ -323,13 +323,15 @@ class Session:
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, live=live,
                         verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
-                        hooks=self._fired, displayed=self._displayed)
+                        hooks=self._fired, displayed=self._displayed, pictures=self._images)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
             message = self._recalled(message, typed)
+            turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
+                                 turn_images=_images.attached(message.content))
             shown = message.shown
             if text != typed:
                 shown = typed if shown in (None, text) else shown.replace(text, typed)

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancelled
-from hermes.tools.mcp import render
+from hermes.tools.mcp import render, result_images
 from hermes.tools.mcp.client.connection import Connection, describe
 from hermes.tools.mcp.client.lifecycle import Park, State
 from hermes.tools.mcp.client.session import Closed, Refused, RpcError
@@ -25,7 +25,7 @@ from hermes.tools.mcp.schema import Keys
 from hermes.tools.questions.types import Approval, ApprovalReply
 
 if TYPE_CHECKING:
-    from hermes.tools.registry.types import ToolContext
+    from hermes.tools.registry.types import ToolContext, ToolOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +119,7 @@ class Route:
     breaker: Breaker
     home: Path
     authorized: Callable[[], bool] = lambda: False       # an OAuth token is on disk
+    images: list[str] = field(default_factory=list)      # where the answer's image blocks were saved
 
 
 def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext) -> str | None:
@@ -199,7 +200,8 @@ def _params(target: Target, args: Mapping[str, Any]) -> dict[str, Any] | None:
 def _render_ok(target: Target, conn: Connection, result: Any, route: Route) -> str:
     match target.op:
         case "tools/call":
-            return render.call_result(result, target.server, route.home)
+            route.images.clear()
+            return render.call_result(result, target.server, route.home, route.images)
         case "resources/read":
             return render.read_resource(result, target.server, route.home)
         case "prompts/get":
@@ -218,7 +220,7 @@ def _send(target: Target, conn: Connection, args: Mapping[str, Any], route: Rout
     return _render_ok(target, conn, result, route)
 
 
-def call(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext) -> str:
+def call(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     """The handler body for every MCP tool."""
     server = target.server
     required = {"resources/read": "uri", "prompts/get": "name"}.get(target.op)
@@ -237,9 +239,12 @@ def call(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext
     except Cancelled:
         return error("MCP call interrupted: user sent a new message")
     except Exception as exc:
-        return _recover(exc, target, route, args, ctx, conn)
-    if is_call:
-        _book(route.breaker, text)
+        text = _recover(exc, target, route, args, ctx, conn)
+    else:
+        if is_call:
+            _book(route.breaker, text)
+    if is_call and route.images and ctx.pictures and not text.startswith('{"error"'):
+        return result_images.attach(text, route.images, ctx)
     return text
 
 

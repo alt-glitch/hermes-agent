@@ -33,6 +33,10 @@ _DYNAMIC_RE = lazy(r"[$`]")
 SEP_PIPE, SEP_LINE, SEP_BG = "\x00|", "\x00\n", "\x00&"
 _RUN_RE = lazy(r"[a-z0-9_]+")
 MAX_NESTING = 8
+# Launchers one simple command may stack (`sudo env nohup timeout 5 ...`). Each peel copies the rest of
+# the argv, so an unbounded chain costs quadratic work (TS02); past this the command is refused as
+# nesting too deep is: no one writes 32 launchers, and stopping early would hide what the chain runs.
+MAX_LAUNCHERS = 32
 
 
 @dataclass(slots=True, eq=False)
@@ -47,6 +51,11 @@ class Exec:
     depth: int
     tier: int
     inert: bool = False
+    args: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        # Computed once: rules index into args inside loops, and a property rebuilt it per access (TS02).
+        self.args = tuple(w.value for w in self.argv[1:])
 
     @property
     def carrier(self) -> str:
@@ -58,10 +67,6 @@ class Exec:
     @property
     def name(self) -> str:
         return min(self.names) if self.names else ""
-
-    @property
-    def args(self) -> list[str]:
-        return [w.value for w in self.argv[1:]]
 
 
 @dataclass(slots=True, eq=False)
@@ -100,7 +105,7 @@ class View:
     scripts: list[Script] = field(default_factory=list)
     unterminated: bool = False
     nesting_over: bool = False
-    literal: bool = False          # read data as code too: prose arguments, copied heredoc bodies
+    literal: bool = False  # read data as code too: prose arguments, copied heredoc bodies
     env_strings: list[str] = field(default_factory=list)
     _by_name: dict[str, list[Exec]] | None = None
 
@@ -148,8 +153,10 @@ def names_of(word: Word) -> tuple[frozenset[str], bool]:
 
 # Programs whose quoted arguments are only printed, searched for or stored: prose, never code.
 _PROSE = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", ":", "true", "false"})
-_PROSE_SUBCOMMANDS = {"git": frozenset({"commit", "tag", "notes", "log", "grep", "show", "shortlog"}),
-                      "gh": frozenset({"pr", "issue", "release"})}
+_PROSE_SUBCOMMANDS = {
+    "git": frozenset({"commit", "tag", "notes", "log", "grep", "show", "shortlog"}),
+    "gh": frozenset({"pr", "issue", "release"}),
+}
 
 
 def prose(cmd: Cmd) -> bool:
@@ -238,7 +245,12 @@ class _Walker:
         self.script(child, depth + 1, tier, inert)
 
     def run(self, cmd: Cmd, argv: list[Word], depth: int, tier: int, inert: bool, via: tuple[str, ...]) -> None:
+        peeled = 0
         while argv:
+            if peeled > MAX_LAUNCHERS:
+                self.view.nesting_over = True
+                return
+            peeled += 1
             names, dynamic = names_of(argv[0])
             self.view.execs.append(Exec(argv, cmd, names, dynamic, via, depth, tier, inert))
             if dynamic:
@@ -247,17 +259,15 @@ class _Walker:
             if nxt is None:
                 return
             name = min(names)
-            skipped = [w.value for w in argv[1:len(argv) - len(nxt)]]
+            skipped = [w.value for w in argv[1 : len(argv) - len(nxt)]]
             if not _plain_wrapper(name, skipped):
                 tier = 1  # `main` reads past `sudo -n`, `env A=1`, `nohup` on its first pass, nothing else
             argv, via = nxt, (*via, name)
 
-    def carried(self, cmd: Cmd, argv: list[Word], names: frozenset[str], depth: int,
-                inert: bool) -> list[Word] | None:
+    def carried(self, cmd: Cmd, argv: list[Word], names: frozenset[str], depth: int, inert: bool) -> list[Word] | None:
         """The argv a launcher carries, after handing any code it carries to `code`."""
         values = [w.value for w in argv]
-        name = next((n for n in sorted(names) if n.removesuffix(".exe") in LAUNCHERS or n in LAUNCHERS),
-                    min(names))
+        name = next((n for n in sorted(names) if n.removesuffix(".exe") in LAUNCHERS or n in LAUNCHERS), min(names))
         key = name if name in LAUNCHERS else name.removesuffix(".exe")
         self.current = key
         if key in ("busybox", "toybox"):
@@ -267,14 +277,16 @@ class _Walker:
         self.interpret(cmd, argv, values, names, depth, inert)
         return None
 
-    def launch(self, cmd: Cmd, argv: list[Word], values: list[str], key: str, depth: int,
-               inert: bool) -> list[Word] | None:
-        if key == "su" or (key == "runuser" and not any(v in ("-u", "--user") or v.startswith("--user=")
-                                                          for v in values)):
+    def launch(
+        self, cmd: Cmd, argv: list[Word], values: list[str], key: str, depth: int, inert: bool
+    ) -> list[Word] | None:
+        if key == "su" or (
+            key == "runuser" and not any(v in ("-u", "--user") or v.startswith("--user=") for v in values)
+        ):
             self.code(su_code(values), cmd, depth, 1, inert)
             return None
         if key == "screen" and "-X" in values and "stuff" in values:
-            self.code(" ".join(values[values.index("stuff") + 1:]).replace("\\n", "\n"), cmd, depth, 1, inert)
+            self.code(" ".join(values[values.index("stuff") + 1 :]).replace("\\n", "\n"), cmd, depth, 1, inert)
             return None
         peeled = peel(key, LAUNCHERS[key], values)
         if key == "env" and peeled.code is not None:
@@ -286,22 +298,26 @@ class _Walker:
                 for w in words:
                     _emit(st, w)
                 self.view.streams.append(st)
-                return [Word("env", "env"), *words, *argv[peeled.rest:]]
-            self.code(" ".join([peeled.code, *values[peeled.rest:]]), cmd, depth, 1, inert)
+                return [Word("env", "env"), *words, *argv[peeled.rest :]]
+            self.code(" ".join([peeled.code, *values[peeled.rest :]]), cmd, depth, 1, inert)
             return None
         self.code(peeled.code, cmd, depth, 1, inert)
         if peeled.start is None:
             return None
-        carried = argv[peeled.start:]
-        if key == "xargs" and cmd.prev is not None and not any(v.startswith(("-I", "-i", "--replace"))
-                                                               for v in values[:peeled.start]):
+        carried = argv[peeled.start :]
+        if (
+            key == "xargs"
+            and cmd.prev is not None
+            and not any(v.startswith(("-I", "-i", "--replace")) for v in values[: peeled.start])
+        ):
             piped = self.stdout(cmd.prev)
             if piped is not None:
                 carried = carried + [Word(t, t) for t in piped.split()]
         return carried
 
-    def interpret(self, cmd: Cmd, argv: list[Word], values: list[str], names: frozenset[str], depth: int,
-                  inert: bool) -> None:
+    def interpret(
+        self, cmd: Cmd, argv: list[Word], values: list[str], names: frozenset[str], depth: int, inert: bool
+    ) -> None:
         """Code that shells, `eval`, `source`, PowerShell, `cmd /c` and friends run."""
         if not names.isdisjoint(SHELLS):
             self.shell(cmd, argv, values, depth, inert)
@@ -359,7 +375,7 @@ class _Walker:
                 while j < len(argv) and argv[j].value not in (";", "+"):
                     j += 1
                 if j > i + 1:
-                    self.run(cmd, argv[i + 1:j], depth, 1, inert, ("find",))
+                    self.run(cmd, argv[i + 1 : j], depth, 1, inert, ("find",))
                 i = j
             i += 1
 
@@ -412,14 +428,14 @@ class _Walker:
         if not targets:
             return True
         script = cmd.script
-        later = script.source[cmd.end:]
+        later = script.source[cmd.end :]
         return not any(t and t in later for t in targets)
 
 
 def _decode(name: str, data: str) -> str | None:
     try:
         raw = (base64.b64decode if name == "base64" else base64.b32decode)("".join(data.split()) + "===")
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return None
     return raw.decode("utf-8", "replace")
 
@@ -429,5 +445,5 @@ def _utf16_b64(code: str | None) -> str | None:
         return None
     try:
         return base64.b64decode(code + "===").decode("utf-16-le", "replace")
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return None

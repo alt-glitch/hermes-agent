@@ -86,7 +86,9 @@ def surface_tools(root: Path, platform: str, family: str) -> dict[str, dict]:
     (hermes_home / "config.yaml").write_text(f"model:\n  default: {model}\n  provider: openrouter\n")
     environ = {"HOME": str(root / "home"), "HERMES_HOME": str(hermes_home), "TZ": "UTC", "PATH": "/usr/bin:/bin"}
     surface = build_surface(SurfaceContext(
-        platform=platform, model=model, provider="openrouter", oneshot=False,
+        # main's snapshot reads the main provider from its stock config, which names none (its agent has only a
+        # base URL), so its tool schemas that track the model see no route that carries pictures.
+        platform=platform, model=model, provider="", oneshot=False,
         config=ConfigStore(hermes_home).load(lookup=environ.get), environ=environ, assume_available=True))
     tools = json.loads(json.dumps(list(surface.tools)))
     return {t["function"]["name"]: json.loads(_scrub(json.dumps(t["function"]), root / "home", hermes_home))

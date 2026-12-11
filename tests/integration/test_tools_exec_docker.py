@@ -130,3 +130,7 @@ def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
         assert not isolated(ctx.config, ctx.environ)
     finally:
         ctx.state.close()
+
+
+# TS12 (no credential reaches the shell or a file) is pinned for every backend in
+# `test_tools_exec_conformance.py::test_no_credential_reaches_a_shell_or_a_file`.

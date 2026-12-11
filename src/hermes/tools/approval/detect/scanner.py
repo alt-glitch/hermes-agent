@@ -5,6 +5,7 @@ import ntpath
 import posixpath
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -275,7 +276,7 @@ def _verify_cleanup(view: View, context: Context) -> bool:
             and re.fullmatch(r"hermes-(?:verify|ad-hoc)-[A-Za-z0-9_.-]+", posixpath.basename(args[1])) is not None)
 
 
-def _sudo_stdin(args: list[str]) -> bool:
+def _sudo_stdin(args: Sequence[str]) -> bool:
     from hermes.tools.approval.detect.rules.launch import LAUNCHERS, sudo_long
 
     row = LAUNCHERS["sudo"]

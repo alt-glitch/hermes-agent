@@ -14,13 +14,17 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
 from hermes.tools.media.tts import settings as cfg
 from hermes.tools.media.tts.spoken import spoken_text
 from hermes.tools.registry.types import ToolContext
+
+if TYPE_CHECKING:
+    from hermes.tools.media.stt import Speech
+    from hermes.tools.media.tts.audio import Delivery
 
 _MAX_ERROR = 2048
 _VOICE_ID = re.compile(r"^[A-Za-z0-9]{8,64}$")
@@ -79,7 +83,60 @@ def text_to_speech(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if isinstance(base, str):
         return base
     instructions = args.get("instructions") if isinstance(args.get("instructions"), str) else None
-    return _speak_all(pieces, base, plan, tts, instructions, ctx)
+    return result_text(_speak_all(pieces, base, plan, tts, instructions, ctx))
+
+
+@dataclass(frozen=True, slots=True)
+class Spoken:
+    """Speech that was made: the files to deliver (one, or several packed under the platform's upload limit)."""
+
+    files: tuple[str, ...]
+    provider: str
+    voice: bool                         # every file can be a voice bubble
+    pieces: int                         # how many pieces the text was split into
+    combined: bool                      # pieces were joined into fewer files
+    delivery: Delivery                  # the destination's upload limit
+
+
+@dataclass(frozen=True, slots=True)
+class Unspoken:
+    """Speech that was not made, and `main`'s words for why."""
+
+    error: str
+
+
+def result_text(outcome: Spoken | Unspoken) -> str:
+    """The tool result `main` returns for *outcome*."""
+    if isinstance(outcome, Unspoken):
+        return tool_error(outcome.error)
+    final = list(outcome.files)
+    return json.dumps({
+        "success": True, "file_path": final[0], "file_paths": final, "media_tag": _media_tag(final, outcome.voice),
+        "provider": outcome.provider, "voice_compatible": outcome.voice, "chunk_count": outcome.pieces,
+        "delivery_file_count": len(final), "combined_chunks": outcome.combined,
+        "delivery_profile": outcome.delivery.to_json(),
+    }, ensure_ascii=False)
+
+
+def speak(text: str, speech: Speech) -> Spoken | Unspoken:
+    """*text* spoken with the profile's `tts.*` as on disk now, outside a tool call (the desktop's voice
+    conversation, `voice.speak`): the same cleanup, provider choice, splitting and files the tool makes for a
+    local surface, written under the profile's audio cache. The caller owns the files it gets."""
+    cleaned = spoken_text(text) if text and text.strip() else ""
+    if not cleaned:
+        return Unspoken("Text is empty after TTS cleanup" if text and text.strip() else "Text is required")
+    tts = dict(cfg.section(speech.config.data, "tts"))
+    provider = cfg.provider(tts)
+    command = cfg.command_provider(tts, provider, cfg.BUILTINS)
+    from hermes.tools.media.tts.audio import split_text
+
+    pieces = split_text(cleaned, cfg.max_chars(provider, tts))
+    if not pieces:
+        return Unspoken("Text is required")
+    plan = _Plan(provider, command, False, "")
+    base = _default_base(plan, speech)
+    base.parent.mkdir(parents=True, exist_ok=True)
+    return _speak_all(pieces, base, plan, tts, None, speech)
 
 
 def _number(raw: Any) -> float | None:
@@ -117,9 +174,9 @@ def _find_voices(find: Any, ctx: ToolContext) -> str:
     return search(find, cfg.section(tts, "elevenlabs"), key, ctx.environ, ctx.cancel)
 
 
-def _audio_dir(ctx: ToolContext) -> Path:
+def _audio_dir(speech: Speech) -> Path:
     """`audio_cache/` while an old install still keeps files there, else `cache/audio/`."""
-    home = Path(os.fspath(ctx.home))
+    home = Path(os.fspath(speech.home))
     legacy = home / "audio_cache"
     try:
         if legacy.is_dir() and any(legacy.iterdir()):
@@ -154,13 +211,17 @@ def _output_base(raw: Any, plan: _Plan, ctx: ToolContext) -> Path | str:
             return refusal(f"output_path targets a protected credential or system path: {path}. "
                            "Choose a normal audio output location.")
     else:
-        if plan.command is not None:
-            ext = _command_format(plan.command)
-        else:
-            ext = "ogg" if plan.want_opus and plan.provider in cfg.NATIVE_OPUS else "mp3"
-        path = _audio_dir(ctx) / f"tts_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.{ext}"
+        path = _default_base(plan, ctx)
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _default_base(plan: _Plan, speech: Speech) -> Path:
+    if plan.command is not None:
+        ext = _command_format(plan.command)
+    else:
+        ext = "ogg" if plan.want_opus and plan.provider in cfg.NATIVE_OPUS else "mp3"
+    return _audio_dir(speech) / f"tts_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.{ext}"
 
 
 def _protected(raw: str, path: Path, ctx: ToolContext) -> bool:
@@ -179,31 +240,28 @@ def _protected(raw: str, path: Path, ctx: ToolContext) -> bool:
 
 
 def _speak_all(pieces: list[str], base: Path, plan: _Plan, tts: Mapping[str, Any], instructions: str | None,
-               ctx: ToolContext) -> str:
+               speech: Speech) -> Spoken | Unspoken:
     from hermes.tools.media.tts import audio
     from hermes.tools.media.tts.vendors import Call
 
-    ffmpeg = audio.find_tool("ffmpeg", ctx.environ, ctx.cancel)
-    call = Call(tts, ctx.config.user, ctx.environ, Path(os.fspath(ctx.home)), ctx.cancel, ffmpeg, instructions)
+    ffmpeg = audio.find_tool("ffmpeg", speech.environ, speech.cancel)
+    call = Call(tts, speech.config.user, speech.environ, Path(os.fspath(speech.home)), speech.cancel, ffmpeg,
+                instructions)
     delivery = audio.Delivery.of(plan.platform, tts)
     made: set[str] = set()
     final: list[str] = []
     provider = plan.provider
     try:
-        engine, provider = _engine(plan, ctx)
+        engine, provider = _engine(plan, speech)
         encoded, voice = _speak_pieces(pieces, base, plan, engine, provider, call, made)
         final, combined = audio.deliver(encoded, base.with_suffix(Path(encoded[0]).suffix), delivery, ffmpeg, voice)
-        return json.dumps({
-            "success": True, "file_path": final[0], "file_paths": final, "media_tag": _media_tag(final, voice),
-            "provider": provider, "voice_compatible": voice, "chunk_count": len(pieces),
-            "delivery_file_count": len(final), "combined_chunks": combined, "delivery_profile": delivery.to_json(),
-        }, ensure_ascii=False)
+        return Spoken(tuple(final), provider, voice, len(pieces), combined, delivery)
     except _Refused as refused:
-        return tool_error(str(refused))
+        return Unspoken(str(refused))
     except ValueError as error:
-        return tool_error(f"TTS delivery error ({provider}): {error}")
+        return Unspoken(f"TTS delivery error ({provider}): {error}")
     except Exception as error:
-        return tool_error(f"TTS long-form generation failed ({provider}): {error}")
+        return Unspoken(f"TTS long-form generation failed ({provider}): {error}")
     finally:
         keep = {os.path.abspath(p) for p in final}
         for path in made:
@@ -220,7 +278,7 @@ def _media_tag(paths: list[str], voice: bool) -> str:
 Speaker = Callable[[Any, str, str], str]
 
 
-def _engine(plan: _Plan, ctx: ToolContext) -> tuple[Speaker, str]:
+def _engine(plan: _Plan, ctx: Speech) -> tuple[Speaker, str]:
     """The function that speaks one piece, and the provider name the result reports. Raises `_Refused` with
     the first piece's failure when the engine cannot run."""
     from hermes.tools.media.tts import local as _local
@@ -245,7 +303,7 @@ def _engine(plan: _Plan, ctx: ToolContext) -> tuple[Speaker, str]:
                    "install --extra edge-tts or run 'hermes setup tts' and choose NeuTTS for local synthesis.")
 
 
-def _installed(ctx: ToolContext, extra: str) -> bool:
+def _installed(ctx: Speech, extra: str) -> bool:
     if ctx.packages.available(extra):
         return True
     try:

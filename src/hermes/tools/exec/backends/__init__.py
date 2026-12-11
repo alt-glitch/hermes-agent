@@ -14,11 +14,13 @@ from hermes.tools.exec.backends.contract import (
     BackendError,
     BackendMissing,
     Capabilities,
+    FileFetchError,
     FileJob,
     Job,
 )
 
-__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileJob", "Job"]
+__all__ = ["Backend", "BackendDegraded", "BackendError", "BackendMissing", "Capabilities", "FileFetchError", "FileJob",
+           "Job"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["daytona", "docker", "local", "modal", "singularity", "ssh", "vercel"]

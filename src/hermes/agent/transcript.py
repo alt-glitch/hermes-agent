@@ -15,7 +15,7 @@ from typing import Any
 
 from hermes.agent.notices import user_typed
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
-from hermes.tools import Status, ToolOutcome
+from hermes.tools import Status, ToolOutcome, wire_part, wrap_untrusted
 
 
 class IllegalAppend(Exception):
@@ -228,18 +228,22 @@ class Transcript:
 
     def add_result(self, call_id: str, outcome: ToolOutcome) -> bool:
         """Answer an open call. False (and nothing appended) when the call is already answered
-        or not in the open round: a late result replaces nothing."""
+        or not in the open round: a late result replaces nothing. An outcome with *parts* (the
+        caller kept them for a route that takes pictures) goes as that part list; the store keeps
+        it as text, each picture a `[screenshot]` line."""
         if self._round is None or self._round.state.get(call_id) in (None, CallState.ANSWERED):
             return False
         call = next(c for c in self._round.calls if c.id == call_id)
         self._round.state[call_id] = CallState.ANSWERED
+        outcome = wrap_untrusted(call.name, outcome)   # outside text reaches the model as data (main)
         # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
         # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
+        content: str | list[dict[str, Any]] = [wire_part(part) for part in outcome.parts] or outcome.content
         if outcome.status is Status.UNKNOWN_TOOL:
-            row = {"role": "tool", "tool_call_id": call_id, "content": outcome.content}
+            row = {"role": "tool", "tool_call_id": call_id, "content": content}
         else:
-            row = {"role": "tool", "content": outcome.content, "tool_call_id": call_id}
+            row = {"role": "tool", "content": content, "tool_call_id": call_id}
         self._append(row, RowMeta(call=call, status=outcome.status))
         if not self._round.open_ids():
             self._round = None

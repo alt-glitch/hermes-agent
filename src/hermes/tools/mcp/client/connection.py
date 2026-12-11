@@ -78,6 +78,7 @@ class Connection:
         self.callers: list[ToolContext] = []
         self._cond = threading.Condition()
         self._session: Live | None = None
+        self._opening = False                # an attempt is connecting (close() waits for it to finish)
         self._sse = config.transport is Kind.SSE
         self._woken = False
         self._in_flight = 0
@@ -153,13 +154,21 @@ class Connection:
                 self._cond.notify_all()
 
     def close(self) -> None:
+        """Closed when it returns: the live session and any attempt in progress are shut, so a rebuilt
+        connection never runs beside this one (one server process per server)."""
         with self._cond:
-            if self.life.state is not State.CLOSED:
-                self.life.fire(Event.CLOSE)
+            if self.life.state is State.CLOSED:
+                return
+            self.life.fire(Event.CLOSE)
             session, self._session = self._session, None
             self._cond.notify_all()
         if session is not None:
             session.close()
+        if self._opening:            # an attempt is connecting: it closes its session once it has one
+            deadline = time.monotonic() + max(1.0, self.config.connect_timeout) * 2 + 8.0
+            with self._cond:
+                while self._opening and time.monotonic() < deadline:
+                    self._cond.wait(max(0.0, deadline - time.monotonic()))
         if self._own_runtime:
             self._runtime.close()
 
@@ -275,24 +284,46 @@ class Connection:
         logger.info("MCP server '%s': connection lost (%s)", self.name, error)
 
     def _attempt(self) -> None:
+        with self._cond:
+            self._opening = True
+        try:
+            live = self._open()
+        finally:
+            with self._cond:
+                self._opening = False
+                self._cond.notify_all()
+        if live:
+            self.hooks.connected(self)
+            self.hooks.changed(self)
+
+    def _open(self) -> bool:
+        """One attempt: True when its session went live; a failed or superseded one is closed here."""
         try:
             session = self._connect()
         except Exception as exc:
             self._failed(exc)
-            return
+            return False
         with self._cond:
             if self.life.state is not State.CONNECTING:  # closed while connecting
-                threading.Thread(target=session.close, daemon=True).start()
-                return
-            self._session, self.discovered = session, session.discovered
-            self.life.fire(Event.CONNECTED)
-            self.error, self.generation = "", self.generation + 1
-            self._live_since = self._last_used = time.monotonic()
-            self._cond.notify_all()
-        self.hooks.connected(self)
-        self.hooks.changed(self)
-        if session.closed is not None:                   # died between the handshake and now
-            self._on_closed(session, session.closed)
+                stale = True
+            elif (died := session.closed) is not None:
+                # Died between its last answer and now: its own notice found no live session to drop, so it
+                # is a failed attempt. Going live here left a LIVE state with a dead session until the hooks
+                # returned, and a call in that window failed twice (`_refs/tmp/tools4/mcprace/`).
+                stale = False
+            else:
+                self._session, self.discovered = session, session.discovered
+                self.life.fire(Event.CONNECTED)
+                self.error, self.generation = "", self.generation + 1
+                self._live_since = self._last_used = time.monotonic()
+                self._cond.notify_all()
+                died = stale = None
+        if stale is not None:
+            session.close()
+            if not stale:
+                self._failed(died or Closed("the server went away"))
+            return False
+        return True
 
     def _failed(self, exc: BaseException) -> None:
         detail = describe(exc)

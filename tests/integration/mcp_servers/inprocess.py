@@ -6,6 +6,11 @@ the way a real failure looks to the client (a reset connection, a 401, a missing
 and answers the protocol from a task on the client's loop, as a real server would; it counts every
 `tools/call` execution by the call's `nonce` argument, and can die after running a call but before
 answering it (the in-flight death of TS15).
+
+A test also schedules the server against the client, so an interleaving is an input, not luck:
+`hold()` makes the next handshakes wait at `initialize` until `release()` (an attempt in progress
+for as long as the test wants), and `die_after_listing` makes the next handshake answer its last
+request and die before the client can go live with it.
 """
 
 import asyncio
@@ -38,7 +43,20 @@ class World:
         self.alive: list[InProcess] = []
         self.most_alive = 0
         self.drop_next_call = False
+        self.die_after_listing = False
+        self.gate = threading.Event()
+        self.gate.set()
         self.lock = threading.Lock()
+
+    @property
+    def held(self) -> bool:
+        return not self.gate.is_set()
+
+    def hold(self) -> None:
+        self.gate.clear()
+
+    def release(self) -> None:
+        self.gate.set()
 
     def transport(self, _plan: Any, _live: Any = None) -> contextlib.AbstractAsyncContextManager[tuple[Any, Any]]:
         return self._open()
@@ -122,11 +140,21 @@ class InProcess:
         if self.dead:
             return
         if method == "initialize":
+            while not self.world.gate.is_set():  # held by the test: an attempt in progress
+                if self.dead:
+                    return
+                await anyio.sleep(0.01)
+        if method == "initialize":
             result: Any = {"protocolVersion": params.get("protocolVersion"), "capabilities": {"tools": {}},
                            "serverInfo": {"name": "in-process", "version": "1"}}
         elif method == "tools/list":
             with self.world.lock:
                 result = {"tools": list(self.world.tools)}
+                die, self.world.die_after_listing = self.world.die_after_listing, False
+            if die:
+                await self._send({"jsonrpc": "2.0", "id": rid, "result": result})
+                self.die()
+                return
         elif method == "tools/call":
             nonce = int((params.get("arguments") or {}).get("nonce") or 0)
             with self.world.lock:

@@ -19,6 +19,7 @@ from hermes.tools.knowledge.skills.snapshot import SNAPSHOT_NAME, RecordCache
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
 
 ONESHOT_GUIDANCE = (
     "## Skills\n"
@@ -105,9 +106,11 @@ def visible_entries(settings: SkillSettings, *, platform: str, tool_names: froze
 
 
 def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path, platform: str,
-                 tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> str:
+                 tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool,
+                 plugin_skills: tuple[PluginSkill, ...] = ()) -> str:
     """The whole skills block, or "" when nothing is listed. *cwd* would select trusted project
-    skills, which this build does not offer (they need the skills_guard scanner)."""
+    skills, which this build does not offer (they need the skills_guard scanner). *plugin_skills* join
+    under "plugin" through the same activation conditions (`main`'s `_plugin_skill_prompt_rows`)."""
     settings = SkillSettings.parse(home, config, environ)
     visible = visible_entries(settings, platform=platform, tool_names=tool_names, toolsets=toolsets)
     by_category: dict[str, list[tuple[str, str]]] = {}
@@ -117,5 +120,13 @@ def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd:
             if entry.root.tier == TIER_PROJECT:
                 desc = f"[project] {desc}".strip()
             by_category.setdefault(entry.index_category, []).append((entry.load_name, desc))
+    if plugin_skills:
+        from hermes.tools.knowledge.skills.plugin_skills import CATEGORY, index_rows
+
+        listed = {name for rows in by_category.values() for name, _ in rows}
+        for name, desc, record in index_rows(plugin_skills, settings, platform):
+            if name not in listed and _shown(record.conditions, tool_names, toolsets, platform):
+                listed.add(name)
+                by_category.setdefault(CATEGORY, []).append((name, desc))
     unloadable = sorted({e.name for e in visible if not e.load_name})
     return _render(by_category, tool_names, unloadable, oneshot)

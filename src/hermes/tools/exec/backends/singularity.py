@@ -8,8 +8,18 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob
+from hermes.core.units import ByteCount
+from hermes.tools.exec import spawn
+from hermes.tools.exec.backends.contract import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    SandboxFile,
+    fetch_through,
+    put_through,
+    run_recorded,
+    scratch_dir,
+)
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -21,24 +31,32 @@ CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 class Singularity:
     name = "singularity"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, cli: str, instance: str, env: Mapping[str, str]) -> None:
-        self._cli, self.instance, self._env = cli, instance, dict(env)
+        self._cli, self.instance, self._env, self.scratch = cli, instance, dict(env), scratch_dir()
+
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+        # --cleanenv: the client's own environment (a host TMPDIR, HOME) must not leak into the instance
+        argv = [self._cli, "exec", "--cleanenv", f"instance://{self.instance}", "bash", "-c", wrapped]
+        return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
-        done = spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c",
-                           shell.under_deadline(script, timeout)], cwd="/", env=self._env, timeout=timeout + 5,
-                          stop=stop, stdin=stdin)
+        done = run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
             return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: SandboxFile) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         with contextlib.suppress(OSError):

@@ -40,7 +40,9 @@ def _surface(root: Path, surface: str) -> ToolSurface:
     (hermes_home / "config.yaml").write_text(f"model:\n  default: {model}\n  provider: openrouter\n")
     environ = {"HOME": str(root / "home"), "HERMES_HOME": str(hermes_home), "TZ": "UTC", "PATH": "/usr/bin:/bin"}
     return build_surface(SurfaceContext(
-        platform=platform, model=model, provider="openrouter", oneshot=False,
+        # main's snapshot reads the main provider from its stock config, which names none (its agent has only a
+        # base URL), so the schemas that track the model (browser_exec, vision_analyze) see no picture route.
+        platform=platform, model=model, provider="", oneshot=False,
         config=ConfigStore(hermes_home).load(lookup=environ.get), environ=environ, assume_available=True))
 
 

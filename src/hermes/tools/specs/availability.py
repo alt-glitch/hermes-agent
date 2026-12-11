@@ -109,11 +109,17 @@ def browser_harness_available() -> bool:
 
 
 def native_tool_images(ctx: SurfaceContext) -> bool:
-    """Whether images ride back inside tool results to the main model. The answer needs the model
-    catalog in every branch (even `agent.image_input_mode: native` requires the model to be attested
-    vision-capable), and `SurfaceContext` does not carry that yet, so it reads as False: the text-first
-    browser header, and vision_analyze only through an auxiliary client."""
-    return False
+    """Whether images ride back inside tool results to the main model: the same gate the conversation asks
+    per turn (`hermes.tools.media.vision.routing`), so the browser header and vision_analyze's availability
+    describe what the tools will do."""
+    from hermes.tools.media.vision.routing import pictures_in_results
+
+    if not ctx.model:
+        return False
+    try:
+        return pictures_in_results(ctx.config.data, ctx.provider, ctx.model, ctx.provider)
+    except Exception:  # a catalog that cannot be read describes the text-first tools, as main's lazy call
+        return False
 
 
 def home_path(ctx: SurfaceContext) -> str:

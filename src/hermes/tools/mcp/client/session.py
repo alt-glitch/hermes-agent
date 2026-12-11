@@ -25,7 +25,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +37,8 @@ from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 
 if TYPE_CHECKING:
+    from types import TracebackType
+
     import anyio
     from mcp import ClientSession
 
@@ -145,7 +147,7 @@ class Live:
         began = time.monotonic()
         future = self.runtime.submit(_send(session, method, params, timeout, progress))
         try:
-            with (cancel or Cancel()).on_cancel(future.cancel):
+            with (cancel or Cancel()).on_cancel(lambda: None if future.cancel() else None):
                 return future.result(timeout + 5.0)
         except concurrent.futures.CancelledError:
             raise Cancelled("interrupted") from None
@@ -233,9 +235,11 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
         was_live = ready.done()
         if not ready.done():
             ready.set_exception(cause)
-        live._finished(cause)
-        if was_live:
+        if live.closed is None:
+            live.closed = cause
+        if was_live:  # before any caller wakes: a caller whose request failed finds the connection no longer live
             plan.ended(live, cause)
+        live._finished(cause)
 
 
 class _Watched:
@@ -275,7 +279,8 @@ class _Watched:
     async def __aenter__(self) -> "_Watched":
         return self
 
-    async def __aexit__(self, *exc: object) -> None:
+    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None,
+                        exc_tb: "TracebackType | None") -> None:
         await self.aclose()
 
 
@@ -382,10 +387,10 @@ async def _send(session: "ClientSession", method: str, params: Mapping[str, Any]
             return {}
         case _:
             raise ValueError(f"not an MCP client request: {method}")
-    reported = None
-    if progress is not None:
-        async def reported(done: float, total: float | None, message: str | None) -> None:
-            progress(message or f"{done:g}/{f'{total:g}' if total else '?'}")
+    reported, say = None, progress
+    if say is not None:
+        async def reported(progress: float, total: float | None, message: str | None) -> None:
+            say(message or f"{progress:g}/{f'{total:g}' if total else '?'}")
 
     result = await session.send_request(request, kind, request_read_timeout_seconds=timeout,
                                         progress_callback=reported)
@@ -447,7 +452,7 @@ def explain(exc: BaseException, live: Live | None = None) -> BaseException:
 
 
 @contextlib.asynccontextmanager
-async def open_transport(plan: Plan, live: Live) -> AsyncIterator[tuple[Any, Any]]:
+async def open_transport(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
     """The configured transport's stream pair: the child's stdio, Streamable HTTP or legacy SSE."""
     if plan.config.transport is Kind.STDIO:
         async with _stdio(plan) as streams:
@@ -458,7 +463,7 @@ async def open_transport(plan: Plan, live: Live) -> AsyncIterator[tuple[Any, Any
 
 
 @contextlib.asynccontextmanager
-async def _stdio(plan: Plan) -> AsyncIterator[tuple[Any, Any]]:
+async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
     import anyio
     from mcp import StdioServerParameters, stdio_client
 
@@ -552,7 +557,7 @@ def _reap(leader: Any, tag: str, grace: float = 1.0) -> None:
 
 
 @contextlib.asynccontextmanager
-async def _http(plan: Plan, live: Live) -> AsyncIterator[tuple[Any, Any]]:
+async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
     import httpx2
     from mcp.client.sse import sse_client
     from mcp.client.streamable_http import streamable_http_client

@@ -1,4 +1,5 @@
-"""vision_analyze: the auxiliary vision model describes the image and answers the question.
+"""vision_analyze: the auxiliary vision model describes the image and answers the question (where the
+model sees pictures itself, `in_conversation` hands it the image instead).
 
 The route is the side task `vision` of the profile's model config (`auxiliary.vision.provider` /
 `.model` / `.base_url`, else the main provider with its side-task model; `AUXILIARY_VISION_MODEL`
@@ -24,9 +25,9 @@ from hermes.model import (
     complete,
     resolve,
 )
-from hermes.tools.media.vision import pixels
+from hermes.tools.media.vision import in_conversation, pixels
 from hermes.tools.media.vision import source as _source
-from hermes.tools.registry.types import ToolContext
+from hermes.tools.registry.types import ToolContext, ToolOutcome
 from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
@@ -80,7 +81,11 @@ def _result(**fields: Any) -> str:
     return json.dumps(fields, indent=2, ensure_ascii=False)
 
 
-def vision_analyze(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def vision_analyze(args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
+    """Where the model sees pictures in a tool result the image is handed to it (`in_conversation`); elsewhere
+    the side model describes it."""
+    if ctx.pictures:
+        return in_conversation.analyze(args, ctx)
     return analyze(args, ctx, side_model(ctx))
 
 
@@ -119,7 +124,7 @@ def _describe(source: str, region: Any, prompt: str, ctx: ToolContext, ask: Ask)
     if len(url) > pixels.MAX_BASE64:
         url, scale = pixels.shrink(data, mime, ctx.packages)
         if len(url) > pixels.MAX_BASE64:
-            raise ValueError(_too_large(url))
+            raise ValueError(in_conversation.too_large(url))
     messages = [{"role": "user", "content": [{"type": "text", "text": prompt},
                                              {"type": "image_url", "image_url": {"url": url}}]}]
     try:
@@ -141,7 +146,3 @@ def _size_error(error: Exception) -> bool:
     return any(h in text for h in (*_SIZE_HINTS, "image_url", "invalid_request"))
 
 
-def _too_large(url: str) -> str:
-    return (f"Image too large for vision API: base64 payload is {len(url) / (1024 * 1024):.1f} MB (limit "
-            f"{pixels.MAX_BASE64 / (1024 * 1024):.0f} MB) even after resizing. Run `hermes pm repair` to restore "
-            "Pillow for auto-resize, or compress the image manually.")

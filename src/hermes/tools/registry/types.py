@@ -9,15 +9,23 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
-
-from hermes.model import Cancel
+from typing import TYPE_CHECKING, Any, Protocol, assert_never
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.core.json import JsonObject
+    from hermes.model import Cancel
+    from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
+
+def _cancel() -> Cancel:
+    # The model layer costs ~80 ms to import; a ToolContext is made long after start-up, the module is read at it.
+    from hermes.model import Cancel
+
+    return Cancel()
+
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -138,11 +146,55 @@ class Status(enum.Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextPart:
+    """Text inside a tool result that carries pictures."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImagePart:
+    """A picture inside a tool result. *url* is a `data:<mime>;base64,...` URL (or a remote URL an MCP server
+    named); *detail* is the OpenAI-style resolution hint, None to leave it to the provider."""
+
+    url: str
+    detail: str | None = None
+
+
+Part = TextPart | ImagePart
+
+
+def wire_part(part: Part) -> JsonObject:
+    """A part as `main` puts it in a tool message (`{"type": "text", ...}` or `{"type": "image_url", ...}`);
+    the model layer turns that into each provider's own shape."""
+    match part:
+        case TextPart(text=text):
+            return {"type": "text", "text": text}
+        case ImagePart(url=url, detail=None):
+            return {"type": "image_url", "image_url": {"url": url}}
+        case ImagePart(url=url, detail=detail):
+            return {"type": "image_url", "image_url": {"url": url, "detail": detail}}
+        case _:
+            assert_never(part)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolOutcome:
-    """The one result a call gets: the text the model sees, and how it was produced."""
+    """The one result a call gets: the text the model sees, and how it was produced.
+
+    *parts*, when a tool captured a picture (a screenshot, the vision tool's image, an image an MCP server
+    returned): the result as text and picture parts, which the conversation sends instead of *content* on a
+    route that takes images in a tool result (`wire_part` is their shape on the wire). *content* stays the
+    text every text-only reader and route uses (`main`'s `text_summary`). Only a tool told it may
+    (`ToolContext.pictures`) returns parts."""
 
     content: str
     status: Status
+    parts: tuple[Part, ...] = ()
+
+    @property
+    def pictures(self) -> bool:
+        return any(isinstance(p, ImagePart) for p in self.parts)
 
 
 @dataclass(slots=True)
@@ -258,7 +310,7 @@ class ToolContext:
     platform: str
     state: ConversationState
     packages: Provisioner = NoProvisioner()
-    cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
+    cancel: Cancel = field(default_factory=_cancel)   # set when the turn is interrupted
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
@@ -276,7 +328,12 @@ class ToolContext:
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
+    plugin_skills: tuple[PluginSkill, ...] = ()   # enabled plugins' skills (`plugin:skill`), read-only
+    pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
+    turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
 
 
 class Handler(Protocol):
-    def __call__(self, args: Mapping[str, Any], ctx: ToolContext) -> str: ...
+    """Returns the result text, or a `ToolOutcome` (status OK) carrying pictures in its *parts*."""
+
+    def __call__(self, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome: ...

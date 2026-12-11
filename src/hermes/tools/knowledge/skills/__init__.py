@@ -29,6 +29,7 @@ from hermes.tools.knowledge.skills.catalog import (
     SkillEntry,
     load_catalog,
 )
+from hermes.tools.knowledge.skills.manifest import Manifest, ManifestError, read_manifest
 from hermes.tools.knowledge.skills.settings import ESSENTIAL_SKILLS, SkillSettings, string_list
 from hermes.tools.knowledge.skills.sync import (
     bundled_by_name,
@@ -40,10 +41,28 @@ from hermes.tools.knowledge.skills.sync import (
 )
 
 __all__ = [
-    "ESSENTIAL_SKILLS", "EXCLUDED_DIRS", "SUPPORT_DIRS", "TIER_CREATE_DIR", "TIER_EXTERNAL", "TIER_LOCAL", "Ambiguous",
-    "Catalog", "SkillEntry", "SkillSettings", "bundled_by_name", "bundled_skills_dir", "ensure_bundled", "load_catalog",
-    "modified_bundled", "package_files", "read_manifest_file", "string_list",
+    "ESSENTIAL_SKILLS",
+    "EXCLUDED_DIRS",
+    "SUPPORT_DIRS",
+    "TIER_CREATE_DIR",
+    "TIER_EXTERNAL",
+    "TIER_LOCAL",
+    "Ambiguous",
+    "Catalog",
+    "Manifest",
+    "ManifestError",
+    "SkillEntry",
+    "SkillSettings",
+    "bundled_by_name",
+    "bundled_skills_dir",
+    "ensure_bundled",
+    "load_catalog",
+    "modified_bundled",
+    "package_files",
+    "read_manifest",
+    "read_manifest_file",
+    "string_list",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["index", "manage", "sync", "tools", "view"]
+__all__ += ["index", "manage", "plugin_skills", "sync", "tools", "view"]

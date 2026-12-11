@@ -9,8 +9,19 @@ import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.core.units import ByteCount
+from hermes.tools.exec import spawn
+from hermes.tools.exec.backends.contract import (
+    BackendDegraded,
+    BackendError,
+    Capabilities,
+    FileJob,
+    SandboxFile,
+    fetch_through,
+    put_through,
+    run_recorded,
+    scratch_dir,
+)
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -22,11 +33,10 @@ CAPS = Capabilities(isolated=False, host_files=False, pty=False, stdin=False)
 class Ssh:
     name = "ssh"
     caps = CAPS
-    scratch = "/tmp"
 
     def __init__(self, base: list[str], target: str, env: Mapping[str, str]) -> None:
         self._base, self._target, self._env = base, target, dict(env)
-        self.home = "~"
+        self.home, self.scratch = "~", scratch_dir()
 
     def _ssh(self, remote: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         return spawn.run([*self._base, self._target, remote], cwd="/", env=self._env, timeout=timeout, stop=stop,
@@ -35,7 +45,9 @@ class Ssh:
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
-        done = self._ssh("bash -c " + shlex.quote(shell.under_deadline(script, timeout)), timeout + 10, stop, stdin)
+        done = run_recorded(lambda wrapped, limit, halt, feed: self._ssh("bash -c " + shlex.quote(wrapped), limit + 10,
+                                                                         halt, feed), self.scratch, script, timeout,
+                            stop, stdin)
         if done.returncode == 255 and not done.timed_out and not done.interrupted:
             raise BackendDegraded(f"SSH connection failed: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
@@ -44,6 +56,12 @@ class Ssh:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: SandboxFile) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         with contextlib.suppress(OSError):

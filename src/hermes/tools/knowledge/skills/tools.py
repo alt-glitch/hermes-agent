@@ -1,8 +1,9 @@
 """The skills_list and skill_view handlers (progressive disclosure: names and descriptions first,
 a skill's full SKILL.md and its linked files on request). Both resolve names through the catalog.
 
-Plugin-provided skills (``plugin:skill``) are not in this build: a qualified name falls through to the
-on-disk ``category/skill`` form, which is what a categorized local skill also answers to.
+Plugin-provided skills (``plugin:skill``, `ToolContext.plugin_skills`) are listed under "plugin" and served
+first; a qualified name no plugin owns falls through to the on-disk ``category/skill`` form, which is what a
+categorized local skill also answers to.
 """
 
 import json
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.tools.knowledge.skills import usage as usage
-from hermes.tools.knowledge.skills import view
+from hermes.tools.knowledge.skills import plugin_skills, view
 from hermes.tools.knowledge.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
 from hermes.tools.knowledge.skills.manifest import Manifest, ManifestError, parse_manifest, parse_tags
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -49,6 +50,11 @@ def skills_list(args: Mapping[str, Any], ctx: ToolContext) -> str:
         settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
         settings.local.mkdir(parents=True, exist_ok=True)
         rows = _rows(load_catalog(settings), settings, ctx.platform)
+        if ctx.plugin_skills:
+            listed = {r["name"] for r in rows}
+            rows += [r for r in plugin_skills.list_rows(ctx.plugin_skills, settings, ctx.platform)
+                     if r["name"] not in listed]
+            rows.sort(key=lambda s: (s.get("category") or "", s["name"]))
         if not rows:
             return view.dumps({"success": True, "skills": [], "categories": [],
                                "message": "No skills found in skills/ directory."})
@@ -121,6 +127,13 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
     if lookup_error := view.lookup_path_error(name):
         return view.fail(lookup_error, hint=_LOOKUP_HINT)
     alt = None
+    if ":" in name and ctx.plugin_skills:
+        owned = plugin_skills.resolve(name, ctx.plugin_skills)
+        if isinstance(owned, str):
+            return owned
+        if owned is not None:
+            settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
+            return plugin_skills.serve(owned, ctx.plugin_skills, file_path, settings, ctx)
     if ":" in name:  # `category:skill` as config and gateway prompts write it
         namespace, _, bare = name.partition(":")
         if namespace == "plugin" and ":" in bare:

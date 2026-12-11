@@ -24,7 +24,7 @@ from hermes.tools import registry
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
-from hermes.tools.registry.types import Status, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +241,8 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         logger.exception("Tool %s dispatch error: %s", spec.name, _bound(str(e)))
         return ToolOutcome(tool_error(_sanitize_error(f"Tool execution failed: {type(e).__name__}: {e}")),
                            Status.ERROR)
+    if isinstance(result, ToolOutcome):  # a picture: its parts ride beside the text
+        return replace(result, content=_bound_json_error(result.content))
     if not isinstance(result, str):
         kind = type(result).__name__
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
@@ -273,7 +275,9 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if ctx.hooks is not None:
         replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
                                    outcome.status.value, int((time.monotonic() - started) * 1000))
-        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
+    if outcome.parts:  # as `main`: only a text result is flagged
+        return outcome
     return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
 
 
@@ -335,4 +339,25 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     outcome = _invoke(spec, args, surface, ctx, call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
+    if outcome.parts:
+        return _capped_parts(outcome, call, threshold, ctx)
     return ToolOutcome(spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.status)
+
+
+def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
+    """Each oversized text part saved to its own file (`<id>`, `<id>_part1`, ...); a long summary then
+    points at the first one. Pictures are left whole."""
+    parts: list[Part] = []
+    first: str | None = None
+    saved = 0
+    for part in outcome.parts:
+        if isinstance(part, TextPart):
+            capped = spillover.cap(part.text, call.name, call.id if not saved else f"{call.id}_part{saved}", threshold,
+                               ctx.home.path)
+            if capped != part.text:
+                part, first, saved = TextPart(capped), first or capped, saved + 1
+        parts.append(part)
+    if first is None:
+        return outcome
+    content = first if len(outcome.content) > threshold else outcome.content
+    return replace(outcome, content=content, parts=tuple(parts))

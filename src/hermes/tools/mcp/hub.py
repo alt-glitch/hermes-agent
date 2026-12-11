@@ -12,7 +12,11 @@ The process owner makes one `Hub` per profile home and hands it to every `Surfac
   (`cache/mcp_schema_cache.json`) when its fingerprint matches; otherwise its tools arrive later.
 - `late(pick)` answers the specs that became live after a surface was built; the surface reaches
   them through tool_search / tool_call only, so a conversation's `tools[]` never changes (TS08).
+- `shared(home, environ)` is the process's one hub for a profile home (closed at exit): what a session
+  hands its surface and its tools. Plugin servers join through `refresh(config, extra=...)`.
 """
+
+import atexit
 import json
 import logging
 import os
@@ -24,6 +28,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.json import JsonMapping
 from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
@@ -34,7 +39,7 @@ from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolSpec
+    from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolOutcome, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -95,9 +100,14 @@ class Hub:
 
     # --- configuration --------------------------------------------------------------------------
 
-    def refresh(self, config: Any) -> Settings:
+    def refresh(self, config: Any, extra: Mapping[str, JsonMapping] | None = None) -> Settings:
+        """*extra*: servers the profile's plugins bring (name -> a `mcp_servers` entry); a configured
+        server of the same name wins, and `plugins.mcp_tools.<name>` sets their `enabled` and `tools`."""
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
-        settings = parse(_tree(config), ctx, profile=str(self.home.profile))
+        tree = _tree(config)
+        if extra:
+            tree["mcp_servers"] = self._with_plugin_servers(tree.get("mcp_servers"), extra, config.get("plugins"))
+        settings = parse(tree, ctx, profile=str(self.home.profile))
         for text in settings.warnings:
             if text not in self._warned:
                 self._warned.add(text)
@@ -121,6 +131,28 @@ class Hub:
         for conn in stale:
             threading.Thread(target=conn.close, daemon=True, name=f"mcp-close-{conn.name}").start()
         return settings
+
+    def _with_plugin_servers(self, native: object, extra: Mapping[str, JsonMapping],
+                             plugins: object) -> dict[str, object]:
+        """`main`'s portable servers: merged under the configured ones, through the same screen."""
+        servers: dict[str, object] = {str(k): v for k, v in native.items()} if isinstance(native, Mapping) else {}
+        overrides = plugins.get("mcp_tools") if isinstance(plugins, Mapping) else None
+        for name, raw in extra.items():
+            if name in servers:
+                text = f"Portable MCP server '{name}' conflicts with native config; skipping"
+                if text not in self._warned:
+                    self._warned.add(text)
+                    logger.warning("%s", text)
+                continue
+            entry: dict[str, object] = dict(raw)
+            own = overrides.get(name) if isinstance(overrides, Mapping) else None
+            if isinstance(own, Mapping):
+                if isinstance(own.get("enabled"), bool):
+                    entry["enabled"] = own["enabled"]
+                if picked := {k: own[k] for k in ("include", "exclude") if isinstance(own.get(k), list)}:
+                    entry["tools"] = picked
+            servers[name] = entry
+        return servers
 
     def _revive(self, conn: Connection) -> bool:
         """A parked server is rebuilt at every reload: one fresh attempt, whatever parked it (the user
@@ -273,7 +305,7 @@ class Hub:
                                   max_result_chars=self.settings.result_chars))
         return tuple(specs)
 
-    def _handle(self, target: calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str:
+    def _handle(self, target: calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         with self._lock:
             cfg = self.settings.servers.get(target.server)
             conn = self._conns.get(target.server)
@@ -346,3 +378,28 @@ class Hub:
                 row["error"] = conn.error
             rows.append(row)
         return rows
+
+
+_SHARED: dict[str, Hub] = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def shared(home: Home, environ: Mapping[str, str]) -> Hub:
+    """The process's one hub for *home*: every session of a profile shares its servers (`main` starts them
+    once per process). Made on first ask with that ask's environment; every one is closed at exit."""
+    key = os.path.realpath(home.path)
+    with _SHARED_LOCK:
+        hub = _SHARED.get(key)
+        if hub is None:
+            if not _SHARED:
+                atexit.register(close_shared)
+            hub = _SHARED[key] = Hub(home, environ)
+        return hub
+
+
+def close_shared() -> None:
+    with _SHARED_LOCK:
+        hubs = list(_SHARED.values())
+        _SHARED.clear()
+    for hub in hubs:
+        hub.close()

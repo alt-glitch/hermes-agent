@@ -7,6 +7,7 @@ where the carried program starts, or the code a code-carrying option hands to a 
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from hermes.tools.approval.detect.patterns import lazy
@@ -379,7 +380,7 @@ _READ_LONG_WITH_ARG = {
            "--path-to-ignore", "--width", "--workers"}}
 _READ_SHORT_WITH_ARG = {"rg": "efEmjgdtTABCMr", "sort": "koStT", "man": "CRLmMSserEPp", "ag": "gGmpW"}
 
-def read_tool_payload(tool: str, args: list[str]) -> tuple[str, str] | None:
+def read_tool_payload(tool: str, args: Sequence[str]) -> tuple[str, str] | None:
     """The option of rg/sort/ag/man that names a program to run, and that program."""
     flags = READ_TOOLS[tool]
     i = 0

@@ -5,7 +5,6 @@ vendor credentials, and where each vendor lives.
 request to the vendor; a caller (a test's stand-in) may move any origin elsewhere, paths kept.
 """
 
-import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -128,12 +127,10 @@ class WebSettings:
         stored: refreshing an expired login belongs to the model layer's credential store)."""
         if token := self.env("TOOL_GATEWAY_USER_TOKEN"):
             return token
-        try:
-            store = json.loads((self.home / "auth.json").read_text(encoding="utf-8-sig"))
-            state = store["providers"]["nous"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return ""
-        token = state.get("access_token") if isinstance(state, Mapping) else None
+        from hermes.tools.net import logins
+
+        state = logins.login(self.home, "nous")        # a named profile signs in with the root's login
+        token = state.get("access_token") if state is not None else None
         return str(token or "").strip()
 
     def entitled_gateway_token(self) -> str:
@@ -145,12 +142,10 @@ class WebSettings:
         return self.gateway_token()
 
     def _login(self) -> bool:
-        try:
-            store = json.loads((self.home / "auth.json").read_text(encoding="utf-8-sig"))
-            state = store["providers"]["nous"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return False
-        return isinstance(state, Mapping) and bool(str(state.get("access_token") or "").strip())
+        from hermes.tools.net import logins
+
+        state = logins.login(self.home, "nous")
+        return state is not None and bool(str(state.get("access_token") or "").strip())
 
     def gateway_url(self, vendor: str) -> str:
         if explicit := self.env(f"{vendor.upper().replace('-', '_')}_GATEWAY_URL").rstrip("/"):
