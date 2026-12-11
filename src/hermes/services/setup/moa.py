@@ -18,7 +18,7 @@ from hermes.core.ids import model_id
 from hermes.services.setup import current
 from hermes.services.setup._files import Files
 from hermes.services.setup._model import Facts
-from hermes.services.setup.changes import DropValue, SetRoute
+from hermes.services.setup.changes import Change, DropValue, SetRoute, SetValue
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Choice, Picked
 
@@ -163,4 +163,29 @@ def list_command(ctx: Invocation) -> int:
 
     for line in describe(ConfigStore(ctx.home.path).user()):
         print(line)
+    return 0
+
+
+def delete_command(ctx: Invocation) -> int:
+    """`hermes moa delete NAME`: the preset goes; the default and the active preset move off it. The last
+    preset stays (MoA always has one to run)."""
+    import sys
+
+    files = Files(ctx.home.path)
+    found = presets(files.store.user())
+    name = str(getattr(ctx.args, "name", "") or "").strip()
+    refusal = ("Usage: hermes moa delete <name>" if not name
+               else f"Unknown MoA preset: {name}" if found.named(name) is None
+               else "Cannot delete the only MoA preset" if len(found.presets) <= 1 else "")
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 1
+    rest = [p.name for p in found.presets if p.name != name]
+    changes: list[Change] = [DropValue(("moa", "presets", name))]
+    if found.default == name:
+        changes.append(SetValue(("moa", "default_preset"), rest[0], always=True))
+    if found.active == name:
+        changes.append(SetValue(("moa", "active_preset"), ""))
+    files.apply(*changes)
+    print(f"Deleted MoA preset: {name}")
     return 0

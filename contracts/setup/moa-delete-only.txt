@@ -1,0 +1,8 @@
+scenario: moa-delete-only
+what: hermes moa delete default on a new home: the only preset
+command: hermes moa delete default
+answers:
+exit: 1
+
+=== terminal after exit ===
+Cannot delete the only MoA preset

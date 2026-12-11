@@ -407,8 +407,24 @@ SCENARIOS += (
     ),
 )
 
+SCENARIOS += (
+    Scenario("moa-bare", "hermes moa on a new home: the shipped preset", ("moa",), ()),
+    Scenario("moa-list", "hermes moa list with two presets of the person's own and an OpenRouter main model",
+             ("moa", "list"), (), seed={"config.yaml": _TWO_PRESETS}),
+    Scenario("moa-delete", "hermes moa delete review (the default): the other becomes the default",
+             ("moa", "delete", "review"), (), seed={"config.yaml": _TWO_PRESETS}),
+    Scenario("moa-delete-unknown", "hermes moa delete nope", ("moa", "delete", "nope"), (),
+             seed={"config.yaml": _TWO_PRESETS}),
+    Scenario("moa-delete-only", "hermes moa delete default on a new home: the only preset",
+             ("moa", "delete", "default"), ()),
+)
+
 # scenario name -> why the rewrite's record differs from main's (a REASONS.md row when a user can notice it)
-KNOWN: dict[str, str] = {}
+KNOWN: dict[str, str] = {
+    # main saves its whole normalized read view (each slot's `enabled`, the policies, a flattened copy of the
+    # default preset under `moa:`); the rewrite removes the preset and moves the default (REASONS.md)
+    "moa-delete": "the preset and the default change; nothing else is rewritten",
+}
 # scenario name -> the step another package builds that this build does not have yet
 ELSEWHERE_STEPS: dict[str, str] = {}
 

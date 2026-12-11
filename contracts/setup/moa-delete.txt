@@ -1,0 +1,41 @@
+scenario: moa-delete
+what: hermes moa delete review (the default): the other becomes the default
+command: hermes moa delete review
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\nmoa:\n  default_preset: review\n  presets:\n    fast:\n      reference_models:\n        - provider: openrouter\n          model: a/one\n      aggregator:\n        provider: openrouter\n        model: a/two\n    review:\n      reference_models:\n        - provider: nous\n          model: b/one\n        - provider: moa\n          model: default\n        - provider: openrouter\n          model: b/two\n          reasoning_effort: high\n      aggregator:\n        provider: anthropic\n'
+answers:
+exit: 0
+
+=== terminal after exit ===
+Deleted MoA preset: review
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+moa:
+  default_preset: fast
+  presets:
+    fast:
+      reference_models:
+        - provider: openrouter
+          model: a/one
+          enabled: true
+      aggregator:
+        provider: openrouter
+        model: a/two
+      enabled: true
+      degraded_reference_policy: loud
+      fanout: user_turn
+  reference_models:
+    - provider: openrouter
+      model: a/one
+      enabled: true
+  aggregator:
+    provider: openrouter
+    model: a/two
+  degraded_reference_policy: loud
+  fanout: user_turn
+  enabled: true
+_config_version: 57
