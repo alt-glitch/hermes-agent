@@ -449,7 +449,8 @@ class StandIn:
                 status, answer, headers = standin._rest(self.command, self.path[len("/api/v10"):].split("?")[0],
                                                         body, files, self.headers.get("Authorization"))
                 data = b"" if answer is None else json.dumps(answer).encode()
-                self._answer(status, data, "application/json", headers)
+                # Discord's empty answers (204) carry no JSON content type; discord.py parses by that header.
+                self._answer(status, data, "application/json" if data else "text/plain", headers)
 
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _any
 

@@ -48,6 +48,11 @@ teams = [
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
+# Discord: the gateway and REST client (main's [discord] pin; voice is not built here, the extra is main's).
+discord = [
+  "discord.py[voice]==2.7.1",
+  "brotlicffi==1.2.1.0",  # aiohttp decodes Discord's Brotli attachments with it (main: bcca5ed34d)
+]
 # Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
 # the REST APIs it called need only this; the pin is the teams extra's).
 google-chat = [
@@ -87,7 +92,8 @@ pm = ["lock.json", "artifact-mirror.json"]
 default-groups = []
 # browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
 # and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
-override-dependencies = ["pillow==13.0.0"]
+# discord.py 2.7.1 caps pynacl below 1.6, whose 1.5.0 has known vulnerabilities; main overrides it the same way.
+override-dependencies = ["pillow==13.0.0", "pynacl>=1.6,<1.7"]
 environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a

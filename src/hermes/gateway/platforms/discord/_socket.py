@@ -1,38 +1,31 @@
-"""Discord's Gateway WebSocket: identify or resume, heartbeat, and the dispatch events in order.
+"""Discord's Gateway through discord.py, as `main` connected: identify, heartbeat, resume, reconnect.
 
-One `Socket` serves one bot for the life of the adapter; each `open` is one connection. It keeps
-what resuming needs across connections (`session_id`, the last sequence number, the resume URL):
-after a drop the next `open` resumes, and Discord replays every event the bot missed, the same
-messages with the same ids, which the gateway's ledger then drops if they were already admitted.
-Events that arrive while a resume completes are kept and yielded first by `events`.
+discord.py owns the protocol. After a drop it resumes, and Discord replays every event the bot missed, the
+same messages with the same ids, which the gateway's ledger then drops if they were already admitted. The
+adapter reads each dispatch as Discord sent it (`events` yields `(type, data)`), taken from discord.py's
+`socket_raw_receive` before its own parsing.
 
-Discord's close codes decide what a drop means: 4004 (bad token) and 4014 (privileged intents not
-enabled) are `Fatal`; 4007/4009 end the session (the next `open` identifies afresh); anything else
-is resumed. A heartbeat that Discord did not acknowledge before the next one is a zombie
-connection: it is closed (as a resumable close) so the supervisor reconnects.
+What a drop means is discord.py's call too, except for the closes no retry fixes, which end `events` with
+`Fatal`: 4004 (the token was refused), 4014 (privileged intents not enabled), 4010-4013.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
 import logging
-import random
-import sys
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.gateway.adapter import Fatal
+from hermes.gateway.platforms.discord._rest import Bot
 
 log = logging.getLogger("hermes.gateway.platforms.discord")
 
-DISPATCH, HEARTBEAT, IDENTIFY, RESUME, RECONNECT, INVALID_SESSION, HELLO, HEARTBEAT_ACK = 0, 1, 2, 6, 7, 9, 10, 11
 GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, DIRECT_MESSAGES, MESSAGE_CONTENT = 1, 1 << 1, 1 << 9, 1 << 12, 1 << 15
-_END_SESSION = frozenset({4007, 4009})
 _FATAL = {4010: "invalid shard", 4011: "sharding required", 4012: "invalid API version", 4013: "invalid intents"}
 TOKEN_REJECTED = ("Discord bot token rejected: {detail}. The token is invalid or was revoked — regenerate it in "
                   "the Discord Developer Portal and update DISCORD_BOT_TOKEN.")
+_DISPATCH = 0
 
 
 def intents_guidance(members: bool) -> str:
@@ -48,182 +41,77 @@ def intents_guidance(members: bool) -> str:
     return "\n".join(lines)
 
 
-@dataclass(slots=True)
-class Session:
-    """What a resume needs; cleared when Discord ends the session."""
-
-    id: str | None = None
-    seq: int | None = None
-    url: str | None = None
-    pending: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
-
-
 class Socket:
-    def __init__(self, token: str, intents: int, *, proxy: str | None = None, members: bool = False) -> None:
-        self.token = token
-        self.intents = intents
-        self.proxy = proxy
+    def __init__(self, bot: Bot, *, members: bool = False) -> None:
+        self.bot = bot
         self.members = members
-        self.session = Session()
         self.ready: dict[str, Any] = {}
-        self._ws: Any = None
-        self._beat: asyncio.Task[None] | None = None
-        self._acked = True
-        self._closing = False
+        self._queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+        self._ready = asyncio.Event()
+        self._task: asyncio.Task[None] | None = None
 
-    async def open(self, gateway_url: str) -> bool:
-        """Connect and identify, or resume the last session. True when resumed (`ready` then still
-        holds the first READY). Events Discord replays before RESUMED are kept for `events`."""
-        from websockets.asyncio.client import connect
+    async def open(self) -> None:
+        """Log in and connect; returns once Discord said READY (`ready` holds it). A token Discord refuses,
+        or a close no retry fixes, raises `Fatal`."""
+        import discord
 
-        self._closing = False
-        resuming = self.session.id is not None and self.session.seq is not None
-        base = (self.session.url if resuming and self.session.url else gateway_url).rstrip("/")
-        self._ws = await connect(f"{base}/?v=10&encoding=json", proxy=self.proxy, max_size=None, ping_interval=None,
-                                 compression=None, open_timeout=30, user_agent_header="DiscordBot (hermes)")
+        if self._task is not None:   # a connection that ended: start over on a fresh client
+            await self.close()
+            self.ready, self._task = {}, None
+            self._queue, self._ready = asyncio.Queue(), asyncio.Event()
         try:
-            hello = await self._frame(30.0)
-            if hello.get("op") != HELLO:
-                raise ConnectionError(f"Discord sent op {hello.get('op')} before HELLO")
-            interval = float((hello.get("d") or {}).get("heartbeat_interval") or 41250) / 1000
-            self._acked = True
-            self._beat = asyncio.create_task(self._heartbeat(interval))
-            await self._send(self._resume() if resuming else self._identify())
-            return await self._handshake()
-        except BaseException:
-            await self.close(resumable=True)
-            raise
+            client = await self.bot.client()
+        except discord.LoginFailure as error:
+            raise Fatal(TOKEN_REJECTED.format(detail=str(error) or "HTTP 401: Unauthorized")) from None
 
-    async def _handshake(self) -> bool:
-        while True:
-            frame = await self._frame(60.0)
-            op = frame.get("op")
-            if op == DISPATCH:
-                kind, data = str(frame.get("t")), frame.get("d") or {}
-                if kind == "READY":
-                    self.ready = data
-                    self.session.id = str(data.get("session_id") or "") or None
-                    self.session.url = data.get("resume_gateway_url") or None
-                    self.session.pending.clear()
-                    return False
-                if kind == "RESUMED":
-                    return True
-                self.session.pending.append((kind, data))
-            elif op == INVALID_SESSION:
-                if not frame.get("d"):
-                    self.session = Session()
-                    await asyncio.sleep(random.uniform(1.0, 5.0))
-                    await self._send(self._identify())
-                else:
-                    raise ConnectionError("Discord invalidated the session; resuming")
-            elif op == RECONNECT:
-                raise ConnectionError("Discord asked for a reconnect")
-            else:
-                await self._control(frame)
+        async def on_socket_raw_receive(raw: str) -> None:
+            frame = json.loads(raw)
+            if not isinstance(frame, dict) or frame.get("op") != _DISPATCH:
+                return
+            kind, data = str(frame.get("t")), frame.get("d") or {}
+            if kind == "READY" and not self.ready:
+                self.ready = data
+                self._ready.set()
+            self._queue.put_nowait((kind, data if isinstance(data, dict) else {}))
+
+        client.event(on_socket_raw_receive)
+        self._task = task = asyncio.create_task(client.connect(reconnect=True))
+        task.add_done_callback(lambda _: self._queue.put_nowait(None))
+        waiting = asyncio.create_task(self._ready.wait())
+        await asyncio.wait({task, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        waiting.cancel()
+        if task.done():
+            self._raise(task)
+            raise ConnectionError("Discord closed the connection before READY")
 
     async def events(self) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        """Each dispatch event in order until `close` (ends) or the connection drops (raises)."""
-        while self.session.pending:
-            yield self.session.pending.pop(0)
-        while True:
-            try:
-                frame = await self._frame(None)
-            except ConnectionError:
-                if self._closing:
-                    return
-                raise
-            op = frame.get("op")
-            if op == DISPATCH:
-                yield str(frame.get("t")), frame.get("d") or {}
-            elif op == RECONNECT:
-                await self.close(resumable=True)
-                raise ConnectionError("Discord asked for a reconnect")
-            elif op == INVALID_SESSION:
-                if not frame.get("d"):
-                    self.session = Session()
-                await self.close(resumable=True)
-                raise ConnectionError("Discord invalidated the session")
-            else:
-                await self._control(frame)
+        """Each dispatch event in order until `close` (ends) or a close no retry fixes (`Fatal`)."""
+        while (item := await self._queue.get()) is not None:
+            if item[0] != "READY":
+                yield item
+        if self._task is not None and self._task.done():
+            self._raise(self._task)
 
-    async def _control(self, frame: dict[str, Any]) -> None:
-        if frame.get("op") == HEARTBEAT_ACK:
-            self._acked = True
-        elif frame.get("op") == HEARTBEAT:
-            await self._send({"op": HEARTBEAT, "d": self.session.seq})
+    def _raise(self, task: asyncio.Task[None]) -> None:
+        import discord
 
-    async def _frame(self, timeout: float | None) -> dict[str, Any]:
-        """The next frame, parsed; the sequence number advanced. A closed socket raises: `Fatal` for
-        the close codes no retry fixes, `ConnectionError` otherwise."""
-        from websockets.exceptions import ConnectionClosed
+        error = None if task.cancelled() else task.exception()
+        if error is None:
+            return
+        if isinstance(error, discord.PrivilegedIntentsRequired):
+            raise Fatal(intents_guidance(self.members))
+        if isinstance(error, discord.LoginFailure):
+            raise Fatal(TOKEN_REJECTED.format(detail=str(error)))
+        if isinstance(error, discord.ConnectionClosed):
+            if error.code == 4004:
+                detail = f"Discord closed the connection ({error.code}: {error.reason or 'Authentication failed'})"
+                raise Fatal(TOKEN_REJECTED.format(detail=detail))
+            if error.code in _FATAL:
+                raise Fatal(f"Discord refused the connection ({error.code}: {error.reason or _FATAL[error.code]})")
+        raise ConnectionError(f"Discord connection ended: {error}") from error
 
-        try:
-            raw = await asyncio.wait_for(self._ws.recv(), timeout)
-        except ConnectionClosed as closed:
-            self._stop_beat()
-            raise self._closed(closed.rcvd.code if closed.rcvd else 1006,
-                               closed.rcvd.reason if closed.rcvd else "") from None
-        except TimeoutError:
-            raise ConnectionError("Discord sent nothing in time") from None
-        frame = json.loads(raw)
-        if not isinstance(frame, dict):
-            return {}
-        if isinstance(frame.get("s"), int):
-            self.session.seq = frame["s"]
-        return frame
-
-    def _closed(self, code: int, reason: str) -> Exception:
-        if code == 4004:
-            detail = f"Discord closed the connection ({code}: {reason or 'Authentication failed'})"
-            return Fatal(TOKEN_REJECTED.format(detail=detail))
-        if code == 4014:
-            return Fatal(intents_guidance(self.members))
-        if code in _FATAL:
-            return Fatal(f"Discord refused the connection ({code}: {reason or _FATAL[code]})")
-        if code in _END_SESSION:
-            self.session = Session()
-        return ConnectionError(f"Discord closed the connection ({code}{': ' + reason if reason else ''})")
-
-    def _identify(self) -> dict[str, Any]:
-        return {"op": IDENTIFY, "d": {"token": self.token, "intents": self.intents,
-                                      "properties": {"os": sys.platform, "browser": "hermes", "device": "hermes"}}}
-
-    def _resume(self) -> dict[str, Any]:
-        return {"op": RESUME, "d": {"token": self.token, "session_id": self.session.id, "seq": self.session.seq}}
-
-    async def _send(self, payload: dict[str, Any]) -> None:
-        from websockets.exceptions import ConnectionClosed
-
-        try:
-            await self._ws.send(json.dumps(payload))
-        except ConnectionClosed as closed:
-            raise ConnectionError(f"Discord connection closed ({closed})") from None
-
-    async def _heartbeat(self, interval: float) -> None:
-        await asyncio.sleep(interval * random.random())
-        while True:
-            if not self._acked:
-                log.warning("discord: no heartbeat acknowledgement; reconnecting")
-                with contextlib.suppress(Exception):
-                    await self._ws.close(code=4000, reason="zombie connection")
-                return
-            self._acked = False
-            with contextlib.suppress(ConnectionError):
-                await self._send({"op": HEARTBEAT, "d": self.session.seq})
-            await asyncio.sleep(interval)
-
-    def _stop_beat(self) -> None:
-        if self._beat is not None and self._beat is not asyncio.current_task():
-            self._beat.cancel()
-        self._beat = None
-
-    async def close(self, *, resumable: bool = False) -> None:
-        """Close the connection. A resumable close keeps the session for the next `open`; a final
-        one (1000) ends it at Discord too."""
-        self._closing = not resumable
-        self._stop_beat()
-        if self._ws is not None:
-            with contextlib.suppress(Exception):
-                await self._ws.close(code=4000 if resumable else 1000)
-        if not resumable:
-            self.session = Session()
+    async def close(self) -> None:
+        await self.bot.close()
+        if self._task is not None:
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await self._task
