@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.endpoint import ProviderId
+from hermes.core.scalars import parse_bool
 from hermes.model._catalog import catalog
 from hermes.model._reasoning import parse_reasoning
 from hermes.model.resolve import RouteRequest
@@ -102,16 +103,28 @@ def scoped_chain(inherited: tuple[RouteRequest, ...], declared: Any, *, pinned: 
 
 
 def auxiliary_request(config: Mapping[str, Any], task: str, main: RouteRequest) -> RouteRequest:
-    """The route of side task *task*: `auxiliary.<task>` names a provider and model, or follows the
-    conversation's provider ("auto", "main" or nothing) with that provider's side-task model."""
+    """The route of side task *task*, as `main` picks it (`agent/auxiliary_client.py`): `auxiliary.<task>`
+    names a provider (its model, else that provider's side-task model, else the conversation's), or
+    follows the conversation ("auto", "main" or nothing) with the conversation's own model. Only titles
+    may opt into the provider's side-task model (`prefer_fast_model`; `main` asks the provider's live
+    catalog first, this build takes the table's model)."""
     section = _mapping(_mapping(config.get("auxiliary")).get(task))
     provider = str(section.get("provider") or "").strip().lower()
     reasoning = parse_reasoning(section.get("reasoning_effort"))
+    model = str(section.get("model") or "").strip()
     if provider and provider not in ("auto", "main"):
-        return dataclasses.replace(
-            RouteRequest.from_section(section, None, purpose=Purpose.AUXILIARY, task=task, config=config),
-            reasoning=reasoning)
-    row = catalog().providers.get(str(ProviderId.parse(main.provider))) if main.provider.strip() else None
-    model = str(section.get("model") or "").strip() or (row.aux_model if row else "") or main.model
-    return dataclasses.replace(main, model=model, reasoning=reasoning, purpose=Purpose.AUXILIARY, task=task,
-                               config=config, base_url=str(section.get("base_url") or main.base_url).strip())
+        own = RouteRequest.from_section(section, None, purpose=Purpose.AUXILIARY, task=task, config=config)
+        return dataclasses.replace(own, reasoning=reasoning, model=model or _aux_model(provider) or main.model)
+    if not model and task in _FAST_MODEL_TASKS and parse_bool(section.get("prefer_fast_model")) \
+            and main.provider.strip().lower() not in ("", "auto"):
+        model = _aux_model(main.provider)
+    return dataclasses.replace(main, model=model or main.model, reasoning=reasoning, purpose=Purpose.AUXILIARY,
+                               task=task, config=config, base_url=str(section.get("base_url") or main.base_url).strip())
+
+
+_FAST_MODEL_TASKS = frozenset({"title_generation"})
+
+
+def _aux_model(provider: str) -> str:
+    row = catalog().providers.get(str(ProviderId.parse(provider))) if provider.strip() else None
+    return row.aux_model if row else ""

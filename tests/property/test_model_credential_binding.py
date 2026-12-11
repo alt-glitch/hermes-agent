@@ -1,0 +1,56 @@
+"""CRED-ENDPOINT-BINDING: a credential is sent only to an origin it was entered for.
+
+Generated stores hold pool rows added for the provider's own endpoint, for its override, or for a
+foreign host, plus environment keys, and the provider's endpoint may be overridden. For any target
+endpoint (the provider's, the override, a foreign host, a loopback port), the key `credential_for`
+picks, and every key a `Caller` rotates to, must have been entered for that origin: a row's own
+`base_url` origin, or (a row without one, an environment key) one of the provider's own origins.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+
+from hermes.core.endpoint import Endpoint
+from hermes.model._catalog import catalog
+from hermes.model.credentials import AuthStore, Binding, Pool, credential_for
+
+PROVIDER = "deepseek"
+OWN = "https://api.deepseek.com/v1"
+OVERRIDE = "https://mirror.example.org/v1"
+FOREIGN = "https://evil.example.net/v1"
+LOOPBACK = "http://127.0.0.1:9/v1"
+ORIGINS = st.sampled_from([None, OWN, OVERRIDE, FOREIGN, LOOPBACK])
+
+
+@settings(max_examples=150, deadline=None)
+@given(rows=st.lists(ORIGINS, max_size=4), env_key=st.booleans(), overridden=st.booleans(),
+       target=st.sampled_from([OWN, OVERRIDE, FOREIGN, LOOPBACK]))
+@example(rows=[], env_key=True, overridden=False, target=FOREIGN)
+@example(rows=[FOREIGN], env_key=False, overridden=True, target=OVERRIDE)
+def test_a_key_only_goes_where_it_was_entered_for(rows: list[str | None], env_key: bool, overridden: bool,
+                                                  target: str) -> None:
+    home = Path(tempfile.mkdtemp(prefix="binding-"))
+    pool = [{"id": f"r{n}", "label": f"k{n}", "auth_type": "api_key", "priority": n, "source": "manual",
+             "access_token": f"sk-row-{n}-secret", **({"base_url": url} if url else {})} for n, url in enumerate(rows)]
+    (home / "auth.json").write_text(json.dumps({"version": 1, "providers": {}, "credential_pool": {PROVIDER: pool}}))
+    environ = {"DEEPSEEK_API_KEY": "sk-env-secret"} if env_key else {}
+    if overridden:
+        environ["DEEPSEEK_BASE_URL"] = OVERRIDE
+    own = {Endpoint.parse(OWN).origin} | ({Endpoint.parse(OVERRIDE).origin} if overridden else set())
+    entered = {f"sk-row-{n}-secret": {Endpoint.parse(url).origin} if url else own for n, url in enumerate(rows)}
+    entered["sk-env-secret"] = own
+    endpoint = Endpoint.parse(target)
+
+    found = credential_for(AuthStore.at(home), PROVIDER, endpoint, environ)
+    if found is not None:
+        assert endpoint.origin in entered[found.secret.value], (found.source, target)
+
+    binding = Binding.of(catalog().providers[PROVIDER], environ)
+    with Pool(AuthStore.at(home), PROVIDER, environ, binding=binding) as view:
+        for row in view.rotation(endpoint):
+            assert endpoint.origin in entered[row.secret], (row.id, row.base_url, target)

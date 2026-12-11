@@ -34,6 +34,8 @@ def model_error(classified: Classified, route: Route, *, attempts: int, partial:
                              "relogin": f"hermes auth add {route.provider} --type oauth"}
     reason = classified.reason
     summary = f"HTTP {classified.status}: {classified.message[:300]}" if classified.status else classified.message
+    if reason is Reason.billing:
+        return closed(f"Billing or credits exhausted: {summary}\n\n{billing_guidance(route)}", partial)
     if reason in (Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier):
         return closed(_format(copy["site"]["context_overflow"], fields), partial)
     if classified.action is Action.RETRY:
@@ -46,6 +48,20 @@ def model_error(classified: Classified, route: Route, *, attempts: int, partial:
         key = ("auth_oauth" if route.quirks.auth == "oauth" else "auth_api_key") if reason in _AUTH else reason.value
         body = _format(rejected.get(key, rejected["default"]), fields)
     return closed(f"{body}\n\nProvider said: {summary}" if summary else body, partial)
+
+
+def billing_guidance(route: Route) -> str:
+    """Where to pay (`main`'s agent/billing_links.py): the provider's page, by id, else by host."""
+    links, host = _copy()["billing_links"], route.endpoint.host
+    found = links.get(route.provider) or next(
+        (v for v in links.values() if any(host == h or host.endswith("." + h) for h in v[2:])), None)
+    name = found[0] if found else route.provider.replace("_", " ").replace("-", " ").strip().title() or "your provider"
+    lines = [f"{name} reported that billing, credits, or account entitlement is exhausted for "
+             f"{route.model or 'the selected model'}.", "Add credits or update billing with that provider, then retry."]
+    if found:
+        lines.append(f"{name} billing: {found[1]}")
+    lines.append("You can switch providers temporarily with /model <model> --provider <provider>.")
+    return "\n".join(lines)
 
 
 def truncated(route: Route, *, partial: bool) -> str:

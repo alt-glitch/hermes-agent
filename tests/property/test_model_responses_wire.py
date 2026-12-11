@@ -21,7 +21,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.model import ChatRequest, Finish, RouteRequest, build_request, resolve
-from hermes.model.wire.responses import Accumulator
+from hermes.model.wire.responses_stream import Accumulator
 
 ROUTES = {
     "openai-api": ("gpt-5.5", ""), "openai-codex": ("gpt-5.5", ""), "xai": ("grok-4", ""),

@@ -70,11 +70,12 @@ def test_oneshot_answers_and_keeps_the_prefix(tmp_path: Path, case: str) -> None
     assert prompt_row == bodies[0]["messages"][0]["content"]
 
 
-def test_unanswerable_provider_fails_with_exit_1(tmp_path: Path) -> None:
+def test_unanswerable_provider_fails_with_exit_2_and_mains_words(tmp_path: Path) -> None:
+    """As `main`'s `-z`: a failed turn prints what happened and the boundary notice, exit 2."""
     proc, _bodies, _ = run_oneshot(tmp_path, "Hi", [{"status": 400, "error": "bad request"}])
-    assert proc.returncode == 1
-    assert proc.stdout == ""
-    assert "format_error" in proc.stderr
+    assert proc.returncode == 2
+    assert "rejected this request as malformed" in proc.stdout
+    assert proc.stdout.rstrip().endswith("Send it again if you still want me to carry it out.")
 
 
 def test_a_flag_this_build_cannot_honor_is_refused_before_any_request(tmp_path: Path) -> None:

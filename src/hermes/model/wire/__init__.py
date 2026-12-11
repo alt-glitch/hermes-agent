@@ -2,10 +2,12 @@
 
 - `chat`: OpenAI-compatible chat completions.
 - `anthropic`: Anthropic Messages (Anthropic, MiniMax, Kimi Code, Bedrock Claude, relays).
-- `responses`: OpenAI Responses and the Codex backend (OpenAI, Codex, xAI, Ramp Router, Meta).
+- `responses`: OpenAI Responses and the Codex backend (OpenAI, Codex, xAI, Ramp Router, Meta): the request.
+- `responses_stream`: the Responses stream accumulator.
 - `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
 - `gemini`: Gemini's native REST API (AI Studio, Vertex express).
 - `_sse`, `_eventstream`: the two stream framings (server-sent events, AWS event stream).
+- `_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
 from __future__ import annotations
 
@@ -13,6 +15,9 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.wire._repair import Repaired, repair
+
+__all__ = ["Accumulator", "Repaired", "accumulator", "build_request", "repair"]
 
 
 class Accumulator(Protocol):
@@ -21,6 +26,10 @@ class Accumulator(Protocol):
     def feed(self, event: Mapping[str, Any], /) -> list[Delta]: ...
 
     def finish_turn(self) -> AssistantTurn: ...
+
+    def tool_names(self) -> tuple[str, ...]:
+        """The calls the stream has begun so far (named in a drop's warning)."""
+        ...
 
 
 def build_request(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
@@ -60,9 +69,9 @@ def accumulator(route: Route, request: ChatRequest) -> Accumulator:
         names = anthropic.oauth_tool_names(request.tools) if anthropic.oauth(route) else {}
         return anthropic.Accumulator(names=names)
     if route.api_mode is ApiMode.RESPONSES:
-        from hermes.model.wire import responses
+        from hermes.model.wire import responses_stream
 
-        return responses.Accumulator.for_route(route, request)
+        return responses_stream.Accumulator.for_route(route, request)
     if route.api_mode is ApiMode.BEDROCK:
         from hermes.model.wire import bedrock
 

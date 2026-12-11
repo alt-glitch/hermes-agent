@@ -15,6 +15,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes.model.types import Route
 
 
 class Reason(enum.Enum):
@@ -103,11 +107,20 @@ class Classified:
 
 
 class ModelError(Exception):
-    """A failed model call, already classified."""
+    """A failed model call, already classified. Raised by a recovering call (`Caller.complete`) it
+    also says how many attempts were made and on which route the last one ran."""
 
-    def __init__(self, classified: Classified) -> None:
+    def __init__(self, classified: Classified, *, attempts: int = 1, route: Route | None = None,
+                 stage: str = "") -> None:
         super().__init__(classified.message or classified.reason.value)
         self.classified = classified
+        self.attempts = attempts
+        self.route = route
+        # Where a transport failure struck: "connect" (no socket), "request" (no answer yet),
+        # "stream" (the answer had begun); "" for an answer the provider gave.
+        self.stage = stage
+        self.text = ""                           # stream: the visible text that arrived before it
+        self.tools: tuple[str, ...] = ()         # stream: the calls it was writing
 
 
 @dataclass(frozen=True, slots=True)

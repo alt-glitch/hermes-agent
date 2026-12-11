@@ -94,6 +94,8 @@ class Session:
         self._cwd = cwd
         self._tools = _open.tool_context(setup, session_id, cwd)
         self._limits = _open.limits(setup.config, setup.options)
+        self._caller = _open.caller(setup, self._limits)
+        self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
@@ -133,6 +135,7 @@ class Session:
         transcript = Transcript(pinned.prompt)
         compaction = Compaction(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
+        session._system_prefix = pinned.prefix
         session.transcript.overlay = _overlay(setup, options.child)
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
@@ -179,14 +182,18 @@ class Session:
             asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
                       if self._ask is not None else None)
             self._turns += 1
-            turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
+            turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
                         tools=replace(self._tools, cancel=cancel, turn=self._turns), environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
-                        inbox=self._inbox.open(), asking=asking)
+                        inbox=self._inbox.open(), asking=asking, session_id=self.id,
+                        system_prefix=self._system_prefix)
+            if (restored := self._caller.begin_turn()) is not None:
+                turn.notice(restored)
             result = run_turn(turn, text, uid)
             self.surface = turn.surface
+            self.route = self._caller.route
         finally:
             result_steers = self._inbox.close()
             self._cancel = None
@@ -293,6 +300,7 @@ class Session:
         self.interrupt("the session was closed")
         self._delegations.close()
         with self._lock:
+            self._caller.close()
             self._setup.store.db.close()
 
     def __enter__(self) -> Session:
