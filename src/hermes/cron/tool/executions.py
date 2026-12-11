@@ -6,39 +6,28 @@ import contextlib
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 from hermes.core import proc
+from hermes.store.cron import Execution, Owner, in_flight
 
 DEFAULT_REASON = "cancelled on request (hermes cron cancel)"
 # Start times read on one host can drift by a few ticks between readings.
 _START_DRIFT_TICKS = 200
 
 
-def _owner_live(row: sqlite3.Row) -> bool:
+def _owner_live(owner: Owner) -> bool:
     """The process that claimed the run still runs (a reused pid does not count)."""
-    live = proc.ProcessId.read(int(row["pid"]))
+    live = proc.ProcessId.read(owner.pid) if owner.pid > 0 else None
     if live is None:
         return False
-    if row["process_started_at"] is None or live.start_ticks is None:
-        return row["process_started_at"] is not None
-    return abs(int(live.start_ticks) - int(row["process_started_at"])) <= _START_DRIFT_TICKS
+    if owner.started is None or live.start_ticks is None:
+        return owner.started is not None
+    return abs(int(live.start_ticks) - int(owner.started)) <= _START_DRIFT_TICKS
 
 
-def live_execution(cron_dir: Path, job_id: str) -> dict[str, Any] | None:
+def live_execution(cron_dir: Path, job_id: str) -> Execution | None:
     """The job's newest claimed or running attempt whose owner is alive."""
-    db = cron_dir / "executions.db"
-    if not db.exists():
-        return None
-    try:
-        with contextlib.closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=5)) as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT * FROM executions WHERE job_id = ? AND status IN ('claimed', 'running') "
-                "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC", (job_id,)).fetchall()
-            return next((dict(row) for row in rows if _owner_live(row)), None)
-    except (sqlite3.Error, ValueError):
-        return None
+    return next((row for row in in_flight(cron_dir, job_id) if _owner_live(row.owner)), None)
 
 
 def request_cancel(cron_dir: Path, execution_id: str, reason: str | None) -> None:

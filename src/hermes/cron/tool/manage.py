@@ -199,7 +199,7 @@ def _remove(c: Call, job: dict[str, Any]) -> str:
             return _refuse(f"Failed to remove job '{job_id}'")
         jobs.drop(job_id)
     if (live := executions.live_execution(c.store.cron_dir, job_id)) is not None:
-        executions.request_cancel(c.store.cron_dir, str(live["id"]), "job removed while running")
+        executions.request_cancel(c.store.cron_dir, live.id, "job removed while running")
     shutil.rmtree(c.store.output_dir(job_id), ignore_errors=True)
     executions.clear_notepad(c.store.cron_dir, job_id)
     return _dumps({"success": True, "message": f"Cron job '{job['name']}' removed.",
@@ -273,9 +273,9 @@ def _cancel(c: Call, job: dict[str, Any]) -> str:
         outcome: dict[str, Any] = {"success": True, "cancelled": False, "execution_id": None,
                                    "detail": "No run of this job is in flight — nothing to cancel."}
     else:
-        executions.request_cancel(c.store.cron_dir, str(live["id"]), c.a["reason"])
-        outcome = {"success": True, "cancelled": True, "execution_id": live["id"], "status": live.get("status"),
-                   "pid": live.get("pid"), "detail": "Cancel requested; the run stops at its next cancel check."}
+        executions.request_cancel(c.store.cron_dir, live.id, c.a["reason"])
+        outcome = {"success": True, "cancelled": True, "execution_id": live.id, "status": live.status.value,
+                   "pid": live.owner.pid, "detail": "Cancel requested; the run stops at its next cancel check."}
     return _dumps({"job": summary.summary(job), **outcome})
 
 

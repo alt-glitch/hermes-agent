@@ -201,6 +201,24 @@ _PLAN = Plan((Step("executions.table", _table_due, _create_table),
              lambda conn: None, 0, None)  # one table, `main`'s: the copy and the log line say what changed
 
 
+def in_flight(cron_dir: Path, job_id: str) -> list[Execution]:
+    """The job's claimed or running attempts, newest claim first, read without opening the file for writing
+    (nothing is created or upgraded; a missing, locked or foreign file reads as none)."""
+    path = cron_dir / "executions.db"
+    if not path.exists():
+        return []
+    try:
+        with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as conn:
+            have = {row[1] for row in conn.execute("PRAGMA table_info(executions)")}
+            # A file an older `main` wrote and nothing upgraded yet lacks the later columns: read them as NULL.
+            columns = ", ".join(c if c in have else "NULL" for c in _COLUMNS.split(", "))
+            return [_execution(r) for r in conn.execute(
+                f"SELECT {columns} FROM executions WHERE job_id = ? AND status IN ('claimed', 'running')"
+                " ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC", (job_id,))]
+    except sqlite3.Error, ValueError:
+        return []
+
+
 def open_executions(home_path: Path) -> ExecutionLedger:
     """`<home>/cron/executions.db`, created on `main`'s schema when missing."""
     path = home_path / "cron" / "executions.db"
