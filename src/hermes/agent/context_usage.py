@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.agent.compaction.policy import rough, rough_rows
+from hermes.agent.prompt.context_files import ContextFile
 from hermes.agent.prompt.types import PromptSnapshot
 
 # Display order. A category at zero is left out (nothing configured), except the conversation:
@@ -37,6 +38,7 @@ class ContextBreakdown:
     context_percent: int
     source: str                        # "provider_usage", "provider_usage_plus_estimate" or "local_estimate"
     model: str
+    context_files: tuple[ContextFile, ...] = ()   # the files the prompt considered (`main`'s "Context files")
 
     @property
     def estimated(self) -> bool:

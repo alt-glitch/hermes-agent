@@ -16,6 +16,8 @@ from pathlib import Path
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.agent.prompt.build import Extras, build
+from hermes.agent.prompt.context_files import sources
+from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import Host, PromptInputs
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
@@ -78,4 +80,37 @@ def test_context_files_render_as_main_renders_them(tmp_path: Path) -> None:
     assert sum("[BLOCKED" in t for t in theirs) > 5 and sum("truncated" in t for t in theirs) > 5
     mismatches = [(str(c), t[:300], o[:300]) for c, t, o in zip(cwds, theirs, (ours(c, home) for c in cwds),
                                                                  strict=True) if t.strip() != o.strip()]
+    assert not mismatches, json.dumps(mismatches[:3], indent=1)
+
+
+SOURCES = (
+    "import json, sys\n"
+    "from agent.context_file_sources import list_context_file_sources\n"
+    "cases = json.load(sys.stdin)\n"
+    "print(json.dumps([[(s['label'], s['status'], s['chars'], s['est_tokens'])\n"
+    "                   for s in list_context_file_sources(cwd=c, skip_soul=True)] for c in cases]))\n")
+
+
+def our_sources(cwd: Path, home: Path) -> list[list[object]]:
+    env = {"HOME": os.environ.get("HOME", "/"), "TZ": "UTC", "PATH": os.environ.get("PATH", "")}
+    inputs = PromptInputs(home=Home.at(home), cwd=cwd, scratch=home / "scratch", config=ConfigStore(home).load(
+        lookup=env.get), environ=env, model="m", provider="p", platform="cli", session_id="s",
+        started=Instant.now(), tool_names=frozenset(), host=Host("Linux", wsl=False, windows=False))
+    facts = Facts.of(inputs, False, None, None, None, False, False, False)
+    return [[f.label, str(f.status), f.chars, f.tokens] for f in sources(facts, None)]
+
+
+@requires_baseline
+def test_the_context_files_list_is_mains(tmp_path: Path) -> None:
+    """`/context`'s "Context files": per file the prompt considered, its label, what became of it (loaded,
+    truncated, shadowed, blocked, empty, skipped), its size and token estimate, as `main` lists them."""
+    rng = random.Random(20261211)
+    home = tmp_path / "hermes-home"
+    home.mkdir()
+    cwds = [make_tree(tmp_path / f"case{i}", rng) for i in range(80)]
+    theirs = run_baseline(SOURCES, [str(c) for c in cwds])
+    statuses = {row[1] for case in theirs for row in case}
+    assert {"loaded", "shadowed", "blocked", "truncated"} <= statuses, statuses
+    mismatches = [(str(c), t, o) for c, t, o in zip(cwds, theirs, (our_sources(c, home) for c in cwds), strict=True)
+                  if t != o]
     assert not mismatches, json.dumps(mismatches[:3], indent=1)

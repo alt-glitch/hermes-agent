@@ -17,8 +17,11 @@ from hermes.agent.memory import Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
+from hermes.agent.prompt.context_files import ContextFile
+from hermes.agent.prompt.context_files import sources as context_sources
 from hermes.agent.prompt.environment import toolchain_line
-from hermes.agent.prompt.facts import wants_toolchain
+from hermes.agent.prompt.facts import Facts, wants_toolchain
+from hermes.agent.prompt.identity import user_authored
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
 from hermes.agent.turn import Limits
@@ -350,6 +353,19 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
                plugin_sections=_plugin_sections(setup, session_id, cwd)))
+
+
+def context_files(setup: Setup, session_id: SessionId, cwd: Path, started: float,
+                  tools: ToolSurface) -> tuple[ContextFile, ...]:
+    """The context files the prompt considers for this conversation and what became of each (`/context`)."""
+    options = setup.options
+    inputs = PromptInputs(home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config,
+                          environ=setup.environ, model=setup.route.model, provider=setup.route.provider,
+                          platform=options.platform, session_id=session_id, started=Instant(started),
+                          tool_names=frozenset(tools.names))
+    facts = Facts.of(inputs, options.oneshot, _live_toolsets(tools), None, None, options.pass_session_id,
+                     options.ignore_rules or options.child is not None, options.child is not None)
+    return context_sources(facts, setup.home.path / "SOUL.md", user_authored=user_authored(facts))
 
 
 def _disabled(config: Config) -> tuple[str, ...]:

@@ -515,8 +515,11 @@ class Session:
         compaction, setup = self._compaction, self._setup
         toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
         snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain)
-        return context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages, self.transcript.uids,
-                                       self._readings, compaction.policy.context_length, self._route.model)
+        breakdown = context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages,
+                                            self.transcript.uids, self._readings, compaction.policy.context_length,
+                                            self._route.model)
+        files = _open.context_files(setup, self.id, self._cwd, compaction.started, self.surface)
+        return replace(breakdown, context_files=files)
 
     def switch(self, route: Route) -> None:
         """`/model`: the conversation's model calls take *route* from the next request (`main`'s session-only

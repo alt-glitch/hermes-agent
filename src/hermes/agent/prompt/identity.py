@@ -33,10 +33,10 @@ def soul(facts: Facts) -> str | None:
         content = (_LEGACY_SECTION.sub("\n", content).strip() + "\n").strip()
     if not content:
         return None
-    return truncate(_scanned(content, _user_authored(facts)), "SOUL.md", facts, read_path=str(path))
+    return truncate(_scanned(content, user_authored(facts)), "SOUL.md", facts, read_path=str(path))
 
 
-def _user_authored(facts: Facts) -> bool:
+def user_authored(facts: Facts) -> bool:
     """A SOUL.md is the user's own file unless a profile distribution owns it: `hermes profile
     install <git-url>` copies a third-party SOUL.md in unscanned, so its scan hits still block.
     An unparseable manifest is still a distribution (fail closed)."""

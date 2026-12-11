@@ -6,14 +6,17 @@ from the git root down to the cwd -> `CLAUDE.md|claude.md` (cwd) -> `.cursorrule
 `.cursor/rules/*.mdc` (cwd).
 """
 
+import enum
 import logging
 import os
 import queue
 import re
 import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.agent.compaction.policy import rough
 from hermes.agent.prompt.facts import Facts
 from hermes.tools.knowledge import threats
 
@@ -239,3 +242,121 @@ def render(facts: Facts) -> str:
             return ("# Project Context\n\nThe following project context files have been loaded and should be "
                     "followed:\n\n" + section)
     return ""
+
+
+# --- the manifest `/context` lists (`main`'s `agent/context_file_sources.py`) -----------------------
+
+class Status(enum.StrEnum):
+    """What became of one context file the prompt considered."""
+
+    LOADED = "loaded"
+    TRUNCATED = "truncated"            # over `context_file_max_chars`: loaded head and tail
+    SHADOWED = "shadowed"              # a higher-priority kind loaded instead
+    BLOCKED = "blocked"                # the injection scan refused a project file
+    FLAGGED = "flagged"                # the user's own SOUL.md matched the scan: loaded, flagged
+    EMPTY = "empty"
+    UNREADABLE = "unreadable"
+    SKIPPED = "skipped"                # resolves outside the project or to a protected file
+
+
+@dataclass(frozen=True, slots=True)
+class ContextFile:
+    """One file the prompt considered: its label (as the prompt names it), path, size and rough token
+    estimate, and what became of it."""
+
+    label: str
+    path: Path
+    chars: int
+    tokens: int
+    status: Status
+
+    @property
+    def loaded(self) -> bool:
+        return self.status in (Status.LOADED, Status.TRUNCATED, Status.FLAGGED)
+
+
+def _candidates(cwd: Path, facts: Facts) -> list[tuple[str, str, Path, str | None]]:
+    """Every project-context file on disk as (kind, label, path, content), in the prompt's priority
+    order; "" empty or unreadable, None refused by containment (the same reads `render` makes)."""
+    found: list[tuple[str, str, Path, str | None]] = []
+    stop = _git_root(cwd)
+    for directory in [cwd, *cwd.parents] if stop else [cwd]:
+        hit = next((directory / n for n in (".hermes.md", "HERMES.md") if _is_file(directory / n)), None)
+        if hit is not None:
+            label = str(hit.relative_to(cwd)) if hit.is_relative_to(cwd) else hit.name
+            found.append(("hermes", label, hit, _read(hit, _containment(stop or cwd, hit.parent, facts), facts)))
+            break
+        if directory == stop:
+            break
+    anchor = stop or cwd
+    for directory in _agents_chain(cwd):
+        root = _containment(anchor, directory, facts)
+        for name in ("AGENTS.override.md", "AGENTS.md", "agents.md"):
+            candidate = directory / name
+            if not _exists(candidate):
+                continue
+            content = _read(candidate, root, facts)
+            found.append(("agents", name if directory == cwd else os.path.relpath(candidate, cwd), candidate, content))
+            if content:
+                break
+    root = _containment(anchor, cwd, facts)
+    for name in ("CLAUDE.md", "claude.md"):
+        candidate = cwd / name
+        if _exists(candidate):
+            content = _read(candidate, root, facts)
+            found.append(("claude", name, candidate, content))
+            if content:
+                break
+    rules = [(".cursorrules", cwd / ".cursorrules")]
+    try:
+        if (cwd / ".cursor" / "rules").is_dir():
+            rules += [(f".cursor/rules/{f.name}", f) for f in sorted((cwd / ".cursor" / "rules").glob("*.mdc"))]
+    except OSError:
+        pass
+    found += [("cursor", label, path, _read(path, root, facts)) for label, path in rules if _exists(path)]
+    return found
+
+
+def _empty(path: Path) -> Status:
+    try:
+        return Status.UNREADABLE if path.stat().st_size > 0 else Status.EMPTY
+    except OSError:
+        return Status.UNREADABLE
+
+
+def _verdict(content: str, size: int, cap: int, *, user_authored: bool = False) -> Status:
+    if threats.scan(content.removeprefix("﻿"), "context"):
+        return Status.FLAGGED if user_authored else Status.BLOCKED
+    return Status.TRUNCATED if size > cap else Status.LOADED
+
+
+def sources(facts: Facts, soul: Path | None, *, user_authored: bool = True) -> tuple[ContextFile, ...]:
+    """The context files the prompt considered, in its priority order, then *soul* (the profile's
+    SOUL.md, None to leave it out): what `/context` lists under "Context files"."""
+    if facts.skip_context_files:
+        return ()
+    cap, out = _cap(facts), list[ContextFile]()
+    try:
+        cwd = facts.inputs.cwd.resolve()
+    except OSError:
+        cwd = None
+    winner: str | None = None
+    for kind, label, path, content in _candidates(cwd, facts) if cwd is not None else ():
+        if content is None:
+            content, status = "", Status.SKIPPED
+        elif not content:
+            status = _empty(path)
+        elif winner in (None, kind):
+            winner = kind
+            status = _verdict(content, len(f"## {label}\n\n{content}"), cap)
+        else:
+            status = Status.SHADOWED
+        out.append(ContextFile(label, path, len(content), rough(content), status))
+    if soul is not None and _exists(soul):
+        try:
+            content = (read_text(soul, facts) or "").strip()
+        except (OSError, UnicodeDecodeError):
+            content = ""
+        status = _verdict(content, len(content), cap, user_authored=user_authored) if content else _empty(soul)
+        out.append(ContextFile("SOUL.md", soul, len(content), rough(content), status))
+    return tuple(out)
