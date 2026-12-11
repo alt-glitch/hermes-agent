@@ -48,36 +48,38 @@ export const NewChatComposer = () => {
           value={text}
         />
       </div>
-      {current !== null && model !== null && (
+      <div className="portal-composer-tools">
+        {current !== null && model !== null && (
+          <button
+            aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
+            className="portal-composer-pill portal-composer-model"
+            type="button"
+          >
+            {model.name}
+          </button>
+        )}
         <button
-          aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
-          className="portal-composer-pill portal-composer-model"
+          aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
+          className="portal-composer-pill"
           type="button"
         >
-          {model.name}
+          {effortShort(effort)}
+          <Codicon name="chevron-down" />
         </button>
-      )}
-      <button
-        aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
-        className="portal-composer-pill"
-        type="button"
-      >
-        {effortShort(effort)}
-        <Codicon name="chevron-down" />
-      </button>
-      <button aria-label={t.t('composer.dictate')} className="portal-composer-icon" type="button">
-        <Codicon name="mic" />
-      </button>
-      <button
-        aria-label={t.t('composer.voiceOptions')}
-        className="portal-composer-icon portal-composer-chevron"
-        type="button"
-      >
-        <Codicon name="chevron-down" />
-      </button>
-      <button aria-label={t.t('composer.talkToHermes')} className="portal-composer-voice" type="button">
-        <Codicon name="pulse" />
-      </button>
+        <button aria-label={t.t('composer.dictate')} className="portal-composer-icon" type="button">
+          <Codicon name="mic" />
+        </button>
+        <button
+          aria-label={t.t('composer.voiceOptions')}
+          className="portal-composer-icon portal-composer-chevron"
+          type="button"
+        >
+          <Codicon name="chevron-down" />
+        </button>
+        <button aria-label={t.t('composer.talkToHermes')} className="portal-composer-voice" type="button">
+          <Codicon name="pulse" />
+        </button>
+      </div>
       <span className="sr-only" role="status" />
     </div>
   )
