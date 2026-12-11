@@ -243,6 +243,28 @@
   height: 24px;
 }
 
+/* Portal: the options toggle sits inside the field's end. */
+:root[data-shell='portal'] .s-combo {
+  position: relative;
+}
+
+:root[data-shell='portal'] .s-combo .s-input {
+  padding-inline-end: 28px;
+}
+
+:root[data-shell='portal'] .s-combo-toggle {
+  position: absolute;
+  inset-inline-end: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 36px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
 /* Values, pills, buttons */
 
 .s-value {

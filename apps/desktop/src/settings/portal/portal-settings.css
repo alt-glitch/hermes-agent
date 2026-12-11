@@ -393,3 +393,7 @@
 .sp-rows-next {
   margin-top: -12px;
 }
+
+.sp-rows > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
