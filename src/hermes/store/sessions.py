@@ -239,7 +239,7 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
         " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
         " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (record.id, record.source, record.source, record.user_id, record.model,
+        (record.id, record.filed_as or record.source, record.source, record.user_id, record.model,
          json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
          record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,

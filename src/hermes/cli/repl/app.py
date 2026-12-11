@@ -199,6 +199,7 @@ class Repl:
             self.view.write(self.view.clear_terminal() + self.view.goodbye())
             return
         session = host.session
+        session.end("cli_close")
         session.close()
         title = self.view.session_title(self.conversation.home, session.id, fresh=True)
         self.view.write(self.view.clear_terminal() + self.view.exit_summary(
@@ -567,6 +568,7 @@ class Repl:
         assert host is not None
         if host.busy:
             host.interrupt()
+        host.session.end("resumed_other")
         host.session.close()
         self.conversation.target = Resolved(Target.FOUND, session_id)
         self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
@@ -586,6 +588,7 @@ class Repl:
         assert host is not None
         if host.busy:
             host.interrupt()
+        host.session.end("new_session")
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
         self.conversation.restart_clock()

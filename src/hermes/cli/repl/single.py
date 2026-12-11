@@ -39,6 +39,7 @@ def run(conversation: Conversation, launch: Launch) -> int:
     except KeyboardInterrupt:
         host.interrupt()
         result = _drain(host, conversation, quiet)
+    host.session.end("cli_close")
     host.session.close()
     if quiet:
         if result.reason is EndReason.ANSWER and result.text:

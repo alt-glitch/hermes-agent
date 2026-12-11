@@ -125,6 +125,7 @@ class SessionOptions:
     context: str = ""
     user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
     chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
+    filed_as: str | None = None        # `sessions.source` when it is not `source` (`local_chat`)
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
@@ -211,7 +212,8 @@ class Session:
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
+            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
+            filed_as=options.filed_as)
         transcript = Transcript(pinned.prompt)
         compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
