@@ -1,6 +1,7 @@
 /**
- * Bundles the main process (ESM, `dist/main.js`), the preload (CommonJS, `dist/preload.cjs`,
- * because sandboxed preloads cannot load modules) and the terminal host (CommonJS,
+ * Bundles the main process (ESM, `dist/main.js`), the preloads (CommonJS, `dist/preload.cjs` for
+ * our pages and `dist/guest.cjs` for in-app browser guests, because sandboxed preloads cannot
+ * load modules) and the terminal host (CommonJS,
  * `dist/pty-host.cjs`, an Electron utility process). `electron` stays external; everything else,
  * including `@hermes/desktop-ipc`, is inlined. `--identity <json>` bakes a product identity in.
  *
@@ -24,6 +25,7 @@ const define = identity === undefined ? {} : { __HERMES_IDENTITY__: identity }
 
 rmSync(join(out, 'main.js'), { force: true })
 rmSync(join(out, 'preload.cjs'), { force: true })
+rmSync(join(out, 'guest.cjs'), { force: true })
 rmSync(join(out, 'pty-host.cjs'), { force: true })
 rmSync(join(out, 'native'), { recursive: true, force: true })
 
@@ -43,6 +45,14 @@ const builds = await Promise.all([
     entrypoints: [join(root, 'preload', 'index.ts')],
     outdir: out,
     naming: { entry: 'preload.cjs' },
+    target: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  Bun.build({
+    entrypoints: [join(root, 'preload', 'guest.ts')],
+    outdir: out,
+    naming: { entry: 'guest.cjs' },
     target: 'node',
     format: 'cjs',
     external: ['electron'],

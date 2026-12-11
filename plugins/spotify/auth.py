@@ -1,10 +1,11 @@
-"""Spotify OAuth (loopback PKCE): settings, the token file, login, refresh, status and logout.
+"""Spotify OAuth (loopback PKCE): settings, the stored login, login, refresh, status and logout.
 
-Under the previous plugin API the tokens lived in Hermes' own `auth.json` (`providers.spotify`), written
-through Hermes' private auth-store functions. A plugin may not write that file, so the tokens now live in
-`<plugin data folder>/tokens.json` (mode 0600), owned and refreshed by this module; existing users sign in
-once more. Every read-modify-write of the file holds `tokens.lock` (a file lock, so two Hermes processes of
-one profile do not refresh over each other) and every write replaces the file whole.
+The login lives where it always has: Hermes' credential store, `auth.json` `providers.spotify`, now read and
+written through the plugin API (`plugin.auth_state("spotify")`, declared in `[plugin] auth`; each write is one
+locked replace of the store) instead of Hermes' private auth-store functions. So a login made under the
+previous Hermes keeps working, and the previous Hermes keeps seeing refreshes made here. A login a 3.0.0 port
+kept in `<plugin data folder>/tokens.json` is moved into the store the first time it is read. Every
+read-refresh-write holds `tokens.lock` (a file lock, so two Hermes processes of one profile refresh once).
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ DEFAULT_SCOPE = " ".join((
     # Playlist cover uploads need it on top of the playlist-modify scopes.
     "ugc-image-upload",
 ))
-TOKENS = "tokens.json"
+TOKENS = "tokens.json"  # where the 3.0.0 port kept the login; moved into the credential store on first read
+STATE = "spotify"
 _TOKEN_KEYS = ("access_token", "refresh_token", "expires_at", "expires_in", "obtained_at")
 
 
@@ -123,7 +125,15 @@ def tokens_path(plugin: Plugin) -> Path:
 
 
 def load_state(plugin: Plugin) -> dict[str, Any]:
-    """The stored login, or {} when there is none (an unreadable file counts as none, and is logged)."""
+    """The stored login, or {} when there is none."""
+    state = plugin.auth_state(STATE)
+    if state:
+        return dict(state)
+    return _moved_from_file(plugin)
+
+
+def _moved_from_file(plugin: Plugin) -> dict[str, Any]:
+    """A login the 3.0.0 port kept in tokens.json, moved into the credential store (the file is then removed)."""
     path = tokens_path(plugin)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -132,23 +142,17 @@ def load_state(plugin: Plugin) -> dict[str, Any]:
     except (OSError, ValueError) as error:
         plugin.log.warning("spotify: ignoring unreadable %s: %s", path, error)
         return {}
-    return state if isinstance(state, dict) else {}
+    if not isinstance(state, dict):
+        return {}
+    plugin.set_auth_state(STATE, state)
+    path.unlink(missing_ok=True)
+    return state
 
 
-def save_state(plugin: Plugin, state: dict[str, Any]) -> Path:
-    """Write *state* owner-only (0600) and whole: a reader never sees half a file or a wider mode."""
-    path = tokens_path(plugin)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-    tmp.unlink(missing_ok=True)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(state, handle, indent=2)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    return path
+def save_state(plugin: Plugin, state: dict[str, Any]) -> str:
+    """Store *state* as the profile's Spotify login; returns where, for the person."""
+    plugin.set_auth_state(STATE, state)
+    return str(plugin.data_dir.parent.parent / "auth.json")  # `<profile>/auth.json`, as `main` printed it
 
 
 def _is_expiring(expires_at: Any, skew_seconds: float) -> bool:
@@ -282,11 +286,10 @@ def auth_status(plugin: Plugin) -> dict[str, Any]:
 def logout(plugin: Plugin) -> bool:
     """Drop the stored Spotify login. True when something was removed."""
     with _locked(plugin):
-        try:
-            tokens_path(plugin).unlink()
-        except FileNotFoundError:
-            return False
-    return True
+        had = bool(plugin.auth_state(STATE)) or tokens_path(plugin).exists()
+        plugin.set_auth_state(STATE, None)
+        tokens_path(plugin).unlink(missing_ok=True)
+    return had
 
 
 # -- login ---------------------------------------------------------------------------------------------------
@@ -415,4 +418,5 @@ def login(ctx: CliContext, args: Any) -> None:
                                     api_base=api_base_url(plugin))
     with _locked(plugin):
         saved_to = save_state(plugin, state)
-    print(f"Spotify login successful!\n  Auth state: {saved_to}\n  Docs: {DOCS_URL}")
+    print(f"Spotify login successful!\n  Auth state: {saved_to}\n"
+          f"  Provider state saved under providers.spotify\n  Docs: {DOCS_URL}")

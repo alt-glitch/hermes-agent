@@ -79,8 +79,11 @@ export const connectionsChannels = {
     out<ConnectionsResult>(),
   ),
   'connections.remove': invoke(s.object({ id }), out<ConnectionsResult>()),
-  /** Makes this connection the one windows dial, and re-dials. */
-  'connections.setPrimary': invoke(s.object({ id }), out<ConnectionsResult>()),
+  /**
+   * Makes `id` the primary connection and re-dials. `now: false` ("Save for next restart") saves it and keeps this
+   * launch on the target it has; the next launch starts on the new primary.
+   */
+  'connections.setPrimary': invoke(s.object({ id, now: s.optional(s.boolean) }), out<ConnectionsResult>()),
   /** Dials a saved connection once without making it primary. */
   'connections.test': invoke(s.object({ id }), out<ConnectionTest>()),
   /** OAuth sign-in for a remote gateway (its own login page) or a cloud machine (Hermes Cloud). */

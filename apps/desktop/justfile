@@ -24,6 +24,11 @@ test:
 e2e: build
     xvfb-run -a bun --no-install test --timeout 60000 tests/e2e
 
+# The real renderer in the app against the real backend and the fake model (`only`: a test name).
+renderer-e2e only='': build
+    bun --no-install src/tools/build.ts
+    cd src && xvfb-run -a bun --no-install test --timeout 120000 tests/e2e {{ if only != '' { '-t ' + only } else { '' } }}
+
 # Run the app from the working tree.
 start: build
     {{ electron }} .

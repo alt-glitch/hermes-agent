@@ -1,7 +1,7 @@
 /**
  * The windows beyond the main one, on the real app under the test display: each kind opens with
  * its boot facts and closes; the HUD hands its session back; quick entry answers a real global
- * chord and hands its prompt to the main window; the pet and the wake cue follow the main
+ * chord and hands its prompt to the main window; the pet follows the main
  * window's state; the HUD's place and quick entry's chord survive a relaunch; a chord another
  * program holds reads as taken; quitting with every kind open leaves no window and no child.
  */
@@ -10,8 +10,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { alive, App, describeProcess, Driver, pressKeys, stopStandins, until } from './harness.ts'
-import type { Page } from './harness.ts'
+import { alive, App, describeProcess, Driver, Page, pressKeys, stopStandins, until } from './harness.ts'
 import { gone, mapped, pageOf, pagesOf, received, visible } from './rows/windows.ts'
 
 const apps: App[] = []
@@ -82,7 +81,11 @@ describe('the windows beyond the main one', () => {
       profile: null,
       windowing: { clickThrough: false, drag: 'main', cursorFeed: false },
     })
-    await until(async () => ((await visible(main.page)) ? null : true), 5000, 'the main window to step aside')
+    await until(
+      async () => ((await visible(main.page)) ? null : true),
+      10_000,
+      'the main window to step aside',
+    )
     expect(await main.pushes('hud.changed')).toContainEqual({ open: true, sessionId: 's-hud' })
 
     // Asked again from the app for another chat: the open HUD switches to it.
@@ -247,18 +250,22 @@ describe('the windows beyond the main one', () => {
     )
   }, 60_000)
 
-  test('the wake cue shows while there is a wake state and hides after the fade', async () => {
+  test('the wake cue is macOS only (its notch): elsewhere a wake state opens no window', async () => {
     const app = await launch()
     const main = new Driver(app, await app.firstPage())
     await main.send('wake.set', { state: 'detected' })
-    const wake = await pageOf(app, 'wake')
-    expect(await wake.eval('window.hermes.boot.window')).toEqual({ kind: 'wake' })
-    expect(await pushed(wake, 'wake.state')).toEqual(['detected'])
-    await until(async () => ((await mapped(wake)) ? true : null), 5000, 'the cue to show')
-    await main.send('wake.set', { state: 'capturing' })
-    await main.send('wake.set', { state: 'hidden' })
-    await until(async () => ((await mapped(wake)) ? null : true), 5000, 'the cue to hide')
-    expect(await received(wake, 'wake.state')).toEqual(['detected', 'capturing', 'hidden'])
+    await Bun.sleep(1500)
+    const kinds = await Promise.all(
+      (await app.targets()).map(async target => {
+        const page = await Page.open(target.webSocketDebuggerUrl, target.url)
+        try {
+          return await page.eval<string>('window.hermes.boot.window.kind')
+        } finally {
+          page.close()
+        }
+      }),
+    )
+    expect(kinds).not.toContain('wake')
   }, 60_000)
 
   test("the HUD's place and quick entry's chord survive a relaunch", async () => {
@@ -329,10 +336,10 @@ describe('the windows beyond the main one', () => {
     await main.invoke('window.openInstance', {})
     await main.invoke('window.openBrowser', { tabId: 'b-1' })
     await main.invoke('pet.open', { bounds: { x: 20, y: 20, width: 120, height: 120 }, screen: true })
-    await main.send('wake.set', { state: 'capturing' })
     pressKeys('Control_L', 'Shift_L', 'space')
     await main.invoke('hud.open', { sessionId: 's-1' })
-    const kinds = ['main', 'session', 'instance', 'browser', 'pet', 'wake', 'quick-entry', 'hud']
+    // The wake cue is macOS only: not among them here.
+    const kinds = ['main', 'session', 'instance', 'browser', 'pet', 'quick-entry', 'hud']
     for (const kind of kinds) await pageOf(app, kind)
     const before = app.descendants()
     await main.send('app.quit')

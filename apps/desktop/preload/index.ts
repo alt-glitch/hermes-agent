@@ -7,37 +7,36 @@
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import { channels, wireName } from '@hermes/desktop-ipc'
-import type { BootFacts, Bridge, ChannelName } from '@hermes/desktop-ipc'
-import { BOOT_ARG } from './boot-arg.ts'
+import { channels, isChannelName, readBootFacts, wireName } from '@hermes/desktop-ipc'
+import type { BootFacts, Bridge } from '@hermes/desktop-ipc'
 
-const kindOf = (channel: string): string | undefined =>
-  Object.hasOwn(channels, channel) ? channels[channel as ChannelName].kind : undefined
-
-const require = (channel: string, kind: string): string => {
-  if (kindOf(channel) !== kind) throw new TypeError(`hermes: ${channel} is not a ${kind} channel`)
-  return wireName(channel as ChannelName)
+const require = (channel: string, kind: 'invoke' | 'send' | 'push'): string => {
+  if (!isChannelName(channel) || channels[channel].kind !== kind) {
+    throw new TypeError(`hermes: ${channel} is not a ${kind} channel`)
+  }
+  return wireName(channel)
 }
 
-const readBootFacts = (): BootFacts => {
-  const arg = process.argv.find(value => value.startsWith(BOOT_ARG))
-  if (arg === undefined) throw new Error('hermes: the window was opened without boot facts')
-  return JSON.parse(decodeURIComponent(arg.slice(BOOT_ARG.length))) as BootFacts
+const boot = (): BootFacts => {
+  const facts = readBootFacts(process.argv)
+  if (!facts.ok) throw new Error(`hermes: ${facts.error}`)
+  return facts.value
 }
 
 const bridge: Bridge = {
-  boot: readBootFacts(),
+  boot: boot(),
   invoke: (channel, ...args) => ipcRenderer.invoke(require(channel, 'invoke'), args[0]),
   send: (channel, ...args) => ipcRenderer.send(require(channel, 'send'), args[0]),
   on: (channel, listener) => {
     const name = require(channel, 'push')
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: main sends `channel`'s payload type, checked where it is built (`push` in main/ipc.ts); payloads main builds are not parsed again (plans/types-ts.md, judgement 1).
     const forward = (_event: IpcRendererEvent, payload: unknown): void => listener(payload as never)
     ipcRenderer.on(name, forward)
     return () => {
       ipcRenderer.removeListener(name, forward)
     }
   },
-  pathForFile: file => webUtils.getPathForFile(file as File),
+  pathForFile: file => webUtils.getPathForFile(file),
 }
 
 contextBridge.exposeInMainWorld('hermes', bridge)

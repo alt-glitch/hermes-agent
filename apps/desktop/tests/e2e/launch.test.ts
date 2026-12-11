@@ -63,7 +63,8 @@ describe('launch', () => {
             url: string
             title: string
           }[]
-          return list.find(target => target.url.startsWith('data:text/html')) ?? null
+          // The target is listed before its title is parsed: wait for the page's own title.
+          return list.find(t => t.url.startsWith('data:text/html') && t.title.startsWith('Hermes')) ?? null
         } catch {
           return null
         }

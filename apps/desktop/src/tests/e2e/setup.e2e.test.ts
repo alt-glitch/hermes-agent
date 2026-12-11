@@ -1,0 +1,154 @@
+/**
+ * Everything before the app is usable, in the real app: a machine without Hermes offers the
+ * install and runs it stage by stage (a stand-in installer whose launcher runs the real backend);
+ * a backend that will not start shows the failure screen, and Retry recovers once it can; a home
+ * without a model provider shows the setup card, and a local endpoint set up through it is what
+ * the backend then chats with.
+ */
+
+import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { HERMES, World, type AppWindow } from './world'
+
+const FIXTURE = join(import.meta.dir, 'fixture')
+
+let world: World | undefined
+
+afterEach(() => {
+  world?.close()
+  world = undefined
+})
+
+const inspect = async (window: AppWindow, name: string, run: () => Promise<void>): Promise<void> => {
+  const dir = world?.dir ?? '/tmp'
+  try {
+    await run()
+  } catch (error) {
+    await window.screenshot(`${dir}/${name}-fail.png`).catch(() => undefined)
+    throw new Error(`${String(error)}\n${window.page.logs.join('\n')}\n${world?.output.slice(-3000) ?? ''}`, {
+      cause: error,
+    })
+  } finally {
+    window.close()
+    window.process?.kill('SIGKILL')
+  }
+}
+
+const shows = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
+
+/** Clicks the button whose text is `label`. */
+const press = (window: AppWindow, label: string): Promise<void> =>
+  window.waitFor(
+    `(() => { const b = [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith(${JSON.stringify(label)})); if (!b || b.disabled) return false; b.click(); return true })()`,
+    `the ${label} button`,
+  )
+
+/** Focuses the input with this placeholder and types into it. */
+const fill = async (window: AppWindow, placeholder: string, text: string): Promise<void> => {
+  await window.waitFor(
+    `(() => { const i = document.querySelector('input[placeholder=${JSON.stringify(placeholder)}]'); if (!i) return false; i.focus(); return true })()`,
+    `the ${placeholder} field`,
+  )
+  await window.type(text)
+}
+
+test('no Hermes installed: the install choice, the stages with their output, then the app', async () => {
+  world = await World.create([{ text: 'unused' }])
+  const window = await world.launch({
+    env: {
+      HERMES_DESKTOP_HERMES: '',
+      HERMES_DESKTOP_IGNORE_EXISTING: '1',
+      HERMES_DESKTOP_INSTALLER: join(FIXTURE, 'install.sh'),
+      SETUP_HERMES: HERMES,
+      SETUP_INSTALL_PAUSE: '1',
+    },
+  })
+  await inspect(window, 'install', async () => {
+    await window.waitFor(shows('Set up Hermes Desktop'), 'the install choice')
+    await window.screenshot(`${world?.dir}/install-choice.png`)
+    await press(window, 'Install Hermes locally')
+    await window.waitFor(shows('Setting up Hermes Agent'), 'the installer screen')
+    await window.waitFor(shows('Repository'), 'the stages')
+    await press(window, 'Show installer output')
+    await window.waitFor(shows('setup stand-in: repository starting'), "the installer's own output")
+    await window.screenshot(`${world?.dir}/installing.png`)
+    // Main starts the backend the install put in place; the app opens on it.
+    expect(await window.waitFor<string>('document.documentElement.dataset.shell', 'the shell')).toBe('portal')
+    await window.waitFor('!!document.querySelector(".portal-shell")', 'the portal shell', 60_000)
+  })
+}, 120_000)
+
+test('a failing install says which stage failed and offers the retry', async () => {
+  world = await World.create([{ text: 'unused' }])
+  const window = await world.launch({
+    env: {
+      HERMES_DESKTOP_HERMES: '',
+      HERMES_DESKTOP_IGNORE_EXISTING: '1',
+      HERMES_DESKTOP_INSTALLER: join(FIXTURE, 'install.sh'),
+      SETUP_HERMES: HERMES,
+      SETUP_INSTALL_FAIL: 'command',
+    },
+  })
+  await inspect(window, 'install-failed', async () => {
+    await press(window, 'Install Hermes locally')
+    await window.waitFor(shows('Installation failed'), 'the failure')
+    await window.waitFor(shows('the stand-in failed command'), 'the reason')
+    // The output opens by itself on a failure.
+    await window.waitFor(shows('setup stand-in: command on stderr'), 'the output')
+    await window.waitFor(shows('Reload and retry'), 'the retry')
+    await window.screenshot(`${world?.dir}/install-failed.png`)
+  })
+}, 120_000)
+
+test('a backend that will not start: the cause, then Retry once it can', async () => {
+  world = await World.create([{ text: 'unused' }])
+  const fixed = join(world.dir, 'fixed')
+  const window = await world.launch({
+    env: {
+      HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes-flaky.sh'),
+      SETUP_HERMES: HERMES,
+      SETUP_FIXED: fixed,
+    },
+  })
+  await inspect(window, 'failure', async () => {
+    await window.waitFor(shows("Hermes couldn't start"), 'the failure screen')
+    await window.waitFor(shows("Hermes couldn't write to its data folder (permission problem)."), 'the cause')
+    await window.screenshot(`${world?.dir}/failure.png`)
+    writeFileSync(fixed, '')
+    await press(window, 'Retry')
+    await window.waitFor('!!document.querySelector(".portal-shell")', 'the app after Retry', 60_000)
+  })
+}, 120_000)
+
+test('no provider: the setup card, a local endpoint set up through it, and the backend chats with it', async () => {
+  world = await World.create([{ text: 'Hello through the endpoint the card set up.' }, { text: 'Title' }], {
+    configured: false,
+  })
+  const window = await world.launch({ prefs: { 'hermes.desktop.agentShell.v1': 'false' } })
+  await inspect(window, 'no-provider', async () => {
+    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'the setup card (classic)')
+    await window.screenshot(`${world?.dir}/setup-card.png`)
+    await press(window, 'I have an API key')
+    await press(window, 'Local / custom endpoint')
+    await fill(window, 'http://127.0.0.1:8000/v1', world?.baseUrl ?? '')
+    await fill(window, 'Model name (e.g. command-a-plus-05-2026)', 'fake-model')
+    await press(window, 'Connect')
+    await window.waitFor(`!${shows("Let's get you setup with Hermes Agent")}`, 'the card to go')
+    await window.screenshot(`${world?.dir}/after-setup.png`)
+  })
+  const config = readFileSync(join(world.home, 'config.yaml'), 'utf8')
+  expect(config).toContain('provider: custom')
+  expect(config).toContain(world.baseUrl)
+  // What the card wrote is what the backend runs on: a chat reaches the fake model through it.
+  const chat = spawnSync(HERMES, ['chat', '-Q', '-q', 'Hello?'], {
+    env: { ...process.env, HERMES_HOME: world.home, TZ: 'UTC' },
+    cwd: world.home,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
+  expect(chat.stdout).toContain('Hello through the endpoint the card set up.')
+  expect(world.requests().some(request => request.path.endsWith('/chat/completions'))).toBe(true)
+}, 120_000)

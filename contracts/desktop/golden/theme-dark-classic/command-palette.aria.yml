@@ -1,0 +1,191 @@
+- status
+- group "Profiles":
+  - status
+- dialog "Command palette":
+  - heading "Command palette" [level=2]
+  - img
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "Go to":
+      - option "New session Ctrl N" [selected]:
+        - img
+        - text: New session Ctrl N
+      - option "New window Ctrl Shift N":
+        - img
+        - text: New window Ctrl Shift N
+      - option "Settings Ctrl ,":
+        - img
+        - text: Settings Ctrl ,
+      - option "Capabilities":
+        - img
+        - text: Capabilities
+      - option "Messaging":
+        - img
+        - text: Messaging
+      - option "Artifacts":
+        - img
+        - text: Artifacts
+      - option "Cron":
+        - img
+        - text: Cron
+      - option "Profiles":
+        - img
+        - text: Profiles
+      - option "Spawn tree":
+        - img
+        - text: Spawn tree
+      - option "Memory Graph":
+        - img
+        - text: Memory Graph
+    - group "Projects":
+      - option "Open folder as project… Ctrl O"
+    - group "Commands":
+      - option "Switch to Simple mode Currently Advanced":
+        - img
+        - text: Switch to Simple mode Currently Advanced
+      - option "Toggle layout edit mode off Ctrl Shift \\":
+        - img
+        - text: Toggle layout edit mode off Ctrl Shift \
+      - option "Reload desktop plugins":
+        - img
+        - text: Reload desktop plugins
+      - option "Reset layout":
+        - img
+        - text: Reset layout
+      - option "Toggle status bar on Ctrl Shift S":
+        - img
+        - text: Toggle status bar on Ctrl Shift S
+      - option "Toggle profile rail on":
+        - img
+        - text: Toggle profile rail on
+      - option "Toggle tabs on Ctrl Alt T":
+        - img
+        - text: Toggle tabs on Ctrl Alt T
+      - option "Keyboard shortcuts":
+        - img
+        - text: Keyboard shortcuts
+      - option "Export profile…":
+        - img
+        - text: Export profile…
+      - option "Import profile…":
+        - img
+        - text: Import profile…
+      - option "New bot…":
+        - img
+        - text: New bot…
+      - 'option "Toggle terminal off Ctrl `"':
+        - img
+        - text: "Toggle terminal off Ctrl `"
+      - option "Toggle logs off":
+        - img
+        - text: Toggle logs off
+      - option "Toggle Sessions tab on":
+        - img
+        - text: Toggle Sessions tab on
+      - option "Toggle Bots tab off":
+        - img
+        - text: Toggle Bots tab off
+      - option "Toggle yolo off":
+        - img
+        - text: Toggle yolo off
+    - group "Command Center":
+      - option "Sessions":
+        - img
+        - text: Sessions
+      - option "Import session":
+        - img
+        - text: Import session
+      - option "System":
+        - img
+        - text: System
+      - option "Usage":
+        - img
+        - text: Usage
+      - option "Restart gateway":
+        - img
+        - text: Restart gateway
+      - option "Update Hermes v0.0.0-judge":
+        - img
+        - text: Update Hermes v0.0.0-judge
+      - option "Reload window":
+        - img
+        - text: Reload window
+      - option "Toggle browser Ctrl Shift L"
+    - group "Appearance":
+      - option "Change theme":
+        - img
+        - text: Change theme
+        - img
+      - option "Change color mode…":
+        - img
+        - text: Change color mode…
+        - img
+      - option "Pets":
+        - img
+        - text: Pets
+        - img
+      - option "Generate a pet":
+        - img
+        - text: Generate a pet
+    - group "Settings":
+      - option "Model":
+        - img
+        - text: Model
+      - option "Chat":
+        - img
+        - text: Chat
+      - option "Appearance":
+        - img
+        - text: Appearance
+      - option "Workspace":
+        - img
+        - text: Workspace
+      - option "Safety":
+        - img
+        - text: Safety
+      - option "Browser":
+        - img
+        - text: Browser
+      - option "Memory & Context":
+        - img
+        - text: Memory & Context
+      - option "Voice":
+        - img
+        - text: Voice
+      - option "Advanced":
+        - img
+        - text: Advanced
+      - option "Billing":
+        - img
+        - text: Billing
+      - option "Accounts":
+        - img
+        - text: Accounts
+      - option "API keys":
+        - img
+        - text: API keys
+      - option "Gateways":
+        - img
+        - text: Gateways
+      - option "Tools":
+        - img
+        - text: Tools
+      - option "Settings":
+        - img
+        - text: Settings
+      - option "Custom":
+        - img
+        - text: Custom
+      - option "Archived Chats":
+        - img
+        - text: Archived Chats
+      - option "Plugins"
+      - option "About":
+        - img
+        - text: About
+      - option "Back up this agent":
+        - img
+        - text: Back up this agent
+      - option "Transfer to Hermes Cloud":
+        - img
+        - text: Transfer to Hermes Cloud

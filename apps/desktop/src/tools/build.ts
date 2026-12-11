@@ -5,6 +5,7 @@
  *
  *   bun tools/build.ts                      production build
  *   bun tools/build.ts --judge --outdir D   also `judge.html`, the judge's entry, into D
+ *   bun tools/build.ts --dev                React's development build, unminified (readable errors)
  */
 
 import { rm } from 'node:fs/promises'
@@ -19,6 +20,7 @@ const flag = (name: string): string | null => {
 const here = import.meta.dir
 const outdir = resolve(flag('--outdir') ?? join(here, '../../dist/renderer'))
 const judge = args.includes('--judge')
+const dev = args.includes('--dev')
 const entries = [join(here, '../entry/index.html'), ...(judge ? [join(here, '../entry/judge.html')] : [])]
 
 await rm(outdir, { recursive: true, force: true })
@@ -27,10 +29,10 @@ const result = await Bun.build({
   entrypoints: entries,
   outdir,
   target: 'browser',
-  minify: true,
+  minify: !dev,
   splitting: true,
-  sourcemap: 'none',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  sourcemap: dev ? 'inline' : 'none',
+  define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
 })
 for (const log of result.logs) process.stderr.write(`${String(log)}\n`)
 if (!result.success) process.exit(1)

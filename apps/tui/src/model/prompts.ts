@@ -31,8 +31,29 @@ export class Prompts {
         for (const prompt of live) if (!this.closed.has(prompt.id)) this.open.set(prompt.id, prompt)
         return true
       }
-      default:
+      case 'config.changed':
+      case 'history.rewound':
+      case 'message.committed':
+      case 'message.started':
+      case 'notice':
+      case 'plugin.event':
+      case 'queue.changed':
+      case 'reasoning.delta':
+      case 'session.updated':
+      case 'sessions.changed':
+      case 'text.delta':
+      case 'tool.finished':
+      case 'tool.progress':
+      case 'tool.started':
+      case 'turn.finished':
+      case 'turn.phase':
+      case 'turn.started':
+      case 'turn.stopping':
         return false
+      default: {
+        const _exhaustive: never = event
+        return _exhaustive
+      }
     }
   }
 

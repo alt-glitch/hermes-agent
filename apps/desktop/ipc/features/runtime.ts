@@ -1,8 +1,13 @@
 /**
  * First run: when no Hermes runtime is installed (`backend.connect` fails with `not-installed`),
  * the renderer offers to install it; main runs the installer stage by stage and reports each.
- * When the install is done the renderer calls `backend.connect` again and hands over to
+ * When the install is done main dials the backend again, and the renderer hands over to
  * onboarding.
+ *
+ * `main`'s boot screen ways out map here: "Continue on this computer" is `runtime.install`;
+ * "Reload and retry" is `backend.retry`; "Repair" is `runtime.repair`, which runs the installer
+ * over the existing install (its stages are idempotent) and dials again, and is refused for a
+ * bundled build, whose runtime is sealed inside the app (repairing it means reinstalling the app).
  */
 
 import * as s from '../schema.ts'
@@ -44,6 +49,13 @@ export const runtimeChannels = {
   'runtime.status': invoke(s.none, out<InstallStatus>()),
   /** Starts the install, or joins the one running; resolves when it ends. */
   'runtime.install': invoke(s.none, out<InstallStatus>()),
+  'runtime.repair': invoke(
+    s.none,
+    out<
+      | { readonly ok: true; readonly status: InstallStatus }
+      | { readonly ok: false; readonly error: 'bundled-immutable' }
+    >(),
+  ),
   'runtime.cancel': send(s.none),
   'runtime.changed': push(out<InstallStatus>()),
   'runtime.line': push(out<InstallLine>()),

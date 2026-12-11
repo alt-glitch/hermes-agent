@@ -104,6 +104,8 @@ export interface PendingPrompt {
   readonly text: string
   readonly attachments: readonly Attachment[]
   readonly order: number
+  /** When the user pressed Enter (seconds since the epoch), if the caller said. */
+  readonly at: number | null
 }
 
 /** The running turn as the server's live state holds it. */
@@ -165,6 +167,8 @@ export interface UserRow {
   readonly attachments: readonly AttachmentView[]
   /** Drawn at Enter; the server has not stored it yet (or this client has not read it back). */
   readonly pending: boolean
+  /** Seconds since the epoch: stored, or when Enter was pressed; null when unknown. */
+  readonly at: number | null
 }
 
 export interface AssistantRow {
@@ -174,6 +178,8 @@ export interface AssistantRow {
   readonly text: string
   readonly tools: readonly ToolView[]
   readonly state: 'streaming' | 'stored' | 'unsaved'
+  /** When it was stored (seconds since the epoch); null while it streams or when never stored. */
+  readonly at: number | null
 }
 
 export interface TurnEndRow {

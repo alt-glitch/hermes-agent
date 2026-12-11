@@ -27,6 +27,7 @@ from typing import Any
 
 from hermes.core import fs, proc
 from hermes.core.clock import Instant
+from hermes.core.units import seconds
 from hermes.cron import jobs as jobfile
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
 from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
@@ -204,14 +205,14 @@ class Scheduler:
                 return [], None
             return ([at], None) if at <= now else ([], at)
         floor = job.next_run_at if job.next_run_at is not None else (job.created_at or now)
-        cursor = floor + -1e-6 if job.next_run_at is not None else floor
+        cursor = floor - seconds(1e-6) if job.next_run_at is not None else floor
         if last is not None and last > cursor:
             cursor = last
         due: list[Instant] = []
         for at in occurrences(job.schedule, job.zone, cursor, now, job.phase):
             due.append(at)
             if len(due) >= MAX_COUNTED:
-                tail = list(occurrences(job.schedule, job.zone, max(at, now + -3 * 86400.0), now, job.phase))
+                tail = list(occurrences(job.schedule, job.zone, max(at, now - seconds(3 * 86400.0)), now, job.phase))
                 due += tail[-1:]
                 break
         return due, next_after(job.schedule, job.zone, max(now, cursor), job.phase)

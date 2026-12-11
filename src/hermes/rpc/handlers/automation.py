@@ -6,16 +6,18 @@
   Opened read-only; a board with no file yet is empty.
 - gateway: `gateway.lock`, `gateway.pid`, `gateway_state.json` under the profile home.
 
-Changing a job, moving a card, or running a job now needs the scheduler, the board's workflow
-rules and the run machinery (`hermes.cron`, `hermes.services`), which this build does not have:
-those verbs answer `unsupported` instead of editing the files halfway.
+Jobs are created, changed, removed and run through `hermes.cron`'s `cronjob_manage`, the one writer
+`hermes cron` uses too (`main`'s checks, locks and wording); a run is handed to the scheduler serving
+the home (the gateway's), so with none running `cron.run` answers `unsupported`. Boards are read
+through `hermes.store.kanban`. Moving a card runs the board's workflow rules, which no package offers
+yet: `kanban.move` answers `unsupported` instead of editing the file halfway.
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import re
-import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -61,17 +63,75 @@ def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
 
 
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
-    raise Fail("unsupported", "creating or changing a scheduled job needs the scheduler, which this build does not "
-               "have yet; use `hermes cron` from the full install")
+    if params.id is None:
+        made = _manage(call, action="create", name=params.name, schedule=params.schedule, prompt=params.prompt,
+                       deliver=params.deliver, paused=not params.enabled)
+        return _job(_stored(call, str(made["job_id"])))
+    job = _stored(call, params.id)
+    shown = _job(job)
+    changes = {key: value for key, value in (("name", params.name), ("prompt", params.prompt),
+                                             ("deliver", params.deliver)) if getattr(shown, key) != value}
+    if params.schedule.strip() != shown.schedule:
+        changes["schedule"] = params.schedule
+    if changes:
+        _manage(call, action="update", job_id=params.id, **changes)
+    if params.enabled != shown.enabled:
+        _manage(call, action="resume" if params.enabled else "pause", job_id=params.id)
+    return _job(_stored(call, params.id))
 
 
 def cron_delete(call: Call[Services], params: m.CronJobRef) -> m.Deleted:
-    raise Fail("unsupported", "deleting a scheduled job must also stop its run and clear its output, which this build "
-               "cannot do yet; use `hermes cron remove`")
+    try:
+        _stored(call, params.id)
+    except Fail as missing:
+        if missing.kind == "not_found":
+            return m.Deleted(deleted=False)
+        raise
+    _manage(call, action="remove", job_id=params.id)
+    return m.Deleted(deleted=True)
 
 
 def cron_run(call: Call[Services], params: m.CronJobRef) -> m.CronRun:
-    raise Fail("unsupported", "running a job now needs the scheduler, which this build does not have yet")
+    _stored(call, params.id)
+    answer = _manage(call, action="run", job_id=params.id)
+    job = answer.get("job")
+    if isinstance(job, dict) and job.get("executed") is False and job.get("execution_skipped"):
+        raise Fail("conflict", str(job["execution_skipped"]))
+    return m.CronRun(session=None)  # queued: the scheduler starts the run within a tick, in a fresh session
+
+
+def _stored(call: Call[Services], job_id: str) -> Mapping[str, Any]:
+    """The job as `hermes.cron` shows it (`view`), by exact id."""
+    from datetime import UTC, datetime
+
+    from hermes.cron.jobs import Store, StoreError, view
+
+    try:
+        record = Store(call.services.home, lambda: datetime.now(UTC)).read().find(job_id)
+    except StoreError as error:
+        raise Fail("internal", str(error)) from None
+    if record is None:
+        raise Fail("not_found", f"no scheduled job {job_id!r}", path="$.id")
+    return view(record)
+
+
+def _manage(call: Call[Services], **args: Any) -> dict[str, Any]:
+    """One `cronjob_manage` action as `hermes cron` runs it (`hermes.cli.commands.cron._api`); its
+    refusal becomes the wire's error (no scheduler: `unsupported`)."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.cron.tool.manage import NO_SCHEDULER, cronjob_manage
+    from hermes.tools.types import ConversationState, ToolContext
+
+    home, environ = call.services.home, dict(os.environ)
+    config = ConfigStore(home.path).load(lookup=environ.get)
+    tool = ToolContext(home=home, cwd=home.path, environ=environ, config=config, session_id="rpc",
+                       platform=call.connection.client or "rpc", state=ConversationState(), async_delivery=False)
+    answer = json.loads(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool))
+    if answer.get("success") is False or (answer.get("error") and "job" not in answer):
+        message = str(answer.get("error") or "the job could not be changed")
+        raise Fail("unsupported" if message == NO_SCHEDULER else "not_found" if "not found" in message
+                   else "invalid_params", message)
+    return answer
 
 
 def _job(job: Mapping[str, Any]) -> CronJob:
@@ -113,8 +173,8 @@ def kanban_board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
 
 
 def kanban_move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
-    raise Fail("unsupported", "moving a card runs the board's workflow rules, which this build does not have yet; "
-               "use `hermes kanban` from the full install")
+    raise Fail("unsupported", "moving a card runs the board's workflow rules, which no package of this build offers "
+               "yet; use `hermes kanban` from the full install")
 
 
 def _kanban_root(root: Path) -> Path:
@@ -137,23 +197,27 @@ def _board(root: Path, requested: str | None) -> str:
 
 
 def _tasks(path: Path) -> tuple[KanbanTask, ...]:
+    """The board's live tasks (not archived) in `main`'s order, through the store's reader; a board
+    with no file yet is empty (reading never creates one)."""
     if not path.is_file():
         return ()
+    import sqlite3
+
+    from hermes.store.kanban import open_board
+
     try:
-        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
-    except sqlite3.Error as error:
-        raise Fail("internal", f"{path.name} cannot be opened: {error}") from None
+        board = open_board(path)
+    except (sqlite3.Error, OSError) as error:
+        raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name} cannot be opened: {error}") from None
     try:
-        rows = connection.execute(
-            "SELECT id, title, status, body, assignee, created_at, started_at, completed_at FROM tasks "
-            "WHERE status != 'archived' ORDER BY priority DESC, created_at ASC").fetchall()
+        tasks = board.tasks()
     except sqlite3.OperationalError as error:
         raise Fail("busy" if "locked" in str(error) else "internal", f"{path.name}: {error}") from None
     finally:
-        connection.close()
-    return tuple(KanbanTask(id=str(row[0]), title=str(row[1]), status=str(row[2]), body=row[3] or "",
-                            assignee=row[4], updated_at=_latest(row[5:]))
-                 for row in rows)
+        board.close()
+    return tuple(KanbanTask(id=str(t.id), title=str(t.title), status=str(t.status), body=t.body or "",
+                            assignee=t.assignee, updated_at=_latest((t.created_at, t.started_at, t.completed_at)))
+                 for t in tasks)
 
 
 def _latest(stamps: tuple[Any, ...]) -> float | None:

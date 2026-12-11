@@ -7,17 +7,22 @@ import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useReducer } from 'react'
 
+import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
 import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
+import { NONE } from '../../core/store'
+import { useOpenSession } from '../../sessions/open'
+import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
+import { SessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
 
 const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
-  state.value?.sessions ?? []
+  state.value?.sessions ?? NONE
 
 const BUCKET_KEYS = {
   today: 'sidebar.dateDivider.today',
@@ -52,10 +57,15 @@ const SessionRow = ({
   readonly now: number
   readonly reorder: boolean
 }) => {
-  const { t } = useServices()
-  const title = session.title ?? t.t('sidebar.row.untitledPlaceholder')
+  const { t, backends } = useServices()
+  const title = sessionTitle(session)
+  const open = useOpenSession(backends.home(), session.id)
   return (
-    <div className="classic-session-row">
+    <div
+      aria-current={open.selected ? 'page' : undefined}
+      className="classic-session-row"
+      data-selected={open.selected}
+    >
       {reorder && (
         <button
           aria-label={`Reorder ${title}`}
@@ -65,19 +75,21 @@ const SessionRow = ({
         />
       )}
       <span aria-hidden className="classic-session-dot" />
-      <button className="classic-session-title" type="button">
+      <button className="classic-session-title" onClick={open.go} type="button">
         {title}
       </button>
       <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>
         {rowAge(t, now, session.last_active_at * 1000)}
       </time>
-      <button
-        aria-label={t.t('sidebar.row.sessionActions')}
+      <SessionMenu
+        chat={{ profile: backends.home(), session: session.id }}
         className="classic-session-actions"
-        type="button"
+        label={t.t('sidebar.row.sessionActions')}
+        pinned={session.pinned}
+        title={title}
       >
         <Codicon name="ellipsis" />
-      </button>
+      </SessionMenu>
     </div>
   )
 }
@@ -154,7 +166,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
             </div>
           ),
         )}
-        <span className="sr-only" role="status" />
+        <span aria-live="polite" className="sr-only" role="status" />
       </div>
     </div>
   )
@@ -162,7 +174,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
 
 const ProfileRail = () => {
   const { t, profiles, backends } = useServices()
-  const list = useStore(profiles.state, state => state.value?.profiles ?? [])
+  const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const others = list.filter(profile => profile.name !== backends.home())
   return (
     <div aria-label={t.t('profiles.title')} className="classic-profile-rail" role="group">
@@ -184,7 +196,7 @@ const ProfileRail = () => {
           {profile.name.charAt(0).toUpperCase()}
         </button>
       ))}
-      <span className="sr-only" role="status" />
+      <span aria-live="polite" className="sr-only" role="status" />
       <span className="classic-profile-spacer" />
       <button aria-label={t.t('profiles.newProfile')} className="classic-section-tool" type="button">
         <Codicon name="add" />
@@ -204,6 +216,7 @@ const ProfileRail = () => {
 
 export const ClassicSidebar = () => {
   const services = useServices()
+  const { newChat } = useCommands()
   const { t, clock } = services
   return (
     <div className="classic-sidebar">
@@ -220,11 +233,7 @@ export const ClassicSidebar = () => {
       </div>
       <ul className="classic-nav">
         <li>
-          <button
-            className="classic-nav-row"
-            onClick={() => services.navigate({ kind: 'new-chat' })}
-            type="button"
-          >
+          <button className="classic-nav-row" onClick={() => newChat()} type="button">
             <Codicon name="robot" />
             <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
             <kbd>Ctrl</kbd>

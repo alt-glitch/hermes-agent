@@ -3,7 +3,7 @@
  * preferences (sandboxed, isolated, no Node, our preload); what differs is here, as data.
  *
  * - `app` windows (main, session, instance, browser) have the platform's title bar, follow the
- *   app zoom and reload a crashed page.
+ *   app zoom, reload a crashed page and may show web pages in a `<webview>` (`browser.ts`).
  * - `overlay` windows (HUD, quick entry, pet, wake cue) are frameless, transparent and above
  *   other apps; a crashed page is logged, never resurrected over the user's work.
  */
@@ -119,11 +119,7 @@ export const KINDS: Readonly<Record<WindowKind, KindPolicy>> = {
 }
 
 /** The constructor options for a kind, apart from bounds and web preferences. */
-export function windowOptions(
-  kind: WindowKind,
-  platform: NodeJS.Platform,
-  dark: boolean,
-): BrowserWindowConstructorOptions {
+export function windowOptions(kind: WindowKind, platform: NodeJS.Platform): BrowserWindowConstructorOptions {
   const policy = KINDS[kind]
   const min = policy.min === null ? {} : { minWidth: policy.min.width, minHeight: policy.min.height }
   if (policy.surface === 'app') {
@@ -131,7 +127,7 @@ export function windowOptions(
       ...min,
       title: 'Hermes',
       show: false,
-      backgroundColor: dark ? '#111111' : '#f7f7f7',
+      // The backing, material and opacity come from the window's look (`translucency.ts`).
       ...(platform === 'linux' ? { frame: false } : { titleBarStyle: 'hidden' }),
       ...policy.extra(platform),
     }

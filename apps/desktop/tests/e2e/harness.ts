@@ -200,7 +200,10 @@ export class App {
     const target = await until(async () => (await this.targets())[0], ms, 'the first window')
     const page = await Page.open(target.webSocketDebuggerUrl, target.url)
     await until(
-      () => page.eval<boolean>('typeof window.hermes === "object" && Array.isArray(window.received)'),
+      // `until` takes any value but null as done: a `false` must read as "not yet".
+      async () =>
+        (await page.eval<boolean>('typeof window.hermes === "object" && Array.isArray(window.received)')) ||
+        null,
       ms,
       'the bridge',
     )
@@ -270,6 +273,20 @@ export function stopStandins(dir: string): void {
 /** A real key chord on the test display (XTEST); DevTools-protocol keys skip main's shortcuts. */
 export function pressKeys(...keysyms: string[]): void {
   const result = spawnSync('python3', ['-I', join(FIXTURE, 'xkey.py'), ...keysyms], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`xkey failed: ${result.stderr}`)
+}
+
+/** A real mouse button click at a screen point (XTEST): 8 is back, 9 is forward. */
+export function clickButton(button: number, x: number, y: number): void {
+  const args = [
+    '-I',
+    join(FIXTURE, 'xkey.py'),
+    '--button',
+    String(button),
+    String(Math.round(x)),
+    String(Math.round(y)),
+  ]
+  const result = spawnSync('python3', args, { encoding: 'utf8' })
   if (result.status !== 0) throw new Error(`xkey failed: ${result.stderr}`)
 }
 

@@ -183,7 +183,8 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
         detail = _redacted(detail)
     choices = ("once", "deny") if one_shot else ("once", "session", "always", "deny")
     # The person sees every character that will run; the command itself is untouched.
-    reply = run.ctx.ask(Approval(title=visible(ask.description), detail=visible(detail), choices=choices))
+    reply = run.ctx.ask(Approval(title=visible(ask.description), detail=visible(detail), choices=choices,
+                                 timeout=float(policy.timeout)))
     breaker = _breaker(state, policy)
 
     def refuse(template: str, outcome: str, **fmt: str) -> None:
