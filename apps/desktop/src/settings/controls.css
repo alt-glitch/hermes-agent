@@ -529,6 +529,85 @@
   gap: 8px;
 }
 
+/* The classic Model page (model-settings.tsx): the main model block, then the context override
+   and the fallback chain as two more rows. */
+
+.s-model-classic {
+  display: grid;
+  gap: 24px;
+}
+
+.s-model-classic .s-model-applies {
+  margin: 0 0 12px;
+}
+
+.s-model-classic .s-apply-row {
+  padding: 4px 0 0;
+}
+
+.s-model-defaults {
+  display: grid;
+  gap: 4px;
+  margin-top: 24px;
+}
+
+.s-model-defaults > .s-note {
+  margin: 0 0 4px;
+}
+
+:root[data-shell='classic'] .s-fallbacks {
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.s-fallback-list {
+  display: grid;
+  gap: 6px;
+}
+
+.s-fallback-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-fallback-row .s-choice {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-fallback-steps {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-shell='classic'] .s-add-link {
+  display: inline-flex;
+  height: 24px;
+  padding: 4px 0;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-choice[data-width='wide'] {
+  width: 288px;
+}
+
+:root[data-shell='classic'] .s-choice[data-width='min'] {
+  min-width: 112px;
+}
+
+:root[data-shell='classic'] .s-button[data-size='sm'] {
+  height: 24px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 2.5px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
 /* Key rows (Tools & Keys) */
 
 .s-key-row {

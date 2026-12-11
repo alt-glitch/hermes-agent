@@ -76,16 +76,19 @@ export const Button = ({
   tone = 'default',
   disabled,
   label,
+  size,
 }: {
   readonly children: ReactNode
   readonly onClick?: () => void
   readonly tone?: 'default' | 'primary' | 'ghost'
+  readonly size?: 'sm'
   readonly disabled?: boolean
   readonly label?: string
 }) => (
   <button
     aria-label={label}
     className="s-button"
+    data-size={size}
     data-tone={tone}
     disabled={disabled}
     onClick={onClick}

@@ -6,17 +6,17 @@
  */
 
 import type { ModelCatalog } from '@hermes/wire'
-import { IconPlus } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
-import { Button, Card, LinkRow, Note, Section } from '../blocks'
+import { Button, Card, LinkRow, Section } from '../blocks'
 import { Choice, NumberBox } from '../controls'
 import { fieldDescription, fieldLabel, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
+import { FallbackEditor, useFallbackCount } from './fallbacks'
 import type { PageViewProps } from './views'
 
 /** Main's own English copy on this page (not in the catalog; shown as is in every language). */
@@ -32,25 +32,58 @@ const COPY = {
   moaValue: 'preset default',
 } as const
 
-const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+/** Thinking off, then Hermes' levels in ascending order (the backend's VALID_REASONING_EFFORTS). */
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 
-const effortLabel = (effort: string): string =>
-  effort === 'xhigh' ? 'Extra high' : effort.charAt(0).toUpperCase() + effort.slice(1)
+/** What the select shows for a stored value: a hand-written `false` or `disabled` is Off, and an
+ *  unset value is the backend's own default. */
+const effortOf = (value: unknown): string => {
+  const raw = String(value ?? '')
+    .trim()
+    .toLowerCase()
+  return raw === 'false' || raw === 'disabled' ? 'none' : raw || 'medium'
+}
 
 interface Draft {
   readonly provider: string
   readonly model: string
 }
 
+/** The scoped profile's model catalog: the window's own when it is the home profile, else read
+ *  from that profile's server (and re-read after an Apply there). */
+const useScopeCatalog = (): [ModelCatalog | null, (next: ModelCatalog) => void] => {
+  const { models, backends, settings } = useServices()
+  const scope = useStore(settings.scope)
+  const home = backends.home()
+  const own = useStore(models.state, state => state.value)
+  const [other, setOther] = useState<ModelCatalog | null>(null)
+  useEffect(() => {
+    setOther(null)
+    if (scope === home) return
+    let live = true
+    void backends
+      .client(scope)
+      .then(client => client.call('models.list'))
+      .then(
+        next => live && setOther(next),
+        () => undefined,
+      )
+    return () => {
+      live = false
+    }
+  }, [backends, home, scope])
+  const update = (next: ModelCatalog): void => (scope === home ? models.push(home, next) : setOther(next))
+  return [scope === home ? own : other, update]
+}
+
 const useMainModel = () => {
-  const { models } = useServices()
-  const catalog = useStore(models.state, state => state.value)
+  const [catalog, update] = useScopeCatalog()
   const current = catalog?.current ?? null
   const [draft, setDraft] = useState<Draft | null>(null)
   useEffect(() => setDraft(null), [catalog])
   const provider = draft?.provider ?? current?.provider ?? ''
   const model = draft?.model ?? current?.model ?? ''
-  return { catalog, current, provider, model, setDraft }
+  return { catalog, provider, model, setDraft, update }
 }
 
 const providerOptions = (catalog: ModelCatalog | null) =>
@@ -62,17 +95,17 @@ const modelOptions = (catalog: ModelCatalog | null, provider: string) =>
     label: entry.name,
   }))
 
-const MainModelRows = () => {
-  const { t, backends, models } = useServices()
-  const { catalog, current, provider, model, setDraft } = useMainModel()
-  const changed = current === null || current.provider !== provider || current.model !== model
+/** `grouped`: the classic layout, the two rows in their own column above Apply. */
+const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
+  const { t, backends, settings } = useServices()
+  const scope = useStore(settings.scope)
+  const { catalog, provider, model, setDraft, update } = useMainModel()
   const apply = async () => {
     if (provider === '' || model === '') return
-    const client = await backends.client()
-    const next = await client.call('models.set_default', { choice: { provider, model } })
-    models.push(backends.home(), next)
+    const client = await backends.client(scope)
+    update(await client.call('models.set_default', { choice: { provider, model } }))
   }
-  return (
+  const rows = (
     <>
       <SettingRow
         control={
@@ -83,6 +116,7 @@ const MainModelRows = () => {
             }
             options={providerOptions(catalog)}
             value={provider}
+            width="wide"
           />
         }
         label={t.t('settings.model.provider')}
@@ -94,12 +128,23 @@ const MainModelRows = () => {
             onChange={next => setDraft({ provider, model: next })}
             options={modelOptions(catalog, provider)}
             value={model}
+            width="wide"
           />
         }
         label={t.t('settings.model.model')}
       />
-      <div className="s-actions">
-        <Button onClick={() => void apply()} tone="primary" disabled={!changed && current === null}>
+    </>
+  )
+  return (
+    <>
+      {grouped ? <div className="sc-rows">{rows}</div> : rows}
+      <div className="s-actions s-apply-row">
+        <Button
+          disabled={provider === '' || model === ''}
+          onClick={() => void apply()}
+          size="sm"
+          tone="primary"
+        >
           {t.t('common.apply')}
         </Button>
       </div>
@@ -117,8 +162,13 @@ const ReasoningRow = ({ described }: { readonly described: boolean }) => {
         <Choice
           label={label}
           onChange={set}
-          options={EFFORTS.map(effort => ({ value: effort, label: effortLabel(effort) }))}
-          value={typeof value === 'string' && value !== '' ? value : 'medium'}
+          options={EFFORTS.map(effort => ({
+            value: effort,
+            label:
+              effort === 'none' ? t.t('settings.model.reasoningOff') : t.t(`shell.modelOptions.${effort}`),
+          }))}
+          value={effortOf(value)}
+          width="min"
         />
       }
       description={described ? COPY.reasoningDesc : undefined}
@@ -146,14 +196,9 @@ const ContextRow = () => {
   )
 }
 
-const useFallbacks = (): readonly string[] => {
-  const { value } = useConfigValue('fallback_providers')
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
-}
-
 const PortalModel = () => {
   const { t, navigate } = useServices()
-  const fallbacks = useFallbacks()
+  const fallbacks = useFallbackCount()
   return (
     <>
       <AppliesTo />
@@ -164,20 +209,12 @@ const PortalModel = () => {
           </Card>
         </Section>
         <Section
-          aside={
-            <span className="s-muted">
-              {fallbacks.length === 0 ? t.t('settings.config.none') : fallbacks.length}
-            </span>
-          }
+          aside={<span className="s-muted">{fallbacks === 0 ? t.t('settings.config.none') : fallbacks}</span>}
           description={t.t('features.settingsPages.model.fallbacksDesc')}
           title={t.t('features.settingsPages.model.fallbacks')}
         >
           <Card>
-            {fallbacks.length === 0 && <div className="s-empty">{t.t('settings.model.fallbackEmpty')}</div>}
-            <button className="s-add-row" type="button">
-              <IconPlus aria-hidden size={16} />
-              <span>{t.t('settings.model.fallbackAdd')}</span>
-            </button>
+            <FallbackEditor variant="card" />
           </Card>
         </Section>
         <Section title={t.t('settings.model.defaultsLabel')}>
@@ -215,33 +252,30 @@ const PortalModel = () => {
 
 const ClassicModel = () => {
   const { t } = useServices()
-  const fallbacks = useFallbacks()
   const fallbackField = { kind: 'list', key: 'fallback_providers' } as const
   return (
     <>
       <AppliesTo />
-      <div className="s-stack">
-        <Note>{t.t('settings.model.appliesDesc')}</Note>
-        <div className="sc-rows">
-          <MainModelRows />
-        </div>
-        <Note>{t.t('settings.model.defaultsLabel')}</Note>
-        <div className="sc-rows">
-          <ReasoningRow described={false} />
-          <ContextRow />
-        </div>
-        <div className="s-fallbacks">
-          <div className="s-row-copy">
-            <div className="s-row-title">
-              <span>{fieldLabel(t, fallbackField)}</span>
-            </div>
-            <div className="s-row-desc">{fieldDescription(t, fallbackField)}</div>
+      <div className="s-model-classic">
+        <section>
+          <p className="s-note s-model-applies">{t.t('settings.model.appliesDesc')}</p>
+          <MainModelRows grouped />
+          <div className="s-model-defaults">
+            <p className="s-note">{t.t('settings.model.defaultsLabel')}</p>
+            <ReasoningRow described={false} />
           </div>
-          {fallbacks.length === 0 && <Note>{t.t('settings.model.fallbackEmpty')}</Note>}
-          <button className="s-add-link" type="button">
-            <IconPlus size={14} />
-            <span>{t.t('settings.model.fallbackAdd')}</span>
-          </button>
+        </section>
+        <div className="sc-rows">
+          <ContextRow />
+          <div className="s-fallbacks">
+            <div className="s-row-copy">
+              <div className="s-row-title">
+                <span>{fieldLabel(t, fallbackField)}</span>
+              </div>
+              <div className="s-row-desc">{fieldDescription(t, fallbackField)}</div>
+            </div>
+            <FallbackEditor variant="inline" />
+          </div>
         </div>
       </div>
     </>
