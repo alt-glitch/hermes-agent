@@ -157,13 +157,13 @@ class SessionStore:
         def query(conn: sqlite3.Connection) -> StoredSession | None:
             row = conn.execute(
                 "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-                " s.started_at, s.billing_provider"
+                " s.started_at, s.billing_provider, json_extract(s.model_config, '$._usage_anchor')"
                 " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
                 " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
             if row is None:
                 return None
             return StoredSession(session_id, *row[:5], messages=_messages(conn, session_id), started_at=row[5],
-                                 provider=row[6] or None)
+                                 provider=row[6] or None, usage_anchor=_metadata(row[7]))
 
         return self.db.read(query)
 
@@ -763,3 +763,4 @@ def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:
     rows = conn.execute("SELECT id FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at DESC LIMIT 2",
                         (escaped + "%",)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
+

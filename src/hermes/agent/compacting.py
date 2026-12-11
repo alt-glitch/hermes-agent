@@ -79,9 +79,12 @@ class Compaction:
 
     @classmethod
     def load(cls, setup: _open.Setup, session_id: SessionId, cwd: Path, started: float, transcript: Transcript,
-             stored: Sequence[Mapping[str, Any]] = (), token_counts: Sequence[int | None] = ()) -> Compaction:
+             stored: Sequence[Mapping[str, Any]] = (), token_counts: Sequence[int | None] = (),
+             anchored: tuple[int, int] | None = None) -> Compaction:
         """A resumed session picks up its stored guard, and the last reading when the stored rows
-        are what the transcript holds."""
+        are what the transcript holds: this build's own (a reply's `token_count`), else `main`'s usage
+        anchor (*anchored*: tokens and the rows they cover, `usage_anchor.reading`), so a long session
+        resumed in a new process is measured, and compacted before its first request when over."""
         held = setup.store.compaction_guard(session_id)
         guard = Guard(held.cooldown_until, held.cooldown_error, held.ineffective, held.recovery_deadline)
         gauge = Gauge()
@@ -89,6 +92,9 @@ class Compaction:
             last = next((i for i in range(len(token_counts) - 1, -1, -1) if token_counts[i]), -1)
             if last >= 0:
                 gauge.tokens, gauge.rows = int(token_counts[last] or 0), last + 1
+        if not gauge.tokens and anchored is not None:
+            gauge.tokens, gauge.rows = anchored
+            gauge.last_prompt = anchored[0]
         return cls(setup, session_id, cwd, started, transcript, policy(setup), gauge,
                    guard)
 

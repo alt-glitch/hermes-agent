@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
@@ -33,9 +34,11 @@ from hermes.agent import (
     TurnEnded,
     UsageReported,
     UserMessage,
+    usage_anchor,
 )
 from hermes.core.home import Home
 from hermes.model import Finish
+from hermes.store import SessionStore, open_state
 from hermes.tools import Status
 
 
@@ -447,3 +450,36 @@ def test_a_resumed_session_keeps_the_model_it_ran_on(tmp_path: Path) -> None:
                             options=SessionOptions(model="named-model")) as named:
             named.run_turn("third")
     assert [body["model"] for body in bodies(log) if "tools" in body] == ["fake-model", "fake-model", "named-model"]
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_resumed_long_session_is_measured_by_mains_usage_anchor(tmp_path: Path, stale: bool) -> None:
+    """A session `main` last read (its usage anchor on the row, `model_config._usage_anchor`) is measured
+    from the provider's count on resume, so a long one is compacted before its first request instead of
+    being sent whole; an anchor the stored rows no longer match is ignored (compat S4)."""
+    words = " ".join(["alpha"] * 400)
+    steps = [{"text": f"answer {n}"} for n in range(6)] + [{"text": "after"}, {"text": "after again"}]
+    config = "  context_length: 64000\ncompression:\n  threshold_tokens: 8000\n"
+    with provider(tmp_path, steps, config, aux_text="## Active Task\nGo on.") as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="anchored") as session:
+            for n in range(6):
+                session.run_turn(f"turn {n}: {words}")
+        db = sqlite3.connect(home.path / "state.db")
+        db.execute("UPDATE messages SET token_count = NULL WHERE session_id = 'anchored'")
+        db.commit()
+        records = SessionStore(open_state(home.path)).load("anchored")
+        assert records is not None
+        anchor = usage_anchor.captured(60_000, 100, records.messages[:-1])
+        assert anchor is not None
+        if stale:
+            anchor["base_last_fp"] = "0" * 64
+        db.execute("UPDATE sessions SET model_config = json_set(COALESCE(model_config, '{}'), '$._usage_anchor',"
+                   " json(?)) WHERE id = 'anchored'", (json.dumps(anchor),))
+        db.commit()
+        db.close()
+        before = len(bodies(log))
+        with Session.resume(home, "anchored", environ=environ) as resumed:
+            resumed.run_turn("and now?")
+    first = bodies(log)[before]
+    summarized = "tools" not in first
+    assert summarized is not stale, [m["role"] for m in first["messages"]]

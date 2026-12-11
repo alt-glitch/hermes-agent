@@ -88,6 +88,7 @@ class StoredSession:
     messages: tuple[MessageRecord, ...]
     started_at: float | None = None
     provider: str | None = None        # `sessions.billing_provider`: the provider the conversation ran on
+    usage_anchor: JsonObject | None = None  # `sessions.model_config._usage_anchor`: `main`'s last provider reading
 
 
 @dataclass(frozen=True, slots=True)

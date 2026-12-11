@@ -28,6 +28,7 @@ from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
+from hermes.agent import usage_anchor
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import Message, PluginContext, Recalled, UserMessage
@@ -268,8 +269,12 @@ class Session:
         rows = [_open.wire(m) for m in sent]
         typed = [stored_rows.decode(m) for m in sent]
         transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
+        anchored = usage_anchor.reading(stored.usage_anchor, stored.messages)
+        if anchored is not None and len(transcript.messages) == len(sent):   # `main`'s reading, in our rows
+            anchored = (anchored[0], sum(1 for m in stored.messages[:anchored[1]] if m.display_kind != FAILED_TURN))
         compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
-                                     rows, [m.token_count for m in stored.messages])
+                                     rows, [m.token_count for m in stored.messages],
+                                     anchored if len(transcript.messages) == len(sent) else None)
         session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
         session._personality = _overlay(setup, options.child)
         session._compose()
