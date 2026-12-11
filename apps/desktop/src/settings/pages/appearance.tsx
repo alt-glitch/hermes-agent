@@ -170,9 +170,17 @@ const LanguageButton = ({ shell }: { readonly shell: 'portal' | 'classic' }) => 
       open={open}
     >
       <Popover.Trigger aria-label={t.t('language.switchTo')} className="s-language" data-shell={shell}>
-        {shell === 'classic' && <IconWorld size={14} />}
-        <span>{NATIVE_NAMES[current] ?? current}</span>
-        {shell === 'classic' && <IconChevronDown size={12} />}
+        {shell === 'classic' ? (
+          <>
+            <span className="s-language-name">
+              <IconWorld size={14} />
+              <span>{NATIVE_NAMES[current] ?? current}</span>
+            </span>
+            <IconChevronDown size={12} />
+          </>
+        ) : (
+          <span>{NATIVE_NAMES[current] ?? current}</span>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" className="s-language-menu" sideOffset={4}>
@@ -520,7 +528,7 @@ const ClassicGeneral = () => {
   return (
     <>
       <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="classic" />
-      <div className="sc-rows">
+      <div className="sc-rows" data-flush>
         <ShellRow />
         <LanguageRow shell="classic" />
         <FlagRow

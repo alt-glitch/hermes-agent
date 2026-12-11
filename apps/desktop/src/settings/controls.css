@@ -93,31 +93,37 @@
   display: block;
   width: 16px;
   height: 16px;
-  margin-left: 1px;
+  margin-inline-start: 1px;
   border-radius: 999px;
   background: var(--background);
 }
 
 .s-switch[data-state='checked'] .s-switch-thumb {
-  margin-left: 16px;
+  margin-inline-start: 16px;
 }
 
 :root[data-shell='classic'] .s-switch {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #1f2328 7.52%, transparent);
+  border-color: color-mix(in srgb, var(--color-foreground) 18%, transparent);
+  background: var(--ui-chat-surface-background);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+:root[data-shell='classic'] .s-switch[data-state='unchecked'] .s-switch-thumb {
+  margin-inline-start: 0;
 }
 
 :root[data-shell='classic'] .s-switch[data-state='checked'] {
+  border-color: transparent;
   background: var(--color-primary);
 }
 
 :root[data-shell='classic'] .s-switch-thumb {
-  background: #1f2328;
+  background: var(--color-foreground);
 }
 
 :root[data-shell='classic'] .s-switch[data-state='checked'] .s-switch-thumb {
-  background: #fefefe;
-  box-shadow: 0 1px 3px rgb(254 254 254 / 0.5);
+  background: var(--ui-chat-surface-background);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-chat-surface-background) 50%, transparent);
 }
 
 /* Choice (select trigger) */
@@ -404,7 +410,7 @@
 }
 
 .s-section-aside {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   gap: 12px;
   font-size: 14px;
@@ -447,7 +453,7 @@
   gap: 16px;
   padding: 12px 0;
   font: inherit;
-  text-align: left;
+  text-align: start;
   color: inherit;
 }
 
@@ -960,7 +966,7 @@
   border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
   border-radius: 8px;
   font: inherit;
-  text-align: left;
+  text-align: start;
   color: inherit;
 }
 

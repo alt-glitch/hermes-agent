@@ -91,7 +91,7 @@
   border: 1px solid transparent;
   border-radius: 2px;
   font: inherit;
-  text-align: left;
+  text-align: start;
   color: color-mix(in srgb, #1f2328 74%, transparent);
 }
 
@@ -135,7 +135,7 @@
 .sc-nav-fold {
   position: absolute;
   top: 2px;
-  right: 2px;
+  inset-inline-end: 2px;
   width: 24px;
   height: 24px;
   display: grid;
@@ -153,8 +153,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-left: 14px;
-  padding-left: 6px;
+  margin-inline-start: 14px;
+  padding-inline-start: 6px;
 }
 
 .sc-nav-child {
@@ -229,6 +229,10 @@
 .sc-rows {
   display: grid;
   gap: 4px;
+}
+
+.sc-rows[data-flush] {
+  gap: 0;
 }
 
 .sc-search-pill {
@@ -348,7 +352,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  text-align: left;
+  text-align: start;
   font: inherit;
   color: inherit;
 }

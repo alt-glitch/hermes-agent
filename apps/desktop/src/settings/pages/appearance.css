@@ -382,8 +382,8 @@
 
 .s-artwork-tag {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  inset-block-start: 16px;
+  inset-inline-start: 16px;
   padding: 4px;
   border-radius: 3px;
   background: var(--portal-surface-brand);
@@ -430,14 +430,24 @@
 }
 
 .s-language[data-shell='classic'] {
+  min-width: 128px;
   height: 24px;
-  padding: 0 8px;
-  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
-  border-radius: 2px;
-  background: color-mix(in srgb, #0b42af 6%, transparent);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 2.5px;
+  background: var(--ui-bg-quinary);
   font-size: 12px;
-  font-weight: 400;
-  color: color-mix(in srgb, #1f2328 74%, transparent);
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-language-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .s-language-menu {

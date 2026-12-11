@@ -88,7 +88,7 @@
   line-height: 48px;
   letter-spacing: -1px;
   white-space: nowrap;
-  padding-right: 4.8px;
+  padding-inline-end: 4.8px;
   overflow: clip visible;
 }
 
@@ -139,7 +139,7 @@
 
 .sp-search-text {
   flex: 1;
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -249,7 +249,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  text-align: left;
+  text-align: start;
   font: inherit;
   color: inherit;
 }
