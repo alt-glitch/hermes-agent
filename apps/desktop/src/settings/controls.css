@@ -897,3 +897,30 @@
   font-size: 12px;
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
+
+/* Usage */
+
+.s-toolbar-start {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.s-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.s-stat,
+.s-panel {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.05);
+}
+
+.s-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+}

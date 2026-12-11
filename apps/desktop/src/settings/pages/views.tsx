@@ -13,6 +13,7 @@ import { AdvancedPage } from './advanced'
 import { GatewayPage, ProvidersPage } from './connections'
 import { ModelPage } from './model'
 import { SafetyPage } from './safety'
+import { UsagePage } from './usage'
 import { NotificationsPage } from './notifications'
 import {
   AboutPage,
@@ -50,4 +51,5 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
 /** Pages only the portal draws its own way; the classic shell draws them from config rows. */
 export const PORTAL_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
   'config:safety': SafetyPage,
+  usage: UsagePage,
 }
