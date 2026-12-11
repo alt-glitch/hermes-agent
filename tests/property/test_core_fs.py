@@ -222,3 +222,75 @@ def test_a_lock_is_reentrant_in_its_thread() -> None:
         with lock:
             pass
 
+
+
+# --- the atomic writer at the edges main fixed (9a4c2892b6, 714013c493) ------------------------
+
+
+def _link_into(tmp: Path, target_dir: Path) -> tuple[Path, Path]:
+    target = target_dir / "config.yaml"
+    target.write_text("old: 1\n", encoding="utf-8")
+    links = tmp / "links"
+    links.mkdir()
+    link = links / "config.yaml"
+    link.symlink_to(target)
+    return link, target
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX permissions; root writes anywhere")
+def test_a_write_through_a_symlink_stages_beside_the_real_file(tmp_path):
+    """A dotfiles setup: the home's `config.yaml` is a link out of a folder the writer may not
+    write into. The temp file is staged beside the link's target, so the write lands, the link
+    stays a link, and nothing is left in either folder (main 9a4c2892b6)."""
+    real = tmp_path / "dotfiles"
+    real.mkdir()
+    link, target = _link_into(tmp_path, real)
+    link.parent.chmod(0o555)
+    try:
+        fs.atomic_write(link, "new: 2\n")
+    finally:
+        link.parent.chmod(0o755)
+    assert link.is_symlink() and target.read_text(encoding="utf-8") == "new: 2\n"
+    assert sorted(p.name for p in real.iterdir()) == ["config.yaml"]
+
+
+def test_a_write_through_a_symlink_to_another_disk_is_atomic(tmp_path):
+    """The link's target on another file system (`/dev/shm` here): a temp file beside the link
+    could only be renamed across devices, which fails (EXDEV); staged beside the target it is
+    one rename on the target's own disk."""
+    shm = Path("/dev/shm")
+    if not shm.is_dir() or os.stat(shm).st_dev == os.stat(tmp_path).st_dev:
+        pytest.skip("no second file system to link into")
+    other = Path(tempfile.mkdtemp(dir=shm, prefix="hermes-fs-"))
+    try:
+        link, target = _link_into(tmp_path, other)
+        fs.atomic_write(link, "new: 2\n")
+        assert link.is_symlink() and target.read_text(encoding="utf-8") == "new: 2\n"
+        assert sorted(p.name for p in other.iterdir()) == ["config.yaml"]
+    finally:
+        for p in other.iterdir():
+            p.unlink()
+        other.rmdir()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+@pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o027, 0o640), (0o077, 0o600)])
+def test_a_new_file_follows_the_umask_and_a_secret_stays_owner_only(tmp_path, umask, mode):
+    """A new non-secret file gets the mode the process umask gives any new file, not mkstemp's
+    0600 (main 714013c493: shared homes and Docker volumes lost group read); a secret is 0600
+    under any umask; an existing file keeps its mode. Run in a child: the umask is the process's."""
+    script = textwrap.dedent(f"""
+        import os, sys
+        from hermes.core import fs
+        os.umask({umask:#o})
+        root = sys.argv[1]
+        fs.atomic_write(os.path.join(root, "plain"), "x")
+        fs.write_secret(os.path.join(root, "secret"), "x")
+        kept = os.path.join(root, "kept")
+        open(kept, "w").close()
+        os.chmod(kept, 0o604)
+        fs.atomic_write(kept, "y")
+    """)
+    subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=60)
+    modes = {p.name: stat.S_IMODE(p.stat().st_mode) for p in tmp_path.iterdir()}
+    assert modes == {"plain": mode, "secret": 0o600, "kept": 0o604}
