@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from hermes.core.background import Background, Job, Stop
 from hermes.core.home import Home, ProfileState, Tomb, bind, bound, has_identity
+from hermes.core.owner import Background, Job, Stop
 
 FORMAT: Final = "%(asctime)s %(levelname)s%(session_tag)s %(name)s: %(message)s"
 VERBOSE_FORMAT: Final = "%(asctime)s - %(name)s - %(levelname)s%(session_tag)s - %(message)s"

@@ -1,4 +1,4 @@
-"""Owned background work (`hermes.core.background`): OWNED-BACKGROUND from the operator's structure findings.
+"""Owned background work (`hermes.core.owner`): OWNED-BACKGROUND from the operator's structure findings.
 
 - every job's end is heard once, as a typed value, and a failing job never takes its siblings down;
 - a job runs in a copy of the caller's context (the bound home goes with it; a bare thread starts empty);
@@ -20,7 +20,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.core.background import (
+from hermes.core.owner import (
     TIMED_OUT,
     Background,
     Cancelled,
@@ -150,7 +150,7 @@ def test_a_failing_task_is_heard_and_logged_once(caplog: pytest.LogCaptureFixtur
         await owner.aclose()
 
     asyncio.run(main())
-    assert [r.getMessage() for r in caplog.records if r.name == "hermes.core.background"] == [
+    assert [r.getMessage() for r in caplog.records if r.name == "hermes.core.owner"] == [
         "t: background job 'fail' failed"]
 
 

@@ -26,15 +26,15 @@ allow = [
 # Functions that must hear every failure and turn it into a typed result (a thread's run loop, a request's
 # outermost handler). The baseline carries today's others.
 allow = [
-    "hermes.core.background:Background._run_thread",   # a job's outermost frame: every end becomes `Raised`
-    "hermes.core.background:Background.call.work",     # the error is handed to the caller and raised there
-    "hermes.core.background:Background._finish",       # an `on_end` listener's failure must not hide the end
+    "hermes.core.owner:Background._run_thread",   # a job's outermost frame: every end becomes `Raised`
+    "hermes.core.owner:Background.call.work",     # the error is handed to the caller and raised there
+    "hermes.core.owner:Background._finish",       # an `on_end` listener's failure must not hide the end
 ]
 
 [background]
 # The owner type every thread and task goes through (it starts, stops, and hears the death of each).
 allow = [
-    "hermes.core.background",                        # Background: the one owner (plans/core.md, R4 item 3a)
+    "hermes.core.owner",                        # Background: the one owner (plans/core.md, R4 item 3a)
 ]
 
 [environ]
