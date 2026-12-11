@@ -32,7 +32,6 @@ from hermes.store import MessageRecord, SessionRecord, SessionStore, open_state
 
 START = 1_780_000_000.0  # 2026-05-28 UTC: every timestamp is an offset from here, never "now"
 SYSTEM_PROMPT = "You are Hermes, a synthetic agent for terminal benchmarks."
-TOOL_SURFACE = "[]"
 HUMAN_SOURCES = (("cli", 40), ("tui", 15), ("telegram", 15), ("desktop", 10), ("discord", 10), ("slack", 10))
 
 _VOCABULARY = (
@@ -60,6 +59,10 @@ HOSTILE = (
 FEATURES = ("fence", "table", "cjk", "emoji", "combining", "long_line", "hostile", "plain")
 TOOLS = (("terminal", 30), ("read_file", 23), ("patch", 18), ("write_file", 8), ("search_files", 7),
          ("skill_view", 3), ("execute_code", 3), ("delegate_task", 2), ("web_extract", 6))
+# The pinned tools[] a resumed session is sent with: the tools its history calls, each taking any object.
+TOOL_SURFACE = json.dumps([{"type": "function", "function": {
+    "name": name, "description": f"The {name} tool.", "parameters": {"type": "object", "properties": {}}}}
+    for name, _ in TOOLS])
 
 
 @dataclass(frozen=True, slots=True)
