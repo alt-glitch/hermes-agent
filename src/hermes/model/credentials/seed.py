@@ -22,7 +22,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import MISSING, Corrupt, read_json
 from hermes.model.credentials.lending import SINGLE_USE
@@ -36,6 +36,9 @@ from hermes.model.credentials.store import (
     pool_shape,
     tidy_pool,
 )
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.keychain import Keychain
 
 STATUS_KEYS = (
     "last_status",
@@ -160,6 +163,7 @@ class Sources:
     config: Mapping[str, Any] = field(default_factory=dict)
     home: Path | None = None
     user_home: Path | None = None
+    keychain: Keychain | None = None   # on macOS (Claude Code keeps its login there)
 
     def env(self, name: str) -> str:
         return (self.environ.get(name) or "").strip()
@@ -246,7 +250,10 @@ def upsert(rows: list[Any], provider: str, seed: Seed) -> bool:
             continue
         row[key] = value
     if changed and (row.get("last_status") is not None or row.get("model_cooldowns")):
-        row.update(dict.fromkeys(STATUS_KEYS), model_cooldowns=None, model_cooldown_kinds=None)
+        row.update(dict.fromkeys(STATUS_KEYS))
+        # `main` writes a cleared cooldown map as no key at all (`PooledCredential.to_dict` drops None).
+        row.pop("model_cooldowns", None)
+        row.pop("model_cooldown_kinds", None)
     return len(matches) > 1 or disk_row(provider, row) != before
 
 
@@ -430,7 +437,12 @@ def _stored(snapshot: AuthSnapshot, provider: str) -> list[PoolRow]:
 
 def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> PoolRow:
     if row.source.startswith("env:"):
-        return row.with_secret(sources.env(row.source[4:]))
+        from hermes.model.credentials.providers import auth_row
+
+        # `main` reads an `env:` row's variable only for a provider it knows (a plugin's that is not
+        # loaded, say): otherwise the row holds a fingerprint and nothing to send.
+        known = row.provider == "openrouter" or auth_row(row.provider) is not None
+        return row.with_secret(sources.env(row.source[4:]) if known else "")
     if row.source in held:
         return row.with_secret(held[row.source])
     return row

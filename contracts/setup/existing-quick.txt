@@ -1,0 +1,208 @@
+scenario: existing-quick
+what: configured home, --quick: no tool keys, no platforms
+command: hermes setup --quick
+seed config.yaml: 'model:\n  default: anthropic/claude-sonnet-4\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n# my note\nterminal:\n  backend: local\n'
+seed .env: 'OPENROUTER_API_KEY=sk-or-v1-existing\n'
+answers:
+  wait: Which tools would you like to configure?
+  keys: enter
+  wait: Which platforms would you like to set up?
+  keys: enter
+  wait: Help improve Hermes?
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'Which tools would you like to configure?') ===
+Which tools would you like to configure?
+  ↑↓ navigate  SPACE toggle  ENTER confirm  ESC cancel
+
+ → [ ] Exa API key for AI-native web search and contents → web_search, web_extract
+   [ ] Parallel API key for AI-native web search and extract → web_search, web_extract
+   [ ] Firecrawl API key for web search and scraping → web_search, web_extract
+   [ ] Firecrawl API URL for self-hosted instances (optional)
+   [ ] Exact Firecrawl tool-gateway origin override for Nous Subscribers only (optional)
+   [ ] Exact shared tool-gateway origin for on-origin vendors and media uploads (optional)
+   [ ] Exact connector-gateway origin for the connectors API (optional)
+   [ ] Shared tool-gateway domain suffix for Nous Subscribers only, used to derive vendor hosts, e.
+   [ ] Shared tool-gateway URL scheme for Nous Subscribers only, used to derive vendor hosts (`http
+   [ ] Explicit Nous Subscriber access token for tool-gateway requests (optional; otherwise read fr
+   [ ] Tavily API key for AI-native web search and extract (optional — keyless works when Tavily is
+   [ ] Perplexity API key for the Search API web backend (ranked results + query-relevant page snip
+   [ ] Keenable API key for fast independent-index web search and page fetch (optional — keyless fr
+   [ ] URL of your SearXNG instance for free self-hosted web search → web_search
+   [ ] Brave Search API subscription token (free tier: 2,000 queries/mo) → web_search
+   [ ] Browserbase API key for cloud browser (optional — local browser works without this) → browse
+   [ ] Browserbase project ID (optional — only needed for cloud browser) → browser_exec
+   [ ] Browser Use API key for cloud browser (optional — local browser works without this) → browse
+   [ ] Firecrawl browser session TTL in seconds (optional, default 300) → browser_exec
+   [ ] FAL API key for image and video generation → image_generate, video_generate
+   [ ] Krea API key for Krea 3 and Krea 2 image generation → image_generate
+   [ ] OpenAI API key for voice transcription (Whisper) and OpenAI TTS → voice_transcription, opena
+   [ ] ElevenLabs API key for premium text-to-speech voices and Scribe transcription → elevenlabs_t
+   [ ] Mistral API key for Voxtral TTS and transcription (STT)
+   [ ] Picovoice access key for the Porcupine 'Hey Hermes' wake word engine (optional; openWakeWord
+   [ ] GitHub token for Skills Hub (higher API rate limits, skill publish)
+   [ ] Honcho API key for AI-native persistent memory → honcho_context
+   [ ] Base URL for self-hosted Honcho instances (no API key needed)
+   [ ] Hindsight API key for graph-aware persistent memory → hindsight_recall
+   [ ] Base URL for the Hindsight API (default: https://api.hindsight.vectorize.io)
+   [ ] Supermemory API key for conversation-scoped persistent memory → supermemory_search
+   [ ] Mem0 Platform API key for semantic persistent memory → mem0_search
+   [ ] OpenViking API key (leave blank for local dev mode) → viking_search
+   [ ] OpenViking server URL (default: http://127.0.0.1:1933)
+
+=== screen 2 (at 'Which platforms would you like to set up?') ===
+Which platforms would you like to set up?
+  ↑↓ navigate  SPACE toggle  ENTER confirm  ESC cancel  ← previous
+
+ → [ ] 📱 Telegram
+   [ ] 💬 Discord
+   [ ] 💼 Slack
+
+=== screen 3 (at 'Help improve Hermes?') ===
+Help improve Hermes?
+Shared metrics are bounded counters: activity, outcomes, error classes (with a
+fixed-list reason when a memory write, compression, update or install fails),
+model routes, token totals, feature use, which settings differ from their defaults
+(by name; an on/off setting's name shows which way it is set, and one left at a
+value an older Hermes shipped is marked as such) and coarse machine facts. Never
+prompts, files, paths, error text or other setting values. Sharing sends them to
+Nous once a day. Apart from a one-time install note,
+data from before you opt in is never sent.
+Details: https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics
+Change it any time: hermes setup telemetry
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Share with Nous
+ → (●) No thanks
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+
+◆ Quick Setup — Missing Items Only
+
+
+◆ Tool API Keys
+
+
+◆ Messaging Platforms
+  Connect Hermes to messaging apps to chat from anywhere.
+  You can configure these later with 'hermes setup gateway'.
+
+
+◆ Tool Availability Summary
+  8/11 tool categories available:
+
+   ✓ Vision (image analysis)
+   ✗ Web Search & Extract (missing EXA_API_KEY, PARALLEL_API_KEY, FIRECRAWL_API_KEY/FIRECRAWL_API_UR
+L, TAVILY_API_KEY, PERPLEXITY_API_KEY, KEENABLE_API_KEY, or SEARXNG_URL)
+   ✓ Browser Automation (Local browser)
+   ✓ Image Generation (OpenRouter)
+   ✓ Video Generation (OpenRouter)
+   ✓ Text-to-Speech (Edge TTS)
+   ✗ Speech-to-Text (Local Whisper — not installed) (missing run 'hermes tools' → Speech-to-Text)
+   ✗ Skills Hub (GitHub) (missing GITHUB_TOKEN)
+   ✓ Terminal/Commands
+   ✓ Task Planning (todo)
+   ✓ Skills (view, create, edit)
+
+⚠ Some tools are disabled. Run 'hermes setup tools' to configure them,
+⚠ or edit <HOME>/.env directly to
+ add the missing API keys.
+
+
+┌─────────────────────────────────────────────────────────┐
+│              ✓ Setup Complete!                          │
+└─────────────────────────────────────────────────────────┘
+
+📁 All your files are in <HOME>/:
+
+   Settings:  <HOME>/config.yaml
+   API Keys:  <HOME>/.env
+   Data:      <HOME>/cron/, sessi
+ons/, logs/
+
+────────────────────────────────────────────────────────────
+
+📝 To edit your configuration:
+
+   hermes setup          Re-run the full wizard
+   hermes setup model    Change model/provider
+   hermes setup terminal Change terminal backend
+   hermes setup gateway  Configure messaging
+   hermes setup tools    Configure tool providers
+
+   hermes config         View current settings
+   hermes config edit    Open config in your editor
+   hermes config set <key> <value>
+                          Set a specific value
+
+   Or edit the files directly:
+   nano <HOME>/config.yaml
+   nano <HOME>/.env
+
+────────────────────────────────────────────────────────────
+
+🚀 Ready to go!
+
+   hermes              Start chatting
+   hermes gateway      Start messaging gateway
+   hermes doctor       Check for issues
+
+✓ Shared metrics off. Change it any time with `hermes setup telemetry`.
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-existing
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "credential_pool": {
+    "openrouter": [
+      {
+        "id": "34acbc",
+        "label": "OPENROUTER_API_KEY",
+        "auth_type": "api_key",
+        "priority": 0,
+        "source": "env:OPENROUTER_API_KEY",
+        "last_status": null,
+        "last_status_at": null,
+        "last_error_code": null,
+        "last_error_reason": null,
+        "last_error_message": null,
+        "last_error_reset_at": null,
+        "base_url": "https://openrouter.ai/api/v1",
+        "request_count": 3,
+        "secret_fingerprint": "sha256:4b0df219816e0df0"
+      }
+    ]
+  },
+  "updated_at": "<time>"
+}
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file backups/config/config.yaml.pre-setup.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-sonnet-4
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+# my note
+terminal:
+  backend: local
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+
+=== file telemetry/shared_metrics/metrics.sqlite3 ===

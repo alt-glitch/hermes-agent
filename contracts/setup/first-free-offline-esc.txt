@@ -1,0 +1,39 @@
+scenario: first-free-offline-esc
+what: new home, 'Free, start now' with no network, Esc at the next menu
+command: hermes setup
+answers:
+  wait: How do you want to power Hermes?
+  keys: enter
+  wait: Set up a model another way
+  keys: esc
+exit: 0
+
+=== screen 1 (at 'How do you want to power Hermes?') ===
+How do you want to power Hermes?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Free, start now — no account, no API key
+   (○) Sign in to Nous Portal — 300+ models + web, image, browser tools
+   (○) Use my own API key or a subscription (ChatGPT, OpenCode Go, …)
+   (○) Full setup — walk through every provider, tool & option yourself
+   (○) Blank Slate — everything off except the bare minimum; opt in to each capability
+
+=== screen 2 (at 'Set up a model another way') ===
+Set up a model another way:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Sign in to Nous Portal — 300+ models + web, image, browser tools
+   (○) Use my own API key or a subscription (ChatGPT, OpenCode Go, …)
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+
+⚠ The Nous service couldn't be reached. Check your internet connection and try again.
+
+  Setup cancelled. Remaining sections were not changed.

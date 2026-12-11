@@ -33,6 +33,7 @@ NODES = (
       help='List all dynamic subscriptions',
       handler='hermes.cli.commands.webhook:list_routes'),
     C(('webhook', 'remove'),
+      handler='hermes.cli.commands.webhook:remove_route',
       aliases=('rm',),
       help='Remove a subscription',
       arguments=(

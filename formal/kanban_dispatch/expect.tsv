@@ -1,0 +1,5 @@
+KanbanDispatch.tla KanbanDispatchNew.cfg pass
+KanbanDispatch.tla KanbanDispatchMain_Expiry.cfg fail:ExpiredClaimNeverHonoured
+KanbanDispatch.tla KanbanDispatchMain_Promotion.cfg fail:PromotionExact
+KanbanDispatch.tla KanbanDispatchBroken_Racy.cfg fail:OneOpenRunPerTask
+KanbanDispatch.tla KanbanDispatchBroken_NoCycleCheck.cfg fail:NoCycle

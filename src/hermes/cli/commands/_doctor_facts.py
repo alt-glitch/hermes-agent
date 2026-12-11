@@ -102,7 +102,7 @@ def credential_route(f: Facts) -> Route | None:
     section: Any = f.config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
-        request = RouteRequest.from_section(section, dict(f.section("agent")), model="model")
+        request = RouteRequest.from_section(section, dict(f.section("agent")), model="model", config=f.config)
         return resolve(request, f.env, auth=f.auth)
     except RouteError:
         return None

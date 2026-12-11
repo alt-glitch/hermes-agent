@@ -1,0 +1,59 @@
+scenario: portal-offline
+what: --portal with no network
+command: hermes setup --portal
+answers:
+  wait: Help improve Hermes?
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'Help improve Hermes?') ===
+Help improve Hermes?
+Shared metrics are bounded counters: activity, outcomes, error classes (with a
+fixed-list reason when a memory write, compression, update or install fails),
+model routes, token totals, feature use, which settings differ from their defaults
+(by name; an on/off setting's name shows which way it is set, and one left at a
+value an older Hermes shipped is marked as such) and coarse machine facts. Never
+prompts, files, paths, error text or other setting values. Sharing sends them to
+Nous once a day. Apart from a one-time install note,
+data from before you opt in is never sent.
+Details: https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics
+Change it any time: hermes setup telemetry
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Share with Nous
+ → (●) No thanks
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Nous Portal (one-shot)             │
+└─────────────────────────────────────────────────────────┘
+
+    One subscription, 300+ models, plus the Tool Gateway:
+      web search, image generation, TTS, browser automation
+      — all routed through your Nous Portal sub.
+
+    Sign up: https://portal.nousresearch.com/manage-subscription
+
+Not logged into Nous Portal. Starting login...
+
+Starting Hermes login via Nous Portal...
+Portal: https://portal.nousresearch.com
+
+Could not sign in: Hermes could not reach portal.nousresearch.com. Check your internet connection or
+ proxy, then run `hermes portal` again.
+  Details: [Errno -3] Temporary failure in name resolution
+Sign-in did not complete; run `hermes portal` to try again.
+
+✓ Portal setup complete.
+    Run `hermes portal info` to inspect routing.
+    Run `hermes` to start chatting.
+✓ Shared metrics off. Change it any time with `hermes setup telemetry`.
+
+=== file config.yaml ===
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+
+=== file telemetry/shared_metrics/metrics.sqlite3 ===

@@ -459,7 +459,7 @@ def acquire(path: str | os.PathLike[str], *, timeout: float | None = 15.0) -> Le
 
 @contextlib.contextmanager
 def fence(path: str | os.PathLike[str], token: int, *, timeout: float | None = 15.0
-          ) -> Generator[LeaseRecord, None, None]:
+          ) -> Generator[LeaseRecord]:
     """Run the block only if *token* is the current token of a held lease at *path*, else raise
     `Superseded`. No new holder can take the lease while the block runs, so a write done inside
     it can never land after a successor's first write."""

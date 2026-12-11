@@ -88,7 +88,7 @@ def carriers(route: Route) -> frozenset[str]:
     for keys, providers, hosts in CARRIER_ROUTES:
         if route.provider in providers or any(_on_host(host, h) for h in hosts):
             return keys
-    from hermes.model.resolve import _is_local
+    from hermes.model.routing import _is_local
 
     return frozenset({RC, R}) if _is_local(route.endpoint) else frozenset({RC})
 

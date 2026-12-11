@@ -32,7 +32,7 @@ from hermes.model.credentials import (
     credential_for,
     grant,
 )
-from hermes.model.resolve import RouteError, RouteRequest, resolve
+from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import Route
 
 
@@ -76,11 +76,24 @@ class Inventory:
     def configured(self) -> tuple[ProviderView, ...]:
         return tuple(view for view in self.providers if view.configured)
 
+    @property
+    def picker(self) -> tuple[ProviderView, ...]:
+        """The providers a model picker lists, in `main`'s order and membership (`catalog.toml` [picker])."""
+        order = _picker()[0]
+        by_id = {view.id: view for view in self.providers}
+        return tuple(by_id[slug] for slug in order if slug in by_id)
+
 
 @functools.cache
 def _models() -> Mapping[str, tuple[str, ...]]:
     data = tomllib.loads(resources.files("hermes.model").joinpath("catalog.toml").read_text(encoding="utf-8"))
     return {provider: tuple(ids) for provider, ids in data["models"].items()}
+
+
+@functools.cache
+def _picker() -> tuple[tuple[str, ...], Mapping[str, str]]:
+    data = tomllib.loads(resources.files("hermes.model").joinpath("catalog.toml").read_text(encoding="utf-8"))
+    return tuple(data["picker"]["order"]), dict(data["picker"].get("labels", {}))
 
 
 def models(provider: str) -> tuple[str, ...]:
@@ -113,7 +126,9 @@ def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str
     from hermes.model.credentials.singletons import claude_code_login, qwen_path
 
     account = paths.user_home(environ)
-    sources = Sources(environ, config, None, Path(account) if account else None)
+    from hermes.model.credentials.oauth import system_keychain
+
+    sources = Sources(environ, config, None, Path(account) if account else None, system_keychain())
     found = []
     if claude_code_login(sources) is not None:
         found.append("anthropic")
@@ -129,7 +144,7 @@ def turn_request(config: Mapping[str, Any]) -> RouteRequest:
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, Mapping) else {"default": section}
     agent = config.get("agent")
-    return RouteRequest.from_section(section, dict(agent) if isinstance(agent, Mapping) else {})
+    return RouteRequest.from_section(section, dict(agent) if isinstance(agent, Mapping) else {}, config=config)
 
 
 def _endpoint(row: Provider, environ: Mapping[str, str]) -> Endpoint | None:
@@ -144,7 +159,8 @@ def _view(row: Provider, snapshot: AuthSnapshot, environ: Mapping[str, str], now
     endpoint = _endpoint(row, environ)
 
     def view(state: CredentialState, source: str = "", until: float | None = None) -> ProviderView:
-        return ProviderView(row.id, row.display or row.id, state, source, endpoint.url if endpoint else "",
+        label = _picker()[1].get(row.id) or row.display or row.id
+        return ProviderView(row.id, label, state, source, endpoint.url if endpoint else "",
                             models(row.id), until)
 
     if endpoint is not None and (found := credential_for(snapshot, row.id, endpoint, environ, now=now)):

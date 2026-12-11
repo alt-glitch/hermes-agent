@@ -14,10 +14,11 @@ import enum
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import tzinfo
-from typing import Any
 
-from hermes.core import clock
+from hermes.core import clock, ids
 from hermes.core.clock import Instant
+from hermes.core.ids import JobId
+from hermes.core.json import JsonMapping
 from hermes.cron.schedule import Every, Once, Schedule, ScheduleError, from_stored
 
 
@@ -30,7 +31,7 @@ class State(enum.StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Job:
-    id: str
+    id: JobId
     name: str
     schedule: Schedule
     zone: tzinfo
@@ -41,7 +42,7 @@ class Job:
     repeat_done: int
     catch_up: bool | None
     grace_minutes: int | None
-    record: Mapping[str, Any] = field(repr=False, compare=False)
+    record: JsonMapping = field(repr=False, compare=False)
     manual: str | None = None   # `manual_run_at`: a run-now request the scheduler has not taken yet
 
     @property
@@ -105,7 +106,7 @@ def _small_int(value: object) -> int | None:
     return None
 
 
-def state_of(record: Mapping[str, Any]) -> State:
+def state_of(record: JsonMapping) -> State:
     stored = _text(record.get("state")).strip()
     if stored == State.COMPLETED:
         return State.COMPLETED
@@ -115,7 +116,7 @@ def state_of(record: Mapping[str, Any]) -> State:
     return State.ERROR if stored == State.ERROR else State.SCHEDULED
 
 
-def job_zone(record: Mapping[str, Any], profile_zone: tzinfo) -> tzinfo:
+def job_zone(record: JsonMapping, profile_zone: tzinfo) -> tzinfo:
     """The job's pinned zone, else the profile's; an unknown pin falls back (doctor reports it)."""
     pinned = record.get("timezone")
     if isinstance(pinned, str) and pinned.strip():
@@ -129,16 +130,20 @@ def job_zone(record: Mapping[str, Any], profile_zone: tzinfo) -> tzinfo:
 def decode(index: int, raw: object, profile_zone: tzinfo) -> Job | Quarantined:
     if not isinstance(raw, dict):
         return Quarantined(index, None, f"entry is a {type(raw).__name__}, not an object")
-    job_id = raw.get("id") or raw.get("job_id")
-    if not isinstance(job_id, str) or not job_id.strip():
+    stored_id = raw.get("id") or raw.get("job_id")
+    if not isinstance(stored_id, str) or not stored_id.strip():
         return Quarantined(index, None, "job has no id")
+    try:  # the id names the job's output directory: one that could leave it never runs
+        job_id = ids.job_id(stored_id)
+    except ids.InvalidId as error:
+        return Quarantined(index, stored_id, f"id: {error}")
     zone = job_zone(raw, profile_zone)
     try:
         schedule = from_stored(raw.get("schedule"), zone)
     except ScheduleError as error:
         return Quarantined(index, job_id, f"schedule: {error}")
     stored_repeat = raw.get("repeat")
-    repeat: dict[str, Any] = stored_repeat if isinstance(stored_repeat, dict) else {}
+    repeat: JsonMapping = stored_repeat if isinstance(stored_repeat, dict) else {}
     times = _small_int(repeat.get("times"))
     if times is None and isinstance(schedule, Once):
         times = 1
@@ -163,12 +168,12 @@ def decode(index: int, raw: object, profile_zone: tzinfo) -> Job | Quarantined:
 
 @dataclass(frozen=True, slots=True)
 class Loaded:
-    jobs: Mapping[str, Job]
+    jobs: Mapping[JobId, Job]
     quarantined: tuple[Quarantined, ...]
 
 
 def decode_all(entries: Iterable[object], profile_zone: tzinfo) -> Loaded:
-    jobs: dict[str, Job] = {}
+    jobs: dict[JobId, Job] = {}
     bad: list[Quarantined] = []
     for index, raw in enumerate(entries):
         got = decode(index, raw, profile_zone)

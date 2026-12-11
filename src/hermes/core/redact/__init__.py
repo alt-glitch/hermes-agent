@@ -13,14 +13,28 @@ Nothing here reads the environment, config or files: the caller resolves ``Redac
 """
 
 from hermes.core.redact.engine import (
-    REDACT_WALK_DEPTH_MARKER, REDACT_WALK_MAX_DEPTH, Mode, RedactPolicy, Redacted, Redactor, Source,
-    StreamRedactor, cap,
+    REDACT_WALK_DEPTH_MARKER,
+    REDACT_WALK_MAX_DEPTH,
+    Mode,
+    Redacted,
+    Redactor,
+    RedactPolicy,
+    Source,
+    StreamRedactor,
+    cap,
 )
 from hermes.core.redact.shapes import ExactSecrets
 from hermes.core.redact.views import strip_shadow
 from hermes.core.redact.vocab import (
-    SECRET_HEADER_NAME_LIST, SECRET_HEADER_NAMES, SENSITIVE_QUERY_PARAMS, VENDOR_LITERALS, VENDOR_PATTERNS,
-    canonical_url_param_name, is_secret_field_name, key_has_secret_keyword, mask_secret,
+    SECRET_HEADER_NAME_LIST,
+    SECRET_HEADER_NAMES,
+    SENSITIVE_QUERY_PARAMS,
+    VENDOR_LITERALS,
+    VENDOR_PATTERNS,
+    canonical_url_param_name,
+    is_secret_field_name,
+    key_has_secret_keyword,
+    mask_secret,
 )
 
 __all__ = [

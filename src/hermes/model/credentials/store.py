@@ -195,17 +195,33 @@ class AuthSnapshot:
 
 
 def normalized(document: dict[str, Any]) -> dict[str, Any]:
-    """The v1 shape of whatever decoded: a pre-v1 `systems` file becomes its `providers` block; a
-    document without one gains it. Other top-level keys stay as they are."""
+    """The v1 shape of whatever decoded, in `main`'s key order (`_load_auth_store`): a store with a
+    `providers` or `credential_pool` section keeps its order (a missing `providers` is appended); a
+    pre-v1 `systems` file becomes `version, providers, active_provider`; anything else starts as
+    `main`'s empty store `{"version": 1, "providers": {}}`. Unknown top-level keys are kept (after
+    those), where `main` would drop them. `version` is not added here: `_write` sets it in place, as
+    `main`'s save does, so a file without one gains it last."""
+    if isinstance(document.get("providers"), dict) or isinstance(document.get("credential_pool"), dict):
+        document.setdefault("providers", {})
+        return document
     systems = document.get("systems")
-    if not isinstance(document.get("providers"), dict) and isinstance(systems, dict):
-        document = {k: v for k, v in document.items() if k != "systems"}
-        document["providers"] = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
-        document["active_provider"] = "nous" if document["providers"] else None
-    if not isinstance(document.get("providers"), dict):
-        document["providers"] = {}
-    document.setdefault("version", STORE_VERSION)
-    return document
+    rest = {k: v for k, v in document.items() if k not in ("version", "providers", "systems", "active_provider")}
+    if isinstance(systems, dict):
+        providers = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
+        return {"version": STORE_VERSION, "providers": providers, "active_provider": "nous" if providers else None,
+                **rest}
+    return {"version": STORE_VERSION, "providers": {}, **rest}
+
+
+def render(document: Mapping[str, Any]) -> str:
+    """The bytes `main`'s `atomic_json_write` gives: two-space indent, UTF-8 as is, no final newline;
+    a lone surrogate (a non-UTF-8 path that was decoded) falls back to ASCII escapes for the file."""
+    text = json.dumps(document, indent=2, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(document, indent=2, ensure_ascii=True)
+    return text
 
 
 class RowChange(Protocol):
@@ -349,7 +365,7 @@ class AuthStore:
     def _write(self, document: dict[str, Any], now: float | None) -> None:
         document["version"] = STORE_VERSION
         document["updated_at"] = iso_now(datetime.now(UTC).timestamp() if now is None else now)
-        write_secret(self.path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+        write_secret(self.path, render(document))
 
     def apply(self, provider: str, row_id: str, change: RowChange, *, now: float) -> PoolRow | None:
         """Apply *change* to the row the store holds now. None when the row is gone (removed by

@@ -1,5 +1,4 @@
 .env
-.skills_prompt_snapshot.json
 SOUL.md
 audio_cache/
 backups/

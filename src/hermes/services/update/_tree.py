@@ -148,12 +148,12 @@ def restart_gateway(launcher: Path, home: Path, environ: Mapping[str, str]) -> O
     """Restart the gateway `home` runs on the code `launcher` starts; None when none runs.
 
     The call agreed with the gateway lead (`plans/gateway.md`, "From services ... round 2"): the new
-    tree's `hermes gateway restart` with that home, which also stops a gateway `main` started."""
+    tree.s `hermes gateway restart --detach` with that home, which also stops a gateway `main` started."""
     if running_gateway_pid(home) is None:
         return None
     try:
         done = subprocess.run(
-            [str(launcher), "gateway", "restart"],
+            [str(launcher), "gateway", "restart", "--detach"],  # no service: the replacement starts in the background
             env={**clean_environment(environ), "HERMES_HOME": str(home)},
             capture_output=True,
             text=True,

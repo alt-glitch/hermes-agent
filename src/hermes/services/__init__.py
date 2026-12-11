@@ -3,10 +3,14 @@
 Each subpackage is one service; its own ``__init__`` is its public surface. This root only names them and
 exports nothing, so importing one service never imports another.
 
-- ``setup``: ``hermes setup``, ``hermes model`` and first-run onboarding in the terminal.
+- ``setup``: ``hermes setup``, ``hermes model`` and first-run onboarding, as typed steps the terminal, the desktop
+  and the RPC server drive.
 - ``update``: ``hermes update`` (checks, channels, applying, rollback, the hand-off from ``main``'s updater).
 - ``backup``: ``hermes backup`` and ``hermes import`` (archives, quick snapshots, restore).
-- ``kanban``: ``hermes kanban`` and ``hermes project`` (board, claims, dispatcher).
+- ``kanban``: ``hermes kanban`` (board verbs, claims, the dispatcher).
+- ``projects``: ``hermes project`` (named multi-folder workspaces in ``projects.db``).
+- ``memory``: ``hermes memory`` (built-in memory switches and files, the external provider's name).
+- ``estop``: ``hermes pause`` and ``hermes resume`` (the reader is ``hermes.core.estop``).
 - ``insights``: ``hermes insights`` and ``/insights`` (usage over the stored history).
 - ``config_upgrade``: a profile's older ``config.yaml`` brought to this build's version on start.
 """
