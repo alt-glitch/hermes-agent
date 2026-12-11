@@ -1,9 +1,23 @@
 spec	title	result	seconds	commit
-batch-clarify.spec.ts	renders and answers a one-entry batch like the 2+ case	pass	2.1	770108ef16
-batch-clarify.spec.ts	renders exactly one card and completes via per-question locks	pass	4.3	770108ef16
-chat.spec.ts	offers stop, steer, and queue actions while busy	fail	6.3	770108ef16
+at-rest-connection-token.spec.ts	a corrupt connection.json is tightened even though it never parses	pass	4.5	770108ef16
+at-rest-connection-token.spec.ts	an install whose connection.json predates owner-only mode is tightened on read	skip	4.0	770108ef16
+at-rest-connection-token.spec.ts	with keychain encryption opted IN, a newly configured token is never written to userData in plaintext, and still works after restart	pass	5.1	770108ef16
+at-rest-connection-token.spec.ts	with the default policy (no keychain), a token saves without secure storage, is owner-only on disk, and survives a restart	pass	6.0	770108ef16
+batch-clarify.spec.ts	renders and answers a one-entry batch like the 2+ case	pass	1.8	770108ef16
+batch-clarify.spec.ts	renders exactly one card and completes via per-question locks	pass	2.1	770108ef16
+boot-failure.spec.ts	app shows error state	pass	1.6	770108ef16
+boot-failure.spec.ts	screenshot of error state	pass	0.7	770108ef16
+boot.spec.ts	backend boots and app becomes ready	pass	26.3	770108ef16
+boot.spec.ts	screenshot after boot	pass	0.7	770108ef16
+boot.spec.ts	the preload bridge reaches the renderer	pass	0.1	770108ef16
+bot-screen-stale-status-reply.spec.ts	a stale portal display.status reply does not roll back the newer stopped state	fail	0.0	770108ef16
+bot-screen-stale-status-reply.spec.ts	pushed display.status / display.lease events keep updating the shipped listeners without a page error	skip	0.0	770108ef16
+catalog-desktop-plugin-install.spec.ts	a desktop-only catalog plugin shows installed, turns on, and an older copy is adopted	fail	59.3	770108ef16
+chat.spec.ts	offers stop, steer, and queue actions while busy	fail	5.6	770108ef16
 chat.spec.ts	screenshot of chat with messages	pass	0.8	770108ef16
-chat.spec.ts	send a message and receive a response	pass	5.4	770108ef16
+chat.spec.ts	send a message and receive a response	pass	3.5	770108ef16
+completed-reply-refresh.spec.ts	a delayed history read cannot remove the latest completed reply	fail	30.8	770108ef16
+connection-version-label.spec.ts	client version label follows a switch to another connection	fail	33.1	770108ef16
 core/behind-window-send.spec.ts	a window behind its chat still sends, and the model sees the other window’s turn	pass	24.6	770108ef16
 core/boot-lifecycle.spec.ts	boot handshake, supervised respawn, and zero orphans on quit	pass	36.9	770108ef16
 core/boot-lifecycle.spec.ts	relaunching the same home: one gateway across every boot, transcript intact	pass	42.6	770108ef16
@@ -162,16 +176,64 @@ core/webapp-tab-wake-recovery.spec.ts	Webapp reconnect retains a wake nudge with
 core/webapp-tab-wake-recovery.spec.ts	paired visibilitychange + focus fires one gateway.ping on the real Webapp socket	fail	0.0	770108ef16
 core/webapp-terminal-deck-preset.spec.ts	Terminal deck opens and preserves the bottom terminal in Redesigned UI and Classic (HADESK-461)	fail	0.0	770108ef16
 core/webapp-tool-output-previews.spec.ts	Webapp loads 2 KB previews on initial transcript open, keeps patch diffs whole, and expands on Show all	fail	0.0	770108ef16
-correction-session-switch.spec.ts	keeps a live correction in place and does not duplicate its original prompt after switching sessions	fail	69.6	770108ef16
-correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch	pass	35.9	770108ef16
-group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)	fail	57.2	770108ef16
-hidden-history-messages.spec.ts	live verify-on-stop continuations stay out of the transcript	fail	89.2	770108ef16
-hidden-history-messages.spec.ts	resume hides real context-compaction handoffs	pass	43.6	770108ef16
-image-attachment-resume.spec.ts	renders a persisted attachment as a thumbnail on first open and after a cold reload	fail	36.7	770108ef16
+correction-session-switch.spec.ts	keeps a live correction in place and does not duplicate its original prompt after switching sessions	fail	73.9	770108ef16
+correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch	pass	36.0	770108ef16
+cross-gateway-group.spec.ts	a mixed selection says what is missing, offers Retry, and creates nothing	fail	0.0	770108ef16
+cross-gateway-group.spec.ts	leg 1: this device + a named profile on another gateway, both answer once	skip	0.0	770108ef16
+cross-gateway-group.spec.ts	leg 2: a turn sent just before quitting finishes on the gateways; reopen shows each reply once	skip	0.0	770108ef16
+cross-gateway-group.spec.ts	leg 3: two bots on this device make a gateway-owned room	skip	0.0	770108ef16
+cross-gateway-group.spec.ts	leg 4: an old Desktop-driven room still opens in the classic workspace and sends	skip	0.0	770108ef16
+cross-gateway-group.spec.ts	leg 6: Create & join from a bot's Manage groups makes a gateway-run room with a bot on another computer	skip	0.0	770108ef16
+cross-gateway-group.spec.ts	mock: gateway peers finish a held turn after Electron quits and reopen once	fail	0.0	770108ef16
+desktop-plugin-contract-probe.spec.ts	(file fails to load: ReferenceError: __dirname is not defined in ES module scope)	fail	0.0	770108ef16
+fleet-profile-rail.spec.ts	clicking an at-rest square re-homes onto that exact gateway and profile	skip	0.0	770108ef16
+fleet-profile-rail.spec.ts	editing SOUL.md on an at-rest square reads the owning gateway, not the foreground one	skip	0.0	770108ef16
+fleet-profile-rail.spec.ts	lays both gateways on one strip, active gateway in its registry slot	fail	0.0	770108ef16
+fleet-profile-rail.spec.ts	switching back lands on the clicked profile of This device and keeps the order	skip	0.0	770108ef16
+group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)	fail	59.2	770108ef16
+group-member-backend-failure.spec.ts	a member that fails after pre-tool text is reported, and that text is not its reply	fail	59.5	770108ef16
+group-member-backend-failure.spec.ts	a member whose backend fails the turn is reported at once, not read as busy (#92760)	fail	58.9	770108ef16
+group-room-native.spec.ts	gateway-owned room: a failure in one thread stays while another thread works	fail	73.5	770108ef16
+group-room-native.spec.ts	gateway-owned room: working, settled, failure	fail	85.7	770108ef16
+group-room-native.spec.ts	legacy Desktop-driven room: working and settled	fail	76.7	770108ef16
+group-turn-integrity.spec.ts	Stop clears a queued follow-up and a direct mention resumes the held member	fail	75.3	770108ef16
+group-turn-integrity.spec.ts	a rejected member turn stays visible when the room settles	fail	85.5	770108ef16
+group-turn-integrity.spec.ts	group follow-up waits for its active member and retains the reply	fail	71.0	770108ef16
+group-turn-integrity.spec.ts	quiet group still harvests a late answer after sixty observation ticks	fail	80.0	770108ef16
+hidden-history-messages.spec.ts	live verify-on-stop continuations stay out of the transcript	fail	89.9	770108ef16
+hidden-history-messages.spec.ts	resume hides real context-compaction handoffs	pass	54.8	770108ef16
+image-attachment-resume.spec.ts	renders a persisted attachment as a thumbnail on first open and after a cold reload	fail	54.3	770108ef16
 interim-messages.spec.ts	all interim texts survive alongside the final response	fail	19.7	770108ef16
-interim-messages.spec.ts	settled transcript converges to stored history as a single turn message	fail	21.0	770108ef16
-large-session-resume.spec.ts	cold resume keeps background inference attached without duplicate messages	fail	71.5	770108ef16
-large-session-resume.spec.ts	cold resume of an unchanged session has one user row and bounded transcript paints	pass	49.9	770108ef16
-large-session-resume.spec.ts	fast resume keeps background inference attached without duplicate messages	pass	76.6	770108ef16
-legacy-desktop-history.spec.ts	pre-cutover Desktop conversations remain visible and open across profiles	fail	82.1	770108ef16
-warm-resume-jitter.spec.ts	tab reactivation preserves the mounted transcript without repainting	fail	4.9	770108ef16
+interim-messages.spec.ts	settled transcript converges to stored history as a single turn message	fail	19.9	770108ef16
+large-session-resume.spec.ts	cold resume keeps background inference attached without duplicate messages	fail	83.0	770108ef16
+large-session-resume.spec.ts	cold resume of an unchanged session has one user row and bounded transcript paints	pass	71.9	770108ef16
+large-session-resume.spec.ts	fast resume keeps background inference attached without duplicate messages	pass	70.9	770108ef16
+legacy-desktop-history.spec.ts	pre-cutover Desktop conversations remain visible and open across profiles	fail	103.1	770108ef16
+markdown-overflow.spec.ts	constrains prose while tables and code scroll inside their own cards	fail	0.2	770108ef16
+messages-below-position.spec.ts	messages-below reads stay bounded with real content-visibility groups	fail	1.9	770108ef16
+missing-startup-profile.spec.ts	a remembered profile missing from a reinstalled Hermes home boots the default profile	pass	59.6	770108ef16
+new-bot-config-on-disk.spec.ts	a fresh (non-clone) bot gets a runnable model block on disk	fail	30.3	770108ef16
+onboarding.spec.ts	onboarding overlay appears on first boot	fail	90.2	770108ef16
+onboarding.spec.ts	screenshot of onboarding overlay	skip	0.0	770108ef16
+peer-device-reset.spec.ts	Ctrl+Shift+N peer keeps local → remote → local choices on New session	fail	100.8	770108ef16
+peer-device-reset.spec.ts	Ctrl+Shift+N resumes a remote-only profile on its owning gateway	fail	98.8	770108ef16
+peer-device-reset.spec.ts	explicit profile window returns to its boot owner on New session	fail	100.1	770108ef16
+profile-soul-missing.spec.ts	both SOUL editors explain a missing file and save it without changing personality config	fail	122.0	770108ef16
+provider-setup-owner.spec.ts	Settings provider setup stays on its gateway/profile across A → B → A	fail	102.3	770108ef16
+queue-turn-boundary.spec.ts	places a steer prompt before the reply it redirects	pass	74.3	770108ef16
+queue-turn-boundary.spec.ts	submits a queued prompt only after the active turn completes	pass	47.7	770108ef16
+remote-oauth-recovery.spec.ts	unsigned gateway 401 leaves recovery settings usable	fail	19.3	770108ef16
+remote-oauth-recovery.spec.ts	unsigned gateway 403 leaves recovery settings usable	fail	8.2	770108ef16
+saved-gateway-removal.spec.ts	a removed saved gateway stays removed after relaunch with a stale connection.json	fail	76.8	770108ef16
+session-compression-and-queue-stop.spec.ts	compresses an existing session and accepts a follow-up turn on its continuation	pass	12.3	770108ef16
+session-compression-and-queue-stop.spec.ts	queues an Enter-submitted draft instead of steering while compaction is active	fail	10.9	770108ef16
+sidebar-background-finish-offscreen.spec.ts	a silent background process that exits while another session is open clears the row	fail	35.2	770108ef16
+sidebar-search-profile-scope.spec.ts	search returns only the selected profile across A → B → A	fail	0.0	770108ef16
+sidebar-states.spec.ts	background dot transitions to finished when viewing another session	fail	33.5	770108ef16
+sidebar-states.spec.ts	background dot visible while subagent runs	fail	34.6	770108ef16
+sidebar-states.spec.ts	background process dot appears and disappears, subagent runs, final answer visible	pass	27.7	770108ef16
+sticky-prompt-clip.spec.ts	the sticky-prompt clip applies to its host without inheriting into the turn	fail	0.2	770108ef16
+submit-drift.spec.ts	submits while same-chat search tokens churn during new-session creation	pass	4.7	770108ef16
+timeline-position.spec.ts	timeline reads stay logarithmic with real skipped tool-heavy groups	pass	1.0	770108ef16
+unread-dot-restart.spec.ts	green dot persists across restart and its clear persists too	fail	35.2	770108ef16
+warm-resume-jitter.spec.ts	tab reactivation preserves the mounted transcript without repainting	fail	3.2	770108ef16
