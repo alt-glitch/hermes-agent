@@ -4,7 +4,6 @@ A local backend gets host OS, home, cwd and the scratch dir; a remote backend ge
 backend (the host's facts would mislead). WSL and the embedder's hint (`HERMES_ENVIRONMENT_HINT`,
 then `agent.environment_hint`) are appended.
 """
-from __future__ import annotations
 
 import subprocess
 import tempfile
@@ -12,7 +11,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from hermes.agent.prompt import _texts as texts
+from hermes.agent.prompt import texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import platform
 

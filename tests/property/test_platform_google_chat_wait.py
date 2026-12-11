@@ -8,7 +8,6 @@ marks the chat gone. `main` retried inside the adapter and read no
 header at all (`adapter.py:1284-1302`), so the `@example`s replay the values that broke other
 platforms' parsers (`bugclasses/gateway-delivery.md` GD-12).
 """
-from __future__ import annotations
 
 import asyncio
 import json
@@ -24,11 +23,11 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms._web import Web
+from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
-from hermes.gateway.platforms.google_chat._auth import Metadata, Tokens, UserTokens
-from hermes.gateway.platforms.google_chat._idtoken import Certificates, Verifier
-from hermes.gateway.platforms.google_chat._inbound import ThreadCounts
+from hermes.gateway.platforms.google_chat.auth import Metadata, Tokens, UserTokens
+from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
+from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "header": ""}

@@ -1,13 +1,12 @@
 """The Bedrock Converse wire, for every Bedrock model that does not speak Messages (Nova, Llama, Mistral,
 DeepSeek, gpt-oss, Qwen...): `build` and the ConverseStream `Accumulator`. Pure: AWS signs the request
-in `client`, and the event-stream framing is `_eventstream`'s.
+in `client`, and the event-stream framing is `eventstream`'s.
 
 Converse wants strict user/assistant alternation with a user turn first and last, non-blank text, tool
 results as user `toolResult` blocks, and no tool blocks at all in a request without `toolConfig`.
 Reasoning replay follows the answering model (`replay_policy`): Claude takes its signed blocks back
 verbatim, other models readable text only, some none.
 """
-from __future__ import annotations
 
 import base64
 import binascii
@@ -18,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import _reasoning as reasoning_rules
+from hermes.model import reasoning as reasoning_rules
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     AssistantTurn,

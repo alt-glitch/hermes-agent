@@ -7,7 +7,6 @@ by the model); a second host opens the same conversation (`Session.resume`, its 
 `state.db`); claimer threads on both hosts then race `Session.deliver` over `Session.notices()` from a barrier.
 Every notice any of them delivered (a turn ran on it) is counted.
 """
-from __future__ import annotations
 
 import threading
 from pathlib import Path

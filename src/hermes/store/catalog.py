@@ -5,7 +5,6 @@ A conversation is a lineage: compression continues it in a child row, so the use
 is the lineage root id (`hermes.store.lineage` derives it). Every verb here takes any row id of a
 lineage and answers for the conversation; its newest row is the tip, where the next turn runs.
 """
-from __future__ import annotations
 
 import base64
 import binascii

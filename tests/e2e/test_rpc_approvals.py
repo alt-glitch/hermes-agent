@@ -6,7 +6,6 @@ shown the gate's display copy (`\\u200b` spelled out), the shell runs the real b
 is gone only when someone allowed it. Outcomes: allowed once, allowed for the session (the second
 identical command is not asked), denied, expired (`approvals.timeout`), withdrawn by an interrupt.
 """
-from __future__ import annotations
 
 import json
 from pathlib import Path

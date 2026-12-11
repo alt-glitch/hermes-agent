@@ -1,7 +1,5 @@
 """`hermes spotify login|status|logout` (a `[[cli]]` command: `arguments(parser)`, then `run(args, ctx)`)."""
 
-from __future__ import annotations
-
 import argparse
 import sys
 

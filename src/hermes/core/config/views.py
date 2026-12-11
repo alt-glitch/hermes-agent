@@ -9,8 +9,6 @@ How values are read (null, numbers written as text, YAML words, unknown keys, se
 `hermes.core.config.section`. `ConfigRoot` is the whole file.
 """
 
-from __future__ import annotations
-
 from hermes.core.config.section import Section
 from hermes.core.json import JsonObject, JsonValue
 from hermes.core.secret import Secret

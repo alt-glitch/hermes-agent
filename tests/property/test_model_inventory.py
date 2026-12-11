@@ -8,7 +8,6 @@ expired with a refresh token, expired without one, mid-refresh), and an endpoint
 provider the view's `usable` must equal "the route a turn resolves for it carries a key", and the
 store's bytes and the home's file list must be what they were.
 """
-from __future__ import annotations
 
 import base64
 import json

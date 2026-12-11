@@ -8,23 +8,22 @@ the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, So
 `mention_patterns`, `allow_bots`, `api_human_users`, `disable_dms`, `reply_in_thread`,
 `dm_top_level_threads_as_sessions`, `reply_broadcast`, `unfurl_links`, `unfurl_media`,
 `markdown_blocks`, `reactions`, `typing_status_text`, `proxy_url`; `base_url` points the Web API
-elsewhere (a stand-in). Most have a `SLACK_*` variable (`_options.py`).
+elsewhere (a stand-in). Most have a `SLACK_*` variable (`options.py`).
 
-In: slack_sdk's Socket Mode client (`_socket.py`). An event is acknowledged after the
+In: slack_sdk's Socket Mode client (`socket_mode.py`). An event is acknowledged after the
 gateway admitted it, so one lost in between is delivered again (with `retry_attempt`) and the
 ledger drops it by its `ts`. A slash command is acknowledged at once with `main`'s ephemeral
 "Running `/x`…" (Slack shows an error after 3 s and never redelivers one), and its reply replaces
 that line through the command's `response_url`, visible to its sender only. A button press is
-acknowledged at once and becomes a message whose text is the button's data. `_inbound.py` says
+acknowledged at once and becomes a message whose text is the button's data. `inbound.py` says
 which events become messages and how chats, threads and workspaces map.
 
-Out: `chat.postMessage` with `main`'s mrkdwn (`_format.py`), in the conversation's thread;
+Out: `chat.postMessage` with `main`'s mrkdwn (`markup.py`), in the conversation's thread;
 `chat.update`, `chat.delete`, `reactions.add/remove`, `agents.sessions.setStatus` as the typing line
 ("is thinking..."), files with `files.getUploadURLExternal` and `files.completeUploadExternal`. A
 message is at most 39 000 characters. `ratelimited` (HTTP 429) carries `Retry-After`; a missing,
 archived or left channel is gone.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -38,12 +37,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent
-from hermes.gateway.platforms.slack._api import GONE, REJECTED, Api, SlackError
-from hermes.gateway.platforms.slack._format import to_mrkdwn
-from hermes.gateway.platforms.slack._inbound import BUTTON_PREFIX, Memory, Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
-from hermes.gateway.platforms.slack._socket import Envelope, Socket
+from hermes.gateway.platforms.http_client import Lost, NotSent
+from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
+from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.options import Options
+from hermes.gateway.platforms.slack.socket_mode import Envelope, Socket
 from hermes.gateway.types import (
     AdapterCaps,
     Buttons,

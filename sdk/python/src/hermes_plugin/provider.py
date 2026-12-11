@@ -27,14 +27,12 @@ refreshes it once even when several processes need it, and hands the current one
 `call.credential`. A plugin never reads or writes `auth.json` itself.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from hermes_plugin._context import Plugin
+    from hermes_plugin._internal.context import Plugin
 
 REASONS = ("auth", "auth_permanent", "billing", "rate_limit", "overloaded", "server_error", "timeout",
            "context_overflow", "payload_too_large", "model_not_found", "format_error", "content_filter",

@@ -2,7 +2,6 @@
 a script's tool calls run the real handlers under the budget, a call that outlives its cell is
 refused, a timeout kills everything the cell started, and the docker backend runs a script inside
 its container with tool calls answered by the host."""
-from __future__ import annotations
 
 import json
 import os
@@ -16,8 +15,8 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.code.execute import execute_code
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.exec.code.handler import execute_code
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 

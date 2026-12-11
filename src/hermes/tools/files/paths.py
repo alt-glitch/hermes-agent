@@ -2,7 +2,6 @@
 
 Paths resolve against the conversation's working directory with `~` taken from the child
 environment, then through symlinks, so the guards judge the file the tool opens."""
-from __future__ import annotations
 
 import json
 import os
@@ -13,7 +12,7 @@ from typing import Any
 from hermes.core.paths import expand_user, is_within
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
-from hermes.tools.types import Mutation, ToolContext
+from hermes.tools.registry.types import Mutation, ToolContext
 
 _MAX_ERROR_CHARS = 2048
 _NT_PREFIXES = ("\\??\\", "\\\\.\\", "\\\\?\\", "//./", "//?/")

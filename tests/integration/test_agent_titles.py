@@ -1,7 +1,6 @@
 """`Session.title` sends the request `main` sent for a session title (the model layer's captured cell
 `contracts/intended/fixtures/provider_wire_title.json`, `custom-local`: a custom endpoint), and judges
 the reply. A real session against the scripted provider over real HTTP."""
-from __future__ import annotations
 
 import json
 from pathlib import Path

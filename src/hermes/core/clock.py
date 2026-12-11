@@ -11,8 +11,6 @@ Three rules remove the time bug classes by construction:
   stretch or shrink an elapsed interval; expiry within a process uses `deadline_clock()`.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import sys

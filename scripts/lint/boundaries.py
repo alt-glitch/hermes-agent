@@ -27,8 +27,6 @@ not listed there and on a listed one that no longer occurs, so the file only shr
     python3 scripts/lint/boundaries.py --write-baseline
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import re

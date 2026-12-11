@@ -4,8 +4,6 @@ Drives `scripts/lint/boundaries.py` on the real tree (its baseline only shrinks)
 here, where a reach-in and an upward import are added on purpose and must be reported.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path
@@ -54,7 +52,7 @@ BASE = {
     "src/hermes/core/home.py": "WHERE = 1\n_SECRET = 2\n",
     "src/hermes/core/locks.py": "HELD = 1\n",
     "src/hermes/tools/__init__.py": '"""Tools."""\n\n__all__ = ["registry"]\n',
-    "src/hermes/tools/registry.py": "TABLE = {}\n",
+    "src/hermes/tools/registry/__init__.py": "TABLE = {}\n",
     "src/hermes/tools/runner.py": "RUN = 1\n",
     "src/hermes/agent/__init__.py": '"""Agent."""\n',
 }

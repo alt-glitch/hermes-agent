@@ -6,8 +6,6 @@ gives (`KanbanRefused`) is printed as `main` prints its `ValueError`s: `kanban: 
 exit 1; a flag `main` refuses before touching the board exits 2.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -20,8 +18,8 @@ from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.services.kanban._boards import BoardError
-from hermes.services.kanban._read import Request, _open, task_dict
+from hermes.services.kanban.boards import BoardError
+from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
 from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict

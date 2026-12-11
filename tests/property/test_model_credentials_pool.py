@@ -14,7 +14,6 @@ e1 exhausted with a 402; B, loaded before that, resets e1; `main` returned the c
 Also here: per-row operations on different rows commute (two orders, one store), use counts add up
 whatever the order, and a rotation tries each row at most once whatever happens between tries.
 """
-from __future__ import annotations
 
 import json
 import random

@@ -8,7 +8,6 @@ with single and parallel tool calls (unknown and misspelt names, deferred tools 
 missing and malformed arguments) ending in text, and the second turn sometimes in a resumed
 session (a new process continuing from `state.db`).
 """
-from __future__ import annotations
 
 import itertools
 import json

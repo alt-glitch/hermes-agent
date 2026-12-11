@@ -12,7 +12,6 @@ The gateway creates `delivery_obligations` and the telegram topic tables lazily,
 lack a column: a facet whose table or column is missing is skipped. Matching is exact (a literal
 prefix, owner tags by equality).
 """
-from __future__ import annotations
 
 import json
 import sqlite3

@@ -2,7 +2,6 @@
 `turn.start` adds its text to the model's copy of the user's message only (after any recall, as `main`'s
 `pre_llm_call` context), `model.request` / `model.response` pair up around every call (the child's too),
 `subagent.start` / `subagent.end` bracket a delegated task."""
-from __future__ import annotations
 
 import json
 import sqlite3

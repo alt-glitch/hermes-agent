@@ -4,8 +4,6 @@ The server is `hermes.rpc`'s (`serve`); this command picks the form: print the v
 adapter imports, or serve. Setup forms need commands this build does not have yet.
 """
 
-from __future__ import annotations
-
 import os
 import sys
 from typing import TYPE_CHECKING

@@ -7,8 +7,6 @@ This build loads no memory provider plugin yet (plugin API 1 has no memory backe
 selects one is told so, and built-in memory is what runs. Provider plugins found are listed, not loaded.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,12 +23,12 @@ def main(ctx: Context) -> int:
 
 
 def status(ctx: Context) -> int:
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.services.memory import MemorySettings
     from hermes.services.memory import status as show
     from hermes.tools.toolsets import Table, platform_toolsets
 
-    config = _effective.config(ctx, "hermes memory status")
+    config = effective.config(ctx, "hermes memory status")
     settings = MemorySettings.parse(config.data)
     toolsets = platform_toolsets(Table.load(), config.data, "cli", include_default_mcp=False)
     tool = "memory" in toolsets and (settings.memory_enabled or settings.user_profile_enabled)

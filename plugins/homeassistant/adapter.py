@@ -14,8 +14,6 @@ the platform's block of config.yaml (``platforms.homeassistant.<key>`` or ``.ext
 previous plugin read them), else from the plugin setting of the same name.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json

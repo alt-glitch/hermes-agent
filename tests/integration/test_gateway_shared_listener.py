@@ -8,7 +8,6 @@ before; `work`'s number, which cannot bind the same port, is reached on the gate
 at `/p/work/webhooks/twilio`, is checked against `work`'s own Twilio token (a post signed with the
 default's is refused) and answered from `work`'s account; an unknown profile's path is a 404.
 """
-from __future__ import annotations
 
 import json
 import os

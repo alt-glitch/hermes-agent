@@ -8,7 +8,6 @@ it). Gemini 3+ pairs calls and results by id. Thought signatures go back where t
 call's part, or on a text turn's last part; a call no Gemini model signed carries the documented skip
 value so Gemini 3 accepts history from another provider.
 """
-from __future__ import annotations
 
 import base64
 import binascii
@@ -20,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model import _reasoning as reasoning_rules
+from hermes.model import reasoning as reasoning_rules
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     AssistantTurn,

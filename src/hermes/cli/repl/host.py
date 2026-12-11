@@ -7,8 +7,6 @@ raises instead of a screen that lies. Events from the agent arrive on the worker
 in `inbox` until the surface drains them on its own thread, in order.
 """
 
-from __future__ import annotations
-
 import enum
 import queue
 import threading

@@ -11,8 +11,6 @@ TABLE-CLOSED: every handler and value parser a row names exists; the table holds
 the 444 paths `main`'s help pages list.
 """
 
-from __future__ import annotations
-
 import contextlib
 import importlib
 import io

@@ -4,7 +4,6 @@ real HTTP: what the model is sent, what is stored, what a host hears, per platfo
 What `main` sends for the CLI is judged in `tests/differential/test_agent_images_vs_main.py`; here the
 cases `main`'s CLI cannot be driven into (an unreadable file, a format to convert, the gateway's and the
 terminal UI's wording, the mode switches, the replay window)."""
-from __future__ import annotations
 
 import base64
 import hashlib

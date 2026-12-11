@@ -12,7 +12,6 @@ one-shots, and a gateway comes and goes. After every step, for every job:
 - a paused or finished job can be brought back: resume answers (success, or a stated refusal for a
   one-shot whose time has passed).
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -25,7 +24,7 @@ from hypothesis import strategies as st
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.cron.tool.manage import cronjob_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 SCHEDULES = ["every 1h", "in 30m", "0 9 * * *", "every monday 9am", "2031-01-01T09:00:00"]
 REPEATS = [None, 0, 1, 3, "once", "forever", "2", -4]
