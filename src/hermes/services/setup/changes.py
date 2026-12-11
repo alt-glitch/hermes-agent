@@ -68,7 +68,8 @@ class ClearEnv:
 @dataclass(frozen=True, slots=True)
 class SetSecretRef:
     """A secret setting (`auxiliary.<task>.api_key`) pointed at a `.env` variable (`${NAME}`), or emptied
-    (None). The one way setup writes a path the schema marks secret, and never with the secret itself."""
+    (None; like `SetValue`, an empty value the file does not have is not written). The one way setup writes a
+    path the schema marks secret, and never with the secret itself."""
 
     path: Path
     name: EnvName | None

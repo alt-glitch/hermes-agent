@@ -642,6 +642,8 @@ ELSEWHERE = {
     "=== file backups/config/config.yaml.good.<time> ===",
     # the shared-metrics store main's telemetry opens on any run; not in this build
     "=== file telemetry/shared_metrics/metrics.sqlite3 ===",
+    # main's model-catalog cache, written when a picker lists a provider's models (the model layer's)
+    "=== file provider_models_cache.json ===",
 }
 CAPTURED = REFS / "tmp/services-setup/capture/main"
 _INSTALL = (str(REFS / "hermes-baseline"), str(REPO))
@@ -665,6 +667,9 @@ def _auth_data(text: str) -> str:
     return json.dumps(data, sort_keys=True)
 
 
+_EMPTY_AUTH = {"version": 1, "providers": {}, "updated_at": "<time>"}
+
+
 def _sections(text: str) -> dict[str, str]:
     """A record split at its `=== ... ===` headings (the answers and exit code are the first part)."""
     parts = re.split(r"^(=== .* ===)$", text, flags=re.M)
@@ -681,10 +686,11 @@ def test_same_as_main(scenario: Scenario) -> None:
 
 
 def judge(scenario: Scenario, known: dict[str, str], elsewhere_steps: dict[str, str],
-          captured: Path = CAPTURED) -> None:
+          captured: Path = CAPTURED, renamed: Sequence[tuple[str, str]] = ()) -> None:
     """Drive the rewrite through *scenario* and compare its record with `main`'s; *known* names the meant
     differences (REASONS.md), *elsewhere_steps* the steps another package builds, *captured* the directory
-    of the homes `main`'s records were made in."""
+    of the homes `main`'s records were made in, *renamed* the (main's text, the rewrite's) pairs a REASONS.md
+    row explains."""
     if scenario.name in elsewhere_steps:
         pytest.xfail(elsewhere_steps[scenario.name])
     # The home where main's record was made: its path is on screen, and where a line wraps depends on it.
@@ -698,10 +704,16 @@ def judge(scenario: Scenario, known: dict[str, str], elsewhere_steps: dict[str, 
     if scenario.name in known:
         pytest.xfail(known[scenario.name])
     want = _same_install((CONTRACTS / f"{scenario.name}.txt").read_text())
+    for theirs, ours in renamed:
+        assert theirs in want, theirs
+        want = want.replace(theirs, ours)
     got, expected = _sections(text), _sections(want)
     for title in ELSEWHERE:  # set aside on both sides: whether this build writes them is their owner's
         expected.pop(title, None)
         got.pop(title, None)
+    title = "=== file auth.json ==="
+    if title in expected and title not in got and json.loads(_auth_data(expected[title])) == _EMPTY_AUTH:
+        expected.pop(title)  # main wrote the file only to seed its pool from `.env` (see `_auth_data`)
     for title in ("=== file auth.json ===",):
         if title in expected and title in got:
             expected[title], got[title] = _auth_data(expected[title]), _auth_data(got[title])

@@ -10,6 +10,8 @@ missing its provider or model, or naming `moa` itself, is dropped for the preset
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
 
 from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
@@ -117,6 +119,21 @@ def pick(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[boo
 # -- `hermes moa` ---------------------------------------------------------------------------------------
 
 
+class Home(Protocol):
+    @property
+    def path(self) -> Path: ...
+
+
+class Invocation(Protocol):
+    """What a command handler is given (the command line's context)."""
+
+    @property
+    def home(self) -> Home: ...
+
+    @property
+    def args(self) -> object: ...
+
+
 def _shown(slot: Slot) -> str:
     return f"{slot} [reasoning={slot.effort}]" if slot.effort else str(slot)
 
@@ -138,3 +155,12 @@ def describe(tree: Mapping[str, object]) -> list[str]:
             out.append(f"    note: Aggregator is on {billed}; the whole tool loop will be billed there, "
                        f"not to {main}.")
     return out
+
+
+def list_command(ctx: Invocation) -> int:
+    """`hermes moa` and `hermes moa list`."""
+    from hermes.core.config.store import ConfigStore
+
+    for line in describe(ConfigStore(ctx.home.path).user()):
+        print(line)
+    return 0

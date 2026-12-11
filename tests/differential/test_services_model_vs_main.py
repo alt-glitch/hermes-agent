@@ -372,7 +372,7 @@ SCENARIOS += (
     ),
     Scenario(
         "model-aux-compression-openrouter",
-        "hermes model: auxiliary models on an OpenRouter home, Compression, OpenRouter, its first model, high, "
+        "hermes model: auxiliary models on an OpenRouter home, Compression, OpenRouter, its first model, xhigh, "
         "then Back",
         ("model",),
         (*_AUX_FROM_OPENROUTER, *_menu(_TASKS, "down", "enter"), *_menu("auto (recommended)", "down", "enter"),
@@ -399,9 +399,9 @@ SCENARIOS += (
     Scenario(
         "model-aux-vision-to-openrouter",
         "hermes model: auxiliary models, Vision moves from its direct URL to OpenRouter (the key pointer goes), "
-        "the second model, Skip at the effort, then Back",
+        "the second model, reasoning disabled, then Back",
         ("model",),
-        (*_AUX_FROM_OPENROUTER, *_menu(_TASKS, "enter"), *_menu("auto (recommended)", "down", "enter"),
+        (*_AUX_FROM_OPENROUTER, *_menu(_TASKS, "enter"), *_menu("auto (recommended)", "down", "down", "enter"),
          *_menu("Select default model", "down", "enter"), *_menu("Select reasoning effort", "up", "enter"), *_BACK),
         seed=_PINNED,
     ),
@@ -427,13 +427,23 @@ VARIANT: dict[str, tuple[tuple[Step, ...], str]] = {
 }
 
 
+# scenario name -> (main's words, the rewrite's): offline, main names OpenRouter's side-task row by its bare
+# catalog id; the rewrite by the provider's name, as main does online (REASONS.md, "auxiliary models")
+_OPENROUTER_ROW = (("openrouter — 46 models", "OpenRouter — 46 models"),)
+RENAMED: dict[str, tuple[tuple[str, str], ...]] = {
+    "model-aux-compression-openrouter": _OPENROUTER_ROW,
+    "model-aux-vision-to-openrouter": _OPENROUTER_ROW,
+    "model-aux-delegation-auto": (("openrouter — 47 models", "OpenRouter — 47 models"),),
+}
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_recorded(scenario: Scenario) -> None:
     """The rewrite's record of the scenario equals `main`'s (`contracts/setup/<scenario>.txt`)."""
     if scenario.name in VARIANT:
         _judge_variant(scenario, *VARIANT[scenario.name])
         return
-    judge(scenario, KNOWN, ELSEWHERE_STEPS, CAPTURE / "main")
+    judge(scenario, KNOWN, ELSEWHERE_STEPS, CAPTURE / "main", RENAMED.get(scenario.name, ()))
 
 
 def _judge_variant(scenario: Scenario, steps: tuple[Step, ...], set_aside: str) -> None:

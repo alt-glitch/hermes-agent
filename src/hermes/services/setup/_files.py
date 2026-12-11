@@ -69,7 +69,7 @@ class Files:
                     edits.append(_setter(path, value, always))
                     stamp = True
                 case SetSecretRef(path=path, name=name):
-                    edits.append(_setter(path, f"${{{name}}}" if name else "", True))
+                    edits.append(_setter(path, f"${{{name}}}" if name else "", False))
                     stamp = True
                 case DropValue(path=path):
                     edits.append(lambda doc, p=path: _drop(doc, p))

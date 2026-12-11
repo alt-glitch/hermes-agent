@@ -210,7 +210,11 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
         yield from effort(ctx, files)
         return False
     if chosen == "aux-config":
-        return (yield from _elsewhere(ctx, files, chosen))
+        from hermes.services.setup import auxiliary
+
+        yield from auxiliary.menu(ctx, files)
+        files.finish()
+        return False
     flow = _own_flow(chosen)
     if flow is None:
         if facts(chosen).flow not in ("api_key", "fixed_url"):
@@ -282,8 +286,7 @@ def _elsewhere(ctx: Ctx, files: Files, slug: str) -> Flow[bool | None]:
                 ctx.say(line)
         ctx.say()
         return None
-    what = "Auxiliary model settings" if slug == "aux-config" else known.label
-    ctx.say(f"Setting up {what} is not in this build of Hermes yet.")
+    ctx.say(f"Setting up {known.label} is not in this build of Hermes yet.")
     if command:
         ctx.say(f"Sign in with `{command}`, then choose its model with `hermes model`.")
     yield from ask(Note(), f"model.elsewhere.{slug}")
