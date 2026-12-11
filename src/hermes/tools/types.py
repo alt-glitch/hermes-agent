@@ -176,6 +176,39 @@ Sampler = Callable[[str, list[tuple[str, str]], int, str | None], tuple[str, str
 auxiliary `mcp` model on behalf of an MCP server (`sampling/createMessage`). Raising refuses it."""
 
 
+Desktop = Callable[[str, Mapping[str, Any]], Any]
+"""`(method, params) -> reply`: one request to the Hermes desktop app this conversation is shown in
+(routed to the window that owns the turn, or for `message.react` to the chat session). It blocks until
+answered. The reply is a JSON object or its JSON text; None or "" means no window answered in time.
+It raises, with a reason the model may read, when the request cannot be delivered. `ToolContext.desktop`
+is None outside a desktop session, and every desktop tool then answers with `main`'s "only available in
+the Hermes desktop app" wording. Methods and params, as `main`'s tools send them:
+
+Events (the reply is ignored):
+    pane.reveal      {pane}                                      focus_pane
+    preview.open     {url, label}                                desktop_preview open
+    preview.close    {url}  ("" closes the whole pane)           desktop_preview close
+    tip.show         {selector, text, title?, side?}             show_tip
+    terminal.close   {process_id}  (hides the tab, never kills)  close_terminal
+Renderer requests (the reply reaches the model as is):
+    terminal.read    {start?, count?} -> {total_lines, start, end, viewport_rows, cursor_row, text}
+    preview.read     {start?, count?} -> {kind, url, title, text, start, end, total_chars}
+    preview.act      drive_preview: {action, ref?, selector?, text?, key?, submit?, full?, to?,
+                     allow_shortcut?, amount?, max?} -> the inventory or its delta;
+                     annotate_preview: {action: pin|hold|unpin, ref?, selector?, text?}
+    window.read      {} -> {window: {app, title, bounds, id}, frontmost, platform, note?} | {error, platform}
+    tour             {action, surface, selector?, title?, text?, side?, steps?, step_index?, preset?}
+    theme            {accent?, mode?, layout?} -> what was applied | {picker} -> the user's pick
+Host operations (the desktop backend owns the store, the cards and the run records):
+    message.react    {emoji ("" retracts), message_row_id?, messages_back} -> {success, row_id, reactions}
+    project          {action: create|switch|list, name?, path? (absolute)} -> `main`'s desktop_project result
+    catalog.search   {query, kind?} -> {results: [{id, kind, display, tier, platforms, installed}], installed_in}
+    catalog.install  {items: [{kind, id}], reason?} -> the approval card's settled rows
+    onboarding.beat  {beat, question?, value?, skip?, suggest?, options?} -> {..., reminder?}; the host
+                     ends the turn (`cancel`) when the user wrote past the card
+"""
+
+
 def _quiet(_text: str) -> None:
     pass
 
@@ -205,6 +238,7 @@ class ToolContext:
                                        # the model (no read dedup or char budget, the page's plain `text`)
     mcp: Hub | None = None             # the profile's MCP servers (manage_connections); None: none here
     sampler: Sampler | None = None     # answers an MCP server's sampling request; None refuses it
+    desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
 
 
 class Handler(Protocol):
