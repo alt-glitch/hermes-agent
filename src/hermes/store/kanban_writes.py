@@ -15,6 +15,7 @@ from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.db import Database
 from hermes.store.kanban import TaskStatus
+from hermes.store.kanban_details import Recipient, Scalar, delivery_metadata
 from hermes.store.kanban_transaction import (
     DEFAULT_FAILURE_LIMIT,
     GraphRefused,
@@ -784,14 +785,111 @@ def _fresh_id(tx: Transaction, ids: Callable[[], TaskId]) -> TaskId:
     raise KanbanRefused(f"no free task id after {_ID_DRAWS} draws")
 
 
+# --- notification subscriptions (`kanban notify-*`, the gateway's `/kanban subscribe`) --------------
+
+DELIVERY_MODES: Final = ("notify", "notify+wake", "wake")
+NOBODY: Final = Recipient()
+
+
+@dataclass(frozen=True, slots=True)
+class Chat:
+    """Where a subscription delivers: a platform's chat and thread ("" = the chat's root lane)."""
+
+    platform: str
+    chat_id: str
+    thread_id: str = ""
+
+
+def _anchors(metadata: dict[str, Scalar]) -> str | None:
+    return json.dumps(metadata, sort_keys=True, separators=(",", ":")) if metadata else None
+
+
+def subscribe(
+    db: Database,
+    task: TaskId,
+    chat: Chat,
+    now: EpochSeconds,
+    *,
+    recipient: Recipient = NOBODY,
+    chat_type: str | None = None,
+    notifier_profile: str | None = None,
+    mode: str | None = None,
+    metadata: dict[str, Scalar] | None = None,
+) -> None:
+    """Subscribe `chat` to the task's terminal events (idempotent on task and chat). A new subscription starts
+    caught up (its cursor at the task's newest event: history is never replayed) and in `mode`, else `notify`
+    (`notify+wake` for the stateless `api_server`, whose wake is its delivery). On an existing one, `chat_type`,
+    a valid `mode` and the routing anchors are last-write-wins (anchors merged into the stored ones); the
+    recipient ids and the owning profile only fill a gap. `main`'s `add_notify_sub`."""
+    valid = mode if mode in DELIVERY_MODES else None
+    key = (task, chat.platform, chat.chat_id, chat.thread_id)
+    where = " WHERE task_id = ? AND platform = ? AND chat_id = ? AND thread_id = ?"
+
+    def change(tx: Transaction) -> None:
+        found = tx.conn.execute("SELECT delivery_metadata FROM kanban_notify_subs" + where, key).fetchone()
+        merged = {**(delivery_metadata(found[0]) if found else {}), **(metadata or {})}
+        if chat_type:
+            merged["chat_type"] = chat_type  # a caller really named one (the column defaults to `dm`)
+        anchors = _anchors(merged)
+        tx.conn.execute(
+            "INSERT OR IGNORE INTO kanban_notify_subs (task_id, platform, chat_id, thread_id, user_id, user_id_alt,"
+            " chat_type, notifier_profile, delivery_mode, delivery_metadata, created_at, last_event_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+            " COALESCE((SELECT MAX(id) FROM task_events WHERE task_id = ?), 0))",
+            (
+                *key,
+                recipient.user_id,
+                recipient.user_id_alt,
+                chat_type or "dm",
+                notifier_profile,
+                valid or ("notify+wake" if chat.platform == "api_server" else "notify"),
+                anchors,
+                tx.now,
+                task,
+            ),
+        )
+        for column, value, fill_only in (
+            ("chat_type", chat_type, False),
+            ("user_id", recipient.user_id, True),
+            ("user_id_alt", recipient.user_id_alt, True),
+            ("notifier_profile", notifier_profile, True),
+            ("delivery_mode", valid, False),
+            ("delivery_metadata", anchors, False),
+        ):
+            if value:
+                gap = f" AND ({column} IS NULL OR {column} = '')" if fill_only else ""
+                tx.conn.execute(f"UPDATE kanban_notify_subs SET {column} = ?" + where + gap, (value, *key))
+
+    write(db, now, change)
+
+
+def unsubscribe(db: Database, task: TaskId, chat: Chat, now: EpochSeconds) -> bool:
+    """Remove the subscription; False when there was none."""
+
+    def change(tx: Transaction) -> bool:
+        return (
+            tx.conn.execute(
+                "DELETE FROM kanban_notify_subs WHERE task_id = ? AND platform = ? AND chat_id = ? AND thread_id = ?",
+                (task, chat.platform, chat.chat_id, chat.thread_id),
+            ).rowcount
+            > 0
+        )
+
+    return write(db, now, change)
+
+
 __all__ = [
     "BLOCK_KINDS",
+    "DELIVERY_MODES",
     "Backfill",
     "BoardWriter",
     "Body",
+    "Chat",
     "Edit",
     "NotAllowed",
     "Priority",
     "Title",
     "Verdict",
+    "subscribe",
+    "unsubscribe",
 ]

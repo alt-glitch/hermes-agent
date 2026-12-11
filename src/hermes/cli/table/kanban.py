@@ -376,6 +376,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'notify-subscribe'),
+      handler='hermes.services.kanban.notify:subscribe_command',
       help="Subscribe a gateway source to a task's terminal events (used by /kanban subscribe in the gateway adapter)",
       arguments=(
         A('task_id'),
@@ -391,12 +392,14 @@ NODES = (
         A('--delivery-mode', choices=('notify', 'notify+wake', 'wake'), help="How the kanban-notifier reacts to terminal events for this subscription: 'notify' (passive message only; default), 'notify+wake' (message AND wake the destination gateway agent so it reads the full board context and replies in its own voice), or 'wake' (wake the agent only, no passive message). Omit to leave an existing subscription's mode unchanged (new subs default to 'notify')."),
     )),
     C(('kanban', 'notify-list'),
+      handler='hermes.services.kanban.notify:list_command',
       help='List notification subscriptions (optionally for a single task)',
       arguments=(
         A('task_id', nargs='?'),
         A('--json', action='store_true'),
     )),
     C(('kanban', 'notify-unsubscribe'),
+      handler='hermes.services.kanban.notify:unsubscribe_command',
       help='Remove a gateway subscription from a task',
       arguments=(
         A('task_id'),

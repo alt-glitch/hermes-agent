@@ -103,10 +103,20 @@ def _extra(home: Path) -> dict[str, object]:
     return found
 
 
-def _compare(homes: dict[str, Path], steps: list[list[str]], known: set[str]) -> list[object]:
+def _with(side: str, home: Path, argv: list[str], extra: dict[str, str]) -> tuple[int, str, str]:
+    command, env = _command(side, home, argv)
+    done = subprocess.run(
+        command, capture_output=True, text=True, env={**env, **extra}, stdin=subprocess.DEVNULL, timeout=120
+    )
+    return done.returncode, done.stdout, done.stderr
+
+
+def _compare(
+    homes: dict[str, Path], steps: list[list[str]], known: set[str], extra: dict[str, str] | None = None
+) -> list[object]:
     differences: list[object] = []
     for argv in steps:
-        got = {side: _run(side, home, argv) for side, home in homes.items()}
+        got = {side: _with(side, home, argv, extra or {}) for side, home in homes.items()}
         cleaned = {
             side: (rc, _mask(_clean(out, homes[side], known)), _mask(_clean(err, homes[side], known)))
             for side, (rc, out, err) in got.items()
@@ -195,3 +205,53 @@ def test_boards_streams_context(tmp_path: Path) -> None:
     assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
     _same_boards(homes)
     assert os.path.exists(homes["new"] / "kanban.db")
+
+
+def test_notify(tmp_path: Path) -> None:
+    homes, ids = _base(tmp_path, [("C", ["create", "child", "--assignee", "w2"]), ("S", ["create", "solo"])])
+    c, s = ids["C"], ids["S"]
+    k, sub = ["kanban"], ["kanban", "notify-subscribe"]
+    steps = [
+        [*sub, c, "--platform", "telegram", "--chat-id", "42"],
+        [*sub, c, "--platform", "telegram", "--chat-id", "42", "--thread-id", "7", "--delivery-mode", "wake"],
+        [*sub, c, "--platform", "telegram", "--chat-id", "42", "--chat-type", "group", "--guild-id", "g1"],
+        [*sub, s, "--platform", "telegram", "--chat-id", "42", "--thread-id", "9"],
+        [*sub, s, "--platform", "telegram", "--chat-id", "42", "--thread-id", "8"],
+        [*sub, s, "--platform", "Telegram", "--chat-id", "42"],
+        [*sub, c, "--platform", "slack", "--chat-id", "C1", "--user-id", "u1", "--notifier-profile", "ops"],
+        [*sub, c, "--platform", "slack", "--chat-id", "C1", "--user-id-alt", "alt", "--parent-chat-id", "p1"],
+        [*sub, c, "--platform", "api_server", "--chat-id", "a"],
+        [*sub, "t_00000000", "--platform", "x", "--chat-id", "y"],
+        [*k, "comment", c, "later"],
+        [*sub, c, "--platform", "discord", "--chat-id", "d", "--delivery-mode", "notify+wake"],
+        [*k, "notify-list"],
+        [*k, "notify-list", c],
+        [*k, "notify-list", "--json"],
+        [*k, "notify-list", "t_00000000"],
+        [*k, "notify-unsubscribe", c, "--platform", "telegram", "--chat-id", "42"],
+        [*k, "notify-unsubscribe", c, "--platform", "telegram", "--chat-id", "42"],
+        [*k, "notify-unsubscribe", c, "--platform", "telegram", "--chat-id", "42"],
+        [*k, "notify-unsubscribe", s, "--platform", "telegram", "--chat-id", "42"],
+        [*k, "notify-unsubscribe", s, "--platform", "telegram", "--chat-id", "42", "--thread-id", "8"],
+        [*k, "notify-unsubscribe", s, "--platform", "telegram", "--chat-id", "42"],
+        [*k, "notify-list"],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    session = {
+        "HERMES_SESSION_PLATFORM": "telegram",
+        "HERMES_SESSION_CHAT_ID": "77",
+        "HERMES_SESSION_THREAD_ID": "5",
+        "HERMES_SESSION_USER_ID": "me",
+        "HERMES_SESSION_USER_ID_ALT": "me2",
+    }
+    session_steps = [
+        [*sub, c, "--platform", "telegram", "--chat-id", "77"],
+        [*sub, c, "--platform", "telegram", "--chat-id", "77", "--thread-id", "6"],
+        [*sub, s, "--platform", "telegram", "--chat-id", "78"],
+        [*k, "notify-list", "--json"],
+        [*k, "notify-unsubscribe", c, "--platform", "telegram", "--chat-id", "77"],
+        [*k, "notify-list"],
+    ]
+    differences += _compare(homes, session_steps, set(ids.values()), session)
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
