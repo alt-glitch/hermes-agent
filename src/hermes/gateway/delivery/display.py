@@ -17,6 +17,7 @@ GLOBAL: Mapping[str, Any] = {
     "tool_progress": "all", "tool_progress_grouping": "accumulate", "show_reasoning": False,
     "tool_preview_length": 0, "interim_assistant_messages": True, "long_running_notifications": True,
     "busy_ack_detail": True, "busy_steer_ack_enabled": True, "cleanup_progress": False,
+    "suppress_warning_notifications": False,
 }
 _HIGH: Mapping[str, Any] = {
     "tool_progress": "all", "show_reasoning": False, "tool_preview_length": 40, "interim_assistant_messages": True,
@@ -42,6 +43,8 @@ class Display:
     steer_ack: bool = True
     cleanup_progress: bool = False
     show_reasoning: bool = False
+    suppress_warnings: bool = False     # warnings about a turn (a retried model call) stay out of the chat
+    progress_notices: bool = False      # `compression.progress_notices`: compaction lines reach the chat
 
 
 def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mapping[str, Any]) -> Display:
@@ -74,8 +77,10 @@ def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mappin
         steer_ack=parse_bool(value("busy_steer_ack_enabled"), default=True),
         cleanup_progress=parse_bool(value("cleanup_progress"), default=False),
         show_reasoning=parse_bool(value("show_reasoning"), default=False),
+        suppress_warnings=parse_bool(value("suppress_warning_notifications"), default=False),
+        progress_notices=parse_bool(_map(user.get("compression")).get("progress_notices"), default=False),
     )
 
 
-def _map(value: Any) -> Mapping[str, Any]:
+def _map(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}

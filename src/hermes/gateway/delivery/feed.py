@@ -18,6 +18,7 @@ served turn runs, unless the platform's `typing_indicator` is off.
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -28,7 +29,16 @@ from hermes.gateway.config import Streaming
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.inbound import media
-from hermes.gateway.types import Button, Buttons, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.types import (
+    Button,
+    Buttons,
+    MediaKind,
+    Outbound,
+    Outcome,
+    OutFile,
+    PlatformMessageId,
+    ReplyTarget,
+)
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -38,6 +48,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.feed")
 
 PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`main`'s flood budget)
+# The background review's line (`hermes.agent.review`), told apart by its text as `main`'s own Discord
+# adapter tells it apart (`plugins/platforms/discord/adapter.py:227`).
+REVIEW = re.compile(r"^\s*💾\s*Self-improvement review:")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +89,7 @@ class Served:
     progress_due: bool = False
     progress_at: float = 0.0
     reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
-    source: str | None = None                     # the platform message the turn answers
+    source: PlatformMessageId | None = None       # the platform message the turn answers
 
 
 def text_of(message: Message) -> str:
@@ -96,12 +109,31 @@ class Feed:
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
         self.reacting: asyncio.Task[None] | None = None
+        self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
+        self.held: list[str] = []               # review lines waiting for the running turn's answer
+        self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
+        self.handled = 0
+        self._stepped = asyncio.Event()
+        self.after: tuple[Feed, int] | None = None   # the chat's earlier conversation, and how far it must get first
 
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
     def push(self, item: ev.Event | Say | Retarget) -> None:
+        self.pushed += 1
         self.queue.put_nowait(item)
+
+    def follow(self, earlier: Feed) -> None:
+        """Write nothing before *earlier* (the chat's conversation before a `/new`) has handled all it
+        holds now: its answer still on the wire is shown before this conversation's first, so a reply
+        never overtakes one that was ready before it (`Lane.turn` orders only replies already asking)."""
+        if earlier is not self and earlier.handled < earlier.pushed:
+            self.after = (earlier, earlier.pushed)
+
+    async def _through(self, count: int) -> None:
+        while self.handled < count and self.task is not None and not self.task.done():
+            stepped = self._stepped
+            await stepped.wait()
 
     async def _run(self) -> None:
         while True:
@@ -112,12 +144,19 @@ class Feed:
             except TimeoutError:
                 await self._flush_due()
                 continue
+            if self.after is not None:
+                earlier, count = self.after
+                await earlier._through(count)
+                self.after = None
             try:
                 await self._handle(item)
             except Exception:
                 log.exception("session %s: delivering %s failed", self.session, type(item).__name__)
             if isinstance(item, Say) and item.done is not None and not item.done.done():
                 item.done.set_result(None)
+            self.handled += 1
+            self._stepped.set()
+            self._stepped = asyncio.Event()
 
     async def _handle(self, item: ev.Event | Say | Retarget) -> None:
         if isinstance(item, Retarget):
@@ -155,6 +194,8 @@ class Feed:
                 self._fence(turn)
             case ev.TurnFinished(turn=turn, outcome=outcome, error=error):
                 await self._finished(turn, outcome, error)
+            case ev.Notice(level=level, text=text):
+                await self._notice(level, text)
             case _:
                 pass
 
@@ -165,8 +206,9 @@ class Feed:
         target = self.runtime.target_of(request)
         lane = self.runtime.lane(target.chat.platform) if target is not None else None
         if target is None or lane is None:
+            self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
-        served = Served(turn=turn, target=target, lane=lane)
+        served = self.last = Served(turn=turn, target=target, lane=lane)
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
@@ -319,6 +361,36 @@ class Feed:
         if served.reacted is not None:
             done = {"answered": served.reacted[1], "failed": served.reacted[2]}.get(outcome)
             self._react(served, done)
+        held, self.held = self.held, []
+        for line in held:
+            await self._line(served, line)
+
+    async def _notice(self, level: str, text: str) -> None:
+        """A line about the session from outside its answer (`main`'s status and notice callbacks), to
+        the chat its latest turn answered, after that answer: the background review's "💾
+        Self-improvement review: ..." (it starts once the turn has finished, so it follows the reply);
+        a warning (a retried model call) unless `display.suppress_warning_notifications`. An info line
+        while a turn runs (compaction progress) stays in the log, as `main`'s chat filter kept it,
+        unless `compression.progress_notices` is on."""
+        served, text = self.last, text.strip()
+        if served is None or not text:
+            return
+        display = self.runtime.display(served.target.chat.platform)
+        if level == "info" and self.turns:
+            if REVIEW.match(text):
+                self.held.append(text)   # after the running turn's answer, as `main` held it
+            elif display.progress_notices:
+                await self._line(served, text)
+            else:
+                log.info("session %s: %s", self.session, text)
+            return
+        if level != "info" and display.suppress_warnings:
+            return
+        await self._line(served, text)
+
+    async def _line(self, served: Served, text: str) -> None:
+        await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
+            text, final=True)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,

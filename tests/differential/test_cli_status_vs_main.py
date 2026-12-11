@@ -9,6 +9,7 @@ case is skipped with its reason.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -58,7 +59,9 @@ def tree(root: Path) -> dict[str, bytes | None]:
     for dirpath, dirs, files in os.walk(root):
         found.update({os.path.join(dirpath, d): None for d in dirs})
         found.update({os.path.join(dirpath, f): Path(dirpath, f).read_bytes() for f in files})
-    return found
+    # The kernel keeps a copy of the last config.yaml that parsed (`main` de2d6a1b93): not the command writing.
+    return {path: data for path, data in found.items()
+            if not re.search(r"/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
 
 
 @pytest.mark.parametrize("argv", FORMS, ids=" ".join)
@@ -143,7 +146,10 @@ def test_doctor_ack_matches_main(name: str, argv: list[str], tmp_path: Path) -> 
         out, err, code = run(argv, root, new)
         if code == 69:  # `--ack ""` is the full diagnostic run in main
             pytest.skip(err.strip())
-        results.append((out, code, settings(root / "h")))
+        # `--ack ""` is the full diagnostic run, whose report lists each build's own packages and checks
+        # (`tests/integration/test_cli_doctor.py` and compat's battery judge it): here only that it acks
+        # nothing and exits as main does.
+        results.append((None if argv[-1] == "" else out, code, settings(root / "h")))
     assert results[0] == results[1]
 
 
@@ -165,6 +171,9 @@ STATUS_HOMES: dict[str, tuple[dict[str, str], dict[str, str]]] = {
                                   ".env": "OPENROUTER_API_KEY=sk-or-x\n"}, {}),
     "telegram": ({"config.yaml": CUSTOM, ".env": "TELEGRAM_BOT_TOKEN=123:abc\n"}, {}),
     "telegram-block-no-token": ({"config.yaml": CUSTOM + "telegram:\n  reply_to_mode: all\n"}, {}),
+    # A core platform (webhook) is named by its id, a bundled-plugin one (Telegram) by its label.
+    "webhook-and-telegram": ({"config.yaml": CUSTOM + "platforms:\n  webhook:\n    enabled: true\n",
+                              ".env": "TELEGRAM_BOT_TOKEN=123:abc\n"}, {}),
     "jobs": ({"config.yaml": CUSTOM, "cron/jobs.json": JOBS}, {}),
     "jobs-unreadable": ({"config.yaml": CUSTOM, "cron/jobs.json": "{not json"}, {}),
     "paused": ({"config.yaml": CUSTOM, "ESTOP": '{"reason": "maintenance", "engaged_at": "2026-12-10"}'}, {}),

@@ -1,0 +1,14 @@
+# Rows of `main` the rewrite differs from on purpose, each citing text of a row of contracts/intended/REASONS.md
+# (the ledger checks the text is still there). A REASONS.md row about behaviour inside a feature (a message, a
+# file) does not belong here: only rows where the feature itself is replaced or answers differently.
+
+[[rule]]
+surface = "cli"
+match = ["hermes plugins capabilities", "hermes plugins idle-tasks", "hermes plugins auto-update",
+         "hermes plugins adopt", "hermes plugins trust-update-url", "hermes plugins pack", "hermes plugins pack *"]
+reasons = "`hermes plugins capabilities`, `idle-tasks`, `auto-update on|off`, `adopt`, `trust-update-url`, `pack`"
+
+[[rule]]
+surface = "cli"
+match = ["hermes plugins list"]
+reasons = "`hermes plugins list` on a fresh home"

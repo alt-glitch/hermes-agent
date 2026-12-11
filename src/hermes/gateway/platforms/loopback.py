@@ -15,6 +15,11 @@ real `hermes gateway run`:
     <- {"op": "send", ..., "file": {"path": "/abs/file", "kind": "document", "caption": null}}
 
 The port it listens on is written to `<home>/gateway/loopback.json`.
+
+Its connection can be made to misbehave, as a platform's does (`drop`, `connect_failures`): the
+server keeps every message until the gateway's sink has returned for it (the acknowledgement), so
+a message whose acknowledgement a drop cut off is handed over again after the reconnect, and a
+message sent while the connection is down waits for it; while down, every write is refused.
 """
 
 import asyncio
@@ -23,6 +28,7 @@ import contextlib
 import itertools
 import json
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -40,14 +46,21 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
+
+
+class _Dropped:
+    """The point in the stream where the connection died."""
+
 
 type Fate = Callable[[str, Outbound], Outcome | SendResult | None]
 """Decides one write: "send" or "edit" and the write; OK when it returns None. UNKNOWN_LANDED is
@@ -90,15 +103,29 @@ class LoopbackAdapter:
         self.bot = bot
         self.registered: tuple[Command, ...] = ()
         self._ids = itertools.count(1)
-        self._inbox: asyncio.Queue[Inbound | None] = asyncio.Queue()
+        self._inbox: asyncio.Queue[Inbound | _Dropped | None] = asyncio.Queue()
         self._clients: set[asyncio.StreamWriter] = set()
         self._backlog: list[bytes] = []
         self.blobs: dict[str, bytes] = {}
         self._server: asyncio.Server | None = None
         self._closed = False
         self.in_flight = 0
+        self.down = False              # the connection was dropped and not made again (`drop`)
+        self.connect_failures = 0      # how many of the next `connect` calls fail as a network would
+        self.connects: list[tuple[float, bool]] = []   # (loop time, succeeded) of each connect attempt
+        self._again: deque[Inbound] = deque()   # handed over, never acknowledged: handed over first
+        self._lose_ack = False
+        self.slow: Callable[[Outbound], float] | None = None   # seconds a send takes before it lands
 
     async def connect(self) -> Identity:
+        now = asyncio.get_running_loop().time()
+        if self.connect_failures > 0:
+            self.connect_failures -= 1
+            self.connects.append((now, False))
+            self.down = True
+            raise ConnectionError("loopback: connection refused")
+        self.connects.append((now, True))
+        self.down = False
         self._closed = False
         if self.port is not None and self._server is None:
             self._server = await asyncio.start_server(self._client, "127.0.0.1", self.port)
@@ -108,17 +135,39 @@ class LoopbackAdapter:
         return Identity(self.bot, "Loopback")
 
     async def listen(self, sink: Sink) -> None:
-        while (inbound := await self._inbox.get()) is not None:
+        while True:
+            item = self._again.popleft() if self._again else await self._inbox.get()
+            if item is None:
+                return
+            if isinstance(item, _Dropped):
+                raise ConnectionError("loopback: connection lost")
             self.in_flight += 1
             try:
-                await sink(inbound)
+                await sink(item)
             finally:
                 self.in_flight -= 1
+            if self._lose_ack:   # admitted, but the acknowledgement never reached the platform
+                self._lose_ack, self.down = False, True
+                self._again.append(item)
+                raise ConnectionError("loopback: connection lost before the acknowledgement")
+
+    def drop(self, *, lose_ack: bool = False) -> None:
+        """The connection dies: `listen` raises once it reaches this point of the stream, and
+        writes are refused until the next `connect`. *lose_ack*: instead, it dies right after the
+        next message is handed over, before the platform hears it was taken (it is handed over
+        again after the reconnect)."""
+        if self.down or self._lose_ack:
+            return
+        if lose_ack:
+            self._lose_ack = True
+            return
+        self.down = True
+        self._inbox.put_nowait(_Dropped())
 
     @property
     def idle(self) -> bool:
         """Every delivered message has been handed to the gateway and admitted (or dropped)."""
-        return self._inbox.empty() and self.in_flight == 0
+        return self._inbox.empty() and self.in_flight == 0 and not self._again
 
     def deliver(self, inbound: Inbound) -> None:
         """A message arrives from the platform (thread-unsafe: call on the gateway's loop)."""
@@ -128,6 +177,10 @@ class LoopbackAdapter:
         return text
 
     async def send(self, out: Outbound) -> SendResult:
+        if self.down:
+            return SendResult.refused("loopback: not connected")
+        if self.slow is not None:
+            await asyncio.sleep(self.slow(out))
         decided = self._decide("send", out)
         if decided.outcome is Outcome.REFUSED:
             return decided
@@ -151,7 +204,9 @@ class LoopbackAdapter:
         self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
         return SendResult.ok(None)
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
+        if self.down:
+            return SendResult.refused("loopback: not connected")
         shown = self.chat.messages.get(message_id)
         if shown is None:
             return SendResult.refused("message to edit not found")
@@ -162,14 +217,16 @@ class LoopbackAdapter:
         self._emit({"op": "edit", "chat": shown.chat, "message_id": message_id, "text": out.text})
         return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return self.chat.messages.pop(message_id, None) is not None
 
     async def typing(self, chat: ChatRef) -> None:
+        if self.down:
+            raise ConnectionError("loopback: not connected")
         self.chat.typing += 1
         self._emit({"op": "typing", "chat": chat.chat_id})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         self.chat.reactions.append((message_id, emoji))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -227,18 +284,23 @@ class LoopbackAdapter:
 
 
 def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
-    chat = ChatRef(platform="loopback", chat_id=str(data["chat"]), chat_type=ChatType(data.get("chat_type", "dm")),
-                   thread_id=data.get("thread"), name=data.get("chat_name"))
-    sender = Sender(id=str(data["user"]) if data.get("user") is not None else None, name=data.get("user_name"))
+    thread, answered = data.get("thread"), data.get("reply_to")
+    chat = ChatRef(platform="loopback", chat_id=ids.chat_id(str(data["chat"])),
+                   chat_type=ChatType(data.get("chat_type", "dm")),
+                   thread_id=ids.thread_id(thread) if thread is not None else None, name=data.get("chat_name"))
+    sender = Sender(id=ids.user_id(str(data["user"])) if data.get("user") is not None else None,
+                    name=data.get("user_name"))
     media = []
     for index, item in enumerate(data.get("files", ())):
         ref = f"{data['id']}/{index}"
         blobs[ref] = base64.b64decode(item.get("data", ""))
         media.append(MediaRef(MediaKind(item.get("kind", "document")), ref, item.get("mime"), item.get("name"),
                               len(blobs[ref]), item.get("duration")))
-    return Inbound(chat=chat, sender=sender, message_id=str(data["id"]), text=str(data.get("text", "")),
+    return Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(str(data["id"])),
+                   text=str(data.get("text", "")),
                    at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)), media=tuple(media),
-                   reply_to=data.get("reply_to"), reply_text=data.get("reply_text"),
+                   reply_to=ids.platform_message_id(answered) if answered is not None else None,
+                   reply_text=data.get("reply_text"),
                    reply_own=bool(data.get("reply_own", False)))
 
 

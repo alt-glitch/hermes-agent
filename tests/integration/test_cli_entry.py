@@ -47,7 +47,10 @@ def capture_home():
 
 
 def golden(section: str, name: str) -> str:
-    text = (REPO / "contracts" / section / name).read_text()
+    """`main`'s captured output, or the intended copy where `contracts/intended/REASONS.md` records a deliberate
+    difference (as `scripts/contracts/capture.py check` compares)."""
+    intended = REPO / "contracts" / "intended" / section / name
+    text = (intended if intended.is_file() else REPO / "contracts" / section / name).read_text()
     return text.split("\n", 2)[2] if section == "outputs" else text
 
 
@@ -73,13 +76,36 @@ def test_output_matches_main(command: str, capture_home: Path) -> None:
     assert out + "\n" == golden(*GOLDEN[command])
 
 
+def _unbuilt(*, group: bool) -> list[str] | None:
+    """The first command path in the table whose handler is the not-built one and that runs with no
+    further words (a leaf without required positionals, or a group's bare form); None when every such
+    path is built. Chosen from the table so the example moves on as commands get built."""
+    from hermes.cli import parser, table
+    from hermes.cli.spec import Arg, Sub
+
+    for row in table.COMMANDS:
+        for path, spec in parser.module_nodes(row.module).items():
+            has_sub = any(isinstance(a, Sub) for a in spec.arguments)
+            required = any(isinstance(a, Arg) and not a.flags[0].startswith("-")
+                           and a.options.get("nargs") not in ("?", "*") for a in spec.arguments)
+            if spec.handler is None and has_sub == group and not required and path[0] not in {"pm", "dashboard"}:
+                return list(path)
+    return None
+
+
 @pytest.mark.parametrize("argv, what", [
-    (["webhook", "list"], "hermes webhook list"),
+    ("leaf", None),
     ([], "hermes (the chat REPL) without a terminal"),
     (["--tui", "--model", "m"], "hermes --tui --model"),
-    (["webhook"], "hermes webhook"),
+    ("group", None),
 ])
-def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str], what: str, tmp_path: Path) -> None:
+def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str] | str, what: str | None,
+                                                        tmp_path: Path) -> None:
+    if isinstance(argv, str):
+        found = _unbuilt(group=argv == "group")
+        if found is None:
+            pytest.skip(f"every {argv} command path in the table is built: nothing left to say is not built")
+        argv, what = found, "hermes " + " ".join(found)
     home = tmp_path / "home"
     home.mkdir()
     proc = run(argv, home)

@@ -25,6 +25,7 @@ class StandIn:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.messages: dict[tuple[str, int], dict[str, Any]] = {}
         self.refusals: dict[str, deque[dict[str, Any]]] = {}
+        self.files: dict[str, bytes] = {}   # file_id -> bytes (`getFile` + `/file/bot<token>/<path>`)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -40,12 +41,25 @@ class StandIn:
     # --- what a test does ---------------------------------------------------------------------
 
     def user_says(self, text: str, *, chat: int = 111, chat_type: str = "private", user: int = 111,
-                  thread: int | None = None, forum: bool = False, reply_to: int | None = None) -> int:
+                  thread: int | None = None, forum: bool = False, reply_to: int | None = None,
+                  photo: bytes | None = None) -> int:
+        """A user's message; with *photo*, a photo whose caption is *text*, as Telegram sends one
+        (sizes smallest first, each a `file_id` the bot fetches through `getFile`)."""
         with self.lock:
             message_id = self.next_message
             self.next_message += 1
+            body: dict[str, Any] = {"text": text}
+            if photo is not None:
+                file_id = f"photo-{message_id}"
+                self.files[file_id] = photo
+                body = {"caption": text, "photo": [
+                    {"file_id": f"{file_id}-thumb", "file_unique_id": f"u{message_id}t", "width": 90, "height": 90,
+                     "file_size": len(photo)},
+                    {"file_id": file_id, "file_unique_id": f"u{message_id}", "width": 800, "height": 800,
+                     "file_size": len(photo)}]}
+                self.files[f"{file_id}-thumb"] = photo
             message: dict[str, Any] = {
-                "message_id": message_id, "date": int(time.time()), "text": text,
+                "message_id": message_id, "date": int(time.time()), **body,
                 "from": {"id": user, "is_bot": False, "first_name": "Alice"},
                 "chat": {"id": chat, "type": chat_type, **({"title": "Team"} if chat_type != "private"
                                                            else {"first_name": "Alice"}),
@@ -101,6 +115,12 @@ class StandIn:
             return {"ok": True, "result": self.me}
         if method == "getUpdates":
             return {"ok": True, "result": self._poll(params)}
+        if method == "getFile":
+            file_id = str(params.get("file_id"))
+            if file_id not in self.files:
+                return {"ok": False, "error_code": 400, "description": "Bad Request: invalid file_id"}
+            return {"ok": True, "result": {"file_id": file_id, "file_size": len(self.files[file_id]),
+                                           "file_path": f"photos/{file_id}.png"}}
         if method == "sendMessage":
             with self.lock:
                 message_id = self.next_message
@@ -146,6 +166,20 @@ class StandIn:
                 length = int(self.headers.get("Content-Length") or 0)
                 params = json.loads(self.rfile.read(length) or b"{}")
                 self._answer(200, standin._api(self.path[len(prefix):], params))
+
+            def do_GET(self) -> None:
+                prefix = f"/file/bot{standin.token}/photos/"
+                file_id = self.path[len(prefix):].removesuffix(".png") if self.path.startswith(prefix) else ""
+                data = standin.files.get(file_id)
+                if data is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
             def _answer(self, status: int, body: dict[str, Any]) -> None:
                 data = json.dumps(body).encode()

@@ -8,7 +8,7 @@
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
-- `oneshot`: `run_oneshot`, the `hermes -z` driver.
+- `oneshot`: `run_oneshot`, the `hermes -z` driver; `local_chat`, the identity of a chat at this terminal.
 - `checkpoints/`: filesystem snapshots for `/rollback` (`Session.checkpoints`, `.rollback`) and
   `hermes checkpoints` (its `status`, `prune`, `clear`); the session-facing types are re-exported.
 - `turn`: the turn loop as an explicit state machine. `setup`: what opening reads and pins.
@@ -82,6 +82,7 @@ if TYPE_CHECKING:
         render,
         user_typed,
     )
+    from hermes.agent.oneshot import local_chat
     from hermes.agent.oneshot import run as run_oneshot
     from hermes.agent.prompt.personality import UnknownPersonality
     from hermes.agent.prompt.personality import available as personalities
@@ -189,6 +190,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "personalities": ("hermes.agent.prompt.personality", "available"),
     "recognise": ("hermes.agent.notices", "recognise"),
     "render": ("hermes.agent.notices", "render"),
+    "local_chat": ("hermes.agent.oneshot", "local_chat"),
     "run_oneshot": ("hermes.agent.oneshot", "run"),
     "user_typed": ("hermes.agent.notices", "user_typed"),
 }
@@ -285,6 +287,7 @@ __all__ = [
     "UsageReported",
     "coalesce",
     "find",
+    "local_chat",
     "neutralise",
     "notice_ref",
     "parse",

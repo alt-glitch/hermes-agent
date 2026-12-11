@@ -116,12 +116,20 @@ def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
 
     labels = []
     for spec in sorted(SPECS, key=lambda spec: spec.name):
-        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix)
+        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix,
+                                  requires=spec.requires)
         if found is not None and _connected(found, spec.name, environ):
-            labels.append(spec.label)
+            labels.append(spec.label if spec.name in _LABELLED else spec.name)
     served = {spec.name for spec in SPECS}
     others = sorted(name for name in _configured_platforms(config.data, config.user) if name not in served)
     return labels + [f"{name} (not served by this build)" for name in others]
+
+
+# The platforms `main` ships as bundled platform plugins (`plugins/platforms/`): its registry knows their
+# labels; a core one (webhook, api_server, ...) is shown by its id there.
+_LABELLED = frozenset({"a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
+                       "mattermost", "ntfy", "photon", "raft", "signal", "simplex", "slack", "sms", "teams",
+                       "telegram", "whatsapp", "whatsapp_cloud"})
 
 
 def _connected(found: Any, name: str, environ: Mapping[str, str]) -> bool:

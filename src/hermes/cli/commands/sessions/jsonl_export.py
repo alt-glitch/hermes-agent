@@ -19,6 +19,7 @@ from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.sessions import SessionsExport
     from hermes.store.session_dump import SessionDump, SessionMatch
     from hermes.store.sessions import SessionReader
 
@@ -167,7 +168,7 @@ def refuse_unbuilt(args: Any) -> None:
         raise NotBuilt("hermes sessions export --redact")
 
 
-def run(ctx: Context, reader: SessionReader) -> int:
+def run(ctx: Context[SessionsExport], reader: SessionReader) -> int:
     from hermes.cli.commands.sessions import filters as filters
 
     args = ctx.args
@@ -198,7 +199,7 @@ def run(ctx: Context, reader: SessionReader) -> int:
     return _write(args, records)
 
 
-def _choose(ctx: Context, reader: SessionReader, match: SessionMatch | None) -> list[str] | int | None:
+def _choose(ctx: Context[SessionsExport], reader: SessionReader, match: SessionMatch | None) -> list[str] | int | None:
     """The ids to export, oldest-active first for a selection; None after a dry run; an exit code
     after saying why not."""
     from hermes.cli.commands.sessions import filters as filters
@@ -229,7 +230,7 @@ def _choose(ctx: Context, reader: SessionReader, match: SessionMatch | None) -> 
     return ids
 
 
-def _preview(found: list[tuple[str, object]], described: str, ctx: Context) -> None:
+def _preview(found: list[tuple[str, object]], described: str, ctx: Context[SessionsExport]) -> None:
     from hermes.cli.commands.sessions import _dim
 
     print(f"Would export {len(found)} session(s) ({described}).")
@@ -239,7 +240,7 @@ def _preview(found: list[tuple[str, object]], described: str, ctx: Context) -> N
         print(_dim(f"  … {len(found) - 100} more", ctx.environ))
 
 
-def max_messages(ctx: Context) -> int:
+def max_messages(ctx: Context[SessionsExport]) -> int:
     """`sessions.max_export_messages` (0 turns the guard off); the default when unset or unreadable."""
     if ctx.ignores_user_config:
         return DEFAULT_MAX_MESSAGES
