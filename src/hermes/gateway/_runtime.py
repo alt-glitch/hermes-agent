@@ -140,6 +140,10 @@ class Runtime:
     restart: Callable[[ChatRef], None] | None = None
     recovered: asyncio.Event = field(default_factory=asyncio.Event)
     plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
+    # `gateway.profile_routes` (set by `_host`): which served runtime runs a message this one's bot got
+    # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
+    dispatch: Callable[[str, Inbound], Runtime | None] | None = None
+    lend: Callable[[str], Platform | None] | None = None
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -174,20 +178,29 @@ class Runtime:
         """The platform message *request* came from (where processing reactions go)."""
         return self.sources.get(request) or self.ledger.source(request)
 
+    def served(self, platform: str) -> Platform | None:
+        """The bot that writes to *platform*'s chats for this profile: its own, else the one a
+        `profile_routes` entry lends it (the bot that received the routed chat, `main`'s
+        `_routed_primary_adapter`)."""
+        own = self.platforms.get(platform)
+        if own is not None or self.lend is None:
+            return own
+        return self.lend(platform)
+
     def reactions(self, platform: str) -> tuple[str, str, str] | None:
-        served = self.platforms.get(platform)
+        served = self.served(platform)
         return served.reactions if served is not None and served.adapter.caps.reactions else None
 
     def lane(self, platform: str) -> Lane | None:
-        served = self.platforms.get(platform)
+        served = self.served(platform)
         return served.lane if served is not None else None
 
     def display(self, platform: str) -> Display:
-        served = self.platforms.get(platform)
+        served = self.served(platform)
         return served.display if served is not None else Display()
 
     def typing_on(self, platform: str) -> bool:
-        served = self.platforms.get(platform)
+        served = self.served(platform)
         return served is not None and served.settings.typing
 
     def turn_started(self, session: str, request: str) -> None:
@@ -217,6 +230,13 @@ class Runtime:
             if inbound.chat.is_dm and not inbound.sender.is_bot and inbound.sender.id:
                 self._later(inbound.chat, self._stranger(served, inbound))
             return
+        runtime = self.dispatch(platform, inbound) if self.dispatch is not None else self
+        if runtime is not None:   # who may talk is the receiving bot's to say; where it runs, the route's
+            await runtime.admit(platform, served, inbound)
+
+    async def admit(self, platform: str, served: Platform, inbound: Inbound) -> None:
+        """An authorized message, in the profile that runs it (*served*: the bot that received it)."""
+        assert served.identity is not None
         if not inbound.addressed and not inbound.chat.is_dm and not (
                 served.thread_follows and inbound.chat.thread_id and self.router.exists(inbound.chat, inbound.sender)):
             return   # a reply in a thread the agent already talks in counts as addressed (Slack, `main` A:4178)
@@ -325,12 +345,13 @@ class Runtime:
         queued only in its memory); an input the session still has queued runs once."""
         for platform, request, session, inbound in await asyncio.to_thread(self.ledger.unsent):
             target = self.ledger.target(request)
-            if target is None or platform not in self.platforms:
+            served = self.served(platform)
+            if target is None or served is None:
                 continue
             self.targets[request] = target
             self.sources[request] = inbound.message_id
             if session is None:   # admitted, never handled: handle it now (media, bursts and all)
-                await self._process(self.platforms[platform], inbound, target, request, inbound.text.strip(), False)
+                await self._process(served, inbound, target, request, inbound.text.strip(), False)
                 continue
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
             if session != route.session:
@@ -368,7 +389,7 @@ class Runtime:
             self.ledger.bind(requests, route.session, replace(inbound, text=text))
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
-                served = self.platforms.get(inbound.chat.platform)
+                served = self.served(inbound.chat.platform)
                 if served is not None and served.settings.home_channel is None:
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
@@ -406,7 +427,7 @@ class Runtime:
     async def say(self, session: str | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
-            served = self.platforms.get(target.chat.platform)
+            served = self.served(target.chat.platform)
             if served is not None:
                 from hermes.gateway._egress import Reply
 
