@@ -150,5 +150,8 @@ def _run(steps: list[tuple[str, str, float]]) -> None:
 @given(STEPS)
 @example([("a", "text", 40.0), ("a", "text", 0.0)])
 @example([("a", "text", 40.0), ("a", "new", 0.0), ("a", "text", 0.0)])
+# the answer queued behind a slow one in the old conversation, then /new: the new conversation's
+# answer must wait for it (found at load 40: it took the chat first)
+@example([("a", "text", 0.0), ("a", "text", 5.0), ("a", "text", 0.0), ("a", "new", 0.0), ("a", "text", 0.0)])
 def test_answers_keep_their_turns_order_per_chat(steps: list[tuple[str, str, float]]) -> None:
     _run(steps)

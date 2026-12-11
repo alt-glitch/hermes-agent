@@ -189,7 +189,8 @@ class Commands:
         info = _session_info(rt.tree)
         body = f"{header}\n\n{info}" if info else header
         await rt.say(route.session, target, body + texts.reset_tip() + suffix)
-        del new   # its row is stored with its first turn
+        # the old conversation's answer may still be on the wire: the new one's writes come after it
+        rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 
     # --- queue and steer ------------------------------------------------------------------------
 
