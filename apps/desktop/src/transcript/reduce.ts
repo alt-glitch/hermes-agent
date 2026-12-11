@@ -68,7 +68,7 @@ const codePoints = (text: string): number => {
 const body = (text: string): Body => ({ text, length: codePoints(text) })
 
 /** Write `chunk` at code-point `offset`, as the server's live state does. */
-export const writeAt = (current: Body, offset: number, chunk: string): Body => {
+const writeAt = (current: Body, offset: number, chunk: string): Body => {
   if (chunk.length === 0 || offset > current.length) return current
   if (offset === current.length)
     return { text: current.text + chunk, length: current.length + codePoints(chunk) }
