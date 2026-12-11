@@ -39,7 +39,11 @@ const backendStatus: fc.Arbitrary<BackendStatus> = fc.oneof(
     step: fc.constantFrom('locate' as const, 'ensure' as const, 'connect' as const),
     profile: fc.constant('default' as never),
   }),
-  fc.record({ state: fc.constant('ready' as const), profile: fc.constant('default' as never), target: fc.constant('local' as const) }),
+  fc.record({
+    state: fc.constant('ready' as const),
+    profile: fc.constant('default' as never),
+    target: fc.constant('local' as const),
+  }),
   fc.record({ state: fc.constant('failed' as const), profile: fc.constant('default' as never), failure }),
 )
 const installStatus: fc.Arbitrary<InstallStatus> = fc.oneof(
@@ -111,7 +115,11 @@ describe('boot machine (T7)', () => {
   test('a fixed case: a retry whose first attempt answers late keeps the second answer', () => {
     let state = startBoot<S>().state
     const step = (next: BootEvent<S>) => (state = transition(state, next).state)
-    step({ type: 'connect.result', attempt: 1, outcome: { ok: false, failure: { kind: 'timeout', message: '', retryable: true } } })
+    step({
+      type: 'connect.result',
+      attempt: 1,
+      outcome: { ok: false, failure: { kind: 'timeout', message: '', retryable: true } },
+    })
     step({ type: 'retry.requested' })
     step({ type: 'connect.result', attempt: 1, outcome: { ok: true, value: 'stale' } })
     expect(state.phase).toBe('connecting')
@@ -153,7 +161,12 @@ const scriptedMain = () => {
         }
       }),
     )
-  return { bridge: bridge as never, connect, answers, push: (channel: string, payload: unknown) => listeners.get(channel)?.(payload) }
+  return {
+    bridge: bridge as never,
+    connect,
+    answers,
+    push: (channel: string, payload: unknown) => listeners.get(channel)?.(payload),
+  }
 }
 
 const settle = async (): Promise<void> => {
@@ -165,7 +178,11 @@ describe('boot driver', () => {
     const main = scriptedMain()
     const boot = runBoot<string>(main.bridge, main.connect, () => 0)
     await settle()
-    main.answers[0]?.({ kind: 'not-installed', message: 'Hermes Agent is not installed yet.', retryable: false })
+    main.answers[0]?.({
+      kind: 'not-installed',
+      message: 'Hermes Agent is not installed yet.',
+      retryable: false,
+    })
     await settle()
     expect(boot.state.get().phase).toBe('not-installed')
     main.push('backend.changed', { state: 'ready', profile: 'default', target: 'local' })
@@ -175,11 +192,15 @@ describe('boot driver', () => {
     await settle()
     expect(boot.state.get()).toEqual({ phase: 'ready', value: 'services' })
     // Ready is final: a later failure push does not bring a boot screen back.
-    main.push('backend.changed', { state: 'failed', profile: 'default', failure: { kind: 'unreachable', message: '', retryable: true } })
+    main.push('backend.changed', {
+      state: 'failed',
+      profile: 'default',
+      failure: { kind: 'unreachable', message: '', retryable: true },
+    })
     expect(boot.state.get().phase).toBe('ready')
   })
 
-  test('Retry clears main\'s failure first and shows the failure until the new answer', async () => {
+  test("Retry clears main's failure first and shows the failure until the new answer", async () => {
     const main = scriptedMain()
     const boot = runBoot<string>(main.bridge, main.connect, () => 0)
     await settle()
