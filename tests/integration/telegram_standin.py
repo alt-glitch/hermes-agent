@@ -29,6 +29,7 @@ class StandIn:
         self.messages: dict[tuple[str, int], dict[str, Any]] = {}
         self.refusals: dict[str, deque[dict[str, Any]]] = {}
         self.files: dict[str, bytes] = {}   # file_id -> bytes (`getFile` + `/file/bot<token>/<path>`)
+        self.file_paths: dict[str, str] = {}   # file_id -> `file_path` when not a photo's `photos/<id>.png`
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -73,6 +74,39 @@ class StandIn:
             if reply_to is not None:
                 message["reply_to_message"] = {"message_id": reply_to, "text": "earlier", "date": int(time.time()),
                                                "chat": message["chat"]}
+            self.updates.append({"update_id": self.next_update, "message": message})
+            self.next_update += 1
+            self.lock.notify_all()
+            return message_id
+
+    def user_sends(self, kind: str, data: bytes, *, mime: str | None, name: str | None, caption: str = "",
+                   chat: int = 111, user: int = 111, extension: str = "") -> int:
+        """A user's file as Telegram sends one: *kind* is the message field (`voice`, `audio`, `video`,
+        `document`, `sticker`), the object carrying a `file_id` the bot fetches through `getFile`, whose
+        `file_path` ends in *extension*."""
+        with self.lock:
+            message_id = self.next_message
+            self.next_message += 1
+            file_id = f"{kind}-{message_id}"
+            self.files[file_id] = data
+            self.file_paths[file_id] = f"{kind}s/{file_id}{extension}"
+            item: dict[str, Any] = {"file_id": file_id, "file_unique_id": f"u{message_id}", "file_size": len(data)}
+            if mime is not None:
+                item["mime_type"] = mime
+            if name is not None:
+                item["file_name"] = name
+            if kind in ("voice", "audio", "video"):
+                item["duration"] = 3
+            if kind in ("video", "sticker"):
+                item |= {"width": 512, "height": 512}
+            if kind == "sticker":
+                item |= {"type": "regular", "is_animated": False, "is_video": False, "emoji": "😀"}
+            message: dict[str, Any] = {
+                "message_id": message_id, "date": int(time.time()), kind: item,
+                "from": {"id": user, "is_bot": False, "first_name": "Alice"},
+                "chat": {"id": chat, "type": "private", "first_name": "Alice"}}
+            if caption:
+                message["caption"] = caption
             self.updates.append({"update_id": self.next_update, "message": message})
             self.next_update += 1
             self.lock.notify_all()
@@ -125,7 +159,7 @@ class StandIn:
                 return {"ok": False, "error_code": 400, "description": "Bad Request: invalid file_id"}
             return {"ok": True, "result": {"file_id": file_id, "file_unique_id": f"u-{file_id}",
                                            "file_size": len(self.files[file_id]),
-                                           "file_path": f"photos/{file_id}.png"}}
+                                           "file_path": self.file_paths.get(file_id, f"photos/{file_id}.png")}}
         if method in _SENDS:
             with self.lock:
                 message_id = self.next_message
@@ -137,6 +171,18 @@ class StandIn:
                                            "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat,
                                                     "type": "private" if not chat.startswith("-") else "supergroup"},
                                            "text": params.get("text")}}
+        if method == "sendMediaGroup":   # an album: one message per item, as Telegram answers it
+            media = params.get("media")
+            sent = []
+            for item in media if isinstance(media, list) else []:
+                with self.lock:
+                    message_id = self.next_message
+                    self.next_message += 1
+                    self.messages[(str(params["chat_id"]), message_id)] = {"media": item}
+                chat = str(params["chat_id"])
+                sent.append({"message_id": message_id, "date": int(time.time()),
+                             "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat, "type": "private"}})
+            return {"ok": True, "result": sent}
         if method == "editMessageText":
             key = (str(params["chat_id"]), int(params["message_id"]))
             with self.lock:
@@ -178,6 +224,8 @@ class StandIn:
             def do_GET(self) -> None:
                 prefix, path = f"/file/bot{standin.token}/photos/", urllib.parse.unquote(self.path)
                 file_id = path[len(prefix):].removesuffix(".png") if path.startswith(prefix) else ""
+                stored = path.removeprefix(f"/file/bot{standin.token}/")
+                file_id = next((f for f, p in standin.file_paths.items() if p == stored), file_id)
                 data = standin.files.get(file_id)
                 if data is None:
                     self.send_response(404)
