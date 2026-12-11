@@ -345,6 +345,10 @@ export class FakeBackend {
         return this.configGet(params['keys'])
       case 'config.set':
         return this.configSet(params['changes'])
+      case 'secrets.list':
+        return { secrets: [] }
+      case 'secrets.set':
+        return { name: params['name'], present: params['value'] !== null, hint: '' }
       case 'config.schema':
         return {
           fields: configSchema.fields.map(field => Object.assign({ secret: false, description: '' }, field)),

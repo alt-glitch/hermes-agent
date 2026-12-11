@@ -518,3 +518,91 @@
   display: grid;
   gap: 8px;
 }
+
+/* Key rows (Tools & Keys) */
+
+.s-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 0;
+}
+
+.s-key-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.s-key-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+
+.s-key-dot[data-set='true'] {
+  background: oklch(0.596 0.145 163.225);
+}
+
+.s-key-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.s-key-more {
+  flex: none;
+  opacity: 0;
+}
+
+.s-key-input {
+  width: 280px;
+  height: 36px;
+  font-size: 14px;
+}
+
+.s-key-input[data-secret='true'] {
+  -webkit-text-security: disc;
+}
+
+:root[data-shell='portal'] .s-card > .s-key-row + .s-key-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-key-list {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-key-row {
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+:root[data-shell='classic'] .s-key-label {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-key-dot {
+  background: color-mix(in srgb, #0846c4 21.88%, transparent);
+}
+
+:root[data-shell='classic'] .s-key-field {
+  display: grid;
+  grid-template-columns: 344px 0;
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-key-input {
+  width: 344px;
+  height: 32px;
+  font-size: 12px;
+  border-color: transparent;
+  box-shadow: none;
+}
