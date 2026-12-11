@@ -30,6 +30,11 @@ teams = [
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
+# Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
+# the REST APIs it called need only this; the pin is the teams extra's).
+google-chat = [
+  "cryptography==50.0.2",
+]
 
 [project.scripts]
 hermes = "hermes.cli.entry:main"

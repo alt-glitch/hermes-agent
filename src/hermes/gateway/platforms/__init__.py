@@ -54,6 +54,9 @@ SPECS: tuple[PlatformSpec, ...] = (
                  factory="hermes.gateway.platforms.msgraph_webhook:create", env_prefix="MSGRAPH_WEBHOOK",
                  env=("MSGRAPH_WEBHOOK_ENABLED", "MSGRAPH_WEBHOOK_CLIENT_STATE", "MSGRAPH_WEBHOOK_PORT",
                       "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES", "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS"), tier=""),
+    PlatformSpec(name="google_chat", label="Google Chat", factory="hermes.gateway.platforms.google_chat:create",
+                 env_prefix="GOOGLE_CHAT", env=("GOOGLE_CHAT_SUBSCRIPTION_NAME", "GOOGLE_CHAT_SUBSCRIPTION",
+                                                "GOOGLE_CHAT_HTTP_EVENTS_URL"), extra="google-chat", tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}

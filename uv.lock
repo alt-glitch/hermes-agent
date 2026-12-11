@@ -208,6 +208,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+google-chat = [
+    { name = "cryptography" },
+]
 teams = [
     { name = "cryptography" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -226,6 +229,7 @@ dev = [
 requires-dist = [
     { name = "browser-harness", specifier = "==0.1.13" },
     { name = "certifi", specifier = "==2026.10.19" },
+    { name = "cryptography", marker = "extra == 'google-chat'", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'teams'", specifier = "==50.0.2" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'teams'", specifier = "==2.15.1" },
@@ -234,7 +238,7 @@ requires-dist = [
     { name = "snowballstemmer", specifier = "==3.1.1" },
     { name = "websockets", specifier = "==15.0.1" },
 ]
-provides-extras = ["teams"]
+provides-extras = ["teams", "google-chat"]
 
 [package.metadata.requires-dev]
 dev = [
