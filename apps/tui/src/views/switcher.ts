@@ -30,6 +30,8 @@ export interface SwitcherInput {
   readonly preview: readonly (readonly ['user' | 'assistant', string])[] | null
   /** Milliseconds the last query took, shown so slowness is visible. */
   readonly tookMs: number | null
+  /** The keys that work here, as a hint in the header. */
+  readonly keys: string
 }
 
 const SOURCE: Record<string, string> = {
@@ -71,6 +73,28 @@ export function ago(at: number, now: number): string {
 
 function count(n: number): string {
   return n.toLocaleString('en')
+}
+
+/**
+ * A match from today's `sessions.search`, whose snippet marks hits with `>>>`/`<<<` in the text, as
+ * the catalogue's `Match` (offsets). Goes when the wire's `sessions.query` sends ranges itself.
+ */
+export function markedMatch(marked: string, message: string, role: Match['role'], at: number): Match {
+  let snippet = ''
+  const ranges: [number, number][] = []
+  let rest = marked
+  for (;;) {
+    const a = rest.indexOf('>>>')
+    if (a < 0) break
+    const b = rest.indexOf('<<<', a + 3)
+    if (b < 0) break
+    snippet += rest.slice(0, a)
+    const start = snippet.length
+    snippet += rest.slice(a + 3, b)
+    ranges.push([start, snippet.length])
+    rest = rest.slice(b + 3)
+  }
+  return { message, role, at, snippet: snippet + rest, ranges }
 }
 
 /** The snippet with the match's ranges lit, cut to `width` around the first range. */
@@ -143,7 +167,7 @@ function header(input: SwitcherInput, width: number): Line[] {
       ? ''
       : ` · ${input.tookMs < 10 ? input.tookMs.toFixed(1) : Math.round(input.tookMs)} ms`
   const title: Line = [sp(' Sessions', { fg: t.label, bold: true }), sp(`  ${shown}${took}`, { fg: t.muted })]
-  const keys = 'enter open · ctrl+d delete · tab filter · esc '
+  const keys = `${input.keys} `
   const used = title.reduce((n, s) => n + textWidth(s.text), 0)
   const chips: Span[] = input.filters.flatMap(f => [
     sp(' '),
@@ -208,7 +232,14 @@ function previewPane(input: SwitcherInput, width: number, height: number): Line[
     [
       sp(
         truncate(
-          `${r.model} · ${r.profile} · ${count(r.counts.user_turns)} turns · ${count(r.counts.tool_calls)} tools${r.counts.segments > 1 ? ` · ${r.counts.segments} segments` : ''}`,
+          [
+            r.model,
+            r.profile,
+            `${count(r.counts.messages)} messages`,
+            r.counts.segments > 1 ? `${r.counts.segments} segments` : '',
+          ]
+            .filter(x => x !== '')
+            .join(' · '),
           width,
         ),
         { fg: t.muted },

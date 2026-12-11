@@ -45,6 +45,8 @@ export interface ScreenInput {
   readonly completions: readonly { readonly name: string; readonly description: string }[]
   readonly completion: number
   readonly picker: Picker | null
+  /** A full panel over the transcript (the session switcher, the processes panel): rows, top first. */
+  readonly panel?: (height: number) => readonly Line[]
   readonly connection: string
   readonly model: string
   readonly cwd: string
@@ -300,7 +302,14 @@ export function screen(input: ScreenInput): Screen {
   ]
   const height = Math.max(1, input.rows - below.length - header.length)
   const win = input.viewport.window(height, layoutOptions(input), optionsKey(input.look))
-  const rows: Line[] = [...header, ...win.rows, ...below]
+  const body: readonly Line[] =
+    input.panel === undefined
+      ? win.rows
+      : [...input.panel(height).slice(0, height), ...Array.from({ length: height }, (): Line => [])].slice(
+          0,
+          height,
+        )
+  const rows: Line[] = [...header, ...body, ...below]
   if (input.picker !== null) {
     const p = pickerRows(input.picker, t, input.cols, input.rows)
     p.rows.forEach((r, j) => {
@@ -311,7 +320,7 @@ export function screen(input: ScreenInput): Screen {
   const composerTop =
     notes.length + header.length + height + card.length + queue.length + (act === null ? 0 : 2) + pop.length
   const cursor =
-    input.picker === null && prompt === undefined
+    input.picker === null && input.panel === undefined && prompt === undefined
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }
       : null
   return { rows: rows.slice(0, input.rows), cursor }

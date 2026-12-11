@@ -458,7 +458,7 @@ function switcherScreens(look: Look, suffix: string): void {
   const t = look.theme
   const none: readonly string[] = []
   const took: number | null = 2.1
-  const base = { now: NOW, theme: t, filters: none, tookMs: took }
+  const base = { now: NOW, theme: t, filters: none, tookMs: took, keys: 'enter open · ctrl+d delete · esc' }
   const s1 = switcher({
     ...base,
     rows: BROWSE,

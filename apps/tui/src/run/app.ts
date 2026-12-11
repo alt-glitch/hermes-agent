@@ -23,6 +23,10 @@ import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
 import type { Backend, Connection } from '../wire/backend'
 import { layoutOptions, optionsKey, screen, type Look, type Picker, type Screen } from '../views/screen'
+import { markedMatch, switcher } from '../views/switcher'
+import type { ConversationRow, Match } from '../views/values'
+
+type Preview = readonly (readonly ['user' | 'assistant', string])[]
 
 export interface Key {
   readonly name: string
@@ -38,7 +42,10 @@ type Overlay =
       readonly all: readonly Session[]
       filter: string
       index: number
-      hits: readonly { session: Session; snippet: string }[] | null
+      hits: readonly { session: Session; match: Match }[] | null
+      tookMs: number | null
+      /** The last exchange of each conversation looked at, fetched once (null while it loads). */
+      readonly previews: Map<string, Preview | null>
     }
   | {
       readonly kind: 'models'
@@ -529,10 +536,20 @@ export class TerminalApp {
   // ---- overlays ------------------------------------------------------------------------------
 
   private async openSessions(): Promise<void> {
+    const t0 = performance.now()
     const page = await this.backend.client.call('sessions.list', { limit: 200 }).catch(() => null)
     if (page === null) return
-    this.overlay = { kind: 'sessions', all: page.sessions, filter: '', index: 0, hits: null }
+    this.overlay = {
+      kind: 'sessions',
+      all: page.sessions,
+      filter: '',
+      index: 0,
+      hits: null,
+      tookMs: performance.now() - t0,
+      previews: new Map(),
+    }
     this.render()
+    void this.preview()
   }
 
   private async openModels(): Promise<void> {
@@ -557,30 +574,77 @@ export class TerminalApp {
       o.hits = null
       return
     }
+    const t0 = performance.now()
     const result = await this.backend.client.call('sessions.search', { query, limit: 50 }).catch(() => null)
     if (result === null || this.overlay !== o || o.filter !== query) return
     const seen = new Set<string>()
-    const hits: { session: Session; snippet: string }[] = []
+    const hits: { session: Session; match: Match }[] = []
     for (const h of result.hits) {
       if (seen.has(h.session.id)) continue
       seen.add(h.session.id)
-      hits.push({ session: h.session, snippet: h.snippet })
+      hits.push({ session: h.session, match: markedMatch(h.snippet, h.message, h.role, h.at) })
     }
     o.hits = hits
+    o.tookMs = performance.now() - t0
     this.render()
+    void this.preview()
   }
 
-  private sessionsShown(o: Extract<Overlay, { kind: 'sessions' }>): { session: Session; detail: string }[] {
+  /** Titles and first messages that contain the filter, then sessions found by full-text search. */
+  private sessionsShown(
+    o: Extract<Overlay, { kind: 'sessions' }>,
+  ): { session: Session; match: Match | null }[] {
     const f = o.filter.toLowerCase()
     const titled = o.all
-      .filter(s => `${s.title ?? ''} ${s.preview}`.toLowerCase().includes(f))
-      .map(s => ({ session: s, detail: `${ago(s.last_active_at)} · ${s.message_count} msgs` }))
+      .filter(x => `${x.title ?? ''} ${x.preview}`.toLowerCase().includes(f))
+      .map(x => ({ session: x, match: o.hits?.find(h => h.session.id === x.id)?.match ?? null }))
     if (o.hits === null) return titled
-    const ids = new Set(titled.map(t => t.session.id))
-    const found = o.hits
-      .filter(h => !ids.has(h.session.id))
-      .map(h => ({ session: h.session, detail: `“${h.snippet.replace(/\s+/g, ' ')}”` }))
-    return [...titled, ...found]
+    const ids = new Set(titled.map(x => x.session.id))
+    return [...titled, ...o.hits.filter(h => !ids.has(h.session.id))]
+  }
+
+  /** A wire session as the switcher's row (the catalogue's `ConversationRow`, from what the wire has today). */
+  private row(x: Session, match: Match | null): ConversationRow {
+    return {
+      root: x.id,
+      tip: x.id,
+      title: x.title,
+      title_source: 'derived',
+      source: x.source,
+      profile: '',
+      model: x.model ?? '',
+      started_at: x.started_at,
+      last_active_at: x.last_active_at,
+      counts: { messages: x.message_count, user_turns: 0, tool_calls: 0, segments: 1 },
+      cost_usd: x.usage.cost_usd,
+      pinned: x.pinned,
+      parent: x.parent,
+      cwd: x.cwd,
+      preview: x.preview,
+      match,
+      live: x.id === this.session.id && this.session.turn.kind === 'running',
+    }
+  }
+
+  /** Fetch the selected conversation's last exchange for the preview pane (wide terminals only). */
+  private async preview(): Promise<void> {
+    const o = this.overlay
+    if (o?.kind !== 'sessions' || this.size().cols < 110) return
+    const id = this.sessionsShown(o)[o.index]?.session.id
+    if (id === undefined || o.previews.has(id)) return
+    o.previews.set(id, null)
+    const page = await this.backend.client
+      .call('sessions.messages', { session: id, limit: 12 })
+      .catch(() => null)
+    if (page === null) return
+    const said: ['user' | 'assistant', string][] = []
+    for (const m of page.messages) {
+      const text = m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
+      if ((m.role === 'user' || m.role === 'assistant') && text.trim() !== '') said.push([m.role, text])
+    }
+    const lastUser = said.findLastIndex(([role]) => role === 'user')
+    o.previews.set(id, lastUser < 0 ? said.slice(-2) : said.slice(lastUser, lastUser + 2))
+    if (this.overlay === o) this.render()
   }
 
   private visible(): { label: string; detail: string }[] {
@@ -588,10 +652,7 @@ export class TerminalApp {
     if (o === null) return []
     const f = o.filter.toLowerCase()
     if (o.kind === 'models') return o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))
-    return this.sessionsShown(o).map(x => ({
-      label: x.session.title ?? x.session.preview.slice(0, 60),
-      detail: x.detail,
-    }))
+    return this.sessionsShown(o).map(x => ({ label: x.session.title ?? x.session.preview, detail: '' }))
   }
 
   private overlayKey(k: Key): void {
@@ -607,7 +668,10 @@ export class TerminalApp {
       o.filter += k.text
       o.index = 0
     }
-    if (o.kind === 'sessions') void this.search(o)
+    if (o.kind === 'sessions') {
+      void this.search(o)
+      void this.preview()
+    }
     this.render()
   }
 
@@ -640,15 +704,31 @@ export class TerminalApp {
     const { cols, rows } = this.size()
     const o = this.overlay
     const picker: Picker | null =
-      o === null
+      o === null || o.kind === 'sessions'
         ? null
-        : {
-            title: o.kind === 'sessions' ? 'sessions' : 'model',
-            items: this.visible(),
-            index: o.index,
-            filter: o.filter,
-            style: 'popup',
+        : { title: 'model', items: this.visible(), index: o.index, filter: o.filter, style: 'popup' }
+    const panel =
+      o?.kind === 'sessions'
+        ? (height: number) => {
+            const shown = this.sessionsShown(o)
+            const selected = shown[o.index]?.session.id
+            return switcher({
+              rows: shown.map(x => this.row(x.session, x.match)),
+              total: o.all.length,
+              query: o.filter,
+              filters: [],
+              selected: o.index,
+              now: Date.now() / 1000,
+              theme: this.look.theme,
+              width: cols - 1,
+              height,
+              layout: 'split',
+              preview: selected === undefined ? null : (o.previews.get(selected) ?? null),
+              tookMs: o.tookMs,
+              keys: '↑↓ select · enter open · esc',
+            })
           }
+        : undefined
     const s = screen({
       cols,
       rows,
@@ -661,6 +741,7 @@ export class TerminalApp {
       completions: this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
       completion: this.completion,
       picker,
+      ...(panel === undefined ? {} : { panel }),
       connection: this.connection.s,
       model: this.model === '' ? '…' : this.model,
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
@@ -677,12 +758,4 @@ export class TerminalApp {
       if (win.wantsOlder) void this.older()
     }
   }
-}
-
-function ago(at: number): string {
-  const s = Date.now() / 1000 - at
-  if (s < 60) return 'now'
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
-  return `${Math.floor(s / 86400)}d ago`
 }
