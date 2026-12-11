@@ -4,12 +4,14 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table import Root
+from hermes.cli.table.chat import Chat
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Root] | Context[Chat]) -> int:
     from hermes.cli.commands import tui
 
     if tui.wanted(ctx):
@@ -18,8 +20,7 @@ def main(ctx: Context) -> int:
     from hermes.cli.repl.launch import Mode, parse
 
     launch = parse(ctx)
-    if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
-            and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
+    if not ctx.ignores_user_config and (code := _first_run(ctx)) is not None:   # `-z` never comes here
         return code
     if launch.create_if_missing and isinstance(launch.continue_name, str):
         raise NotBuilt("hermes chat --continue NAME --create-if-missing")

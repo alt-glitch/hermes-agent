@@ -13,17 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import Context, NotBuilt
+from hermes.cli.table import Root
+from hermes.cli.table.chat import Chat
 
 if TYPE_CHECKING:
     from hermes.agent import SessionOptions
     from hermes.core.ids import SessionId
-
-# Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
-_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
-                 "in_dir": "--in", "cpu_profile": "--cpu-profile", "image": "--image",
-                 "base_url": "--base-url", "api_key": "--api-key", "max_turns": "--max-turns",
-                 "run_budget": "--run-budget"}
-
 
 class Mode(enum.Enum):
     REPL = "repl"
@@ -76,17 +71,18 @@ def new_session_id() -> SessionId:
     return new_local_session_id()
 
 
-def parse(ctx: Context) -> Launch:
+def parse(ctx: Context[Root] | Context[Chat]) -> Launch:
     args = ctx.args
-    other = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)
+    other = next((flag for given, flag in _other_launch(args, ctx.root) if given), None)
     command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
     if other:
         raise NotBuilt(f"{command} {other}")
-    if getattr(args, "format", "text") == "stream-json":
+    chat = args if isinstance(args, Chat) else None
+    if chat is not None and chat.output_format == "stream-json":
         raise NotBuilt(f"{command} --format stream-json")
-    query = _query(args)
-    quiet = bool(getattr(args, "quiet", False))
-    oneshot = getattr(args, "oneshot", False) is True
+    query = _query(chat) if chat is not None else None
+    quiet = chat is not None and chat.quiet
+    oneshot = chat is not None and chat.oneshot_exit
     terminal = _isatty(sys.stdin) and _isatty(sys.stdout)
     if query is None:
         mode = Mode.REPL
@@ -98,33 +94,40 @@ def parse(ctx: Context) -> Launch:
         mode = Mode.REPL
     # One query answered with nobody to ask: no clarify tool, no steering, stored as a one-shot run.
     single = mode is not Mode.REPL
-    chosen = options(args, ctx.environ, source=getattr(args, "source", None) or ("oneshot" if single else "cli"))
-    return Launch(mode=mode, query=query, resume=getattr(args, "resume", None),
-                  continue_name=getattr(args, "continue_last", False) or False,
-                  create_if_missing=bool(getattr(args, "create_if_missing", False)),
+    source = (chat.source if chat is not None else None) or ("oneshot" if single else "cli")
+    chosen = options(args, ctx.root, ctx.environ, source=source)
+    return Launch(mode=mode, query=query, resume=args.resume, continue_name=args.continue_last or False,
+                  create_if_missing=bool(chat is not None and chat.create_if_missing),
                   options=replace(chosen, oneshot=True) if single else chosen)
 
 
-def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
-    safe = bool(getattr(args, "safe_mode", False))
+def _other_launch(args: Root | Chat, root: Root) -> tuple[tuple[object, str], ...]:
+    """Flags that select another program around the chat (the terminal UI, a worktree, a profiler), in the
+    order they are named when refused."""
+    chat = args if isinstance(args, Chat) else None
+    return ((args.tui, "--tui"), (args.tui_native, "--native"), (args.tui_dev, "--dev"),
+            (args.worktree, "--worktree"), (args.in_dir, "--in"), (root.cpu_profile, "--cpu-profile"),
+            *(((chat.image, "--image"), (chat.base_url, "--base-url"), (chat.api_key, "--api-key"),
+               (chat.max_turns, "--max-turns"), (chat.run_budget, "--run-budget")) if chat is not None else ()))
+
+
+def options(args: Root | Chat, root: Root, environ: Mapping[str, str], *, source: str) -> Options:
+    safe = bool(args.safe_mode)
     return Options(
-        source=source, model=getattr(args, "model", None), provider=getattr(args, "provider", None),
-        reasoning=getattr(args, "reasoning", None), toolsets=_split(getattr(args, "toolsets", None)),
-        skills=tuple(name for value in getattr(args, "skills", None) or () for name in _split(value) or ()),
-        usage_file=getattr(args, "usage_file", None), yolo=bool(getattr(args, "yolo", False)),
-        accept_hooks=bool(getattr(args, "accept_hooks", False)),
-        pass_session_id=bool(getattr(args, "pass_session_id", False)),
-        checkpoints=bool(getattr(args, "checkpoints", False)),
-        ignore_user_config=safe or bool(getattr(args, "ignore_user_config", False))
-        or environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
-        ignore_rules=safe or bool(getattr(args, "ignore_rules", False)))
+        source=source, model=args.model, provider=args.provider, reasoning=args.reasoning,
+        toolsets=_split(args.toolsets),
+        skills=tuple(name for value in args.skills or () for name in _split(value) or ()),
+        usage_file=root.usage_file, yolo=bool(args.yolo), accept_hooks=bool(args.accept_hooks),
+        pass_session_id=bool(args.pass_session_id), checkpoints=bool(args.checkpoints),
+        ignore_user_config=safe or bool(args.ignore_user_config) or environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
+        ignore_rules=safe or bool(args.ignore_rules))
 
 
-def _query(args: Any) -> str | None:
-    path = getattr(args, "query_file", None)
+def _query(chat: Chat) -> str | None:
+    path = chat.query_file
     if path:
         return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
-    return getattr(args, "query", None)
+    return chat.query
 
 
 def _isatty(stream: object) -> bool:

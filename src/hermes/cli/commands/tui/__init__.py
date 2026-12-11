@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table import Root
+from hermes.cli.table.chat import Chat
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -28,34 +30,23 @@ if TYPE_CHECKING:
 
 BUNDLE = Path("dist") / "hermes-tui.js"
 _TRUE = ("1", "true", "yes", "on")
-# Refused by main before anything starts (exit 2): dropping them would run the session on the
-# profile's own endpoint, credentials or effort.
-_UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
-# Flags main hands to the UI's session that this UI and its backend do not take yet.
-_NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
-                "provider": "--provider", "toolsets": "--toolsets", "skills": "--skills",
-                "tui_native": "--native", "worktree": "--worktree", "checkpoints": "--checkpoints",
-                "pass_session_id": "--pass-session-id", "max_turns": "--max-turns",
-                "accept_hooks": "--accept-hooks", "yolo": "--yolo", "verbose": "--verbose",
-                "quiet": "--quiet", "source": "--source", "ignore_rules": "--ignore-rules",
-                "cpu_profile": "--cpu-profile", "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
 _HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY")
 
 
-def wanted(ctx: Context) -> bool:
+def wanted(ctx: Context[Root] | Context[Chat]) -> bool:
     """Whether this chat launch is the terminal UI, in main's order: `--format stream-json` and an
     ignored config without an explicit `--tui` stay classic; `--cli` wins; `--tui`/`--native` choose
     it; without a terminal never; then `HERMES_TUI=1`, then `display.interface: tui`."""
     args = ctx.args
-    explicit = bool(getattr(args, "tui", False))
-    if getattr(args, "output_format", "text") == "stream-json":
+    explicit = bool(args.tui)
+    if isinstance(args, Chat) and args.output_format == "stream-json":
         return False
-    if not explicit and (getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)):
+    if not explicit and (args.safe_mode or args.ignore_user_config):
         return False
-    if getattr(args, "cli", False):
+    if args.cli:
         return False
-    if explicit or getattr(args, "tui_native", False):
+    if explicit or args.tui_native:
         return True
     try:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -91,26 +82,50 @@ def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
         return effective({}, lookup=environ.get)
 
 
-def main(ctx: Context) -> int:
+def _unforwarded(args: Root | Chat) -> list[str]:
+    """Refused by main before anything starts (exit 2): dropping them would run the session on the
+    profile's own endpoint, credentials or effort."""
+    given = ((args.api_key, "--api-key"), (args.base_url, "--base-url")) if isinstance(args, Chat) else ()
+    return [flag for value, flag in (*given, (args.reasoning, "--reasoning")) if value]
+
+
+def _not_carried(args: Root | Chat, root: Root) -> str | None:
+    """The first flag main hands to the UI's session that this UI and its backend do not take yet."""
+    chat = ((args.query, "-q"), (args.query_file, "--query-file"), (args.image, "--image")) if isinstance(
+        args, Chat) else ()
+    common = ((args.model, "--model"), (args.provider, "--provider"), (args.toolsets, "--toolsets"),
+              (args.skills, "--skills"), (args.tui_native, "--native"), (args.worktree, "--worktree"),
+              (args.checkpoints, "--checkpoints"), (args.pass_session_id, "--pass-session-id"))
+    later = ((args.max_turns, "--max-turns"), (args.accept_hooks, "--accept-hooks"), (args.yolo, "--yolo"),
+             (args.verbose, "--verbose"), (args.quiet, "--quiet"), (args.source, "--source"),
+             (args.ignore_rules, "--ignore-rules"), (root.cpu_profile, "--cpu-profile"),
+             (args.run_budget, "--run-budget"),
+             (args.oneshot_exit, "--oneshot")) if isinstance(args, Chat) else (
+        (args.accept_hooks, "--accept-hooks"), (args.yolo, "--yolo"), (args.ignore_rules, "--ignore-rules"),
+        (args.cpu_profile, "--cpu-profile"))
+    return next((flag for value, flag in (*chat, *common, *later) if value), None)
+
+
+def main(ctx: Context[Root] | Context[Chat]) -> int:
     args = ctx.args
-    refused = [flag for dest, flag in _UNFORWARDED.items() if getattr(args, dest, None)]
+    refused = _unforwarded(args)
     if refused:
         sys.stderr.write(f"Error: Unsupported --tui options: {', '.join(refused)}. No session was started.\n"
                          f"  Use classic chat for this launch: hermes chat --cli {' '.join(refused)} ...\n"
                          "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the TUI).\n")
         return 2
-    unbuilt = next((flag for dest, flag in _NOT_CARRIED.items() if getattr(args, dest, None)), None)
+    unbuilt = _not_carried(args, ctx.root)
     if unbuilt:
         raise NotBuilt(f"hermes --tui {unbuilt}")
-    if getattr(args, "create_if_missing", False) and isinstance(getattr(args, "continue_last", None), str):
+    if isinstance(args, Chat) and args.create_if_missing and isinstance(args.continue_last, str):
         raise NotBuilt("hermes --tui --continue NAME --create-if-missing")
     tui_dir = ctx.environ.get("HERMES_TUI_DIR")
-    if getattr(args, "tui_dev", False) and tui_dir:
+    if args.tui_dev and tui_dir:
         sys.stderr.write(f"Error: --dev is incompatible with HERMES_TUI_DIR={tui_dir}\n"
                          "The prebuilt TUI has no source code to hot-reload.\n"
                          "Unset HERMES_TUI_DIR (e.g. `unset HERMES_TUI_DIR`) to use --dev from a checkout.\n")
         return 1
-    if (in_dir := getattr(args, "in_dir", None)) and not _enter(in_dir):
+    if (in_dir := args.in_dir) and not _enter(in_dir):
         return 1
     go, session = _session(ctx)
     if not go:
@@ -122,11 +137,11 @@ def main(ctx: Context) -> int:
                              "--provider openrouter --model anthropic/claude-sonnet-4\n")
             return 1
         raise NotBuilt("hermes --tui --safe-mode")
-    return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
+    return _launch(ctx, session, dev=bool(args.tui_dev))
 
 
-def _bypass(environ: Mapping[str, str], args: Any) -> bool:
-    if getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False):
+def _bypass(environ: Mapping[str, str], args: Root | Chat) -> bool:
+    if args.safe_mode or args.ignore_user_config:
         return True
     return any(environ.get(name, "").strip().lower() in _TRUE
                for name in ("HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"))
@@ -146,14 +161,14 @@ def _enter(in_dir: str) -> bool:
     return True
 
 
-def _session(ctx: Context) -> tuple[bool, str | None]:
+def _session(ctx: Context[Root] | Context[Chat]) -> tuple[bool, str | None]:
     """Whether to start, and the session id to open (None: a new one); main's line says why not."""
     args = ctx.args
-    resume = getattr(args, "resume", None)
-    named = getattr(args, "continue_last", None)
+    resume = args.resume
+    named = args.continue_last
     if not resume and not named:
         return True, None
-    if resume is None and named is True and getattr(args, "create_if_missing", False):
+    if resume is None and named is True and isinstance(args, Chat) and args.create_if_missing:
         sys.stderr.write("--create-if-missing requires a session name: `-c <name> --create-if-missing`\n")
     from hermes.cli.commands.tui import sessions as sessions
 
@@ -175,7 +190,7 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
             return True, asked  # main opens it anyway; the UI says it is not found
     if found is None:
         return False, None
-    if not (getattr(args, "no_restore_cwd", False) or getattr(args, "in_dir", None)):
+    if not (args.no_restore_cwd or args.in_dir):
         sessions.restore_cwd(ctx.home.path, found)
     return True, found
 
