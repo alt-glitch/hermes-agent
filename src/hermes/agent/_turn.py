@@ -52,7 +52,7 @@ from hermes.model import (
     Usage,
     Waiting,
 )
-from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
 
 class Phase(enum.Enum):
@@ -546,7 +546,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> 
         state.budget_warned = True
         notice = BUDGET_WARNING.format(used=state.api_calls, maximum=limit)
         sent = replace(outcome, content=f"{outcome.content}\n\n{notice}",
-                       parts=(*outcome.parts, {"type": "text", "text": notice}) if outcome.parts else ())
+                       parts=(*outcome.parts, TextPart(notice)) if outcome.parts else ())
     if turn.transcript.add_result(call.id, sent):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)

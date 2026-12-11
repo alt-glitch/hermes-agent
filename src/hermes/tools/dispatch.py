@@ -24,7 +24,7 @@ from hermes.model import ToolCall
 from hermes.tools import bridge, registry, spill
 from hermes.tools.coerce import coerce_value
 from hermes.tools.surface import ToolSurface
-from hermes.tools.types import Status, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
@@ -347,16 +347,15 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
     """Each oversized text part saved to its own file (`<id>`, `<id>_part1`, ...); a long summary then
     points at the first one. Pictures are left whole."""
-    parts: list[Mapping[str, Any]] = []
+    parts: list[Part] = []
     first: str | None = None
     saved = 0
     for part in outcome.parts:
-        text = part.get("text") if part.get("type") == "text" else None
-        if isinstance(text, str):
-            capped = spill.cap(text, call.name, call.id if not saved else f"{call.id}_part{saved}", threshold,
+        if isinstance(part, TextPart):
+            capped = spill.cap(part.text, call.name, call.id if not saved else f"{call.id}_part{saved}", threshold,
                                ctx.home.path)
-            if capped != text:
-                part, first, saved = {**part, "text": capped}, first or capped, saved + 1
+            if capped != part.text:
+                part, first, saved = TextPart(capped), first or capped, saved + 1
         parts.append(part)
     if first is None:
         return outcome

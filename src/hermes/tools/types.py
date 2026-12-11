@@ -10,7 +10,7 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, assert_never
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -143,18 +143,55 @@ class Status(enum.Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextPart:
+    """Text inside a tool result that carries pictures."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImagePart:
+    """A picture inside a tool result. *url* is a `data:<mime>;base64,...` URL (or a remote URL an MCP server
+    named); *detail* is the OpenAI-style resolution hint, None to leave it to the provider."""
+
+    url: str
+    detail: str | None = None
+
+
+Part = TextPart | ImagePart
+
+
+def wire_part(part: Part) -> dict[str, Any]:
+    """A part as `main` puts it in a tool message (`{"type": "text", ...}` or `{"type": "image_url", ...}`);
+    the model layer turns that into each provider's own shape."""
+    match part:
+        case TextPart(text=text):
+            return {"type": "text", "text": text}
+        case ImagePart(url=url, detail=None):
+            return {"type": "image_url", "image_url": {"url": url}}
+        case ImagePart(url=url, detail=detail):
+            return {"type": "image_url", "image_url": {"url": url, "detail": detail}}
+        case _:
+            assert_never(part)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolOutcome:
     """The one result a call gets: the text the model sees, and how it was produced.
 
-    *parts*, when a tool captured a picture (a screenshot, an image an MCP server returned): the result
-    as content parts (`{"type": "text", ...}`, `{"type": "image_url", "image_url": {"url": "data:..."}}`),
-    which the conversation sends instead of *content* on a route that takes images in a tool result.
-    *content* stays the text every text-only reader and route uses. Only a tool told it may
+    *parts*, when a tool captured a picture (a screenshot, the vision tool's image, an image an MCP server
+    returned): the result as text and picture parts, which the conversation sends instead of *content* on a
+    route that takes images in a tool result (`wire_part` is their shape on the wire). *content* stays the
+    text every text-only reader and route uses (`main`'s `text_summary`). Only a tool told it may
     (`ToolContext.pictures`) returns parts."""
 
     content: str
     status: Status
-    parts: tuple[Mapping[str, Any], ...] = ()
+    parts: tuple[Part, ...] = ()
+
+    @property
+    def pictures(self) -> bool:
+        return any(isinstance(p, ImagePart) for p in self.parts)
 
 
 @dataclass(slots=True)

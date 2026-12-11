@@ -20,7 +20,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.ask import ApprovalReply, Decision, Question, Reply
 from hermes.tools.computer_use import computer_use
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.types import ConversationState, ImagePart, TextPart, ToolContext, ToolOutcome
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 DRIVER = RUNTIME / "cua-driver-0.52.0-linux-x64" / "cua-driver"
@@ -143,7 +143,6 @@ def test_a_capture_hands_a_model_that_sees_the_picture(tmp_path: Path, display: 
     nothing keep the JSON. Off that route the result is the JSON with the file's path, as above."""
     import base64
 
-    from hermes.tools.types import ToolOutcome
 
     client = subprocess.Popen(["xmessage", "-geometry", "+100+100", "-buttons", "okay:0", "Hello from Hermes"],
                               env={"DISPLAY": display, "PATH": os.environ["PATH"]})
@@ -153,11 +152,10 @@ def test_a_capture_hands_a_model_that_sees_the_picture(tmp_path: Path, display: 
         shot = computer_use({"action": "capture", "mode": "som"}, ctx)
         assert isinstance(shot, ToolOutcome), shot
         text, image = shot.parts
-        assert text == {"type": "text", "text": shot.content}
+        assert text == TextPart(shot.content)
         assert shot.content.startswith("capture mode=som ") and "app=Xmessage" in shot.content
         saved = Path(shot.content.split("shareable screenshot saved to ", 1)[1].split(")", 1)[0])
-        assert image == {"type": "image_url", "image_url": {
-            "url": "data:image/png;base64," + base64.b64encode(saved.read_bytes()).decode()}}
+        assert image == ImagePart("data:image/png;base64," + base64.b64encode(saved.read_bytes()).decode())
         again = computer_use({"action": "capture", "mode": "som"}, ctx)
         assert isinstance(again, str) and json.loads(again)["screen_unchanged"] is True
     finally:

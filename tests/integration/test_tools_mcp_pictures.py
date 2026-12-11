@@ -19,6 +19,8 @@ import pytest
 from tests.integration.test_agent_tool_images import Pillow
 from tests.integration.test_tools_mcp import Profile, stdio_entry
 
+from hermes.tools import ImagePart, TextPart
+
 pytestmark = pytest.mark.platforms("linux")
 
 HEADER = "The image(s) from this call are attached — inspect them with your native vision."
@@ -43,8 +45,7 @@ def test_a_route_that_sees_gets_the_picture_beside_the_text(profile: Any) -> Non
     saved = re.fullmatch(r"a photo\nMEDIA:(\S+)", json.loads(outcome.content)["result"])
     assert saved is not None and Path(saved[1]).parent == p.path / "cache" / "images"
     url = "data:image/png;base64," + base64.b64encode(Path(saved[1]).read_bytes()).decode()
-    assert outcome.parts == ({"type": "text", "text": outcome.content}, {"type": "text", "text": HEADER},
-                             {"type": "image_url", "image_url": {"url": url}})
+    assert outcome.parts == (TextPart(outcome.content), TextPart(HEADER), ImagePart(url))
 
 
 def test_elsewhere_and_for_pixels_that_do_not_decode_the_result_is_the_text(profile: Any) -> None:

@@ -44,25 +44,30 @@ if TYPE_CHECKING:
     from hermes.tools.todo.handler import restore_from as restore_todos
     from hermes.tools.types import (
         ConversationState,
+        ImagePart,
         Mutation,
         Mutations,
         NoProvisioner,
+        Part,
         Provisioner,
         ProvisioningUnavailable,
         Status,
         SurfaceContext,
+        TextPart,
         ToolContext,
         ToolHooks,
         ToolOutcome,
         ToolSpec,
+        wire_part,
     )
 
 # Each public name and where it lives. Imported on first use (PEP 562): `import hermes.tools.skills` must not
 # pay for the dispatcher and the model layer behind it (start-up budget, `test_tools_import_cost.py`).
 _ASK = ("Approval", "ApprovalReply", "Asker", "Clarify", "ClarifyQuestion", "ClarifyReply", "Decision", "NoReply",
         "Outcome", "Question", "Reply", "Secret", "SecretReply")
-_TYPES = ("ConversationState", "Mutation", "Mutations", "NoProvisioner", "Provisioner", "ProvisioningUnavailable",
-          "Status", "SurfaceContext", "ToolContext", "ToolHooks", "ToolOutcome", "ToolSpec")
+_TYPES = ("ConversationState", "ImagePart", "Mutation", "Mutations", "NoProvisioner", "Part", "Provisioner",
+          "ProvisioningUnavailable", "Status", "SurfaceContext", "TextPart", "ToolContext", "ToolHooks", "ToolOutcome",
+          "ToolSpec", "wire_part")
 _LAZY: dict[str, tuple[str, str]] = {
     **{name: ("hermes.tools.ask", name) for name in _ASK},
     **{name: ("hermes.tools.types", name) for name in _TYPES},
@@ -97,11 +102,13 @@ __all__ = [
     "ClarifyReply",
     "ConversationState",
     "Decision",
+    "ImagePart",
     "Mutation",
     "Mutations",
     "NoProvisioner",
     "NoReply",
     "Outcome",
+    "Part",
     "Provisioner",
     "ProvisioningUnavailable",
     "Question",
@@ -110,6 +117,7 @@ __all__ = [
     "SecretReply",
     "Status",
     "SurfaceContext",
+    "TextPart",
     "ToolContext",
     "ToolHooks",
     "ToolOutcome",
@@ -120,4 +128,5 @@ __all__ = [
     "restore_todos",
     "run_tool",
     "sync_bundled_skills",
+    "wire_part",
 ]

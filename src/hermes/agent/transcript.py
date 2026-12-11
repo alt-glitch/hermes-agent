@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
-from hermes.tools import Status, ToolOutcome
+from hermes.tools import Status, ToolOutcome, wire_part
 
 
 class IllegalAppend(Exception):
@@ -238,7 +238,7 @@ class Transcript:
         # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
         # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
-        content: str | list[dict[str, Any]] = [dict(part) for part in outcome.parts] or outcome.content
+        content: str | list[dict[str, Any]] = [wire_part(part) for part in outcome.parts] or outcome.content
         if outcome.status is Status.UNKNOWN_TOOL:
             row = {"role": "tool", "tool_call_id": call_id, "content": content}
         else:

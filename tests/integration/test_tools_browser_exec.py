@@ -22,7 +22,7 @@ from tests.integration.standin_http import Reply, StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.browser import browser_exec
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.types import ConversationState, ImagePart, TextPart, ToolContext
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
@@ -271,9 +271,10 @@ def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_pa
         result = json.loads(outcome.content)
         assert result["success"] is True and Path(result["screenshot_path"]).is_file()
         text, image = outcome.parts
-        assert text == {"type": "text", "text": outcome.content + "\n\nThe screenshot from this call is attached — "
-                                                                  "inspect it with your native vision."}
-        url = image["image_url"]["url"]
+        assert text == TextPart(outcome.content + "\n\nThe screenshot from this call is attached — "
+                                                  "inspect it with your native vision.")
+        assert isinstance(image, ImagePart)
+        url = image.url
         mime, data = url.removeprefix("data:").split(";base64,")
         picture = Image.open(io.BytesIO(base64.b64decode(data)))
         assert len(url) <= 256 * 1024 and max(picture.size) <= 1568

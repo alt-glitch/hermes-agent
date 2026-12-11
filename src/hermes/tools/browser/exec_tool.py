@@ -24,7 +24,7 @@ from hermes.tools.browser._settings import BROWSER_USE, Settings
 from hermes.tools.browser._state import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
 from hermes.tools.browser._urls import CODE_URL, Gate
 from hermes.tools.net import UrlPolicy, WebsitePolicy
-from hermes.tools.types import Status, ToolContext, ToolOutcome
+from hermes.tools.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -271,8 +271,7 @@ def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | 
         return None
     text = json.dumps(result, ensure_ascii=False)
     attached = f"{text}\n\nThe screenshot from this call is attached — inspect it with your native vision."
-    return ToolOutcome(text, Status.OK, ({"type": "text", "text": attached},
-                                         {"type": "image_url", "image_url": {"url": url}}))
+    return ToolOutcome(text, Status.OK, (TextPart(attached), ImagePart(url)))
 
 
 def _result(ctx: ToolContext, state: BrowserState, scrub: Redactor, route: Route, code: int, stdout: str,
