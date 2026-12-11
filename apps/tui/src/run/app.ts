@@ -73,6 +73,10 @@ export class TerminalApp {
     private readonly size: () => { readonly cols: number; readonly rows: number },
     private readonly draw: (s: Screen) => void,
     private readonly quit: (code: number) => void,
+    private readonly chrome: {
+      readonly title: (text: string) => void
+      readonly notify: (text: string) => void
+    } = { title: () => {}, notify: () => {} },
   ) {
     this.session = new SessionState(newSessionId())
     this.viewport = this.makeViewport()
@@ -171,6 +175,16 @@ export class TerminalApp {
   private onEvent(e: Event): void {
     this.session.apply(e, Date.now() / 1000)
     if (e.kind === 'turn.started') this.stored = true
+    const name = this.session.info?.title ?? 'Hermes'
+    if (e.kind === 'turn.started') this.chrome.title(`⏳ ${name}`)
+    if (e.kind === 'prompt.opened') {
+      this.chrome.title(`⚠ ${name}`)
+      this.chrome.notify('Hermes is waiting for your answer')
+    }
+    if (e.kind === 'turn.finished') {
+      this.chrome.title(`✓ ${name}`)
+      this.chrome.notify(e.error === null ? 'Hermes finished' : 'Hermes stopped with an error')
+    }
     this.render()
   }
 
