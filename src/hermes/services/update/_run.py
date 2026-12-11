@@ -20,9 +20,9 @@ from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
 
-from hermes.core.fs import FileLock, LockTimeout, atomic_write, read_json, write_json
+from hermes.core.fs import FileLock, LockTimeout, atomic_write, write_json
 from hermes.services.update._source import Relation, SourceError, Target, resolve
-from hermes.services.update._tree import Outcome, Say, Tree
+from hermes.services.update._tree import Outcome, Say, Tree, restart_gateway
 
 EXIT_HELD = 2  # main's code for "another update holds this install" (the desktop matches it)
 _RECEIPTS_KEPT = 20
@@ -246,30 +246,7 @@ def _drop(tree: Tree, parked: str) -> None:
 
 def _restart_gateway(run: Run) -> Outcome | None:
     """Restart a gateway this home runs, on the new code; None when none is running."""
-    state = read_json(run.home / "gateway_state.json")
-    pid = state.get("pid") if isinstance(state, dict) else None
-    if not isinstance(state, dict) or state.get("gateway_state") != "running" or not isinstance(pid, int):
-        return None
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return None
-    import subprocess
-
-    from hermes.services.update._tree import clean_environment
-
-    done = subprocess.run(
-        [str(run.tree.launcher), "gateway", "restart"],
-        env=clean_environment(run.environ),
-        capture_output=True,
-        text=True,
-        timeout=300,
-        stdin=subprocess.DEVNULL,
-        check=False,
-    )
-    if done.returncode != 0:
-        return Outcome(False, "The gateway did not restart; run `hermes gateway restart`.")
-    return Outcome(True, "Gateway restarted on the new version")
+    return restart_gateway(run.tree.launcher, run.home, run.environ)
 
 
 def _quiet(_line: str) -> None:
