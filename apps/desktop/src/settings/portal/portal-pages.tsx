@@ -2,45 +2,12 @@
 
 import type { ReactNode } from 'react'
 
-import { useServices } from '../../app/services'
-import { say, subpageOf, type TabDef } from '../catalog'
+import { subpageOf, type TabDef } from '../catalog'
 import { Rows } from '../fields'
 import { CONFIG_ROWS } from '../pages/config-rows'
 import { PAGE_VIEWS } from '../pages/views'
 import { AppliesTo } from '../scope'
-import { settingsRoute } from '../tabs'
-
-/** Main names the Browser tab list by the section id, not its title. */
-const TABLIST_NAMES: Partial<Record<string, string>> = { 'config:browser': 'browser' }
-
-export const PortalTabs = ({
-  def,
-  page,
-  title,
-}: {
-  readonly def: TabDef
-  readonly page: string | null
-  readonly title: string
-}) => {
-  const { t, navigate } = useServices()
-  const current = subpageOf(def, page)
-  return (
-    <div aria-label={TABLIST_NAMES[def.tab] ?? title} className="sp-tabs" role="tablist">
-      {def.subpages.map(subpage => (
-        <button
-          aria-selected={subpage.id === current?.id}
-          className="sp-tab"
-          key={subpage.id}
-          onClick={() => navigate(settingsRoute(def.tab, subpage.id))}
-          role="tab"
-          type="button"
-        >
-          {say(t, subpage.label)}
-        </button>
-      ))}
-    </div>
-  )
-}
+import { PortalTabs } from './portal-tabs'
 
 export const Card = ({ children }: { readonly children: ReactNode }) => (
   <div className="sp-rows">{children}</div>

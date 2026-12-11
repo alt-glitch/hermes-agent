@@ -13,7 +13,7 @@ import { useServices } from '../../app/services'
 import { Card } from '../blocks'
 import { useScopedConfig } from '../scope'
 import { AppliesTo } from '../scope'
-import { PortalTabs } from '../portal/portal-pages'
+import { PortalTabs } from '../portal/portal-tabs'
 import { tabDef } from '../catalog'
 import type { PageViewProps } from './views'
 
@@ -160,7 +160,7 @@ const KeyList = ({ page, shell }: PageViewProps) => {
       : page === 'custom'
         ? [...secrets.keys()].filter(name => !known.has(name)).map(name => [name, true] as const)
         : TOOL_KEYS
-  const sorted = [...rows].sort(([a], [b]) => (keyLabel(a) < keyLabel(b) ? -1 : 1))
+  const sorted = rows.toSorted(([a], [b]) => (keyLabel(a) < keyLabel(b) ? -1 : 1))
   const list = sorted.map(([name, secret]) => (
     <KeyRow
       entry={secrets.get(name)}
