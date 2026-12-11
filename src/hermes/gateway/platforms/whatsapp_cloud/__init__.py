@@ -1,0 +1,413 @@
+"""WhatsApp Business through Meta's Cloud API: the Graph API out, a signed webhook in.
+
+Configured by `WHATSAPP_CLOUD_PHONE_NUMBER_ID` and `WHATSAPP_CLOUD_ACCESS_TOKEN` (or the block's
+`phone_number_id` / `access_token`). Also read, the environment before the block as `main` seeded
+them: `_APP_SECRET` (the key of `X-Hub-Signature-256`; without it every webhook POST is refused),
+`_VERIFY_TOKEN` (Meta's subscription handshake), `_WABA_ID` (the account a webhook must name),
+`_WEBHOOK_HOST` (all interfaces), `_WEBHOOK_PORT` (8090), `_WEBHOOK_PATH` (`/whatsapp/webhook`),
+`_API_VERSION` (`v20.0`), `_DM_POLICY`, `_ALLOWED_USERS`/`_ALLOW_FROM`, `_ALLOW_ALL_USERS`; the
+block's `health_path` (`/health`), `reply_prefix` and `graph_base_url` (a local Graph stand-in).
+
+In: a webhook server on the gateway's loop (`hermes.gateway._http`); each signed POST is parsed
+(`_inbound`), every message handed to the sink, and only then answered 200, so Meta retries what was
+not admitted and the ledger drops what was. Out: `POST /<version>/<phone id>/messages` (text with
+WhatsApp markup, interactive buttons, media uploaded through `/media` first). Typing marks the chat's
+latest message read and shows the indicator, which Meta couples. Lengths are characters, 4096 per
+message (less a configured reply prefix, at least 1024). No edits, deletes or reactions.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import json
+import logging
+import mimetypes
+import os
+import subprocess
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+from hermes.core.platform import Search, which
+from hermes.gateway._http import Request, Response, serve
+from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.whatsapp._format import render
+from hermes.gateway.platforms.whatsapp_cloud._inbound import Gate, messages, translate
+from hermes.gateway.types import (
+    AdapterCaps,
+    Buttons,
+    ChatRef,
+    Identity,
+    MediaKind,
+    MediaRef,
+    Outbound,
+    ReplyTarget,
+    SendResult,
+    Wait,
+)
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.gateway.config import PlatformSettings
+
+log = logging.getLogger("hermes.gateway.platforms.whatsapp_cloud")
+
+GRAPH = "https://graph.facebook.com"
+MAX_BODY = 3 * 1024 * 1024
+RETRY = Wait(2.0)   # Graph names no wait; `main` backed off 2 s before resending
+_RATE_CODES = frozenset({4, 613, 80007, 130429, 131048, 131056})
+_KIND = {MediaKind.IMAGE: "image", MediaKind.STICKER: "image", MediaKind.VIDEO: "video", MediaKind.VOICE: "audio",
+         MediaKind.AUDIO: "audio", MediaKind.DOCUMENT: "document"}
+_CAPS = {"image": 5 << 20, "video": 16 << 20, "audio": 16 << 20, "document": 100 << 20}
+_DEFAULT_MIME = {"image": "image/jpeg", "video": "video/mp4", "audio": "audio/mpeg",
+                 "document": "application/octet-stream"}
+_RECENT = 1000
+
+
+class WhatsAppCloudAdapter:
+    def __init__(self, graph: Web, *, phone_id: str, waba_id: str, app_secret: str, verify_token: str, host: str,
+                 port: int, path: str, health: str, gate: Gate, prefix_len: int, ffmpeg: str | None) -> None:
+        self.graph = graph
+        self.phone_id = phone_id
+        self.waba_id = waba_id
+        self.app_secret = app_secret
+        self.verify_token = verify_token
+        self.host, self.port, self.path, self.health = host, port, path, health
+        self.gate = gate
+        self.ffmpeg = ffmpeg
+        self.caps = AdapterCaps(max_len=max(1024, 4096 - prefix_len), typing=True, typing_every=20.0, buttons=True,
+                                files=frozenset(_KIND), inline_text_files=True)
+        self._server: asyncio.Server | None = None
+        self._sink: Sink | None = None
+        self._closed = asyncio.Event()
+        self._latest: OrderedDict[str, str] = OrderedDict()   # chat -> its newest wamid, which typing needs
+        self._accepted = self._refused_signature = 0
+
+    async def connect(self) -> Identity:
+        self._closed.clear()
+        name = await self._whoami()
+        if self._server is None:
+            self._server = await serve(self._handle, self.host, self.port)
+            log.info("WhatsApp Cloud webhook listening on %s:%d%s", self.host or "*", self.port, self.path)
+        if not self.verify_token:
+            log.warning("WHATSAPP_CLOUD_VERIFY_TOKEN is not set — the GET subscription handshake will fail until "
+                        "it is.")
+        if not self.app_secret:
+            log.warning("WHATSAPP_CLOUD_APP_SECRET is not set — incoming webhook POSTs will be refused with 503. Set "
+                        "the app secret to enable inbound message delivery.")
+        return Identity(self.phone_id, name)
+
+    async def _whoami(self) -> str | None:
+        """The number's display name; a token Graph rejects keeps the platform down (any other failure
+        does not: the webhook still listens, as in `main`)."""
+        try:
+            reply = await self.graph.request("GET", f"/{self.phone_id}?fields=display_phone_number,verified_name")
+        except (NotSent, Lost) as error:
+            log.warning("could not reach the Graph API (%s); listening anyway", error)
+            return None
+        data = reply.json() if isinstance(reply.json(), dict) else {}
+        code = (data.get("error") or {}).get("code") if isinstance(data.get("error"), dict) else None
+        if reply.status == 401 or code == 190:
+            raise Fatal(f"WhatsApp Cloud access token rejected ({_error(reply)}). Generate a new System User token "
+                        "and update WHATSAPP_CLOUD_ACCESS_TOKEN.")
+        if not reply.ok:
+            log.warning("Graph answered %s for the phone number id", _error(reply))
+            return None
+        return str(data.get("verified_name") or data.get("display_phone_number") or "") or None
+
+    async def listen(self, sink: Sink) -> None:
+        self._sink = sink
+        await self._closed.wait()
+
+    # --- the webhook --------------------------------------------------------------------------
+
+    async def _handle(self, request: Request) -> Response:
+        if request.method == "GET" and request.path == self.health:
+            return Response.json(200, {"status": "ok", "platform": "whatsapp_cloud", "phone_number_id": self.phone_id,
+                                       "webhook_path": self.path, "verify_token_configured": bool(self.verify_token),
+                                       "app_secret_configured": bool(self.app_secret), "accepted": self._accepted,
+                                       "rejected_signature": self._refused_signature})
+        if request.path != self.path:
+            return Response(404)
+        if request.method == "GET":
+            return self._verify(request.query)
+        if request.method != "POST":
+            return Response(405)
+        return await self._post(request)
+
+    def _verify(self, query: Mapping[str, str]) -> Response:
+        """Meta's subscription handshake: echo `hub.challenge` when the verify token matches."""
+        if not self.verify_token:
+            return _plain(503, "verify_token not configured")
+        if query.get("hub.mode", "") != "subscribe":
+            return _plain(400, "bad mode")
+        if not hmac.compare_digest(str(query.get("hub.verify_token", "")).encode(), self.verify_token.encode()):
+            return _plain(403, "verify_token mismatch")
+        if not query.get("hub.challenge", ""):
+            return _plain(400, "missing challenge")
+        return _plain(200, str(query["hub.challenge"]))
+
+    async def _post(self, request: Request) -> Response:
+        if len(request.body) > MAX_BODY:
+            return Response(413)
+        if not self.app_secret:
+            log.error("webhook POST refused: app_secret unset. Set WHATSAPP_CLOUD_APP_SECRET to enable inbound "
+                      "delivery.")
+            return _plain(503, "app_secret not configured")
+        if not self._signed(request.body, request.headers.get("x-hub-signature-256", "")):
+            self._refused_signature += 1
+            log.warning("rejected webhook: invalid X-Hub-Signature-256 (body_len=%d)", len(request.body))
+            return Response(401)
+        try:
+            payload = json.loads(request.body)
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            return Response(400)
+        sink = self._sink
+        if sink is None:
+            return Response(503)   # not listening yet: Meta sends it again
+        for message, names, metadata in messages(payload, self.phone_id, self.waba_id):
+            inbound = translate(message, names, metadata, self.gate)
+            if inbound is None:
+                continue
+            self._latest[inbound.chat.chat_id] = inbound.message_id
+            self._latest.move_to_end(inbound.chat.chat_id)
+            while len(self._latest) > _RECENT:
+                self._latest.popitem(last=False)
+            await sink(inbound)
+            self._accepted += 1
+        return Response(200)
+
+    def _signed(self, body: bytes, header: str) -> bool:
+        given = header[7:].strip().lower() if header.startswith("sha256=") else ""
+        expected = hmac.new(self.app_secret.encode(), body, hashlib.sha256).hexdigest()
+        return bool(given) and hmac.compare_digest(given.encode(), expected.encode())
+
+    # --- out ------------------------------------------------------------------------------------
+
+    def render(self, text: str) -> str:
+        return render(text)
+
+    async def send(self, out: Outbound) -> SendResult:
+        if out.file is not None:
+            return await self._send_file(out)
+        text = render(out.text)
+        if out.buttons:
+            return await self._message(out, "interactive", _interactive(text, out.buttons))
+        if not text.strip():
+            return SendResult.ok(None)
+        return await self._message(out, "text", {"body": text, "preview_url": True})
+
+    async def _message(self, out: Outbound, kind: str, block: dict[str, Any]) -> SendResult:
+        payload: dict[str, Any] = {"messaging_product": "whatsapp", "recipient_type": "individual",
+                                   "to": out.target.chat.chat_id, "type": kind, kind: block}
+        if out.target.reply_to:
+            payload["context"] = {"message_id": out.target.reply_to}
+        return _result(await write(self.graph.request("POST", f"/{self.phone_id}/messages", json_body=payload)))
+
+    async def _send_file(self, out: Outbound) -> SendResult:
+        """Upload to `/media`, then send by id. An MP3 voice note becomes Ogg/Opus first (a voice bubble)
+        where ffmpeg is installed, as `main` did."""
+        assert out.file is not None
+        kind = _KIND.get(out.file.kind, "document")
+        path, mime, converted = out.file.path, mimetypes.guess_type(out.file.path)[0], None
+        if out.file.kind is MediaKind.VOICE and path.lower().endswith(".mp3") and self.ffmpeg:
+            converted = await asyncio.to_thread(_to_opus, self.ffmpeg, path)
+            path, mime = (converted, "audio/ogg; codecs=opus") if converted else (path, "audio/mpeg")
+        elif path.lower().endswith(".mp3"):
+            mime = "audio/mpeg"
+        try:
+            data = await asyncio.to_thread(_read, path, _CAPS[kind])
+        except (OSError, ValueError) as error:
+            return SendResult.refused(str(error))
+        finally:
+            if converted:
+                with contextlib.suppress(OSError):
+                    os.unlink(converted)
+        mime = mime or _DEFAULT_MIME[kind]
+        uploaded = await write(self.graph.request(
+            "POST", f"/{self.phone_id}/media", form={"messaging_product": "whatsapp", "type": mime},
+            files={"file": (os.path.basename(path), data, mime)}, timeout=120.0))
+        if isinstance(uploaded, SendResult):
+            return SendResult.refused(uploaded.error or "upload failed")   # nothing was sent yet
+        media_id = (uploaded.json() or {}).get("id") if isinstance(uploaded.json(), dict) else None
+        if not uploaded.ok or not media_id:
+            return _result(uploaded) if not uploaded.ok else SendResult.refused("Upload response missing 'id'")
+        block: dict[str, Any] = {"id": str(media_id)}
+        if out.file.caption and kind in ("image", "video", "document"):
+            block["caption"] = out.file.caption
+        if kind == "document":
+            block["filename"] = os.path.basename(out.file.path)
+        return await self._message(out, kind, block)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        return SendResult.refused("WhatsApp shows no drafts")
+
+    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+        return SendResult.refused("the Cloud API cannot edit a message")
+
+    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+        return False
+
+    async def typing(self, chat: ChatRef) -> None:
+        wamid = self._latest.get(chat.chat_id)
+        if wamid is None:
+            return   # nothing from this chat since start: Meta ties the indicator to a received message
+        payload = {"messaging_product": "whatsapp", "status": "read", "message_id": wamid,
+                   "typing_indicator": {"type": "text"}}
+        with contextlib.suppress(NotSent, Lost):
+            reply = await self.graph.request("POST", f"/{self.phone_id}/messages", json_body=payload, timeout=10.0)
+            if not reply.ok:
+                log.debug("typing/read indicator answered %s", _error(reply))
+
+    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+        return None
+
+    async def fetch(self, media: MediaRef, limit: int) -> bytes:
+        """Two steps, both with the bearer: `GET /<id>` names a signed URL, which gives the bytes."""
+        if not media.ref.replace(".", "").replace("_", "").replace("-", "").isalnum():
+            raise ValueError(f"refusing malformed media id {media.ref[:64]!r}")
+        found = await self.graph.request("GET", f"/{media.ref}")
+        url = (found.json() or {}).get("url") if found.ok and isinstance(found.json(), dict) else None
+        if not url:
+            raise Lost(f"media {media.ref}: {_error(found)}")
+        return await self.graph.download(str(url), limit)
+
+    async def resolve(self, out: Outbound) -> SendResult:
+        return SendResult.refused("the Cloud API cannot look a message up by key")
+
+    async def register(self, commands: Sequence[Command]) -> None:
+        return None
+
+    async def close(self) -> None:
+        self._closed.set()
+        server, self._server = self._server, None
+        if server is not None:
+            server.close()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(server.wait_closed(), 5.0)
+
+
+def _plain(status: int, text: str) -> Response:
+    return Response(status, text.encode(), (("Content-Type", "text/plain; charset=utf-8"),))
+
+
+def _label(text: str, limit: int) -> str:
+    text = text.strip()
+    return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
+
+
+def _interactive(text: str, buttons: Buttons) -> dict[str, Any]:
+    """Up to three quick-reply buttons, or a list for more (ten rows at most); the body holds 1024."""
+    body = {"text": (text if len(text) <= 1024 else text[:1021] + "...") or "…"}
+    flat = [button for row in buttons for button in row]
+    if len(flat) <= 3:
+        return {"type": "button", "body": body, "action": {"buttons": [
+            {"type": "reply", "reply": {"id": b.data[:256], "title": _label(b.label, 20)}} for b in flat]}}
+    rows = [{"id": b.data[:200], "title": _label(b.label, 24)} for b in flat[:10]]
+    sections = [{"title": "Options", "rows": rows}]
+    return {"type": "list", "body": body, "action": {"button": "Choose", "sections": sections}}
+
+
+def _error(reply: Reply) -> str:
+    """Graph's error as `main` worded it: `graph error <code> (HTTP <status>): <message>`."""
+    data = reply.json()
+    error = data.get("error") if isinstance(data, dict) and isinstance(data.get("error"), dict) else {}
+    message = error.get("message") or reply.text[:500] or "unknown error"
+    code = error.get("code")
+    if code is None:
+        return f"HTTP {reply.status}: {message}"
+    return f"graph error {code} (HTTP {reply.status}): {message}"
+
+
+def _result(answer: Reply | SendResult) -> SendResult:
+    """One `/messages` answer as the fate of a write. A rate limit is retried after Graph's
+    `Retry-After`, else after 2 s; outside the 24-hour window (131047) the user must write first."""
+    if isinstance(answer, SendResult):
+        return answer
+    if answer.ok:
+        data = answer.json()
+        sent = data.get("messages") if isinstance(data, dict) else None
+        first = sent[0].get("id") if isinstance(sent, list) and sent and isinstance(sent[0], dict) else None
+        return SendResult.ok(str(first) if first else None)
+    data = answer.json()
+    error = data.get("error") if isinstance(data, dict) and isinstance(data.get("error"), dict) else {}
+    if answer.status == 429 or error.get("code") in _RATE_CODES:
+        return SendResult.refused(_error(answer), retry_after=answer.retry_after or RETRY)
+    return SendResult.refused(_error(answer))
+
+
+def _read(path: str, cap: int) -> bytes:
+    size = os.path.getsize(path)
+    if size > cap:
+        raise ValueError(f"File {os.path.basename(path)} is {size} bytes; the Cloud API takes at most {cap}")
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def _to_opus(ffmpeg: str, path: str) -> str | None:
+    target = path.rsplit(".", 1)[0] + ".ogg"
+    done = subprocess.run([ffmpeg, "-y", "-i", path, "-ar", "48000", "-ac", "1", "-c:a", "libopus", target],
+                          capture_output=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
+    return target if done.returncode == 0 and os.path.exists(target) else None
+
+
+def _setting(settings: PlatformSettings, key: str, env: str, default: str = "") -> str:
+    found = settings.env(env)
+    if found is not None and found.strip():
+        return found.strip()
+    value = settings.extra.get(key)
+    return default if value is None or not str(value).strip() else str(value).strip()
+
+
+def _gate(settings: PlatformSettings) -> Gate:
+    from hermes.gateway.platforms.whatsapp._setup import ids
+
+    allow = frozenset()
+    for key in ("allow_from", "allowFrom"):
+        if key in settings.extra:
+            allow = ids(settings.extra.get(key))
+            break
+    else:
+        for env in ("WHATSAPP_CLOUD_ALLOW_FROM", "WHATSAPP_CLOUD_ALLOWED_USERS"):
+            if raw := settings.env(env):
+                allow = ids(raw)
+                break
+    opted = any((settings.env(name) or "").strip().lower() in ("true", "1", "yes")
+                for name in ("GATEWAY_ALLOW_ALL_USERS", "WHATSAPP_ALLOW_ALL_USERS", "WHATSAPP_CLOUD_ALLOW_ALL_USERS"))
+    policy = (str(settings.extra.get("dm_policy") or "").strip() or settings.env("WHATSAPP_CLOUD_DM_POLICY")
+              or settings.env("WHATSAPP_DM_POLICY") or ("allowlist" if allow and not opted else "open"))
+    return Gate(dm_policy=policy.strip().lower(), allow=allow, open_dms=opted)
+
+
+def _path(raw: str) -> str:
+    raw = raw.strip() or "/"
+    return raw if raw.startswith("/") else f"/{raw}"
+
+
+def create(settings: PlatformSettings, home: Home) -> WhatsAppCloudAdapter:
+    phone_id = _setting(settings, "phone_number_id", "WHATSAPP_CLOUD_PHONE_NUMBER_ID")
+    token = _setting(settings, "access_token", "WHATSAPP_CLOUD_ACCESS_TOKEN")
+    if not phone_id or not token:
+        raise Fatal("WHATSAPP_CLOUD_PHONE_NUMBER_ID and WHATSAPP_CLOUD_ACCESS_TOKEN are required.")
+    version = _setting(settings, "api_version", "WHATSAPP_CLOUD_API_VERSION", "v20.0")
+    base = str(settings.extra.get("graph_base_url") or GRAPH).rstrip("/")
+    try:
+        port = int(_setting(settings, "webhook_port", "WHATSAPP_CLOUD_WEBHOOK_PORT", "8090"))
+    except ValueError:
+        raise Fatal("WHATSAPP_CLOUD_WEBHOOK_PORT must be a port number") from None
+    prefix = settings.extra.get("reply_prefix")
+    graph = Web(f"{base}/{version}", headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+    return WhatsAppCloudAdapter(
+        graph, phone_id=phone_id, waba_id=_setting(settings, "waba_id", "WHATSAPP_CLOUD_WABA_ID"),
+        app_secret=_setting(settings, "app_secret", "WHATSAPP_CLOUD_APP_SECRET"),
+        verify_token=_setting(settings, "verify_token", "WHATSAPP_CLOUD_VERIFY_TOKEN"),
+        host=_setting(settings, "webhook_host", "WHATSAPP_CLOUD_WEBHOOK_HOST"), port=port,
+        path=_path(_setting(settings, "webhook_path", "WHATSAPP_CLOUD_WEBHOOK_PATH", "/whatsapp/webhook")),
+        health=_path(str(settings.extra.get("health_path") or "/health")), gate=_gate(settings),
+        prefix_len=len(str(prefix).replace("\\n", "\n")) if prefix is not None else 0,
+        ffmpeg=which("ffmpeg", Search.for_child(dict(settings.secrets))))

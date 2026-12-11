@@ -15,6 +15,10 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env_prefix="LOOPBACK"),
     PlatformSpec(name="whatsapp", label="WhatsApp", factory="hermes.gateway.platforms.whatsapp:create",
                  env_prefix="WHATSAPP", env=("WHATSAPP_ENABLED",), tier="medium", allowlist_silences_pairing=True),
+    PlatformSpec(name="whatsapp_cloud", label="WhatsApp Business (Cloud)",
+                 factory="hermes.gateway.platforms.whatsapp_cloud:create", env_prefix="WHATSAPP_CLOUD",
+                 env=("WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WHATSAPP_CLOUD_ACCESS_TOKEN"), tier="low",
+                 allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
