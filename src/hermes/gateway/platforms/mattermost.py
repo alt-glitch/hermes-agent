@@ -49,6 +49,7 @@ from hermes.gateway.types import (
     Sender,
     SendResult,
     Wait,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -167,10 +168,12 @@ class MattermostAdapter:
             text = text.lstrip()
         sender = str(post.get("user_id") or "")
         return Inbound(
-            chat=ChatRef("mattermost", channel, _CHAT_TYPES.get(kind, ChatType.CHANNEL),
-                         thread_id=str(thread) if thread else None, name=data.get("channel_display_name") or None),
-            sender=Sender(sender or None, str(data.get("sender_name") or "").lstrip("@") or sender),
-            message_id=str(post["id"]), text=text, at=float(post.get("create_at") or 0) / 1000,
+            chat=ChatRef("mattermost", ids.chat_id(channel), _CHAT_TYPES.get(kind, ChatType.CHANNEL),
+                         thread_id=ids.thread_id(str(thread)) if thread else None,
+                         name=data.get("channel_display_name") or None),
+            sender=Sender(ids.user_id(sender) if sender else None,
+                          str(data.get("sender_name") or "").lstrip("@") or sender),
+            message_id=ids.platform_message_id(str(post["id"])), text=text, at=float(post.get("create_at") or 0) / 1000,
             media=await self._media(post))
 
     def _gate(self, channel: str, text: str) -> str | None:

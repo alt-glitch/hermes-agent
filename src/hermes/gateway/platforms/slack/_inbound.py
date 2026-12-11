@@ -34,7 +34,7 @@ from hermes.core.secret import Secret
 from hermes.gateway.platforms._web import Lost, NotSent
 from hermes.gateway.platforms.slack._api import Api, SlackError
 from hermes.gateway.platforms.slack._options import Options
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ThreadId, ids
 
 log = logging.getLogger("hermes.gateway.platforms.slack")
 
@@ -146,11 +146,14 @@ class Reader:
         user = str(event.get("user") or "")
         name, is_bot = await self.user(user, team, space) if user else (None, True)
         return Inbound(
-            chat=ChatRef("slack", channel, ChatType.DM if kind in ("im", "mpim") else ChatType.GROUP, thread_id=thread,
+            chat=ChatRef("slack", ids.chat_id(channel), ChatType.DM if kind in ("im", "mpim") else ChatType.GROUP,
+                         thread_id=ids.thread_id(thread) if thread is not None else None,
                          scope_id=team or None, shared=kind == "mpim", name=await self.chat_name(channel, team, space)),
-            sender=Sender(user or None, name, is_bot=is_bot or _declares_bot(event, self.options.api_human_users)),
-            message_id=ts, text=text, at=_seconds(ts), media=await self._media(event, space),
-            reply_to=str(event["thread_ts"]) if event.get("thread_ts") and event.get("thread_ts") != ts else None,
+            sender=Sender(ids.user_id(user) if user else None, name,
+                          is_bot=is_bot or _declares_bot(event, self.options.api_human_users)),
+            message_id=ids.platform_message_id(ts), text=text, at=_seconds(ts), media=await self._media(event, space),
+            reply_to=ids.platform_message_id(str(event["thread_ts"])) if event.get("thread_ts")
+            and event.get("thread_ts") != ts else None,
             addressed=admitted is True)
 
     def team(self, event: Mapping[str, Any], body: Mapping[str, Any]) -> str | None:
@@ -293,9 +296,10 @@ class Reader:
             _remember(self.channel_team, channel, team)
         name, _is_bot = await self.user(user, team or "", space) if user else (None, False)
         return Inbound(
-            chat=ChatRef("slack", channel, ChatType.DM if channel.startswith("D") else ChatType.GROUP,
+            chat=ChatRef("slack", ids.chat_id(channel), ChatType.DM if channel.startswith("D") else ChatType.GROUP,
                          thread_id=_slash_thread(payload), scope_id=team or None),
-            sender=Sender(user or None, name), message_id=trigger, text=self._slash_text(payload), at=time.time())
+            sender=Sender(ids.user_id(user) if user else None, name), message_id=ids.platform_message_id(trigger),
+            text=self._slash_text(payload), at=time.time())
 
     def _slash_text(self, payload: Mapping[str, Any]) -> str:
         name = str(payload.get("command") or "").lstrip("/").strip()
@@ -325,11 +329,15 @@ class Reader:
         thread = str(message.get("thread_ts") or container.get("thread_ts") or "") or None
         stamp = str(actions[0].get("action_ts") or payload.get("trigger_id") or time.time())
         return Inbound(
-            chat=ChatRef("slack", channel, ChatType.DM if channel.startswith("D") or mpim else ChatType.GROUP,
-                         thread_id=thread, scope_id=team or None, shared=mpim),
-            sender=Sender(str(user.get("id") or "") or None, str(user.get("name") or user.get("username") or "")
+            chat=ChatRef("slack", ids.chat_id(channel),
+                         ChatType.DM if channel.startswith("D") or mpim else ChatType.GROUP,
+                         thread_id=ids.thread_id(thread) if thread is not None else None, scope_id=team or None,
+                         shared=mpim),
+            sender=Sender(ids.user_id(str(user.get("id"))) if user.get("id") else None,
+                          str(user.get("name") or user.get("username") or "")
                           or None),
-            message_id=f"act{stamp}", text=str(actions[0].get("value") or ""), at=_seconds(stamp))
+            message_id=ids.platform_message_id(f"act{stamp}"), text=str(actions[0].get("value") or ""),
+            at=_seconds(stamp))
 
     # --- names --------------------------------------------------------------------------------
 
@@ -471,14 +479,14 @@ def _mentions(text: str, users: set[str]) -> bool:
     return any(re.search(rf"<@{re.escape(u)}(?:\|[^>]*)?>", text) for u in users if u)
 
 
-def _slash_thread(payload: Mapping[str, Any]) -> str | None:
+def _slash_thread(payload: Mapping[str, Any]) -> ThreadId | None:
     """The thread a slash command was typed in, where Slack says (top level, `message` or
     `container`; `thread_ts` before `message_ts`)."""
     places = [payload, *(payload[k] for k in ("message", "container") if isinstance(payload.get(k), dict))]
     for key in ("thread_ts", "message_ts"):
         for place in places:
             if place.get(key):
-                return str(place[key])
+                return ids.thread_id(str(place[key]))
     return None
 
 

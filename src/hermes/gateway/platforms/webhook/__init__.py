@@ -56,6 +56,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -207,8 +208,9 @@ class WebhookAdapter:
         chat = chat_id(None, route.name, delivery)
         self._remember(chat, target)
         log.info("[webhook] POST event=%s route=%s prompt_len=%d delivery=%s", event, route.name, len(prompt), delivery)
-        inbound = Inbound(chat=ChatRef("webhook", chat, ChatType.WEBHOOK, name=f"webhook/{route.name}"),
-                          sender=Sender(f"webhook:{route.name}", route.name), message_id=delivery, text=prompt, at=0.0)
+        inbound = Inbound(chat=ChatRef("webhook", ids.chat_id(chat), ChatType.WEBHOOK, name=f"webhook/{route.name}"),
+                          sender=Sender(ids.user_id(f"webhook:{route.name}"), route.name),
+                          message_id=ids.platform_message_id(delivery), text=prompt, at=0.0)
         try:
             await sink(inbound)
         except Exception:

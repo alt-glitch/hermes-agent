@@ -37,6 +37,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -103,8 +104,9 @@ class NtfyAdapter:
             return None
         topic = str(event.get("topic") or self.topic)
         at = event.get("time")
-        return Inbound(chat=ChatRef("ntfy", topic, ChatType.DM, name=topic), sender=Sender(topic, topic),
-                       message_id=str(event["id"]), text=text,
+        return Inbound(chat=ChatRef("ntfy", ids.chat_id(topic), ChatType.DM, name=topic),
+                       sender=Sender(ids.user_id(topic), topic), message_id=ids.platform_message_id(str(event["id"])),
+                       text=text,
                        at=float(at) if isinstance(at, int | float) else time.time())
 
     # --- out ---------------------------------------------------------------------------------

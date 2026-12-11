@@ -61,6 +61,7 @@ from hermes.gateway.types import (
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -304,8 +305,8 @@ class MatrixAdapter:
         if data is None or chat.chat_id != room_id:
             return None
         stamp = event.get("origin_server_ts")
-        return Inbound(chat=chat, sender=Sender(sender, self.rooms.display_name(room_id, sender)),
-                       message_id=str(event["event_id"]), text=data,
+        return Inbound(chat=chat, sender=Sender(ids.user_id(sender), self.rooms.display_name(room_id, sender)),
+                       message_id=ids.platform_message_id(str(event["event_id"])), text=data,
                        at=stamp / 1000 if isinstance(stamp, int) else time.time())
 
     def _warn_encrypted(self, room_id: str) -> None:
@@ -602,7 +603,8 @@ def create(settings: PlatformSettings, home: Home) -> MatrixAdapter:
     access = Access.build(settings, "MATRIX", approved=lambda user: store.is_approved("matrix", user))
 
     def may_invite(user: str) -> bool:
-        return access.decide(ChatRef("matrix", user, ChatType.DM), Sender(user)) is Verdict.ALLOW
+        return access.decide(ChatRef("matrix", ids.chat_id(user), ChatType.DM), Sender(ids.user_id(user))) \
+            is Verdict.ALLOW
 
     rooms = Rooms()
     reader = Reader(options, rooms, Threads(home.path / "matrix_threads.json"))

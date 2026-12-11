@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.secret import Secret
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 _SOURCES = {"user": ("userId", ChatType.DM), "group": ("groupId", ChatType.GROUP), "room": ("roomId", ChatType.ROOM)}
 _MEDIA = {"image": (MediaKind.IMAGE, "image/jpeg", ".jpg"), "audio": (MediaKind.VOICE, "audio/mp4", ".m4a"),
@@ -80,9 +80,9 @@ def as_map(value: object) -> Mapping[str, Any]:
 def chat_of(source: Mapping[str, Any]) -> ChatRef:
     kind = _SOURCES.get(str(source.get("type") or ""))
     if kind is None:
-        return ChatRef("line", "", ChatType.DM)
-    chat_id = str(source.get(kind[0]) or "")
-    return ChatRef("line", chat_id, kind[1], name=chat_id)
+        return ChatRef("line", ids.chat_id(""), ChatType.DM)   # no source: an event nobody can be answered in
+    chat = str(source.get(kind[0]) or "")
+    return ChatRef("line", ids.chat_id(chat), kind[1], name=chat)
 
 
 def _inert(text: str) -> str:
@@ -117,9 +117,9 @@ def translate(event: Mapping[str, Any]) -> Inbound | None:
         return None
     source, message = as_map(event.get("source")), as_map(event.get("message"))
     chat = chat_of(source)
-    user = str(source.get("userId") or "") or chat.chat_id
+    user = ids.user_id(str(source.get("userId") or "") or chat.chat_id)
     text, media = _text(message)
     stamp = event.get("timestamp")
-    message_id = str(message.get("id") or event.get("webhookEventId") or "")
+    message_id = ids.platform_message_id(str(message.get("id") or event.get("webhookEventId") or ""))
     return Inbound(chat=chat, sender=Sender(user or None, user or None), message_id=message_id, text=text,
                    media=media, at=stamp / 1000 if isinstance(stamp, int | float) else time.time())

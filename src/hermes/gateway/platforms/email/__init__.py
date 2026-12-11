@@ -59,6 +59,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -218,10 +219,13 @@ class EmailAdapter:
         text = f"[Subject: {subject}]\n\n{body}" if subject and not subject.startswith("Re:") else body
         self.threads[sender] = (subject, message_id)
         return Inbound(
-            chat=ChatRef("email", sender, ChatType.DM, name=name), sender=Sender(sender, name),
-            message_id=message_id or f"imap-{mail.uid}", text=text or "(empty email)", at=_date(message),
+            chat=ChatRef("email", ids.chat_id(sender), ChatType.DM, name=name),
+            sender=Sender(ids.user_id(sender), name),
+            message_id=ids.platform_message_id(message_id or f"imap-{mail.uid}"), text=text or "(empty email)",
+            at=_date(message),
             media=() if self.policy.skip_attachments else _media(mail),
-            reply_to=str(message.get("In-Reply-To", "") or "") or None)
+            reply_to=ids.platform_message_id(answered) if (answered := str(message.get("In-Reply-To", "") or ""))
+            else None)
 
     # --- out ---------------------------------------------------------------------------------
 

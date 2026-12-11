@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from hermes.core.text import split_message
 from hermes.gateway._supervise import Link
 from hermes.gateway.adapter import Adapter
-from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, ReplyTarget, SendResult
+from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -155,7 +155,7 @@ class _Turn:
 class Part:
     text: str
     outcome: Outcome
-    message_id: str | None
+    message_id: PlatformMessageId | None
 
 
 @dataclass(slots=True)
@@ -219,16 +219,15 @@ class Reply:
         if part.outcome is Outcome.OK and part.text == want:
             return True
         if part.outcome is Outcome.OK and part.message_id is not None and caps.edit:
-            return await self._edit(part, want, final=final)
+            return await self._edit(part, part.message_id, want, final=final)
         if part.outcome is Outcome.UNKNOWN:
             self.uncertain = True
         if not final:
             return False
         return await self._send(index, want, replace=True)
 
-    async def _edit(self, part: Part, want: str, *, final: bool) -> bool:
+    async def _edit(self, part: Part, message_id: PlatformMessageId, want: str, *, final: bool) -> bool:
         chat = self.target.chat
-        message_id = part.message_id or ""
         for _ in range(2):  # an unknown edit is settled by repeating it
             result = await self.lane.write(lambda: self.lane.adapter.edit(message_id, self._out(want, 0)), chat,
                                            patient=final)

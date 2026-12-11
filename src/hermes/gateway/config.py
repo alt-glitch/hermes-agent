@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway._burst import Busy
+from hermes.gateway.types import ChatId, ThreadId, ids
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import JobTrigger, Listener
@@ -33,8 +34,8 @@ _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mod
 class HomeChannel:
     """Where notices for a platform go when no chat asked (restart notices, cron deliveries)."""
 
-    chat_id: str
-    thread_id: str | None = None
+    chat_id: ChatId
+    thread_id: ThreadId | None = None
     name: str | None = None
 
 
@@ -62,6 +63,9 @@ class PlatformSettings:
     secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
     listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
     jobs: JobTrigger | None = None     # run 4: runs this profile's cron jobs now (a webhook's `cron_job` route)
+    # False when `token` is only the platform's first variable and that is no credential (SimpleX's URL,
+    # email's address): it still keys the token lock, but is not masked as a secret in what is reported.
+    token_is_credential: bool = True
 
     def env(self, name: str, default: str | None = None) -> str | None:
         """A setting from the profile's environment; blank counts as unset. A credential is read
@@ -83,10 +87,11 @@ class PlatformSettings:
 
     @property
     def credentials(self) -> tuple[Secret, ...]:
-        """Every credential this platform could hold: `token`, `api_key`, the profile's
+        """Every credential this platform could hold: `token` (when it is one), `api_key`, the profile's
         credential-named variables and the block's credential-named keys. What the gateway masks
         in a failure it reports, whatever the server quoted back."""
-        found = [self.token, self.api_key, *(self.secret(name) for name in self.secrets if is_credential(name)),
+        token = self.token if self.token_is_credential else None
+        found = [token, self.api_key, *(self.secret(name) for name in self.secrets if is_credential(name)),
                  *(self.secret(None, key) for key in self.extra if is_credential(f"_{key}".upper()))]
         return tuple(secret for secret in found if secret is not None)
 
@@ -163,6 +168,7 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
     return PlatformSettings(
         name=name,
         token=_secret(_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None)),
+        token_is_credential=bool(_text(block.get("token"))) or bool(env_names and is_credential(env_names[0])),
         api_key=_secret(_text(block.get("api_key"))),
         home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
         reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
@@ -208,13 +214,16 @@ def _reply_mode(value: Any) -> ReplyMode:
 
 def _home(value: Any, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
     if chat := _text(secrets.get(variable)):
-        return HomeChannel(chat_id=chat, thread_id=_text(secrets.get(f"{variable}_THREAD_ID")),
+        thread = _text(secrets.get(f"{variable}_THREAD_ID"))
+        return HomeChannel(chat_id=ids.chat_id(chat), thread_id=ids.thread_id(thread) if thread else None,
                            name=_text(secrets.get(f"{variable}_NAME")) or "Home")
     if isinstance(value, Mapping) and _text(value.get("chat_id")):
-        return HomeChannel(chat_id=str(value["chat_id"]).strip(), thread_id=_text(value.get("thread_id")),
+        thread = _text(value.get("thread_id"))
+        return HomeChannel(chat_id=ids.chat_id(str(value["chat_id"]).strip()),
+                           thread_id=ids.thread_id(thread) if thread else None,
                            name=_text(value.get("name")))
     if chat := _text(value) or (_text(secrets.get(default)) if default else None):
-        return HomeChannel(chat_id=chat, name="Home")
+        return HomeChannel(chat_id=ids.chat_id(chat), name="Home")
     return None
 
 

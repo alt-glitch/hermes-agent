@@ -18,7 +18,10 @@ Rules an adapter keeps:
 - Nothing is read from the process environment: settings and secrets arrive in `PlatformSetup`.
 
 Where things are: `ChatRef` names a place a message lives (platform, chat, thread). `Sender` names who wrote
-it. `ReplyTarget` is where every write caused by one inbound goes, fixed at admission (GD-15).
+it. `ReplyTarget` is where every write caused by one inbound goes, fixed at admission (GD-15). The ids in them
+are `hermes_plugin.ids` types (`ChatId`, `ThreadId`, `UserId`, `PlatformMessageId`): plain strings at run time,
+made by the adapter once from its payload with `chat_id(raw)`, `thread_id(raw)`, ... so a type checker
+keeps a message id out of a chat id's place.
 """
 from __future__ import annotations
 
@@ -27,6 +30,8 @@ import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
+
+from hermes_plugin.ids import ChatId, PlatformMessageId, ThreadId, UserId, platform_message_id
 
 if TYPE_CHECKING:
     from hermes_plugin._context import Plugin
@@ -64,15 +69,15 @@ class ChatRef:
     """
 
     platform: str
-    chat_id: str
+    chat_id: ChatId
     chat_type: ChatType
-    thread_id: str | None = None
+    thread_id: ThreadId | None = None
     scope_id: str | None = None
-    prospective_thread_id: str | None = None
+    prospective_thread_id: ThreadId | None = None
     shared: bool = False
     name: str | None = None
     topic: str | None = None
-    parent_id: str | None = None
+    parent_id: ChatId | None = None
 
     def __post_init__(self) -> None:
         if not self.platform or not self.platform.isidentifier() or not self.platform.islower():
@@ -88,9 +93,9 @@ class Sender:
     """Who wrote a message. `id_alt` is a second id the platform knows the same person by (kept
     for the session key, which prefers it)."""
 
-    id: str | None
+    id: UserId | None
     name: str | None = None
-    id_alt: str | None = None
+    id_alt: UserId | None = None
     is_bot: bool = False
 
 
@@ -133,18 +138,18 @@ class Inbound:
 
     chat: ChatRef
     sender: Sender
-    message_id: str
+    message_id: PlatformMessageId
     text: str
     at: float
     edit: int = 0
     media: tuple[MediaRef, ...] = ()
-    reply_to: str | None = None
+    reply_to: PlatformMessageId | None = None
     reply_text: str | None = None
     reply_own: bool = False
     addressed: bool = True
 
     @property
-    def dedupe_key(self) -> tuple[str, str, int]:
+    def dedupe_key(self) -> tuple[ChatId, PlatformMessageId, int]:
         return (self.chat.chat_id, self.message_id, self.edit)
 
 
@@ -153,7 +158,7 @@ class ReplyTarget:
     """Where every write caused by one inbound goes."""
 
     chat: ChatRef
-    reply_to: str | None = None
+    reply_to: PlatformMessageId | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,14 +243,16 @@ class SendResult:
     can never be written again (bot removed, user blocked it)."""
 
     outcome: Outcome
-    message_id: str | None = None
+    message_id: PlatformMessageId | None = None
     error: str | None = None
     retry_after: Wait | None = None
     gone: bool = False
 
     @classmethod
-    def ok(cls, message_id: str | None) -> SendResult:
-        return cls(Outcome.OK, message_id)
+    def ok(cls, message_id: str | int | None) -> SendResult:
+        """A write that landed; *message_id* as the platform answered it (branded here, the one place
+        a sent message's id is parsed)."""
+        return cls(Outcome.OK, platform_message_id(message_id) if message_id is not None else None)
 
     @classmethod
     def refused(cls, error: str, *, retry_after: Wait | None = None, gone: bool = False) -> SendResult:
@@ -387,11 +394,11 @@ class Adapter(Protocol):
         message instead). The final text is then sent with `send`."""
         ...
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         """Replace the text of a message this adapter sent (only when `caps.edit`)."""
         ...
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         """Remove a message this adapter sent (only when `caps.delete`)."""
         ...
 
@@ -399,7 +406,7 @@ class Adapter(Protocol):
         """Show "typing..." once (the gateway repeats it every `caps.typing_every` seconds)."""
         ...
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """Set (or with None clear) the bot's reaction on a message (only when `caps.reactions`)."""
         ...
 

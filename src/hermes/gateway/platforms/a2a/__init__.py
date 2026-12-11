@@ -48,6 +48,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -209,8 +210,9 @@ class A2AAdapter:
         with self._lock:
             self._pending[task.id] = (context, answer)
             self._order.setdefault(context, deque()).append(task.id)
-        inbound = Inbound(chat=ChatRef("a2a", context, ChatType.DM, name=f"a2a:{peer}"), sender=Sender(peer, peer),
-                          message_id=task.id, text=guard.frame(peer, text), at=time.time())
+        inbound = Inbound(chat=ChatRef("a2a", ids.chat_id(context), ChatType.DM, name=f"a2a:{peer}"),
+                          sender=Sender(ids.user_id(peer), peer), message_id=ids.platform_message_id(task.id),
+                          text=guard.frame(peer, text), at=time.time())
         asyncio.run_coroutine_threadsafe(_admitted(sink, inbound), loop)
         self.tasks.working(task.id)
         return task, answer

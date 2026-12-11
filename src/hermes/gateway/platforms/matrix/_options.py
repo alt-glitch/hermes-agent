@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.secret import Secret
@@ -29,9 +29,9 @@ type E2EE = Literal["off", "optional", "required"]
 @dataclass(frozen=True, slots=True)
 class Options:
     homeserver: str = ""
-    token: Secret | None = None
+    token: Secret = field(default_factory=lambda: Secret(""))      # empty (falsy): log in with the password
     user_id: str = ""
-    password: Secret | None = None
+    password: Secret = field(default_factory=lambda: Secret(""))
     device_id: str = ""
     proxy: str | None = None
     e2ee: E2EE = "off"
@@ -81,9 +81,9 @@ class Options:
         scope = str(first("session_scope", "MATRIX_SESSION_SCOPE") or "auto").strip().lower()
         return cls(
             homeserver=str(extra.get("homeserver") or settings.env("MATRIX_HOMESERVER") or "").strip().rstrip("/"),
-            token=settings.token or settings.secret("MATRIX_ACCESS_TOKEN"),
+            token=settings.token or settings.secret("MATRIX_ACCESS_TOKEN") or Secret(""),
             user_id=str(extra.get("user_id") or settings.env("MATRIX_USER_ID") or "").strip(),
-            password=settings.secret(None, "password") or settings.secret("MATRIX_PASSWORD"),
+            password=settings.secret(None, "password") or settings.secret("MATRIX_PASSWORD") or Secret(""),
             device_id=str(extra.get("device_id") or settings.env("MATRIX_DEVICE_ID") or "").strip(),
             proxy=next((settings.env(n) for n in ("MATRIX_PROXY", "HTTPS_PROXY", "https_proxy", "ALL_PROXY",
                                                     "all_proxy") if settings.env(n)), None),

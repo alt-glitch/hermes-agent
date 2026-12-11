@@ -34,7 +34,17 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hermes.core.proc import ProcessId
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, ReplyTarget, Sender
+from hermes.gateway.types import (
+    ChatRef,
+    ChatType,
+    Inbound,
+    MediaKind,
+    MediaRef,
+    PlatformMessageId,
+    ReplyTarget,
+    Sender,
+    ids,
+)
 
 KEEP_DAYS = 14
 _SCHEMA = """
@@ -88,9 +98,12 @@ def decode_inbound(raw: str) -> Inbound:
 
 def decode_target(raw: str) -> ReplyTarget:
     data = json.loads(raw)
-    chat = ChatRef(platform=data["platform"], chat_id=data["chat_id"], chat_type=ChatType(data["chat_type"]),
-                   thread_id=data.get("thread_id"), scope_id=data.get("scope_id"), name=data.get("name"))
-    return ReplyTarget(chat, data.get("reply_to"))
+    thread, answered = data.get("thread_id"), data.get("reply_to")
+    chat = ChatRef(platform=data["platform"], chat_id=ids.chat_id(data["chat_id"]),
+                   chat_type=ChatType(data["chat_type"]),
+                   thread_id=ids.thread_id(thread) if thread is not None else None,
+                   scope_id=data.get("scope_id"), name=data.get("name"))
+    return ReplyTarget(chat, ids.platform_message_id(answered) if answered is not None else None)
 
 
 class Ledger:
@@ -164,11 +177,11 @@ class Ledger:
             return mono - admitted_mono
         return wall - admitted_at
 
-    def source(self, request: str) -> str | None:
+    def source(self, request: str) -> PlatformMessageId | None:
         """The platform message id *request* came from."""
         with self._lock:
             row = self._conn.execute("SELECT message FROM inbound WHERE request = ?", (request,)).fetchone()
-        return row[0] if row else None
+        return ids.platform_message_id(row[0]) if row else None
 
     def target(self, request: str) -> ReplyTarget | None:
         """Where the reply to *request* goes, if a platform message became it."""

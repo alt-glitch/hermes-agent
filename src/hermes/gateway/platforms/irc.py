@@ -39,6 +39,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -193,9 +194,10 @@ class IrcAdapter:
                     break
             else:
                 addressed = False
-        chat = ChatRef("irc", target if channel else nick, ChatType.GROUP if channel else ChatType.DM,
+        chat = ChatRef("irc", ids.chat_id(target if channel else nick), ChatType.GROUP if channel else ChatType.DM,
                        name=target if channel else nick)
-        return Inbound(chat=chat, sender=Sender(nick, nick), message_id=uuid.uuid4().hex, text=text, at=time.time(),
+        return Inbound(chat=chat, sender=Sender(ids.user_id(nick), nick),
+                       message_id=ids.platform_message_id(uuid.uuid4().hex), text=text, at=time.time(),
                        addressed=addressed)
 
     # --- out ---------------------------------------------------------------------------------

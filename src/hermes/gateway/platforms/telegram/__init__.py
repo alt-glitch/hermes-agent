@@ -42,6 +42,7 @@ from hermes.gateway.types import (
     SendResult,
     Settle,
     Wait,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -134,12 +135,15 @@ class TelegramAdapter:
         reply = message.get("reply_to_message") or {}
         quote = (message.get("quote") or {}).get("text")
         return Inbound(
-            chat=ChatRef("telegram", str(chat.get("id")), kind,
-                         thread_id=str(thread) if thread is not None and kind is not ChatType.DM else None, name=title),
-            sender=Sender(str(sender["id"]) if sender.get("id") is not None else None, name,
+            chat=ChatRef("telegram", ids.chat_id(str(chat.get("id"))), kind, name=title,
+                         thread_id=ids.thread_id(str(thread)) if thread is not None and kind is not ChatType.DM
+                         else None),
+            sender=Sender(ids.user_id(str(sender["id"])) if sender.get("id") is not None else None, name,
                           is_bot=bool(sender.get("is_bot"))),
-            message_id=ident, text=text, at=float(message.get("edit_date") or message.get("date") or 0), edit=edit,
-            media=_media(message), reply_to=str(reply["message_id"]) if reply.get("message_id") else None,
+            message_id=ids.platform_message_id(ident), text=text,
+            at=float(message.get("edit_date") or message.get("date") or 0), edit=edit,
+            media=_media(message),
+            reply_to=ids.platform_message_id(str(reply["message_id"])) if reply.get("message_id") else None,
             reply_text=quote or reply.get("text") or reply.get("caption"),
             reply_own=bool(reply) and (reply.get("from") or {}).get("id") == self.me.get("id"), addressed=addressed)
 

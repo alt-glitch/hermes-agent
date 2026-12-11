@@ -44,6 +44,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -287,8 +288,9 @@ def wake(payload: dict[str, Any], session: str) -> Inbound:
     """A wake as the fixed notice, keyed by the bridge's id so a redelivered wake acts once."""
     found = next((payload[k] for k in _WAKE_IDS if payload.get(k)), None)
     message_id = str(found) if found is not None else f"raft-wake-{int(time.time() * 1000)}"
-    return Inbound(chat=ChatRef("raft", session, ChatType.DM, name="Raft channel"),
-                   sender=Sender("raft-bridge", "Raft Bridge"), message_id=message_id, text=WAKE, at=time.time())
+    return Inbound(chat=ChatRef("raft", ids.chat_id(session), ChatType.DM, name="Raft channel"),
+                   sender=Sender(ids.user_id("raft-bridge"), "Raft Bridge"),
+                   message_id=ids.platform_message_id(message_id), text=WAKE, at=time.time())
 
 
 def _die_with_parent() -> None:

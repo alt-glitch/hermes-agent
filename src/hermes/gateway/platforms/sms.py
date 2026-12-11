@@ -42,6 +42,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -115,8 +116,9 @@ class SmsAdapter:
         sender, text, sid = (form.get(key, [""])[0].strip() for key in ("From", "Body", "MessageSid"))
         if not sender or not text or sender == self.number:
             return _twiml(200)
-        await sink(Inbound(chat=ChatRef("sms", sender, ChatType.DM, name=sender), sender=Sender(sender, sender),
-                           message_id=sid, text=text, at=time.time()))
+        await sink(Inbound(chat=ChatRef("sms", ids.chat_id(sender), ChatType.DM, name=sender),
+                           sender=Sender(ids.user_id(sender), sender), message_id=ids.platform_message_id(sid),
+                           text=text, at=time.time()))
         return _twiml(200)
 
     def _signed(self, url: str, fields: dict[str, str], signature: str) -> bool:

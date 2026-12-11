@@ -49,6 +49,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -433,7 +434,7 @@ class BuzzAdapter:
         for pubkey in await self._channel_members(chat):
             if pubkey == self.me.pubkey:
                 continue
-            name = (await self._sender(Sender(pubkey))).name or ""
+            name = (await self._sender(Sender(ids.user_id(pubkey)))).name or ""
             if name and not name.startswith("npub1"):
                 names.setdefault(name.lower(), (name, []))[1].append(pubkey)
         found: list[str] = []

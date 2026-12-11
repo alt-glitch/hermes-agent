@@ -50,6 +50,7 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -283,18 +284,23 @@ class LoopbackAdapter:
 
 
 def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
-    chat = ChatRef(platform="loopback", chat_id=str(data["chat"]), chat_type=ChatType(data.get("chat_type", "dm")),
-                   thread_id=data.get("thread"), name=data.get("chat_name"))
-    sender = Sender(id=str(data["user"]) if data.get("user") is not None else None, name=data.get("user_name"))
+    thread, answered = data.get("thread"), data.get("reply_to")
+    chat = ChatRef(platform="loopback", chat_id=ids.chat_id(str(data["chat"])),
+                   chat_type=ChatType(data.get("chat_type", "dm")),
+                   thread_id=ids.thread_id(thread) if thread is not None else None, name=data.get("chat_name"))
+    sender = Sender(id=ids.user_id(str(data["user"])) if data.get("user") is not None else None,
+                    name=data.get("user_name"))
     media = []
     for index, item in enumerate(data.get("files", ())):
         ref = f"{data['id']}/{index}"
         blobs[ref] = base64.b64decode(item.get("data", ""))
         media.append(MediaRef(MediaKind(item.get("kind", "document")), ref, item.get("mime"), item.get("name"),
                               len(blobs[ref]), item.get("duration")))
-    return Inbound(chat=chat, sender=sender, message_id=str(data["id"]), text=str(data.get("text", "")),
+    return Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(str(data["id"])),
+                   text=str(data.get("text", "")),
                    at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)), media=tuple(media),
-                   reply_to=data.get("reply_to"), reply_text=data.get("reply_text"),
+                   reply_to=ids.platform_message_id(answered) if answered is not None else None,
+                   reply_text=data.get("reply_text"),
                    reply_own=bool(data.get("reply_own", False)))
 
 

@@ -64,6 +64,7 @@ from hermes.gateway.types import (
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -180,7 +181,7 @@ class DiscordAdapter:
             text = f"{block}\n\n{text}" if text else block
         if route is Route.THREAD:
             guild = await self.chats.guild_name(channel.guild_id) if channel.guild_id else None
-            chat = self.chats.thread(str(m["id"]), name, channel, guild)
+            chat = self.chats.thread(ids.chat_id(str(m["id"])), name, channel, guild)
             if str(m["id"]) not in self.chats.channels:   # a replay of a message whose thread is open
                 self._pending[str(m["id"])] = (channel.id, name)
         else:
@@ -189,9 +190,10 @@ class DiscordAdapter:
                 await self.joined.mark(channel.id)
         reference = m.get("message_reference") or {}
         return Inbound(
-            chat=chat, sender=_sender(m, seen.bot), message_id=str(m["id"]), text=text or EMPTY_TEXT,
+            chat=chat, sender=_sender(m, seen.bot), message_id=ids.platform_message_id(m["id"]),
+            text=text or EMPTY_TEXT,
             at=_when(m), media=media,
-            reply_to=str(reference["message_id"]) if reference.get("message_id") else None,
+            reply_to=ids.platform_message_id(str(reference["message_id"])) if reference.get("message_id") else None,
             reply_text=referenced.get("content") or None,
             reply_own=bool(referenced) and str((referenced.get("author") or {}).get("id")) == me)
 
@@ -249,7 +251,7 @@ class DiscordAdapter:
         acked = await self._respond(data, ack)
         chat = await self.chats.chat(channel, author=user.get("username"))
         sender = _sender({"author": user, "member": data.get("member")}, bool(user.get("bot")))
-        await sink(Inbound(chat=chat, sender=sender, message_id=f"i{data['id']}", text=text,
+        await sink(Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(f"i{data['id']}"), text=text,
                            at=_snowflake_time(str(data["id"]))))
         if kind == 2 and acked:
             await self._finish(data, _commands.followup(str(body.get("name") or "")))
@@ -470,7 +472,7 @@ def _sender(m: dict[str, Any], bot: bool) -> Sender:
     author = m.get("author") or {}
     member = m.get("member") or {}
     name = member.get("nick") or author.get("global_name") or author.get("username")
-    return Sender(str(author["id"]) if author.get("id") else None, name, is_bot=bot)
+    return Sender(ids.user_id(str(author["id"])) if author.get("id") else None, name, is_bot=bot)
 
 
 def _when(m: dict[str, Any]) -> float:
