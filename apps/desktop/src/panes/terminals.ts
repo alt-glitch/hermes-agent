@@ -14,7 +14,7 @@
  * tab (main's rule: `exit` closes the terminal), and closing the last tab hides the pane.
  */
 
-import type { Bridge, TerminalStart } from '@hermes/desktop-ipc'
+import type { Bridge, TerminalExit, TerminalOutput, TerminalStart } from '@hermes/desktop-ipc'
 
 import { createStore, type ReadStore } from '../core/store'
 
@@ -73,8 +73,29 @@ export interface Screen {
   dispose(): void
 }
 
+/** The main process's terminals (`ipc/features/terminal.ts`), as the store uses them. */
+export interface TerminalPort {
+  start(request: Size & { readonly cwd?: string }): Promise<TerminalStart>
+  attach(pty: string): void
+  write(pty: string, data: string): void
+  resize(pty: string, size: Size): void
+  dispose(pty: string): void
+  onOutput(listener: (output: TerminalOutput) => void): void
+  onExit(listener: (exit: TerminalExit) => void): void
+}
+
+export const terminalPort = (bridge: Pick<Bridge, 'invoke' | 'send' | 'on'>): TerminalPort => ({
+  start: request => bridge.invoke('terminal.start', request),
+  attach: pty => bridge.send('terminal.attach', { id: pty }),
+  write: (pty, data) => bridge.send('terminal.write', { id: pty, data }),
+  resize: (pty, { cols, rows }) => bridge.send('terminal.resize', { id: pty, cols, rows }),
+  dispose: pty => bridge.send('terminal.dispose', { id: pty }),
+  onOutput: listener => void bridge.on('terminal.output', listener),
+  onExit: listener => void bridge.on('terminal.exited', listener),
+})
+
 export interface TerminalsDeps<S extends Screen> {
-  readonly bridge: Pick<Bridge, 'invoke' | 'send' | 'on'>
+  readonly port: TerminalPort
   /** Makes screens; the first call loads xterm (the store calls it when the first tab is made). */
   readonly makeScreen: () => Promise<() => S>
   /** Where a new shell starts: the open chat's folder; null leaves it to main (the default
@@ -100,7 +121,7 @@ const NO_TERMINALS: TerminalsState = { tabs: [], active: null }
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Terminals<S> => {
-  const { bridge } = deps
+  const { port } = deps
   const state = createStore<TerminalsState>(NO_TERMINALS)
   const screens = new Map<number, S>()
   /** The running shell of each tab, by the main process's id. */
@@ -128,7 +149,7 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
     if (tab === undefined) return
     if (tab.life.kind === 'running') {
       byPty.delete(tab.life.pty)
-      bridge.send('terminal.dispose', { id: tab.life.pty })
+      port.dispose(tab.life.pty)
     }
     screens.get(id)?.dispose()
     screens.delete(id)
@@ -138,12 +159,12 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
     if (tabs.length === 0) deps.emptied()
   }
 
-  bridge.on('terminal.output', ({ id, data }) => {
+  port.onOutput(({ id, data }) => {
     const tab = byPty.get(id)
     if (tab !== undefined) screens.get(tab)?.write(data)
   })
 
-  bridge.on('terminal.exited', ({ id, code }) => {
+  port.onExit(({ id, code }) => {
     const tab = byPty.get(id)
     if (tab === undefined) return
     byPty.delete(id)
@@ -154,8 +175,8 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
   const start = async (id: number, screen: S): Promise<void> => {
     const size = screen.size()
     const cwd = deps.cwd()
-    const answer: TerminalStart = await bridge
-      .invoke('terminal.start', cwd === null ? size : { cwd, ...size })
+    const answer: TerminalStart = await port
+      .start(cwd === null ? size : { cwd, ...size })
       .catch((error: unknown) => ({ ok: false, reason: reasonOf(error) }))
     if (!answer.ok) {
       apply(id, { kind: 'failed', reason: answer.reason })
@@ -164,16 +185,15 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
     }
     // Closed while the shell was starting: nobody will use it.
     if (lifeOf(id)?.kind !== 'starting') {
-      bridge.send('terminal.dispose', { id: answer.id })
+      port.dispose(answer.id)
       return
     }
     apply(id, { kind: 'started', pty: answer.id, shell: answer.shell })
     byPty.set(answer.id, id)
-    bridge.send('terminal.attach', { id: answer.id })
+    port.attach(answer.id)
     // The pane fitted the screen while the shell was starting.
     const now = screen.size()
-    if (now.cols !== size.cols || now.rows !== size.rows)
-      bridge.send('terminal.resize', { id: answer.id, cols: now.cols, rows: now.rows })
+    if (now.cols !== size.cols || now.rows !== size.rows) port.resize(answer.id, now)
   }
 
   return {
@@ -186,12 +206,11 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
       screens.set(id, screen)
       screen.onInput(data => {
         const life = lifeOf(id)
-        if (life?.kind === 'running') bridge.send('terminal.write', { id: life.pty, data })
+        if (life?.kind === 'running') port.write(life.pty, data)
       })
       screen.onResize(size => {
         const life = lifeOf(id)
-        if (life?.kind === 'running')
-          bridge.send('terminal.resize', { id: life.pty, cols: size.cols, rows: size.rows })
+        if (life?.kind === 'running') port.resize(life.pty, size)
       })
       state.update(current => ({
         tabs: [...current.tabs, { id, title: 'Terminal', life: { kind: 'starting' } }],

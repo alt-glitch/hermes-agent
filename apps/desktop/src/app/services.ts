@@ -27,6 +27,7 @@ import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
 import { createPanes, type Panes } from '../panes/panes'
 import type { PaneScreen, ScreenLook } from '../panes/screen'
+import { terminalPort } from '../panes/terminals'
 import { yieldsToApp } from '../panes/yields'
 import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
@@ -270,7 +271,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
   }
   const panes = createPanes<PaneScreen>({
-    bridge: deps.bridge,
+    port: terminalPort(deps.bridge),
     // The one seam to xterm.js: loaded when the first terminal opens, not with the window.
     makeScreen: async () => {
       const { createScreen } = await import('../panes/xterm-screen')

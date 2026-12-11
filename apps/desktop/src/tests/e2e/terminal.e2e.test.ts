@@ -80,7 +80,10 @@ for (const shell of SHELLS) {
         await window.waitFor(`!!document.querySelector('[title="Show terminal"]')`, 'the status bar item')
         await window.click('[title="Show terminal"]')
       }
-      await window.waitFor(`${TABS}.length === 1 && ${TABS}[0].innerText.trim() !== 'Terminal'`, 'a started shell')
+      await window.waitFor(
+        `${TABS}.length === 1 && ${TABS}[0].innerText.trim() !== 'Terminal'`,
+        'a started shell',
+      )
       await window.waitFor(
         `document.activeElement?.classList.contains('xterm-helper-textarea')`,
         'the keyboard in the terminal',
