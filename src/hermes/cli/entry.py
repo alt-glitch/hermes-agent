@@ -258,3 +258,12 @@ def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str
         return getattr(importlib.import_module(module_name), function)(Context(invocation, home, environ, namespace))
     except NotBuilt as missing:
         return _not_built(missing.what)
+    except Exception as error:
+        from hermes.store import SchemaMismatch  # only on the failure path
+
+        if not isinstance(error, SchemaMismatch):
+            raise
+        # A database this version cannot open (written by a newer Hermes, or not one of ours): the
+        # message says which file and what to do; nothing in it was changed.
+        sys.stderr.write(f"Error: {error}\n")
+        return 1
