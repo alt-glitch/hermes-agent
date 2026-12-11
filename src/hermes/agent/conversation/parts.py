@@ -244,8 +244,8 @@ class UserMessage:
                 return part.kind
             if isinstance(part, Earlier):
                 return part.kind
-            if isinstance(part, Summary):
-                return Kind.COMPACTION
+            if isinstance(part, Summary | Restated):
+                return Kind.COMPACTION         # Hermes' own words around a compaction, as `main` reads them
         return None
 
     @property

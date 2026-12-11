@@ -97,6 +97,11 @@ STEERED_LATE = [[DONE], [reads("2500-0"), OVERFLOW, reads("40-0"), reads("40-0",
 # oracle that took that summary for a row compaction made next to a row of its own role).
 FAILED_FIRST = [[reads("40-0"), reads("40-0"), reads("40-0"), DONE], [DONE],
                 [OVERFLOW, reads("9000-0", "9000-1"), DONE], [OVERFLOW, reads("40-0"), DONE], [DONE]]
+# A request restated after a summary as its own row must stay a row Hermes wrote (a compaction's kind) to a
+# second compaction: read as a person's request it moved the cut and was merged under the next summary, ahead
+# of its end line (found by the pooled shuffled run of round 5, seed 85391245117738885667771148913790454981).
+RESTATED_TWICE = [[OVERFLOW, reads("40-0", "2500-0", "9000-0"), OVERFLOW, reads("9000-3", steer=True), OVERFLOW,
+                   reads("40-0"), OVERFLOW, DONE], [DONE]]
 
 
 def scratch(factory) -> Path:
@@ -191,6 +196,7 @@ def made(row: dict) -> bool:
 @example(turns=STEERED)
 @example(turns=STEERED_LATE)
 @example(turns=FAILED_FIRST)
+@example(turns=RESTATED_TWICE)
 def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, turns: list[list[dict]]) -> None:
     bodies, _events, texts = converse(scratch(tmp_path_factory), turns)
     agent = [b for b in bodies if b.get("tools")]
