@@ -53,8 +53,8 @@ New settings: `default_device_name` (was `spotify.default_device_name` in `confi
 - `hermes spotify login` ends with `Auth state: <tokens.json path>` (the `providers.spotify` line is gone).
 - `SPOTIFY_CLIENT_ID` / `SPOTIFY_REDIRECT_URI` (the unprefixed fallbacks) are no longer read: a setting
   has one `env` name.
-- The toolset is on once the plugin is enabled (no `hermes tools enable spotify`); its tools are still
-  offered only while a login is stored.
+- As in `main`, the `spotify` toolset is off until the user turns it on (`hermes tools enable spotify`), and
+  its tools are offered only while a login is stored.
 
 ## Gaps in API 1 this port worked around
 
