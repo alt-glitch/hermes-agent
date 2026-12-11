@@ -257,6 +257,11 @@ def to_stored(schedule: Schedule) -> dict[str, Any]:
             return {"kind": "cron", "expr": schedule.expr, "display": schedule.display}
 
 
+def kind(schedule: Schedule) -> str:
+    """The stored `kind`: `once`, `interval` or `cron`."""
+    return to_stored(schedule)["kind"]
+
+
 def from_stored(value: object, zone: tzinfo) -> Schedule:
     """A stored schedule record; `ScheduleError` names what is wrong with it."""
     if not isinstance(value, dict):

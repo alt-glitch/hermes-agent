@@ -24,7 +24,7 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.cron.manage import cronjob_manage
+from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.types import ConversationState, ToolContext
 
 SCHEDULES = ["every 1h", "in 30m", "0 9 * * *", "every monday 9am", "2031-01-01T09:00:00"]
