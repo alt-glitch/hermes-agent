@@ -19,8 +19,6 @@ Whether another live pane shows the conversation is known only to the gateway (`
 the frontend asks it (``viewer.shown``) before it resumes, and starts a new session if one does.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import logging

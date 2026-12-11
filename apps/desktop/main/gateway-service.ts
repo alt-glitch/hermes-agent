@@ -9,6 +9,7 @@
  */
 
 import type { GatewayServiceResult, GatewayServiceStatus, HandlersOf } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
 import type { gatewayServiceChannels } from '../ipc/features/gateway.ts'
 import type { Captured, TargetKind } from './backend.ts'
 import { lastLine, runCaptured } from './backend.ts'
@@ -67,11 +68,15 @@ const WITHOUT_SERVICE_STATUS: Readonly<Record<number, RegExp>> = {
   69: /`hermes gateway service-status` is not in this build of Hermes yet/,
 }
 
-const BACKENDS: readonly GatewayServiceStatus['backend'][] = ['launchd', 'systemd', 'windows']
-const CHOICES: readonly GatewayServiceStatus['choice'][] = ['install', 'decline']
+const BACKENDS = [
+  'launchd',
+  'systemd',
+  'windows',
+] as const satisfies readonly GatewayServiceStatus['backend'][]
+const CHOICES = ['install', 'decline'] as const satisfies readonly GatewayServiceStatus['choice'][]
 
-const oneOf = <T>(allowed: readonly T[], value: unknown): T | null =>
-  allowed.includes(value as T) ? (value as T) : null
+const oneOf = <const V extends readonly string[]>(allowed: V, value: unknown): V[number] | null =>
+  s.isOneOf(allowed, value) ? value : null
 
 /** The last JSON object line of `service-status --json`, or null when it is not one. */
 export function parseServiceStatus(stdout: string): GatewayServiceStatus | null {
@@ -79,14 +84,9 @@ export function parseServiceStatus(stdout: string): GatewayServiceStatus | null 
     .split(/\r?\n/)
     .map(l => l.trim())
     .findLast(l => l.startsWith('{'))
-  let value: unknown
-  try {
-    value = line === undefined ? null : JSON.parse(line)
-  } catch {
-    return null
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const r = value as Record<string, unknown>
+  const parsed = line === undefined ? null : s.parseJsonText(s.jsonObject, line)
+  if (parsed === null || !parsed.ok) return null
+  const r = parsed.value
   if (typeof r['available'] !== 'boolean' || typeof r['installed'] !== 'boolean') return null
   return {
     available: r['available'],

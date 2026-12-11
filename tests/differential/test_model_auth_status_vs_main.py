@@ -1,6 +1,5 @@
 """`hermes auth status <provider>` for every provider the picker lists, on a fresh home and on one where
 every API-key provider's first key variable is set: the line each prints equals `main`'s, offline."""
-from __future__ import annotations
 
 import os
 import subprocess

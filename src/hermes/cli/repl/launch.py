@@ -5,8 +5,6 @@ runs the REPL (seeded with the `-q` text on a terminal). `--resume ID` and `--co
 name a stored session; resolving them reads `state.db` and never creates it.
 """
 
-from __future__ import annotations
-
 import enum
 import sys
 from collections.abc import Mapping

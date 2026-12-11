@@ -1,6 +1,5 @@
 """Live control of a conversation's children (`delegate_task` actions `list`, `steer`, `stop`) and
 `continue`, which gives a finished child a follow-up turn in its own conversation."""
-from __future__ import annotations
 
 import json
 import time
@@ -8,11 +7,11 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, knob, open_options, system_block
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import Unroutable
 from hermes.agent.delegation.tasks import Task
+from hermes.agent.delegation.texts import text
 from hermes.model import Cancel
 
 if TYPE_CHECKING:

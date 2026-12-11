@@ -8,15 +8,14 @@ in `auxiliary.background_review.extra_tools`); any other call is refused in `mai
 unattended review may add to memory but never patch or remove an entry. At most 16 requests and,
 over all of them, an input-token budget. Nothing is stored: the fork's rows exist only in its result.
 """
-from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from hermes.agent.review._texts import text
 from hermes.agent.review.cadence import Due
+from hermes.agent.review.texts import text
 from hermes.agent.transcript import Transcript
 from hermes.model import AssistantTurn, Cancel, Cancelled, ChatRequest, ModelError, ToolCall
 from hermes.tools import ConversationState, Status, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool

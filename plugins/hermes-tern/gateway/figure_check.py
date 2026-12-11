@@ -22,8 +22,6 @@ first run::
     python figure_check.py < {"figures": [...]}
 """
 
-from __future__ import annotations
-
 import contextvars
 import hashlib
 import json

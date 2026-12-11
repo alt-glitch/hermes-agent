@@ -6,7 +6,6 @@ every result (keys, order, wording; the home path masked) and every file under `
 and `.curator_backups/` (bytes; times and random ids masked in the JSON sidecars). Where the rewrite
 differs on purpose the step is listed in `INTENDED` with the reason.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -21,8 +20,8 @@ from main_tree import launcher, requires_main
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.manage import skill_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.skills.manage import skill_manage
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("posix"), requires_main]
 

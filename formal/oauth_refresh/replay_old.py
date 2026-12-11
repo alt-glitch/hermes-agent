@@ -17,7 +17,6 @@ reset_status. Patched, and only in the workers:
   * HOME and CODEX_HOME point into the scratch run dir, so no real ~/.hermes or ~/.codex is read.
 The driver itself imports nothing from the baseline; it reads auth.json and the server file.
 """
-from __future__ import annotations
 
 import base64
 import json
@@ -61,6 +60,7 @@ def _server_call(token: str) -> tuple[int, dict]:
 
 def _install_fake_endpoint() -> None:
     import urllib.parse
+
     import httpx
     from hermes_cli import auth_codex
 
@@ -102,8 +102,8 @@ def worker() -> None:
     import logging
     logging.disable(logging.CRITICAL)
     _install_fake_endpoint()
-    from hermes_cli.auth import AuthError, _save_codex_tokens, resolve_codex_runtime_credentials
     from agent.credential_pool import load_pool
+    from hermes_cli.auth import AuthError, _save_codex_tokens, resolve_codex_runtime_credentials
     pool = None
     for line in sys.stdin:
         cmd = json.loads(line)

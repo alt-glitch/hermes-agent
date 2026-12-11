@@ -2,7 +2,6 @@
 config and secrets on `config.yaml` and `.env`, profiles beside each other, skills and toolsets
 switched the way `main` reads them, memory files, cron and kanban read from `main`'s files, path
 completion, attachments a send can name, slash commands, the gateway's status."""
-from __future__ import annotations
 
 import base64
 import datetime as dt
@@ -83,11 +82,11 @@ def client(home: Path) -> Iterator[Client]:
 
 
 def test_every_row_of_the_method_table_has_a_handler() -> None:
-    from hermes.rpc import _app, methods
+    from hermes.rpc import assembly, methods
     from hermes.rpc.handlers import table
 
     handlers = table()
-    _app._connection_verbs(handlers)
+    assembly._connection_verbs(handlers)
     assert {row.name for row in methods.METHODS} == handlers.names() | {methods.HELLO.name}
 
 
@@ -141,8 +140,8 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
         catalog = client.ok("models.list")
         assert catalog["current"] == {"provider": "custom", "model": "local-model"}
         rows = {p["id"]: p for p in catalog["providers"]}
-        # Every provider of the model layer's table, in its order, with its label and key state
-        # (`hermes.model.inventory`); then the user's named endpoints.
+        # The providers `main`'s picker lists, in its order, with their labels and key state
+        # (`hermes.model.inventory(...).picker`); then the user's named endpoints.
         assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
         assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
         assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]
@@ -192,7 +191,7 @@ def _skill(home: Path, category: str, name: str, description: str) -> None:
 
 def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: Client, home: Path) -> None:
     from hermes.core.home import Home
-    from hermes.tools.skills import SkillSettings
+    from hermes.tools.knowledge.skills import SkillSettings
 
     _skill(home, "notes", "daily-log", "Keep a daily log")
     listed = client.ok("skills.list")["skills"]

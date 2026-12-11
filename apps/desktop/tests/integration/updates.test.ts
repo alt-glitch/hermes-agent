@@ -14,9 +14,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from 'node:path'
 import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import { FileLogger } from '../../main/log.ts'
-import { HandoffMechanism } from '../../main/update-handoff.ts'
-import { AppInstallerMechanism, descriptorVersion } from '../../main/update-windows.ts'
-import { recordHandoff } from '../../main/update-report.ts'
+import { HandoffMechanism } from '../../main/updates/handoff.ts'
+import { AppInstallerMechanism, descriptorVersion } from '../../main/updates/windows.ts'
+import { recordHandoff } from '../../main/updates/report.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 mkdirSync(TMP, { recursive: true })

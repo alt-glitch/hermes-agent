@@ -3,7 +3,6 @@
 `supports_vision` answers True, False (only the user says no) or None (nobody knows). No network: `main`
 also asks a managed local runtime, the Nous Portal catalog and a local Ollama server, which this does not.
 """
-from __future__ import annotations
 
 import functools
 import re
@@ -12,7 +11,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from importlib import resources
 from types import MappingProxyType
-from typing import Any
 
 # `main`'s strict reading of a capability flag: a quoted "false" must not read as yes.
 _FLAGS = {**dict.fromkeys(("true", "yes", "on", "1"), True), **dict.fromkeys(("false", "no", "off", "0"), False)}
@@ -37,7 +35,7 @@ def flag(raw: object) -> bool | None:
     return _FLAGS.get(raw.strip().lower()) if isinstance(raw, str) else None
 
 
-def supports_vision(provider: str, model: str, config: Mapping[str, Any] | None = None, *,
+def supports_vision(provider: str, model: str, config: Mapping[str, object] | None = None, *,
                     requested: str = "") -> bool | None:
     """Can *model* on *provider* (canonical id; *requested* the name the user configured, which differs
     for a named custom provider) see an image? Config `model.supports_vision`, then the per-model flag
@@ -52,7 +50,7 @@ def supports_vision(provider: str, model: str, config: Mapping[str, Any] | None 
     return True if _catalog_sees(config, provider.strip(), names, model) else None
 
 
-def _names(config: Mapping[str, Any], provider: str, requested: str) -> list[str]:
+def _names(config: Mapping[str, object], provider: str, requested: str) -> list[str]:
     configured = str(_section(config, "model").get("provider") or "").strip()
     names: list[str] = []
     for name in (requested.strip(), provider.strip(), configured):
@@ -63,7 +61,7 @@ def _names(config: Mapping[str, Any], provider: str, requested: str) -> list[str
     return list(dict.fromkeys(names))
 
 
-def _config_says(config: Mapping[str, Any], names: list[str], model: str) -> bool | None:
+def _config_says(config: Mapping[str, object], names: list[str], model: str) -> bool | None:
     top = flag(_section(config, "model").get("supports_vision"))
     if top is not None:
         return top
@@ -78,14 +76,14 @@ def _config_says(config: Mapping[str, Any], names: list[str], model: str) -> boo
     return None
 
 
-def _custom_entries(config: Mapping[str, Any], names: list[str]) -> Iterator[Mapping[str, Any]]:
+def _custom_entries(config: Mapping[str, object], names: list[str]) -> Iterator[Mapping[str, object]]:
     raw = config.get("custom_providers")
     entries = [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
     for wanted in (n.lower() for n in names):
         yield from (e for e in entries if str(e.get("name") or "").strip().lower() == wanted)
 
 
-def _catalog_sees(config: Mapping[str, Any], provider: str, names: list[str], model: str) -> bool:
+def _catalog_sees(config: Mapping[str, object], provider: str, names: list[str], model: str) -> bool:
     tables = _tables()
     catalog = tables.catalogs.get(provider) or next(
         (alias for name in names if (alias := _catalog_alias(config, name, tables)) is not None), None)
@@ -95,7 +93,7 @@ def _catalog_sees(config: Mapping[str, Any], provider: str, names: list[str], mo
     return _relay_vision(provider, model) or _claude(provider, catalog or "", model)
 
 
-def _catalog_alias(config: Mapping[str, Any], name: str, tables: _Tables) -> str | None:
+def _catalog_alias(config: Mapping[str, object], name: str, tables: _Tables) -> str | None:
     """A custom provider reaches the catalog only through its `catalog_provider`."""
     bare = name[7:] if name.lower().startswith("custom:") else name
     alias = _mapping(_section(config, "providers").get(bare)).get("catalog_provider")
@@ -160,9 +158,9 @@ def _tables() -> _Tables:
                    MappingProxyType({k: frozenset(m.lower() for m in v) for k, v in data["vision"].items()}))
 
 
-def _section(config: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+def _section(config: Mapping[str, object], key: str) -> Mapping[str, object]:
     return _mapping(config.get(key))
 
 
-def _mapping(value: object) -> Mapping[str, Any]:
+def _mapping(value: object) -> Mapping[str, object]:
     return value if isinstance(value, Mapping) else {}

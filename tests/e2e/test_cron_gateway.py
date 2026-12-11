@@ -7,7 +7,6 @@ due fires once; its answer is delivered to the home channel with `main`'s wrappe
 in `cron/executions.db` (completed, delivered) and its document is under `cron/output/<id>/`; a
 restarted gateway does not run or deliver it again; a paused job never fires.
 """
-from __future__ import annotations
 
 import importlib.util
 import json
@@ -145,7 +144,7 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert len(calls) == 1
     user = calls[0]["messages"][-1]["content"]
     user = user if isinstance(user, str) else "".join(p.get("text", "") for p in user)
-    assert user.startswith("[IMPORTANT: You are running as a scheduled cron job.")
+    assert user.startswith('<hermes-notice kind="cron-run" intent="act">\nYou are running as a scheduled cron job.')
     assert user.endswith("Summarize my inbox")
 
     deadline = time.monotonic() + 10

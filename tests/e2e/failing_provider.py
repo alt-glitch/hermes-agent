@@ -15,9 +15,19 @@ step; any other method gets a 404 and is recorded too.
     {"drop": "tool", "text": "Let me"}                       text, a tool call's first argument bytes, a close
     {"drop": "tool-reset", "text": "Let me"}                 the same, then a reset
 
+    {"status": 429, "clock": {"retry-after": ["http_date", 4]}}
+                                                             headers naming an instant N seconds after the
+                                                             answer is sent: `http_date`, `epoch`, `epoch_ms`,
+                                                             `iso`; a `body.` prefix (`body.resets_at`) puts
+                                                             the epoch into the body's `error` object
+
 When the script runs out every chat request is answered with the last step again.
+
+OAuth token requests (`.../oauth/token`, Nous's `.../api/oauth/agent-key`; a test's `sitecustomize`
+shim sends the providers' fixed token URLs here, naming the real host in `X-Original-Host`) take the
+next step of a second script, `tokens`: `{"status": 200, "body": {...}}`. They are recorded with
+`"token": true`, the grant they carried and the refresh token they spent.
 """
-from __future__ import annotations
 
 import json
 import threading
@@ -25,15 +35,20 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "api-key")
 
 
+TOKEN_PATHS = ("/oauth/token", "/api/oauth/agent-key")
+
+
 class Script:
-    def __init__(self, steps: list[dict[str, Any]], log: Path) -> None:
+    def __init__(self, steps: list[dict[str, Any]], log: Path, tokens: list[dict[str, Any]] | None = None) -> None:
         self.steps, self.log = steps, log
+        self.tokens = tokens or [{"status": 400, "body": {"error": "invalid_grant"}}]
         self.lock = threading.Lock()
-        self.cursor = 0
+        self.cursor = self.token_cursor = 0
 
     def record(self, entry: dict[str, Any]) -> None:
         with self.lock, self.log.open("a", encoding="utf-8") as fh:
@@ -44,6 +59,27 @@ class Script:
             step = self.steps[min(self.cursor, len(self.steps) - 1)]
             self.cursor += 1
             return step
+
+    def take_token(self) -> dict[str, Any]:
+        with self.lock:
+            step = self.tokens[min(self.token_cursor, len(self.tokens) - 1)]
+            self.token_cursor += 1
+            return step
+
+
+def _instant(form: str, at: float) -> str:
+    from email.utils import formatdate
+
+    match form:
+        case "http_date":
+            return formatdate(at, usegmt=True)
+        case "epoch":
+            return str(int(at))
+        case "epoch_ms":
+            return str(int(at * 1000))
+        case "iso":
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+    raise ValueError(form)
 
 
 def _credential(headers: Any) -> str:
@@ -66,11 +102,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length") or 0)
+        raw = self.rfile.read(length)
+        if self.path.split("?", 1)[0].endswith(TOKEN_PATHS):
+            self._token(raw)
+            return
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
-        turn = bool(body.get("tools")) or bool(body.get("input"))
+        turn = bool(body.get("tools"))
         step = self.script.take() if turn else {"text": "Fake title"}
         self.script.record({"method": "POST", "path": self.path, "key": _credential(self.headers),
                             "model": body.get("model"), "turn": turn, "stream": bool(body.get("stream")),
@@ -80,8 +120,14 @@ class Handler(BaseHTTPRequestHandler):
                             "at": time.time()})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})
+            headers = dict(step.get("headers") or {})
+            for name, (form, seconds) in (step.get("clock") or {}).items():
+                if name.startswith("body."):
+                    raw = {**raw, "error": {**raw.get("error", {}), name[5:]: int(time.time() + seconds)}}
+                else:
+                    headers[name] = _instant(form, time.time() + seconds)
             data = raw.encode() if isinstance(raw, str) else json.dumps(raw).encode()
-            self._send(int(step["status"]), data, step.get("headers") or {})
+            self._send(int(step["status"]), data, headers)
             return
         text, model = str(step.get("text", "done")), str(body.get("model") or "m")
         if step.get("drop"):
@@ -90,6 +136,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.rstrip("/").endswith("/responses"):
             self._responses(text, model)
             return
+        if self.path.split("?", 1)[0].rstrip("/").endswith("/messages"):
+            self._messages(text, model)
+            return
         if body.get("stream"):
             self._stream(text, model)
             return
@@ -97,6 +146,25 @@ class Handler(BaseHTTPRequestHandler):
                  "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
                  "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}}
         self._send(200, json.dumps(reply).encode())
+
+    def _token(self, raw: bytes) -> None:
+        try:
+            fields = json.loads(raw or b"{}")
+        except ValueError:
+            fields = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
+        step = self.script.take_token()
+        self.script.record({"method": "POST", "path": self.path, "host": self.headers.get("X-Original-Host", ""),
+                            "token": True, "turn": False, "grant": fields.get("grant_type", ""),
+                            # Nous sends the refresh token in a header, not the form
+                            "refresh_token": fields.get("refresh_token") or self.headers.get("x-nous-refresh-token",
+                                                                                             ""),
+                            "status": step.get("status", 200),
+                            "at": time.time()})
+        body = step.get("body", {})
+        data = body if isinstance(body, str) else json.dumps(body)
+        # `$ORIGIN` in a reply: this stand-in (a token reply naming the inference host to use next).
+        data = data.replace("$ORIGIN", f"http://127.0.0.1:{self.server.server_address[1]}")
+        self._send(int(step.get("status", 200)), data.encode())
 
     def _send(self, status: int, data: bytes, headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
@@ -148,6 +216,25 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.close()
         self.close_connection = True
 
+    def _messages(self, text: str, model: str) -> None:
+        """The Anthropic Messages stream of one text answer."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        usage = {"input_tokens": 10, "output_tokens": 2}
+        events = [{"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant",
+                                                        "model": model, "content": [], "stop_reason": None,
+                                                        "usage": {**usage, "output_tokens": 0}}},
+                  {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                  {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+                  {"type": "content_block_stop", "index": 0},
+                  {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                   "usage": {"output_tokens": 2}},
+                  {"type": "message_stop"}]
+        for event in events:
+            self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+        self.wfile.flush()
+
     def _responses(self, text: str, model: str) -> None:
         """The OpenAI Responses stream of one text answer."""
         self.send_response(200)
@@ -165,9 +252,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
-def serve(steps: list[dict[str, Any]], log: Path) -> ThreadingHTTPServer:
+def serve(steps: list[dict[str, Any]], log: Path, tokens: list[dict[str, Any]] | None = None) -> ThreadingHTTPServer:
     """Start on a free loopback port in a daemon thread; the caller shuts it down."""
-    handler = type("ScriptedHandler", (Handler,), {"script": Script(steps, log)})
+    handler = type("ScriptedHandler", (Handler,), {"script": Script(steps, log, tokens)})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

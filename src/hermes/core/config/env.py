@@ -10,8 +10,6 @@ reads back as written (ENV-ROUNDTRIP). An edit replaces only the assignment it c
 other byte of the file stays.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass

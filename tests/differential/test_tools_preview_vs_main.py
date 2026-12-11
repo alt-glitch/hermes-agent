@@ -7,7 +7,6 @@ that type secrets, invisible characters), generated shell commands and browser s
 thousand generated calls of each tool with a preview of its own (arguments of every JSON type,
 missing, empty, nested). Both sides read the same JSON; every output must be equal.
 """
-from __future__ import annotations
 
 import ast
 import json
@@ -22,7 +21,7 @@ from main_tree import CHECKOUT, launcher, requires_main
 
 from hermes.tools.approval.display import visible
 from hermes.tools.preview import labels, mask_typed, preview, summarize_shell
-from hermes.tools.preview._calls import english
+from hermes.tools.preview.calls import english
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

@@ -7,7 +7,6 @@ rewrite builds the same call the way the agent does: the side-task route from `a
 with reasoning off, and a `ChatRequest` with the title prompt, `max_tokens=512`, the task's 30 s
 timeout and the `session_title` JSON schema as `response_format`.
 """
-from __future__ import annotations
 
 import dataclasses
 import json

@@ -9,7 +9,6 @@ Drives a real `Session` (real home, `state.db`, `read_file`, the scripted provid
 turns: a cap of 2 to 8 model calls, a ratio, rounds of one to three parallel reads, and sometimes an
 interrupt sent when a round's first tool starts.
 """
-from __future__ import annotations
 
 import json
 import math
@@ -24,7 +23,7 @@ from tests.e2e import fake_provider
 from hermes.agent import Event, Session, SessionOptions, ToolStarted
 from hermes.core.home import Home
 
-NOTICE = "[SYSTEM NOTICE — iteration budget checkpoint]"
+NOTICE = '<hermes-notice kind="budget" intent="inform">\nYou have used '
 
 
 def converse(tmp: Path, cap: int, ratio: float, widths: list[int], interrupt_at: int | None) -> tuple[

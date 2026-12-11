@@ -35,10 +35,12 @@ server_error = "{label} returned a server error on all {attempts} attempts"
 timeout = "{label} didn't respond in time on any of {attempts} attempts"
 first_rate_limit = "{label} is rate-limiting requests right now"
 situation = "it looks temporarily unavailable. Wait a minute and send /retry, or switch models with /model."
+window = "its usage limit resets in {window}. Send /retry after that, or switch models with /model."
 closing = " To avoid this in future, add a backup provider with `hermes fallback add`."
 
 # Ends the loop decides itself.
 [site]
+limit_resets = "\n\nLimit resets at {at} (in {wait})."
 context_overflow = "This conversation has grown too long for {model} to read, and Hermes couldn't shrink it enough automatically. Start a new session with /new (your history is kept), or try /compress once more. Switching to a model with a bigger context window also works."
 truncated = "The model's reply was cut off before it finished (it hit its output length limit), so Hermes didn't run the incomplete action. Nothing was changed. Send `continue`, ask for the work in smaller steps, or raise max_tokens for this model."
 

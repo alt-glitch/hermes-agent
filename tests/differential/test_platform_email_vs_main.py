@@ -13,7 +13,6 @@ reply: To, From, Subject, In-Reply-To, References and the body.
 Also compared over generated `From:` values and `Authentication-Results` headers: the mailbox each
 side reads from `From:`, and whether each side trusts it.
 """
-from __future__ import annotations
 
 import asyncio
 import email
@@ -28,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
 from email_standin import StandIn, mail
 
 from hermes.gateway.config import PlatformSettings
-from hermes.gateway.platforms.email import _sender, create
+from hermes.gateway.platforms.email import create
+from hermes.gateway.platforms.email import sender as _sender
 from hermes.gateway.types import Inbound, Outbound, ReplyTarget
 
 pytestmark = requires_baseline

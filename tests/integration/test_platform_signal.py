@@ -8,7 +8,6 @@ the echo of the bot's own reply is not taken for a message; Signal's rate limit 
 reply still arrives once; a picture reaches the model and a file the model names reaches the chat;
 an account the daemon does not serve keeps Signal down and says why.
 """
-from __future__ import annotations
 
 import json
 import sys

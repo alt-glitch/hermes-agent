@@ -1,7 +1,6 @@
 """`Session` against a real home, real `state.db` and the scripted provider over real HTTP: the
 events a host hears, interrupting a turn from another thread, and resuming a stored session so
 its next request extends the last one it sent."""
-from __future__ import annotations
 
 import json
 import os
@@ -226,7 +225,7 @@ def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: P
     assert first[0]["role"] == "system" and first[-1]["content"].startswith("TURNS TO SUMMARIZE:")
     assert any(m["role"] == "tool" for m in first) and "tools" not in summarizer[0]
     after = [b for b in sent if b.get("tools")][-1]["messages"]
-    assert any(str(m.get("content")).startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT")) for m in after)
+    assert any(str(m.get("content")).startswith('<hermes-notice kind="compaction"') for m in after)
     assert any(" — full result: " in str(m.get("content")) for b in sent if b.get("tools") for m in b["messages"]
                if m["role"] == "tool")
     assert archived > 0 and active == len(kept) and carriers == 1 and archives

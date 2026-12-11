@@ -121,7 +121,8 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
     // A page that took the screen and swallows Esc must not lock the user in.
     guest.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.key !== 'Escape') return
-      const host = guest.hostWebContents as WebContents | null
+      // Electron types it as always there; a guest whose host has gone has none.
+      const host: WebContents | null = guest.hostWebContents
       const window = host === null ? null : BrowserWindow.fromWebContents(host)
       if (window === null || !window.isFullScreen()) return
       event.preventDefault()

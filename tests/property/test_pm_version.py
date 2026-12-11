@@ -5,8 +5,6 @@
 never sorts above its release; `2.56.10 > 2.56.9`.
 """
 
-from __future__ import annotations
-
 import random
 
 from hypothesis import example, given, settings
@@ -14,7 +12,7 @@ from hypothesis import strategies as st
 from packaging.version import Version as Pep440
 
 from pm import Version
-from pm._version import newest
+from pm.artifacts.version import newest
 
 numbers = st.integers(min_value=0, max_value=30)
 releases = st.lists(numbers, min_size=1, max_size=4).map(lambda parts: ".".join(map(str, parts)))

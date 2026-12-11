@@ -4,7 +4,6 @@ the same object.
 SQLite keeps each object's `CREATE` statement as written, so whether a file holds the current
 shape of an index, trigger or view is a comparison of statement text, layout aside.
 """
-from __future__ import annotations
 
 import re
 from functools import cache

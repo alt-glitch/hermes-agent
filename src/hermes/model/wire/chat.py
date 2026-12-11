@@ -5,7 +5,6 @@ The transcript holds messages in this wire's shape, so `build` shapes a copy for
 the endpoint may read, cache markers, the replayed-reasoning pad, message quirks) and adds the
 route's parameters. Stored history is never touched.
 """
-from __future__ import annotations
 
 import hashlib
 import json
@@ -15,9 +14,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import _moonshot
-from hermes.model import _reasoning as reasoning_rules
-from hermes.model._cache import envelope_markers
+from hermes.model import moonshot_schema
+from hermes.model import reasoning as reasoning_rules
+from hermes.model.cache_markers import envelope_markers
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     ApiMode,
@@ -108,8 +107,8 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     if temperature is not None and quirks.temperature != "omit" and not fixed_sampling(route.model):
         body["temperature"] = temperature
     if request.tools:
-        moonshot = _moonshot.is_moonshot(route.model) and route.purpose is Purpose.MAIN
-        body["tools"] = _moonshot.tools(request.tools) if moonshot else list(request.tools)
+        moonshot = moonshot_schema.is_moonshot(route.model) and route.purpose is Purpose.MAIN
+        body["tools"] = moonshot_schema.tools(request.tools) if moonshot else list(request.tools)
     _max_tokens(body, route, request, reasoning)
     body.update(reasoning_body(route, reasoning))
     body.update(_provider_fields(route, request))
@@ -124,7 +123,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         if route.stream_usage and not _native_gemini(route):
             body["stream_options"] = {"include_usage": True}
     headers = [("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("Authorization", f"Bearer {route.api_key.value}"), *route.headers]
+               ("Authorization", f"Bearer {route.api_key.reveal()}"), *route.headers]
     if quirks.session_header and request.session_id:
         headers.append((quirks.session_header, request.session_id))
     timeouts = route.timeouts if request.timeout is None else Timeouts(route.timeouts.connect, request.timeout,
@@ -205,7 +204,7 @@ def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5
         shaped = [{k: v for k, v in m.items() if k not in ("name", "tool_name")} if m.get("role") == "tool" else m
                   for m in shaped]
     if envelope_markers(route) and not auxiliary:
-        from hermes.model._cache import mark_envelope
+        from hermes.model.cache_markers import mark_envelope
 
         shaped = mark_envelope(shaped, ttl)
     if route.quirks.prepare == "qwen_parts":

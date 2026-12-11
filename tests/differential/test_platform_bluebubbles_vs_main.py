@@ -15,7 +15,6 @@ settings.
 Not compared: `main`'s opt-in spoken wake word for voice memos (not reproduced, see the report).
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import hmac
 import json
@@ -25,7 +24,7 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.bluebubbles._inbound import Gate, parse, translate, wake_words
+from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words
 
 PASSWORD = "s3cret pass"
 

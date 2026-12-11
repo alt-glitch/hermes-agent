@@ -1,0 +1,469 @@
+"""The turn engine: `hermes.agent.Session` driven for the live registry (`live.sessions`).
+
+One `Session` per conversation stays open between turns, so a turn costs no re-assembly; it is
+resumed again when the store holds rows it did not write (another process ran a turn) or when the
+session's model was changed. At most `KEEP_OPEN` idle ones are kept (each holds a `state.db`
+connection), the least recently used closed first. The agent's events become the host's calls in the wire's terms
+(`_Relay`); an interrupt reaches the agent through the job's cancel hook.
+
+Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
+the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced, a steer
+under its request id (`steer(uid=)`; steers joined into one row carry the first one's, and
+`SteersLanded` names them all), a redirect's correction under its request id.
+
+Questions: the agent hands each one to the host as an `OpenQuestion` handle (`QuestionOpened`); it
+becomes a `prompt.opened`, and `turn.respond` answers the handle. The session's `ask` callable is a
+no-op, because the event carries everything and an answer comes later from another thread.
+"""
+
+import json
+import logging
+import os
+import threading
+import time
+from collections import OrderedDict, deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from hermes.agent import (
+    Approval,
+    ApprovalReply,
+    Clarify,
+    ClarifyReply,
+    Compacted,
+    Event,
+    MessageStarted,
+    NoReply,
+    OpenQuestion,
+    Outcome,
+    QuestionClosed,
+    QuestionOpened,
+    ReasoningDelta,
+    Reply,
+    Retrying,
+    RowStored,
+    Secret,
+    SecretReply,
+    Session,
+    SessionOptions,
+    SteersLanded,
+    TextDelta,
+    ToolFinished,
+    ToolProgress,
+    ToolStarted,
+    UsageReported,
+    titles,
+)
+from hermes.model import context_window
+from hermes.rpc.events import TurnOutcome
+from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers.records import message_of
+from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
+from hermes.rpc.types import (
+    Answer,
+    ApprovalAnswer,
+    ApprovalPrompt,
+    ClarifyAnswer,
+    ClarifyPrompt,
+    ClarifyQuestion,
+    Message,
+    MessageId,
+    Prompt,
+    PromptId,
+    RequestId,
+    SecretAnswer,
+    SecretPrompt,
+    SessionId,
+    SessionInfo,
+    ToolCallId,
+    ToolGroup,
+    ToolLabel,
+    TurnId,
+    Usage,
+)
+from hermes.tools import Status
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.rpc.methods import NewSession
+    from hermes.store.catalog import Catalog
+
+log = logging.getLogger("hermes.rpc.agent")
+KEEP_OPEN = 8
+_OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
+                                     "truncated": "truncated", "interrupted": "interrupted"}
+
+
+@dataclass
+class _Open:
+    session: Session
+    choice: tuple[str | None, str | None]      # the (model, provider) it was opened with
+    last: int                                  # the newest messages.id when it last ran
+    create: NewSession | None = None           # opened ahead of its first send (`session.info`) with this
+
+
+@dataclass
+class AgentEngine:
+    home: Home
+    catalog: Catalog
+    environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
+    platform_of: Callable[[str], str | None] = lambda _source: None
+    """The platform a session of this source runs as (a messaging host maps `telegram` to itself);
+    None: the surface this server gives the source (`surface_of`)."""
+    notice: Callable[[SessionId, str], None] | None = None
+    """Shows a line on a conversation's stream outside its turns: what a background review saved
+    (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
+    _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
+    _running: set[SessionId] = field(default_factory=set)
+    _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def run(self, job: Job, host: Host) -> Ended:
+        with self._lock:
+            self._running.add(job.session)
+        try:
+            opened, created = self._session(job.session, job.create)
+            if created:
+                _previous_api_notice(self.home, host)
+            relay = _Relay(self.catalog, job, host, opened.session, created)
+
+            def stop() -> None:
+                opened.session.interrupt(job.cancel.reason or "interrupted")
+
+            # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
+            # session without it is interrupted and the message runs next, as before.
+            redirect = getattr(opened.session, "redirect", None)
+            job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
+            try:
+                with job.cancel.on_cancel(stop):
+                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job))
+            finally:
+                job.redirect.set(None)
+            host.steers_returned(relay.pushed)
+            opened.last, opened.create = self.catalog.last_message(opened.session.id), None
+        finally:
+            with self._lock:
+                self._running.discard(job.session)
+            self._evict()
+        outcome = _OUTCOMES.get(result.reason.value, "failed")
+        if outcome == "answered" and relay.opening is not None:
+            self._title_later(job.session, relay.opening, host)
+        return Ended(outcome, result.notice or result.error or None)
+
+    def _images(self, job: Job) -> tuple[Path, ...]:
+        """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
+        as images or describes them, per route); other files stay referenced by the text only."""
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+                     if a.mime.startswith("image/"))
+
+    def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
+        """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
+        opened, _created = self._session(key, create)
+        session = opened.session
+        groups: dict[str, list[str]] = {}
+        for definition in session.surface.tools:
+            name = str((definition.get("function") or {}).get("name", ""))
+            groups.setdefault(session.surface.toolset_of(name) or "other", []).append(name)
+        route = session.route
+        configured = config_files.read(self.home).merged.get("model")
+        length = configured.get("context_length") if isinstance(configured, dict) else None
+        return SessionInfo(session=key, model=route.model, provider=route.provider,
+                           tools=tuple(ToolGroup(toolset=name, tools=tuple(tools)) for name, tools in groups.items()),
+                           context_window=context_window(route.model, route.provider,
+                                                         length if isinstance(length, int) else None),
+                           cwd=str(session.cwd))
+
+    def rewind(self, key: SessionId, through: MessageId) -> str | None:
+        """Take back the stored conversation from the user message *through* on (`Session.rewind`);
+        its text, or None when *through* is not a user message of it."""
+        if self.catalog.get(key) is None:
+            raise KeyError(key)
+        opened, _created = self._session(key, None)
+        rewound = opened.session.rewind(through=through)
+        return rewound.text if rewound is not None else None
+
+    def _title_later(self, key: SessionId, text: str, host: Host) -> None:
+        """After an answered turn: the model's title replaces the derived one, off the turn's thread."""
+        with self._lock:
+            opened = self._open.get(key)
+        if opened is None or not titles.titleable(text):
+            return
+
+        def name() -> None:
+            try:
+                titled = opened.session.title(text)
+                if titled is not None and self.catalog.auto_title(key, *titled) is not None:
+                    host.session_changed()
+            except Exception:  # a title is a nicety: the derived one stays
+                log.warning("titling %s failed", key, exc_info=True)
+
+        threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
+
+    def close(self) -> None:
+        with self._lock:
+            opened, self._open = list(self._open.values()), OrderedDict()
+        for entry in opened:
+            entry.session.close()
+
+    def _session(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+        """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
+        new). One opening per conversation at a time: `session.info` and the first send may race."""
+        with self._lock:
+            opening = self._opening.setdefault(key, threading.Lock())
+        with opening:
+            return self._session_locked(key, create)
+
+    def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+        row = self.catalog.get(key)
+        with self._lock:
+            cached = self._open.get(key)
+        if row is None:
+            if cached is not None and cached.last == 0 and cached.create == create:
+                return self._remember(key, cached), True  # opened ahead by `session.info`
+            if cached is not None:  # deleted since, or asked for with other settings: forget it
+                self._forget(key)
+            return self._remember(key, self._new(key, create)), True
+        choice = (row.model, row.provider)
+        if cached is not None and cached.choice == choice and cached.last == self.catalog.last_message(row.tip):
+            return self._remember(key, cached), False
+        if cached is not None:
+            self._forget(key)
+        session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
+                                 options=SessionOptions(source=row.source, platform=self._platform(row.source),
+                                                        model=row.model, provider=row.provider))
+        return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
+
+    def _new(self, key: SessionId, create: NewSession | None) -> _Open:
+        choice = create.model if create else None
+        source = create.source if create else "desktop"
+        options = SessionOptions(source=source, platform=self._platform(source),
+                                 model=choice.model if choice else None, provider=choice.provider if choice else None)
+        if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
+            options = replace(options, reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
+                              yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
+                              accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
+                              ignore_user_config=create.ignore_user_config)
+        cwd = Path(create.cwd) if create and create.cwd else self.home.path
+        session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
+                               ask=_ask)
+        return _Open(session, (session.route.model, session.route.provider), 0, create)
+
+    def _platform(self, source: str) -> str:
+        return self.platform_of(source) or surface_of(source)
+
+    def _remember(self, key: SessionId, opened: _Open) -> _Open:
+        if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
+            opened.session.on_review(lambda saved: notice(key, saved.summary()))
+        with self._lock:
+            self._open[key] = opened
+            self._open.move_to_end(key)
+        return opened
+
+    def _evict(self) -> None:
+        with self._lock:
+            idle = [key for key in self._open if key not in self._running]
+            closing = [self._open.pop(key) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
+        for opened in closing:
+            opened.session.close()
+
+    def _forget(self, key: SessionId) -> None:
+        with self._lock:
+            opened = self._open.pop(key, None)
+        if opened is not None:
+            opened.session.close()
+
+
+def surface_of(source: str) -> str:
+    """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
+    their own (`main` tells the model which one it is in); any other client gets the CLI's."""
+    return source if source in ("tui", "desktop") else "cli"
+
+
+def _previous_api_notice(home: Home, host: Host) -> None:
+    """A new session tells the desktop and terminal UI which of the profile's plugins this build cannot load."""
+    from hermes.plugins import previous_api_notice
+
+    if note := previous_api_notice(home):
+        host.notice("warning", note)
+
+
+class _Relay:
+    """One turn's agent events told to the host, in order (the session serializes its sink).
+
+    The agent stores each row before it reports it, so a client is told of a message only once the
+    store holds it. Steers are pushed into the agent as each tool call finishes (it delivers them with
+    the next request, after the round's results); the n-th user row after the turn's own is the n-th
+    pushed steer.
+    """
+
+    def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool) -> None:
+        self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
+        self.began = False
+        self.streaming: MessageId | None = None      # the reply being requested and streamed
+        self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
+        self.results: dict[str, MessageId] = {}       # tool call id -> its stored result row
+        self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
+        self.pushed: deque[tuple[RequestId, str]] = deque()
+        self.opening: str | None = None               # the user's text, when this turn may name the session
+        self.asked = time.monotonic()                 # when the current model request went out
+
+    def __call__(self, event: Event) -> None:
+        match event:
+            case MessageStarted(uid):
+                self.asked = time.monotonic()
+                self.streaming = MessageId(uid)
+                self.host.message_started(self.streaming)
+                self.host.phase("requesting")
+            case TextDelta(text) if self.streaming is not None:
+                self.host.text(self.streaming, text)
+            case ReasoningDelta(text) if self.streaming is not None:
+                self.host.reasoning(self.streaming, text)
+            case RowStored(row, message_id, uid):
+                self._stored(row, message_id, uid)
+            case ToolStarted(call):
+                caller = self.callers.get(call.id) or self.streaming or MessageId("")
+                self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments, *_line(call.name,
+                                                                                                    call.arguments))
+            case ToolProgress(call, text):
+                self.host.tool_progress(ToolCallId(call.id), text)
+            case ToolFinished(call, status, _content):
+                result = self.results.get(call.id)
+                if result is not None:
+                    self.host.tool_finished(ToolCallId(call.id), status is not Status.OK, result)
+                self._push_steer()
+            case QuestionOpened(question):
+                self._ask(question)
+            case QuestionClosed(question_id, _outcome):
+                prompt = self.prompts.pop(question_id, None)
+                if prompt is not None:
+                    self.host.close_prompt(prompt)
+            case UsageReported(usage):
+                self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
+                                      cache_read_tokens=usage.cache_read_tokens,
+                                      reasoning_tokens=usage.reasoning_tokens, api_calls=1,
+                                      context_tokens=usage.prompt_tokens,
+                                      model_seconds=time.monotonic() - self.asked))
+            case Retrying(reason, delay, attempt):
+                self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
+            case SteersLanded(uids):
+                for uid in uids:
+                    self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
+                    self.host.steer_landed(RequestId(uid))
+            case Compacted(before, after, rows):
+                self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
+            case _:
+                pass
+
+    def _stored(self, row: Mapping[str, object], rowid: int, uid: str) -> None:
+        role = row.get("role")
+        if role == "user" and not self.began:
+            self.began = True
+            self._name()
+            self.host.begin(self._message(rowid), self.created)
+        elif role == "user":  # steers (under the first one's request id) and a redirect's correction
+            self.host.committed(self._message(rowid))
+        elif role == "assistant":
+            self.streaming = None
+            self.host.committed(self._message(rowid))
+            calls = row.get("tool_calls") or ()
+            for call in calls if isinstance(calls, list | tuple) else ():
+                self.callers[str(call.get("id"))] = MessageId(uid)
+            if calls:
+                self.host.phase("tools")
+        else:
+            message = self._message(rowid)
+            if role == "tool":
+                self.results[str(row.get("tool_call_id"))] = message.id
+            self.host.committed(message)
+
+    def _name(self) -> None:
+        """`main` titles a conversation from each of its first three user turns until a model title
+        (or the user's) holds: the derived title now, the model's after the answer."""
+        row = self.catalog.get(self.job.session)
+        if row is None or row.title_source in ("llm", "user") or (row.title and self.catalog.user_turns(row.id) > 3):
+            return
+        self.opening = self.job.text
+        derived = titles.derive(self.job.text)
+        if row.title is None and derived is not None:
+            self.catalog.auto_title(row.id, derived, "derived")
+
+    def _push_steer(self) -> None:
+        taken = self.host.take_steer()
+        if taken is None:
+            return
+        if self.session.steer(taken[1], uid=taken[0]):
+            self.pushed.append(taken)
+        else:
+            self.host.steers_returned([taken])
+
+    def _ask(self, question: OpenQuestion) -> None:
+        call = ToolCallId(question.call.id) if question.call is not None else None
+        turn = self.job.turn
+
+        def settle(answer: Answer | Unanswered) -> bool:
+            return question.answer(_reply(answer))
+
+        prompt = self.host.open_prompt(lambda pid: _prompt(pid, turn, call, question), settle)
+        if prompt is None:
+            question.answer(NoReply(Outcome.CANCELLED, "the turn is stopping"))
+        else:
+            self.prompts[question.id] = prompt
+
+    def _message(self, rowid: int) -> Message:
+        """The stored row as the wire shows it (the one place a row becomes a `Message`)."""
+        stored = self.catalog.message(rowid)
+        if stored is None:
+            raise LookupError(f"message {rowid} vanished under its turn")
+        return message_of(stored)
+
+
+def _line(name: str, arguments: str) -> tuple[str | None, tuple[ToolLabel, ...]]:
+    """What the tool's line shows beside its name: `main`'s preview (80 characters, as its terminal
+    UI's `tool.start` context) and labels."""
+    from hermes.tools import preview
+
+    try:
+        args = json.loads(arguments or "{}")
+    except ValueError:
+        args = {}
+    labels = tuple(ToolLabel(kind=label.kind if label.kind in ("mcp", "connector") else "tool", app=label.app,
+                             action=label.action, emoji=label.emoji, text=label.text, name=label.name,
+                             preview=label.preview) for label in preview.labels(name, args))
+    return preview.preview(name, args, 80), labels
+
+
+def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: OpenQuestion) -> Prompt:
+    match question.question:
+        case Approval(title, detail, choices, timeout):
+            # `title` and `detail` are the gate's display copy (`hermes.tools.approval.visible`):
+            # what will run with nothing hidden; the command that runs is never this text.
+            expires = time.time() + timeout if timeout is not None else None
+            return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices,
+                                  expires_at=expires)
+        case Clarify(questions):
+            return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
+                ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)
+                for q in questions))
+        case Secret(name, description):
+            return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
+
+
+def _reply(answer: Answer | Unanswered) -> Reply:
+    match answer:
+        case ApprovalAnswer(decision=decision):
+            return ApprovalReply(decision)
+        case ClarifyAnswer(answers=answers):
+            return ClarifyReply(dict(answers))
+        case SecretAnswer(value=value):
+            return SecretReply(value)
+        case "expired":
+            return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
+        case "withdrawn":
+            return NoReply(Outcome.CANCELLED, "the question was withdrawn")
+
+
+def _ask(_question: OpenQuestion) -> None:
+    """The session's host callable: the `QuestionOpened` event already put the question to the
+    clients, and `turn.respond` answers the handle later."""

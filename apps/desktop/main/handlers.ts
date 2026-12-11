@@ -23,7 +23,7 @@ import { pickedFiles, readFileContent, writeFileText } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
-import type { Updater } from './updater.ts'
+import type { Updater } from './updates/updater.ts'
 import type { Windows } from './windows.ts'
 
 export interface HandlerContext {
@@ -40,7 +40,7 @@ export interface HandlerContext {
   readonly updater: Updater
   readonly relaunch: () => void
   readonly settingsChanged: () => void
-  /** Lets a local dial held by an update go on (`update-hold.ts`). */
+  /** Lets a local dial held by an update go on (`updates/hold.ts`). */
   readonly startAnyway: () => boolean
   /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
   readonly pinTheme: (source: 'system' | 'light' | 'dark') => void

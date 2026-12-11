@@ -6,7 +6,6 @@ order: `HERMES_EPHEMERAL_SYSTEM_PROMPT`; the personality `display.personality` n
 then the root `personalities:` block, then `agent.personalities`, later winning); else
 `agent.system_prompt`.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any

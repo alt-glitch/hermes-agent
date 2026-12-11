@@ -17,7 +17,6 @@ recorded in the file itself (`ledger`), so what was changed, when and by which s
 said. Patterns taken from `sqlite_utils/migrations.py` (a step and its record commit together) and
 from Home Assistant's recorder (probe the live schema, never trust a counter alone); see the plan.
 """
-from __future__ import annotations
 
 import datetime
 import os

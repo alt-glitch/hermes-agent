@@ -12,7 +12,6 @@ data. Out: `sendMessage` with `parse_mode=HTML` (a message Telegram cannot parse
 plain text), `editMessageText` ("message is not modified" is success), `sendChatAction`,
 `setMessageReaction`, `setMyCommands`. Lengths are UTF-16 code units, 4096 per message.
 """
-from __future__ import annotations
 
 import asyncio
 import dataclasses
@@ -24,8 +23,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.telegram._bot import Bot, Lost, NotSent, Refused
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.bot_api import Bot, Lost, NotSent, Refused
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

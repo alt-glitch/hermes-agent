@@ -5,7 +5,6 @@ holds the unit's result, exactly once) to `DELIVERED` (a host claimed it between
 once: the ledger's compare-and-set). A one-shot session, a child (depth >= 1) and a host that takes
 no later results join instead: the call returns the children's entries itself.
 """
-from __future__ import annotations
 
 import enum
 import json
@@ -18,14 +17,15 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent._images import Mode, decide
 from hermes.agent.delegation import control, entries, frames
-from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
+from hermes.agent.images import Mode, decide
+from hermes.agent.notices import Notice
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -34,7 +34,7 @@ from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
 
 if TYPE_CHECKING:
-    from hermes.agent._hooks import Fired
+    from hermes.agent.plugin_hooks import Fired
 
 _POLL = 0.2
 _CLOSE_WAIT = 60.0
@@ -345,11 +345,11 @@ class Delegations:
 
     # --- between turns ------------------------------------------------------------------------
 
-    def completions(self) -> list[str]:
-        """Claim every recorded result of this conversation (exactly once) as the user message text
-        `main` sends for it."""
-        return [frames.render(c.delegation_id, c.result, c.completed_at)
-                for c in self.ledger.claim_all(self.family.parent_id)]
+    def notices(self) -> list[Notice]:
+        """Every recorded result of this conversation not yet delivered, oldest first; claims nothing
+        (`Session.deliver` holds, stores and settles each one: exactly once)."""
+        return [frames.notice(c.delegation_id, c.result, c.completed_at)
+                for c in self.ledger.offer(self.family.parent_id)]
 
     def recover(self) -> list[str]:
         """Units whose owner process died before recording a result: recorded as `unknown`, with

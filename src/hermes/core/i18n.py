@@ -6,8 +6,6 @@ profile's own `<home>/locales/<lang>.yaml` overlay, over English, over the bare 
 `pt-BR`) names the catalog it means. A catalog is read once, when its first string is asked for.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any

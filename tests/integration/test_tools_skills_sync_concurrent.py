@@ -7,14 +7,13 @@ no `.bak` swap directory may be left, and no process may have logged a failed co
 Without the sync lock, two copies race into one directory and an update's swap is undone half way
 by another process's crash recovery (evidence: `_refs/tmp/tools3/skills-sync/`).
 """
-from __future__ import annotations
 
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from hermes.tools.skills.sync import MANIFEST, read_manifest_file, tree_hash
+from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file, tree_hash
 
 WORKERS = 4
 SKILLS = 40

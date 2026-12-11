@@ -2,8 +2,6 @@
 and the forms this build refuses. (Every form that matches `main` is judged by
 `tests/differential/test_cli_sessions_export_vs_main.py`.)"""
 
-from __future__ import annotations
-
 import json
 import os
 import sqlite3

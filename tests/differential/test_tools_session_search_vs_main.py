@@ -6,7 +6,6 @@ through ours with the same asking session; results are compared as JSON, key ord
 is masked: ids and times come from the shared file. Where the rewrite differs on purpose the step is
 listed in `INTENDED` with the reason and what the rewrite promises instead.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -23,8 +22,8 @@ from main_tree import launcher, requires_main
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.store import open_state
-from hermes.tools.sessions.search import session_search
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.session_search.search import session_search
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

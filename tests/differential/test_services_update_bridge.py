@@ -11,8 +11,6 @@ Needs a prepared sandbox (`HERMES_BRIDGE_SANDBOX`, skipped without it), built on
 The one at `_refs/tmp/services/bridge/` was built that way (see `plans/services.md`, slice U).
 """
 
-from __future__ import annotations
-
 import hashlib
 import os
 import shutil
@@ -120,7 +118,7 @@ def test_main_update_ends_on_this_tree(tmp_path: Path) -> None:
     version = _hermes(live, "--version", timeout=120)
     assert version.returncode == 0 and f"vgit.{short}" in version.stdout, version.stdout + version.stderr
     launcher = (live / "home/hermes-agent/.hermes/bin/hermes").read_text(encoding="utf-8")
-    assert "pm._boot" in launcher
+    assert "pm.environments.boot" in launcher
     assert _changed(before, _user_data(live / "home")) == []
 
 
@@ -138,7 +136,7 @@ def test_failed_install_puts_main_back(tmp_path: Path) -> None:
     assert head.startswith(MAIN_COMMIT)
     answered = _hermes(live, "config", "path", timeout=600)
     assert answered.returncode == 0, answered.stdout + answered.stderr
-    assert "pm._boot" not in (live / "home/hermes-agent/.hermes/bin/hermes").read_text(encoding="utf-8")
+    assert "pm.environments.boot" not in (live / "home/hermes-agent/.hermes/bin/hermes").read_text(encoding="utf-8")
     assert _changed(before, _user_data(live / "home")) == []
 
 

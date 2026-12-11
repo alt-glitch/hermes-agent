@@ -11,7 +11,6 @@ Baseline counterexample (`formal/cache_prefix`, reproduced on `main`): a server 
 the first request appends to `tools[]` at the next turn. `test_a_late_server_leaves_tools_alone` is
 that sequence.
 """
-from __future__ import annotations
 
 import itertools
 import json
@@ -28,11 +27,11 @@ from tests.integration.mcp_servers.inprocess import World, tool
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import dispatch
 from hermes.tools.mcp import Hub
-from hermes.tools.mcp._lifecycle import State
-from hermes.tools.surface import ToolSurface, build
-from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
+from hermes.tools.mcp.client.lifecycle import State
+from hermes.tools.registry import dispatch
+from hermes.tools.registry.surface import ToolSurface, build
+from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 
 
 def _tree(names: list[str]) -> dict[str, Any]:

@@ -5,14 +5,24 @@
 alone. It is total and deterministic: every input yields one reason, the same input the same one.
 `REASON_LADDERS` says what to try, in order; the caller skips a step it cannot take (no other key
 to rotate to, no fallback configured).
-"""
-from __future__ import annotations
 
+`limit_resets_at` reads when a refused limit lifts, as `main` does
+(`agent_runtime_helpers.extract_api_error_context`, `provider_error_resets.py`): the body's own
+window first (`resets_at`/`reset_at`, Codex's `resets_in_seconds`, an aggregator's copied
+`x-ratelimit-reset`), then `Retry-After`, then the reset headers (`x-ratelimit-reset`, Anthropic's
+plan window and per-bucket resets, OpenAI's durations), then the provider's words ("resets in 4
+hours", "try again at 3:00 PM").
+"""
+
+import datetime
 import enum
 import functools
+import math
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from importlib import resources
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -96,10 +106,19 @@ REASON_ACTIONS: Mapping[Reason, Action] = MappingProxyType(
 
 @dataclass(frozen=True, slots=True)
 class Classified:
+    """A failure as classified. `retry_after` is the wait in seconds the provider asked for
+    (`Retry-After`); `resets_at` the instant (epoch seconds) it says the refused limit lifts, from
+    any source; `window_at` the same instant when the refusal itself named it (a 429's body, its
+    `Retry-After`, its words), which is what the failure text calls the usage window; `code` its
+    structured error code (`error.code`/`type`), which `main` keeps on a benched key."""
+
     reason: Reason
     status: int | None = None
     message: str = ""
     retry_after: float | None = None
+    code: str = ""
+    resets_at: float | None = None
+    window_at: float | None = None
     # False when the provider says the next provider must not be tried (a subscription's plan limit: the
     # next one in the chain may bill per token). Set by a plugin transport (`ProviderError(fallback=False)`).
     fallback: bool = True
@@ -135,12 +154,18 @@ class _Rule:
     reason: Reason
     phrases: tuple[str, ...]
     statuses: frozenset[int] = frozenset()
+    also: tuple[str, ...] = ()           # when given, one of these must be found too
+
+    def matches(self, status: int | None, lowered: str) -> bool:
+        return (status is None or not self.statuses or status in self.statuses) \
+            and any(p in lowered for p in self.phrases) and (not self.also or any(p in lowered for p in self.also))
 
 
 @dataclass(frozen=True, slots=True)
 class _Table:
     codes: Mapping[str, Reason]
     rules: tuple[_Rule, ...]
+    allowance: Mapping[str, tuple[str, ...]]
 
 
 @functools.cache
@@ -148,27 +173,40 @@ def _table() -> _Table:
     data = tomllib.loads(resources.files("hermes.model").joinpath("errors.toml").read_text(encoding="utf-8"))
     codes = MappingProxyType({code.lower(): Reason(reason) for code, reason in data["codes"].items()})
     rules = tuple(_Rule(Reason(rule["reason"]), tuple(p.lower() for p in rule["phrases"]),
-                        frozenset(rule.get("statuses", ()))) for rule in data["rule"])
-    return _Table(codes, rules)
+                        frozenset(rule.get("statuses", ())), tuple(p.lower() for p in rule.get("also", ())))
+                  for rule in data["rule"])
+    allowance = MappingProxyType({k: tuple(p.lower() for p in v) for k, v in data["allowance"].items()})
+    return _Table(codes, rules, allowance)
+
+
+def spends_allowance(text: str, *, strict: bool = False) -> bool:
+    """Whether a refusal's code and words say an allowance is spent, not a momentary throttle.
+    *strict*: only the words that make a first 429 leave the key at once (a plan's usage limit)."""
+    words, table = text.lower(), _table().allowance
+    if strict:
+        return any(p in words for p in table["spent_now"])
+    if not words.strip() or any(p in words for p in table["overloaded"]):
+        return False
+    if any(p in words for p in table["walls"]):
+        return True
+    return any(p in words for p in table["usage"]) and not any(p in words for p in table["throttle"])
 
 
 _STATUS: Mapping[int, Reason] = MappingProxyType({
-    401: R.auth, 403: R.auth, 402: R.billing, 404: R.model_not_found, 408: R.timeout, 409: R.server_error,
+    401: R.auth, 403: R.auth, 402: R.billing, 408: R.timeout, 409: R.server_error,
     413: R.payload_too_large, 422: R.format_error, 429: R.rate_limit, 500: R.server_error, 502: R.server_error,
     503: R.overloaded, 504: R.timeout, 529: R.overloaded,
 })
 
 
-def classify(status: int | None, message: str = "", retry_after: float | None = None, *, code: str = ""
-             ) -> Classified:
+def classify(status: int | None, message: str = "", retry_after: float | None = None, *, code: str = "",
+             resets_at: float | None = None, window_at: float | None = None) -> Classified:
     """`status` None means the request never got an HTTP answer, or the stream broke after it began."""
     table = _table()
     reason = table.codes.get(code.strip().lower()) if code else None
     lowered = message.lower()
     if reason is None:
-        reason = next((rule.reason for rule in table.rules
-                       if (status is None or not rule.statuses or status in rule.statuses)
-                       and any(phrase in lowered for phrase in rule.phrases)), None)
+        reason = next((rule.reason for rule in table.rules if rule.matches(status, lowered)), None)
     if reason is None:
         if status is None:
             reason = R.timeout
@@ -176,4 +214,181 @@ def classify(status: int | None, message: str = "", retry_after: float | None = 
             reason = R.format_error
         else:
             reason = _STATUS.get(status, R.server_error if status >= 500 else R.unknown)
-    return Classified(reason, status, message, retry_after)
+    return Classified(reason, status, message, retry_after, code.strip(), resets_at, window_at)
+
+
+# When a refused limit lifts ------------------------------------------------------------------------
+
+_VENDOR_RESETS = ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens", "anthropic-ratelimit-requests-reset",
+                  "anthropic-ratelimit-tokens-reset")
+_PLAN_RESETS = ("anthropic-ratelimit-unified-5h-reset", "anthropic-ratelimit-unified-7d-reset")
+_PLAN_STATUS = "anthropic-ratelimit-unified-status"
+
+
+def instant(value: object) -> float | None:
+    """An instant as providers write one: epoch seconds, epoch milliseconds, or ISO 8601."""
+    if isinstance(value, bool) or value is None:
+        return None
+    number = _finite(value)
+    if number is None and isinstance(value, str):
+        try:
+            return datetime.datetime.fromisoformat(value.strip()).timestamp()
+        except (ValueError, OverflowError):
+            return None
+    if number is None or number <= 0:
+        return None
+    return number / 1000 if number > 1e12 else number
+
+
+def _finite(value: object) -> float | None:
+    """A number written as a number or as text, if it is finite (`inf`, `1e400`, a 400-digit integer
+    are not: a wait that long is no wait at all)."""
+    try:
+        number = float(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else None
+    except (ValueError, OverflowError):
+        return None
+    return number if number is not None and math.isfinite(number) else None
+
+
+def wait_seconds(value: object, now: float) -> float | None:
+    """A `Retry-After` value: seconds, or an HTTP date (seconds until then); never below zero."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if (number := _finite(value)) is not None:
+        return max(0.0, number)
+    if not isinstance(value, str) or _looks_numeric(value):
+        return None
+    try:
+        when = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return max(0.0, when.timestamp() - now)
+
+
+def _looks_numeric(text: str) -> bool:
+    try:
+        float(text)
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
+def _duration(text: str) -> float | None:
+    """OpenAI's reset durations: `6m0s`, `1.5s`, `20ms`, `1h2m3s`, or a bare number of seconds."""
+    text = text.strip().lower()
+    if _looks_numeric(text):
+        return _finite(text)
+    parts = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        return None
+    scale = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+    return _finite(sum(float(n) * scale[u] for n, u in parts))
+
+
+def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now: float) -> float | None:
+    """The instant the provider names for its refused limit to lift, or None. *headers* are keyed in
+    lower case; *body* is the parsed error body (or None)."""
+    payload = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else body
+    payload = payload if isinstance(payload, dict) else {}
+    named = next((payload[k] for k in ("resets_at", "reset_at") if payload.get(k) not in (None, "")), None)
+    if named is not None:
+        return instant(named) or _from_words(message, now)
+    if isinstance(seconds := payload.get("resets_in_seconds"), int | float) and not isinstance(seconds, bool):
+        return _later(now, _finite(seconds))
+    metadata = payload.get("metadata")
+    copied = metadata.get("headers") if isinstance(metadata, dict) else None
+    if isinstance(copied, dict):
+        found = next((v for k, v in copied.items() if str(k).lower() == "x-ratelimit-reset"), None)
+        if (at := instant(found)) is not None:
+            return at
+    holders = [payload] + ([body] if isinstance(body, dict) and body is not payload else [])
+    for value in (headers.get("retry-after"), *(h.get("retry_after") for h in holders)):
+        if (seconds := wait_seconds(value, now)) is not None:
+            return _later(now, seconds)
+    if headers.get("x-ratelimit-reset"):
+        return instant(headers["x-ratelimit-reset"]) or _from_words(message, now)
+    rejected = headers.get(_PLAN_STATUS, "").strip().lower() in ("rejected", "blocked")
+    if rejected and (at := instant(headers.get("anthropic-ratelimit-unified-reset"))) is not None:
+        return at
+    for name in _VENDOR_RESETS:
+        value = headers.get(name, "").strip()
+        seconds = _duration(value) if value else None
+        if seconds is None and value and (at := instant(value)) is not None:
+            seconds = at - now
+        if seconds is not None and seconds > 0:
+            return _later(now, seconds)
+    if rejected:
+        windows = [at for name in _PLAN_RESETS if (at := instant(headers.get(name))) is not None and at > now]
+        if windows:
+            return min(windows)
+    return _from_words(message, now)
+
+
+# The provider's own words for when a limit lifts, most explicit first: an explicit "retry after N
+# seconds" names the throttle inside a longer window, so it wins over "resets in 8 hours".
+_UNIT = r"(?![a-z])"
+_LEAD = r"(?:resets?|try\s+again|retry|available(?:\s+again)?)"
+_IN = re.compile(_LEAD + r"\s+(?:in|after)\s+"
+                 + "".join(rf"(?:(\d+(?:\.\d+)?)\s*(?:{units}){_UNIT}\s*,?\s*)?" for units in (
+                     "d|day|days", "h|hr|hrs|hour|hours", "m|min|mins|minute|minutes", "s|sec|secs|second|seconds"))
+                 + rf"(?:(\d+(?:\.\d+)?)\s*(?:ms|msec|milliseconds){_UNIT})?", re.IGNORECASE)
+_AT = re.compile(_LEAD + r"\s+(?:at|on)\s+(?:(\d{4}-\d{2}-\d{2}[t ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+                 r"(?:z|[+-]\d{2}:?\d{2})?)|(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?"
+                 r"(?:\s*\(?(utc|gmt|z)\)?)?)(?![\d:])", re.IGNORECASE)
+_QUOTA_DELAY = re.compile(r"quotaResetDelay[:\s\"]+(\d+(?:\.\d+)?)(ms|s)", re.IGNORECASE)
+_RETRY_SECONDS = re.compile(r"retry\s+(?:after\s+)?(\d+(?:\.\d+)?)\s*(?:sec|secs|seconds|s\b)", re.IGNORECASE)
+_SECONDS_FIELD = re.compile(r"resets_in_seconds\W{1,4}(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def _later(now: float, seconds: float | None) -> float | None:
+    """*now* plus a wait, if both make a finite instant."""
+    return now + seconds if seconds is not None and math.isfinite(now + seconds) else None
+
+
+def _in_words(match: re.Match[str]) -> float | None:
+    if not any(match.groups()):
+        return None
+    days, hours, minutes, seconds, millis = (float(g or 0) for g in match.groups())
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds + millis / 1000
+
+
+def _at_words(match: re.Match[str], now: float) -> float | None:
+    """Seconds until a stated instant; a bare clock time is its next occurrence (UTC when said,
+    else this machine's local time); a bare number with neither minutes nor am/pm is not a time."""
+    iso, hour, minute, meridiem, utc = match.groups()
+    current = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    if iso:
+        try:
+            when = datetime.datetime.fromisoformat(iso.upper().replace(" ", "T"))
+        except ValueError:
+            return None
+        return max(0.0, (when if when.tzinfo else when.astimezone()).timestamp() - now)
+    if minute is None and meridiem is None:
+        return None
+    value = int(hour)
+    if meridiem:
+        if not 1 <= value <= 12:
+            return None
+        value = value % 12 + (12 if meridiem.lower().startswith("p") else 0)
+    if value > 23 or int(minute or 0) > 59:
+        return None
+    local = current if utc else current.astimezone()
+    when = local.replace(hour=value, minute=int(minute or 0), second=0, microsecond=0)
+    if when <= local:
+        when += datetime.timedelta(days=1)
+    return (when - local).total_seconds()
+
+
+def _from_words(message: str, now: float) -> float | None:
+    if not message:
+        return None
+    readers = ((_QUOTA_DELAY, lambda m: float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)),
+               (_RETRY_SECONDS, lambda m: float(m.group(1))), (_SECONDS_FIELD, lambda m: float(m.group(1))),
+               (_IN, _in_words), (_AT, lambda m: _at_words(m, now)))
+    for pattern, seconds_of in readers:
+        for match in pattern.finditer(message):
+            if (seconds := seconds_of(match)) is not None:
+                return _later(now, seconds)
+    return None

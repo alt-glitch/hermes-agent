@@ -1,6 +1,5 @@
 """What a real home's skills do to the system prompt, end to end: the real `hermes -z` against the scripted
 provider, on a home with the skill shapes found in long-lived homes (synthetic copies, invented text)."""
-from __future__ import annotations
 
 import json
 import os

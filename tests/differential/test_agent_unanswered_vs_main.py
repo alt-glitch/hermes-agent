@@ -2,7 +2,6 @@
 (its `AIAgent` driven in-process by `main_context.py`, the next turn given the first one's history) and
 through `Session`, each side's chat requests compared after the system message. `main` sends an
 unanswered request and the next one as one user message joined by a blank line."""
-from __future__ import annotations
 
 import json
 import os

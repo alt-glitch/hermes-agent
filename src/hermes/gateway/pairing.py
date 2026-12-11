@@ -11,7 +11,6 @@ Rules (`main`'s): a code is 8 characters from an alphabet without 0/O/1/I, valid
 request per user per 10 minutes; at most 3 pending per platform; 5 wrong codes lock the platform's
 approvals for an hour (approving by request id never counts).
 """
-from __future__ import annotations
 
 import hashlib
 import hmac

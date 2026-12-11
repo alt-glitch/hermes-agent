@@ -8,14 +8,13 @@ id, which the durable ledger keeps, and gives an id-less activity an id from wha
 translation (`_inbound.message`) is driven with generated activities: read once, then again as a
 redelivery whose transport fields (service URL, local timing) differ, both must agree.
 """
-from __future__ import annotations
 
 from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.teams._inbound import Reading, message
+from hermes.gateway.platforms.teams.inbound import Reading, message
 
 APP = "00000000-0000-4000-8000-00000000b075"
 READING = Reading(APP, require_mention=True, ours=lambda i: i == "1700000000009")

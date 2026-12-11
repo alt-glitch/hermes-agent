@@ -15,7 +15,6 @@ its signed thinking. Counterexample from `main`: `[unsigned "draft", signed "rea
 AC15 (streamed tool calls): events split at any byte boundary and deltas chunked any way assemble to
 the same turn; a call whose JSON never closed under a length cut is never returned as a call.
 """
-from __future__ import annotations
 
 import itertools
 import json
@@ -25,8 +24,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, resolve
-from hermes.model.wire._sse import Decoder
 from hermes.model.wire.anthropic import Accumulator
+from hermes.model.wire.sse import Decoder
 
 IDS = st.sampled_from(["a", "a.b", "a_b", "call_1", "x|y", " c ", "toolu_01", "a b"])
 TEXT = st.sampled_from(["", " ", "\n", "hi", "list files", "done."])

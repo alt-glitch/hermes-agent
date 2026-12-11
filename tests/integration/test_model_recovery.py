@@ -7,7 +7,6 @@
   (a pooled key to the primary's endpoint and model, the fallback's key to the fallback's), and a
   later turn that returns to the primary sends exactly the primary's route again.
 """
-from __future__ import annotations
 
 import base64
 import contextlib

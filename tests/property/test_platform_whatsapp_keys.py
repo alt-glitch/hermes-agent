@@ -11,7 +11,6 @@ Baseline counterexample: `main`'s e39de2e752 ("match `_quick_key` to `_generate_
 WhatsApp DMs") fixed a DM keyed by its raw `…@lid` JID in one path and by the canonical number in
 another, which split one person's conversation; the `@example` is that person.
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -21,7 +20,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where, translate
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
 from hermes.gateway.types import Inbound
 
 GATE = Gate(dm_policy="pairing", group_policy="open")
