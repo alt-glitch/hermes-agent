@@ -5,7 +5,14 @@
  */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type { AttachmentId, ConfigSnapshot, ModelCatalog, Profiles, SessionPage } from '@hermes/wire'
+import type {
+  AttachmentId,
+  Commands,
+  ConfigSnapshot,
+  ModelCatalog,
+  Profiles,
+  SessionPage,
+} from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
 import type { KeyValue } from '../core/kv'
@@ -75,6 +82,8 @@ export interface Services extends WindowBasics {
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   sessions(profile: string): Resource<SessionPage>
+  /** The slash commands a profile's server offers (null: the window's own), read on first use. */
+  slashCommands(profile: string | null): Resource<Commands>
   readonly models: Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
@@ -184,6 +193,17 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     return resource
   }
 
+  const commandLists = new Map<string, Resource<Commands>>()
+  const slashCommands = (profile: string | null): Resource<Commands> => {
+    const key = profile ?? backends.home()
+    let resource = commandLists.get(key)
+    if (resource === undefined) {
+      resource = createResource(async () => (await backends.client(key)).call('commands.list'))
+      commandLists.set(key, resource)
+    }
+    return resource
+  }
+
   const conversations = createConversations(backends, {
     clock: deps.clock,
     listChanged: profile => void sessions(profile).load(profile),
@@ -217,6 +237,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     backends,
     profiles,
     sessions,
+    slashCommands,
     models,
     config,
     conversations,

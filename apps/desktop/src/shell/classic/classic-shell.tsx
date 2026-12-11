@@ -22,8 +22,10 @@ import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
 import { useDictation } from '../../composer/dictation'
+import { ComposerEditor } from '../../composer/editor'
+import { CompletionList, useComposer } from '../../composer/use-composer'
+import { CompletionHost } from '../../composer/completion'
 import { QueuePanel } from '../../composer/queue-panel'
-import { useSendRoute } from '../../composer/use-send-route'
 import { NewChat, OpenChat, type ComposerProps, type ComposerSlot } from '../../conversation/chat-view'
 import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
@@ -171,46 +173,23 @@ const Titlebar = () => {
   )
 }
 
-const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
+const Composer = (props: ComposerProps) => {
+  const { busy, onStop, live } = props
   const { t, models, draw } = useServices()
   const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useEffort()
-  const box = useRef<HTMLDivElement>(null)
+  const composer = useComposer(props, attachments)
+  const { editor, text, route, submit, setText } = composer
   // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
   useEffect(() => {
     const active = document.activeElement
-    if (active === null || active === document.body) box.current?.focus()
-  }, [])
+    if (active === null || active === document.body) editor.current?.focus()
+  }, [editor])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
     return pool[Math.floor(draw('composer.placeholder') * pool.length)] ?? ''
   })
-  // The field holds the words; this mirrors them for the busy buttons.
-  const [text, setText] = useState('')
-  const route = useSendRoute({ busy, card, text, files: attachments.list.length })
-  const submit = (mode: BusyAction | null): void => {
-    if (mode === 'stop') {
-      onStop()
-      return
-    }
-    const element = box.current
-    if (element === null) return
-    const outgoing = (element.innerText ?? '').trim()
-    const files = attachments.list
-    if (outgoing === '' && files.length === 0) return
-    element.textContent = ''
-    setText('')
-    attachments.clear()
-    void onSend(outgoing, files, mode).then(sent => {
-      if (!sent && (element.textContent ?? '') === '') {
-        element.textContent = outgoing
-        setText(outgoing)
-      }
-      return undefined
-    })
-    element.focus()
-  }
   // Main's primary button names what it does mid-turn (`composerSendLabel`).
   const sendLabel = (action: BusyAction | null): string => {
     switch (action) {
@@ -230,19 +209,11 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
       }
     }
   }
-  // The new chat's tab shows what its composer holds (main).
-  const { newChatDraft } = useServices()
-  useEffect(() => {
-    if (live === null) newChatDraft.set(text)
-  }, [newChatDraft, live, text])
-  const typed = (): string => (box.current?.innerText ?? '').trim()
-  const joined = (words: string): string => (typed() === '' ? words : `${typed()} ${words}`)
+  const typed = text.trim()
+  const joined = (words: string): string => (typed === '' ? words : `${typed} ${words}`)
   const dictation = useDictation({
-    text: words => edit(joined(words)),
-    send: words => {
-      edit(joined(words))
-      submit(route.enter)
-    },
+    text: words => setText(joined(words)),
+    send: words => submit(route.enter, joined(words)),
   })
   const micLabel =
     dictation.status === 'recording'
@@ -250,15 +221,9 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
       : dictation.status === 'transcribing'
         ? t.t('composer.transcribingDictation')
         : t.t('composer.voiceDictation')
-  const edit = (words: string): void => {
-    if (box.current === null) return
-    box.current.textContent = words
-    setText(words)
-    box.current.focus()
-  }
   return (
-    <div className="classic-composer" {...dropHandlers(attachments)}>
-      {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
+    <div className="classic-composer" ref={composer.anchor} {...dropHandlers(attachments)}>
+      {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <AttachmentStrip attachments={attachments} />
       <button
         aria-label="Add context"
@@ -268,22 +233,14 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
       >
         <IconPlus aria-hidden size={16} />
       </button>
-      <div
-        aria-label={t.t('composer.message')}
-        aria-placeholder={t.t('composer.message')}
+      <ComposerEditor
+        ariaLabel={t.t('composer.message')}
+        ariaPlaceholder={t.t('composer.message')}
         className="classic-composer-input"
-        data-composer-input
-        contentEditable
-        data-placeholder={placeholder}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-          event.preventDefault()
-          submit(route.enter)
-        }}
-        onInput={event => setText(event.currentTarget.innerText ?? '')}
-        ref={box}
-        role="textbox"
-        suppressContentEditableWarning
+        onChange={composer.changed}
+        onKeyDown={composer.keyDown}
+        placeholder={placeholder}
+        ref={editor}
       />
       {current !== null && (
         <ModelMenu
@@ -376,6 +333,7 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
           <IconChevronDown size={12} />
         </button>
       )}
+      <CompletionList anchor={composer.anchor} completion={composer.completion} />
     </div>
   )
 }
@@ -420,68 +378,72 @@ const ClassicFrame = () => {
   const tabTitle = useTabTitle()
   const typed = useNewChatDraft()
   const draft = useStore(useCommands().draftProfile)
+  const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
   return (
-    <div className="classic-shell" data-shell="classic">
-      {overlay === null && <Titlebar />}
-      <ClassicSidebar />
-      <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
-      <div className="classic-workspace">
-        <div className="classic-tabs">
-          <div role="tablist">
-            <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
-              <span aria-hidden className="classic-tab-dot" />
-              <span className="classic-tab-title">
-                {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
-              </span>
-              <button
-                aria-label={t.t('common.close')}
-                className="classic-tab-close"
-                tabIndex={-1}
-                type="button"
-              >
-                <Codicon name="close" />
+    <CompletionHost.Provider value={completionHost}>
+      <div className="classic-shell" data-shell="classic">
+        {overlay === null && <Titlebar />}
+        <ClassicSidebar />
+        <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
+        <div className="classic-workspace">
+          <div className="classic-tabs">
+            <div role="tablist">
+              <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
+                <span aria-hidden className="classic-tab-dot" />
+                <span className="classic-tab-title">
+                  {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
+                </span>
+                <button
+                  aria-label={t.t('common.close')}
+                  className="classic-tab-close"
+                  tabIndex={-1}
+                  type="button"
+                >
+                  <Codicon name="close" />
+                </button>
+              </div>
+              <button aria-label={t.t('zones.newSessionTab')} className="classic-tab-new" type="button">
+                <Codicon name="add" />
               </button>
             </div>
-            <button aria-label={t.t('zones.newSessionTab')} className="classic-tab-new" type="button">
-              <Codicon name="add" />
-            </button>
           </div>
+          {route.kind === 'session' ? (
+            <div className="classic-stage classic-stage-chat">
+              <OpenChat composer={composer} key={route.session} route={route} />
+            </div>
+          ) : route.kind === 'page' && route.page !== 'session-import' ? (
+            <div className="classic-stage">{overlay === null && <PageHost route={route} />}</div>
+          ) : (
+            <div className="classic-stage">
+              <NewChat
+                composer={composer}
+                key={draft ?? ''}
+                profile={draft}
+                landing={
+                  <>
+                    <Intro />
+                    <section
+                      aria-label={t.t('notifications.native.approvalTitle')}
+                      className="classic-approval-region"
+                    />
+                  </>
+                }
+              />
+            </div>
+          )}
         </div>
-        {route.kind === 'session' ? (
-          <div className="classic-stage classic-stage-chat">
-            <OpenChat composer={composer} key={route.session} route={route} />
-          </div>
-        ) : route.kind === 'page' && route.page !== 'session-import' ? (
-          <div className="classic-stage">{overlay === null && <PageHost route={route} />}</div>
-        ) : (
-          <div className="classic-stage">
-            <NewChat
-              composer={composer}
-              key={draft ?? ''}
-              profile={draft}
-              landing={
-                <>
-                  <Intro />
-                  <section
-                    aria-label={t.t('notifications.native.approvalTitle')}
-                    className="classic-approval-region"
-                  />
-                </>
-              }
-            />
-          </div>
-        )}
+        <StatusBar />
+        <WindowControls bridge={bridge} t={t} />
+        <div className="completion-host" ref={setCompletionHost} />
+        <SetupLayer />
+        {overlay !== null && <PageHost route={overlay} />}
+        <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="top">
+          <ToastStack where="top" />
+        </section>
+        <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="corner">
+          <ToastStack where="corner" />
+        </section>
       </div>
-      <StatusBar />
-      <WindowControls bridge={bridge} t={t} />
-      <SetupLayer />
-      {overlay !== null && <PageHost route={overlay} />}
-      <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="top">
-        <ToastStack where="top" />
-      </section>
-      <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="corner">
-        <ToastStack where="corner" />
-      </section>
-    </div>
+    </CompletionHost.Provider>
   )
 }

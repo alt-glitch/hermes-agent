@@ -186,7 +186,14 @@ const extraRow = (c: Context, row: Extra): Row => {
     case 'turn-end':
       return { kind: 'turn-end', key: row.key, turn: row.turn, outcome: row.outcome, error: row.error }
     case 'notice':
-      return { kind: 'notice', key: row.key, origin: row.origin, level: row.level, text: row.text }
+      return {
+        kind: 'notice',
+        key: row.key,
+        origin: row.origin,
+        level: row.level,
+        text: row.text,
+        command: row.command,
+      }
   }
 }
 

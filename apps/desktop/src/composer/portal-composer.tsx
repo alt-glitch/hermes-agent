@@ -4,7 +4,7 @@
  */
 
 import { Layers3 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -15,10 +15,10 @@ import { Codicon } from '../ui/icon'
 import { PixelIcon } from '../ui/pixel-icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
-import type { BusyAction } from './busy'
 import { DictationStrip, useDictation } from './dictation'
 import { QueuePanel } from './queue-panel'
-import { useSendRoute } from './use-send-route'
+import { ComposerEditor } from './editor'
+import { CompletionList, useComposer } from './use-composer'
 import './portal-composer.css'
 
 /**
@@ -38,43 +38,22 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
   )
 }
 
-export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
+export const PortalComposer = (props: ComposerProps) => {
+  const { busy, onStop, live } = props
   const { t, models, backends } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useEffort()
-  const [text, setText] = useState('')
   const attachments = useAttachments(null)
-  const box = useRef<HTMLTextAreaElement>(null)
+  const composer = useComposer(props, attachments)
+  const { editor, text, route, submit, setText } = composer
   // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
   useEffect(() => {
     const active = document.activeElement
-    if (active === null || active === document.body) box.current?.focus()
-  }, [])
+    if (active === null || active === document.body) editor.current?.focus()
+  }, [editor])
   const agent = agentName(backends.home())
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
-  const route = useSendRoute({ busy, card, text, files: attachments.list.length })
-  const submit = (mode: BusyAction | null, words = text): void => {
-    if (mode === 'stop') {
-      onStop()
-      return
-    }
-    const outgoing = words.trim()
-    const files = attachments.list
-    if (outgoing === '' && files.length === 0) return
-    setText('')
-    attachments.clear()
-    void onSend(outgoing, files, mode).then(sent =>
-      sent ? undefined : setText(typed => (typed === '' ? outgoing : typed)),
-    )
-    box.current?.focus()
-  }
-
-  // The new chat's tab shows what its composer holds (main).
-  const { newChatDraft } = useServices()
-  useEffect(() => {
-    if (live === null) newChatDraft.set(text)
-  }, [newChatDraft, live, text])
   const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
   const dictation = useDictation({
     text: words => setText(joined(words)),
@@ -88,13 +67,13 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
         : t.t('composer.dictate')
 
   return (
-    <div className="portal-composer" {...dropHandlers(attachments)}>
-      {live !== null && <QueuePanel busy={busy} live={live} onEdit={words => setText(words)} />}
+    <div className="portal-composer" ref={composer.anchor} {...dropHandlers(attachments)}>
+      {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <AttachmentStrip attachments={attachments} />
       <AttachMenu
         attachments={attachments}
         className="portal-composer-add"
-        onLink={url => setText(typed => (typed === '' ? url : `${typed} ${url}`))}
+        onLink={url => setText(text === '' ? url : `${text} ${url}`)}
       />
       {dictation.status === 'idle' ? (
         <div className="portal-composer-field">
@@ -103,19 +82,12 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
               {placeholder}
             </span>
           )}
-          <textarea
-            aria-label={t.t('composer.messageHermes')}
+          <ComposerEditor
+            ariaLabel={t.t('composer.messageHermes')}
             className="portal-composer-input"
-            data-composer-input
-            onChange={event => setText(event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              submit(route.enter)
-            }}
-            ref={box}
-            rows={1}
-            value={text}
+            onChange={composer.changed}
+            onKeyDown={composer.keyDown}
+            ref={editor}
           />
         </div>
       ) : (
@@ -209,6 +181,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
         )}
       </div>
       <WorkingStatus busy={busy} />
+      <CompletionList anchor={composer.anchor} completion={composer.completion} />
     </div>
   )
 }

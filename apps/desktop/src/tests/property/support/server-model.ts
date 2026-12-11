@@ -623,6 +623,7 @@ class TurnRun {
       origin: 'server',
       level: 'warning',
       text,
+      command: null,
     })
   }
 }

@@ -53,6 +53,11 @@ export interface LiveSession {
   rerun(from: MessageId, prompt: Outgoing): Promise<Receipt | { readonly refused: string } | null>
   /** Take a queued prompt out of the server's queue; false: it had started or left already. */
   unqueue(request: RequestId): Promise<boolean>
+  /**
+   * Run a server slash command typed in this chat (`commands.run`); its output, or why it failed,
+   * shows in the thread under the command's name. Resolves to the chat the command opened, if any.
+   */
+  command(line: string): Promise<SessionId | null>
   /** Read the next older page, if any. */
   older(): Promise<void>
   close(): void
@@ -147,6 +152,8 @@ export const openSession = (
   }
 
   const ready = start()
+  // A new chat exists on the server once a send created it; a command before that runs without it.
+  let known = options.fresh !== true
 
   const send = async (prompt: Outgoing): Promise<Receipt | { readonly refused: string }> => {
     const request = newRequestId()
@@ -162,6 +169,7 @@ export const openSession = (
         ...(prompt.create === undefined ? {} : { create: prompt.create }),
       })
       store.update(t => admit(t, request))
+      known = true
       return receipt
     } catch (error) {
       store.update(t => refuse(t, request))
@@ -208,6 +216,18 @@ export const openSession = (
       }
     },
     unqueue: async request => (await client.call('turn.unqueue', { session: id, request })).removed,
+    command: async line => {
+      const request = newRequestId()
+      const command = line.trim().split(/\s/, 1)[0] ?? line
+      try {
+        const result = await client.call('commands.run', { request, line, session: known ? id : null })
+        store.update(t => notify(t, { id: request, level: 'info', text: result.output, command }))
+        return result.session
+      } catch (error) {
+        store.update(t => notify(t, { id: request, level: 'error', text: reason(error), command }))
+        return null
+      }
+    },
     interrupt: async () => {
       await client.call('turn.interrupt', { session: id })
     },

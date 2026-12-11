@@ -33,7 +33,7 @@ export interface Drafts {
   subscribe(key: string, listener: () => void): Unsubscribe
 }
 
-const CHIP_KINDS = new Set(['paste', 'file', 'image', 'url'])
+const CHIP_KINDS = new Set(['paste', 'command', 'ref', 'file', 'image', 'url'])
 const CHIP_STATUSES = new Set(['reading', 'ready', 'failed'])
 
 const parseChip = (value: unknown): Chip | null => {
