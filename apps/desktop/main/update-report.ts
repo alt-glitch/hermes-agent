@@ -11,9 +11,12 @@
  * three ways out (try again, open the log, close).
  */
 
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 import type { Logger } from './log.ts'
+import { readJson } from './json-file.ts'
 
 const RECORD = 'update-handoff.json'
 /** A hand-off with no receipt after this long never ran (it could not start): forget it. */
@@ -33,14 +36,6 @@ export interface HandoffOutcome {
   readonly detail: string | null
 }
 
-interface Receipt {
-  readonly argv?: unknown
-  readonly started_at?: unknown
-  readonly outcome?: unknown
-  readonly exit_code?: unknown
-  readonly steps?: unknown
-}
-
 /** The newest finished `--desktop-handoff` receipt started after `since` (Unix ms), or null. */
 export function handoffOutcome(home: string, since: number): HandoffOutcome | null {
   const folder = join(home, 'logs', 'update_receipts')
@@ -51,26 +46,25 @@ export function handoffOutcome(home: string, since: number): HandoffOutcome | nu
     return null
   }
   for (const name of names.toSorted().toReversed()) {
-    let receipt: Receipt
-    try {
-      receipt = JSON.parse(readFileSync(join(folder, name), 'utf8')) as Receipt
-    } catch {
-      continue
-    }
-    const started = Date.parse(String(receipt.started_at ?? ''))
-    const handoff = Array.isArray(receipt.argv) && receipt.argv.includes('--desktop-handoff')
+    const receipt = readJson(join(folder, name), s.jsonObject)
+    if (receipt === null) continue
+    const { argv, outcome, steps } = receipt
+    const started = Date.parse(String(receipt['started_at'] ?? ''))
+    const handoff = Array.isArray(argv) && argv.includes('--desktop-handoff')
     if (!handoff || !Number.isFinite(started) || started < since - SLACK_S * 1000) continue
-    if (receipt.outcome === 'running') return null
-    const steps = Array.isArray(receipt.steps) ? (receipt.steps as { ok?: unknown; detail?: unknown }[]) : []
-    const failed = steps.findLast(step => step.ok === false)
-    const ok = receipt.outcome === 'success'
+    if (outcome === 'running') return null
+    const failed = (Array.isArray(steps) ? steps : []).findLast(
+      (step): step is JsonRecord => s.isRecord(step) && step['ok'] === false,
+    )
+    const detail = failed?.['detail']
+    const ok = outcome === 'success'
     return {
       ok,
       detail: ok
         ? null
-        : typeof failed?.detail === 'string' && failed.detail !== ''
-          ? failed.detail
-          : `hermes update exited with ${String(receipt.exit_code ?? 'an error')}`,
+        : typeof detail === 'string' && detail !== ''
+          ? detail
+          : `hermes update exited with ${String(receipt['exit_code'] ?? 'an error')}`,
     }
   }
   return null
@@ -99,12 +93,9 @@ export interface ReportDeps {
 /** Reports the last hand-off once, if this launch follows one. */
 export async function reportHandoff(deps: ReportDeps): Promise<void> {
   const path = join(deps.userData, RECORD)
-  let since: number
-  try {
-    since = Number((JSON.parse(readFileSync(path, 'utf8')) as { startedAt?: unknown }).startedAt)
-  } catch {
-    return
-  }
+  const record = readJson(path, s.unknown)
+  if (record === null) return
+  const since = Number(s.isRecord(record) ? record['startedAt'] : undefined)
   const outcome = Number.isFinite(since) ? handoffOutcome(deps.home, since) : null
   if (outcome === null) {
     if (!Number.isFinite(since) || deps.now() - since > GIVE_UP_MS) {

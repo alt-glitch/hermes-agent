@@ -24,10 +24,10 @@
     "filesOver800": 0
   },
   "desktop-main": {
-    "casts": 25,
+    "casts": 19,
     "asUnknownAs": 1,
-    "record": 21,
-    "jsonParse": 5,
+    "record": 1,
+    "jsonParse": 2,
     "any": 0,
     "nonNull": 0,
     "tsIgnore": 0,

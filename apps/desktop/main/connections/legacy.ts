@@ -107,13 +107,13 @@ function v1Entry(registry: Registry, block: Doc, kind: 'remote' | 'cloud' | 'ssh
   if (url === '') return null
   const label = uniqueLabel(hostLabel(url) ?? (kind === 'cloud' ? 'Hermes Cloud' : 'Remote gateway'), labels)
   const token = isObject(block['token']) ? block['token'] : null
-  const rest: Record<string, unknown> = {}
-  if (isObject(block['headers'])) rest['headers'] = block['headers']
+  const rest = new Map<string, unknown>()
+  if (isObject(block['headers'])) rest.set('headers', block['headers'])
   for (const field of kind === 'cloud' ? ['name', 'org'] : []) {
-    if (typeof block[field] === 'string' && block[field] !== '') rest[field] = block[field]
+    if (typeof block[field] === 'string' && block[field] !== '') rest.set(field, block[field])
   }
   const authMode = block['authMode'] === 'oauth' || (kind === 'cloud' && token === null) ? 'oauth' : 'token'
-  return { kind, id: idForLabel(label, ids), label, rest, url, authMode, token }
+  return { kind, id: idForLabel(label, ids), label, rest: Object.fromEntries(rest), url, authMode, token }
 }
 
 /** The v1 global route, when the registry does not have it, added and made primary. */
@@ -164,15 +164,16 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
         )
       : map
   const connections = registry.connections.map((entry): Entry => {
-    const rest: Record<string, unknown> = { ...entry.rest }
+    const opened = new Map(Object.entries(entry.rest))
     for (const field of ['headers', 'ownerTokens']) {
-      if (rest[field] !== undefined) rest[field] = openMap(rest[field], entry.id, field)
+      const value = opened.get(field)
+      if (value !== undefined) opened.set(field, openMap(value, entry.id, field))
     }
-    if (entry.kind === 'ssh' && rest['token'] !== undefined)
-      rest['token'] = open(rest['token'], entry.id, 'token')
+    const token = opened.get('token')
+    if (entry.kind === 'ssh' && token !== undefined) opened.set('token', open(token, entry.id, 'token'))
+    const rest = Object.fromEntries(opened)
     if (entry.kind === 'remote' || entry.kind === 'cloud') {
-      const token = entry.token === null ? null : openDoc(entry.token, entry.id, 'token')
-      return { ...entry, rest, token }
+      return { ...entry, rest, token: entry.token === null ? null : openDoc(entry.token, entry.id, 'token') }
     }
     return { ...entry, rest }
   })
@@ -181,12 +182,12 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
     const entry = item['entry']
     if (!isObject(entry)) return item
     const id = `quarantined.${index}`
-    const opened: Record<string, unknown> = { ...entry }
-    if (entry['token'] !== undefined) opened['token'] = open(entry['token'], id, 'token')
+    const opened = new Map(Object.entries(entry))
+    if (entry['token'] !== undefined) opened.set('token', open(entry['token'], id, 'token'))
     for (const field of ['headers', 'ownerTokens']) {
-      if (entry[field] !== undefined) opened[field] = openMap(entry[field], id, field)
+      if (entry[field] !== undefined) opened.set(field, openMap(entry[field], id, field))
     }
-    return { ...item, entry: opened }
+    return { ...item, entry: Object.fromEntries(opened) }
   })
   return { registry: { ...registry, connections, quarantined }, notices }
 }

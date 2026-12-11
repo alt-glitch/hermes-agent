@@ -23,18 +23,19 @@ export interface Codec<T> {
   readonly encode: (value: T) => Raw
 }
 
-const RAW = s.record(s.unknown)
-
-const readRaw = (path: string): Raw => {
+/** The JSON file at `path` read by `schema`, or null when it is missing, unreadable or refused. */
+export function readJson<T>(path: string, schema: s.Schema<T>): T | null {
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch {
-    return {}
+    return null
   }
-  const parsed = s.parseJsonText(RAW, text)
-  return parsed.ok ? parsed.value : {}
+  const parsed = s.parseJsonText(schema, text)
+  return parsed.ok ? parsed.value : null
 }
+
+const readRaw = (path: string): Raw => readJson(path, s.jsonObject) ?? {}
 
 export class JsonFile<T> {
   readonly path: string

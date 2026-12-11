@@ -19,9 +19,10 @@
  * `plan()` and `LaunchRemedy.on()` are pure transitions over the record; entry and app apply them.
  */
 
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { renameSync, writeFileSync } from 'node:fs'
 import { s } from '@hermes/desktop-ipc'
 import type { Switch } from './desktop-config.ts'
+import { readJson } from './json-file.ts'
 
 const REMEDIES = ['disable-gpu', 'no-sandbox', 'swiftshader'] as const
 export type Remedy = (typeof REMEDIES)[number]
@@ -182,14 +183,7 @@ export function isRemoteDisplay(platform: NodeJS.Platform, env: NodeJS.ProcessEn
 export const REMEDY_FILE = 'launch-remedy.json'
 
 export function readRecord(path: string): RemedyRecord | null {
-  let text: string
-  try {
-    text = readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-  const parsed = s.parseJsonText(s.unknown, text)
-  return parsed.ok ? parseRecord(parsed.value) : null
+  return parseRecord(readJson(path, s.unknown))
 }
 
 /** Synchronous: it runs before `ready` and must be on disk before anything can crash. */
