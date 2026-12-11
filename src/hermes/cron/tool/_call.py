@@ -8,9 +8,9 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from hermes.core import clock, scalars
-from hermes.tools.cron import _checks, _schedule, _store
-from hermes.tools.cron._schedule import Schedule
-from hermes.tools.cron._store import Store
+from hermes.cron import jobs as _store
+from hermes.cron.jobs import Store
+from hermes.cron.tool import _checks, _schedule
 from hermes.tools.types import ToolContext
 
 # Arguments the model may pass. Per-job model, provider and endpoint pins are the user's to set,
@@ -108,9 +108,10 @@ class Call:
     def _fill_next_run(self, record: dict[str, Any]) -> None:
         if not record.get("enabled", True) or record.get("state") == "paused" or record.get("next_run_at"):
             return
-        schedule = Schedule.from_json(record.get("schedule"))
-        nxt = _schedule.next_run(schedule, self.job_zone(record.get("timezone")), self.now()) if schedule else None
-        if nxt is None and schedule is not None and schedule.kind == "once":
+        zone = self.job_zone(record.get("timezone"))
+        schedule = _schedule.from_json(record.get("schedule"), zone)
+        nxt = _schedule.next_run(schedule, zone, self.now()) if schedule else None
+        if nxt is None and isinstance(schedule, _schedule.Once):
             raise ValueError(f"Requested one-shot time {schedule.run_at} is in the past (grace window: "
                              f"{_schedule.ONESHOT_GRACE_SECONDS}s) and cannot be scheduled.")
         record["next_run_at"] = nxt

@@ -74,6 +74,9 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
         report(name, "connecting")
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
     running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
+    from hermes.gateway._cron import host as cron_host
+
+    running.tasks.append(asyncio.create_task(cron_host(runtime, environ, tree), name="cron"))
     return running
 
 
