@@ -186,12 +186,6 @@
 }
 
 .hud > .thread .response-text {
-  padding-left: 12px;
-  font-size: 14.3px;
-  line-height: 21.45px;
-}
-
-.hud > .thread .response-text {
   font-size: 14px;
   line-height: 22.4px;
 }
