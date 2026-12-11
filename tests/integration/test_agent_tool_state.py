@@ -1,6 +1,7 @@
 """What a conversation tells its tools and what it tears down, through a real `Session` and the
 scripted provider: a background command's completion notice is promised only where a later turn can
 deliver it, and closing the conversation stops what its tools started to outlive a call."""
+
 import json
 import os
 import time

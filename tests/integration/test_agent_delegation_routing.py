@@ -52,7 +52,7 @@ def test_a_delegation_provider_from_a_plugin_routes_the_child_to_it(tmp_path: Pa
     queues = {"": [delegate(tasks=[{"goal": "PLUGIN-GOAL: answer"}]), {"text": "Parent final."}],
               "PLUGIN-GOAL": [{"text": "the scripted provider answered instead"}]}
     config = "delegation:\n  provider: relay-provider\n  model: any\nplugins:\n  enabled: [relay]\n"
-    with provider(tmp_path, queues, config) as (home, environ, work, log):
+    with provider(tmp_path, queues, config) as (home, environ, work, _log):
         folder = home.path / "plugins" / "relay"
         folder.mkdir(parents=True)
         (folder / "plugin.toml").write_text(PLUGIN)
