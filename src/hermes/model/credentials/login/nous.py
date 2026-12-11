@@ -265,6 +265,7 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
         )
     payload = body if isinstance(body, dict) else {}
     code = payload.get("error")
+    code = code if isinstance(code, str) else None  # a non-OAuth error body names no grant verdict
     code = "invalid_grant" if code is None and reply.status in (401, 403) else code
     description = str(payload.get("error_description") or "Refresh token exchange failed")
     if code == "refresh_token_reused" or "reuse" in description.lower():
@@ -568,6 +569,10 @@ SPEC = RefreshSpec(
     read=read_reply,
     build=refresh_requests,
     spent=SPENT,
+    defaults={"tls": {"insecure": False, "ca_bundle": None}},
+    mirror_keys=("expires_at", "token_type", "scope", "inference_base_url", "agent_key", "agent_key_expires_at",
+                 "obtained_at", "expires_in", "agent_key_id", "agent_key_expires_in", "agent_key_reused",
+                 "agent_key_obtained_at"),
     expires=lambda pair: jwt_deadline(str(pair.get("access_token") or ""), pair.get("obtained_at")),
     after=after,
 )
