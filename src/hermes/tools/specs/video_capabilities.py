@@ -14,7 +14,8 @@ from dataclasses import dataclass
 
 from hermes.core.json import JsonObject, JsonValue, as_object
 from hermes.tools.media.imagine import Storage
-from hermes.tools.net import logins
+from hermes.tools.registry.types import SurfaceContext
+from hermes.tools.specs import RenderContext, availability, xai_access
 
 COMMON_ASPECT_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9")
 COMMON_RESOLUTIONS = ("480p", "540p", "720p", "768p", "1080p")
@@ -95,20 +96,12 @@ class Selection:
                    model.strip() if isinstance(model, str) and model.strip() else None)
 
 
-def has_xai_credentials(environ: Mapping[str, str], home: str | os.PathLike[str]) -> bool:
-    """An xAI bearer is at hand: the xAI login (or a pooled one) in `auth.json`, or `XAI_API_KEY`."""
-    if (environ.get("XAI_API_KEY") or "").strip():
-        return True
-    return bool(logins.access_token(logins.login(home, "xai-oauth"))) or any(
-        logins.access_token(row) for row in logins.pool(home, "xai-oauth"))
-
-
 def active(config: Mapping[str, object], environ: Mapping[str, str], home: str | os.PathLike[str]) -> Backend | None:
     """The configured backend (a configured name this build lacks is none), else the only one with credentials."""
     selection = Selection.read(config)
     if selection.provider is not None:
         return xai(config) if selection.provider == "xai" else None
-    return xai(config) if has_xai_credentials(environ, home) else None
+    return xai(config) if xai_access.present(environ, home) else None
 
 
 def render(fn: Mapping[str, JsonValue], backend: Backend | None, selection: Selection) -> JsonObject:
@@ -158,3 +151,23 @@ def render(fn: Mapping[str, JsonValue], backend: Backend | None, selection: Sele
 def _schema(fn: Mapping[str, JsonValue], description: str, properties: JsonObject) -> JsonObject:
     return {**fn, "description": description,
             "parameters": {"type": "object", "properties": properties, "required": ["prompt"]}}
+
+
+# --- what the spec rows name ------------------------------------------------------------------------------
+
+
+def generation_available(ctx: SurfaceContext) -> bool:
+    """A video backend this build has can be called: xAI with its login or `XAI_API_KEY`."""
+    return xai_access.present(ctx.environ, availability.home_path(ctx))
+
+
+def xai_tools_available(ctx: SurfaceContext) -> bool:
+    """`video_gen.provider` is `xai` and xAI credentials are present (the edit and extend tools)."""
+    return Selection.read(ctx.config.data).provider == "xai" and generation_available(ctx)
+
+
+def render_schema(fn: Mapping[str, JsonValue], rctx: RenderContext) -> JsonObject:
+    """video_generate's description and parameters for the active backend and its configured model."""
+    surface = rctx.surface
+    return render(fn, active(surface.config.data, surface.environ, availability.home_path(surface)),
+                  Selection.read(surface.config.data))

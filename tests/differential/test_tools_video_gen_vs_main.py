@@ -23,7 +23,7 @@ from hermes.tools.media.video import video_generate_with, xai_video_edit_with, x
 from hermes.tools.net import Endpoints
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 from hermes.tools.specs import RenderContext, family_schemas
-from hermes.tools.specs.media import render_video_generate
+from hermes.tools.specs.video_capabilities import render_schema
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 
@@ -144,8 +144,7 @@ def _ours(case: dict[str, Any], stand: StandIn, root: Path) -> str:
     config = ConfigStore(path).load(lookup=environ.get)
     if case["tool"] == "schema":
         surface = SurfaceContext(platform="cli", model="m", provider="", oneshot=False, config=config, environ=environ)
-        return json.dumps(render_video_generate(family_schemas("media")["video_generate"],
-                                                RenderContext(surface, frozenset())))
+        return json.dumps(render_schema(family_schemas("media")["video_generate"], RenderContext(surface, frozenset())))
     ctx = ToolContext(home=Home.at(path), cwd=root, environ=environ, config=config, session_id="s", platform="cli",
                       state=ConversationState())
     run = {"video_generate": video_generate_with, "xai_video_edit": xai_video_edit_with,
