@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.live import TaskLog
+from hermes.agent.delegation.routing import ChildRoute
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
@@ -130,9 +131,9 @@ def new_subagent_id(index: int) -> str:
     return f"sa-{index}-{secrets.token_hex(4)}"
 
 
-def open_options(family: Family, subagent_id: str, overlay: str) -> SessionOptions:
-    """The child's options: the parent's, as a `subagent` conversation with its own budget and the
-    `delegation.model` / `provider` / `reasoning_effort` pins."""
+def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> SessionOptions:
+    """The child's options: the parent's, as a `subagent` conversation with its own budget, on the
+    route `routing` chose (None: the parent's)."""
     orchestrator = is_orchestrator(family)
     blocked = tuple(t for t in BLOCKED_TOOLSETS if not (orchestrator and t == "delegation"))
     limit = max_iterations(family.config)
@@ -141,19 +142,20 @@ def open_options(family: Family, subagent_id: str, overlay: str) -> SessionOptio
                      surface_platform=parent.child.surface_platform if parent.child else parent.platform,
                      disabled_toolsets=blocked, max_iterations=limit,
                      model_config={"_delegate_from": family.parent_id, "max_iterations": limit or _UNLIMITED,
-                                   "_subagent_id": subagent_id})
-    pinned = section(family.config)
+                                   "_subagent_id": subagent_id},
+                     route=routed.route if routed else None, fallback=routed.chain if routed else ())
+    reasoning = routed.reasoning if routed else None
+    level = parent.reasoning if reasoning is None else ("none" if not reasoning.enabled else reasoning.effort)
     return replace(parent, source="subagent", platform="subagent", ignore_rules=True, child=spec,
-                   model=str(pinned.get("model") or "") or parent.model,
-                   provider=str(pinned.get("provider") or "") or parent.provider,
-                   reasoning=str(pinned.get("reasoning_effort") or "") or parent.reasoning, detached_results=False)
+                   model=(routed.model if routed else None) or parent.model, reasoning=level,
+                   detached_results=False)
 
 
-def open_child(family: Family, subagent_id: str, overlay: str) -> Session:
+def open_child(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> Session:
     from hermes.agent.session import Session
 
     return Session.open(family.home, environ=family.environ, cwd=family.cwd,
-                        options=open_options(family, subagent_id, overlay), packages=family.packages)
+                        options=open_options(family, subagent_id, overlay, routed), packages=family.packages)
 
 
 @dataclass(slots=True)

@@ -125,5 +125,10 @@
     "after_calls": "Subagent timed out after {after}s with {calls} API call(s) completed — no progress in that window (no completed call, tool change, or activity-clock tick): a stalled provider request or an unresponsive network request.",
     "diagnostic": " Diagnostic: {path}",
     "missed_steer": " [steer did not land before the subagent stopped: {text}]"
+  },
+  "routing": {
+    "unresolved": "Cannot resolve delegation provider '{provider}': {error}. Check that the provider is configured (API key set, valid provider name), or set delegation.base_url/delegation.api_key for a direct endpoint. Available providers: openrouter, nous, zai, kimi-coding, minimax.",
+    "no_key": "Delegation provider '{provider}' resolved but has no API key. Set the appropriate environment variable or run 'hermes auth'{hint}.",
+    "endpoint_hint": ", or set delegation.api_key for {url}"
   }
 }

@@ -64,13 +64,13 @@ def test_a_frozen_child_is_warned_then_answers_with_mains_timeout_entry(tmp_path
               "FROZEN-GOAL": [{"delay": 1.0, "text": "Thinking about it.",
                                "tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}]}
     config = "delegation:\n  child_timeout_seconds: 30\n"
-    with provider(tmp_path, queues, config) as (home, environ, work, log):
-        with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
-            session._delegations.clock = Fast()
-            holder = _hold_lock_once_asked(log, home.path / "state.db", "FROZEN-GOAL", 4.5)
-            result = session.run_turn("Delegate the task.")
-            holder.join()
-            (combined,) = tool_results(session)
+    with provider(tmp_path, queues, config) as (home, environ, work, log), \
+            Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
+        session._delegations.clock = Fast()
+        holder = _hold_lock_once_asked(log, home.path / "state.db", "FROZEN-GOAL", 4.5)
+        result = session.run_turn("Delegate the task.")
+        holder.join()
+        (combined,) = tool_results(session)
     (entry,) = combined["results"]
     assert result.text == "Parent final."
     assert list(entry) == ["task_index", "status", "summary", "error", "exit_reason", "api_calls", "duration_seconds",

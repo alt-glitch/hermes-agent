@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, knob, open_options, system_block
 from hermes.agent.delegation.live import TaskLog
+from hermes.agent.delegation.routing import Unroutable
 from hermes.agent.delegation.tasks import Task
 from hermes.model import Cancel
 
@@ -85,11 +86,15 @@ def resume(owner: Delegations, args: Mapping[str, Any], cancel: Cancel) -> str:
     if found is None or found[0] not in _FINISHED or family.parent_id not in (found[1].get("owners") or ()):
         return _error(text("control", "continue_not_found").format(sid=sid))
     record = found[1]
+    try:
+        routed = owner.route()
+    except Unroutable as refusal:
+        return _error(str(refusal))
 
     def rebuild(task: Task, log: TaskLog) -> Child:
         from hermes.agent.session import Session
 
-        options = open_options(family, sid, system_block(family))
+        options = open_options(family, sid, system_block(family), routed)
         session = Session.resume(family.home, record["session_id"], environ=family.environ, cwd=family.cwd,
                                  options=options, packages=family.packages)
         return Child(replace(task, context=None), sid, session, log, family.home, brief=message)

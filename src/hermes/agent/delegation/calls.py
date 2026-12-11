@@ -22,6 +22,7 @@ from hermes.agent.delegation import control, entries, frames
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
+from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.core.proc import ProcessId
@@ -107,10 +108,20 @@ class Delegations:
             tasks = parse(args, knob(family.config, "max_concurrent_children", 10))
         except Refused as refusal:
             return error(str(refusal))
+        try:
+            routed = self.route()
+        except Unroutable as refusal:
+            return error(str(refusal))
         if refusal := self._charge(len(tasks)):
             return error(refusal)
         context = args.get("context")
-        return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None)
+        return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None,
+                          routed=routed)
+
+    def route(self) -> ChildRoute:
+        """Where this call's children talk to (`routing`). Raises `Unroutable`."""
+        family = self.family
+        return child_route(section(family.config), family.route, family.config.data, family.environ, family.home)
 
     def _charge(self, n: int) -> str | None:
         """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""
@@ -129,7 +140,7 @@ class Delegations:
         return self.family.depth == 0 and not options.oneshot and options.detached_results
 
     def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
-              rebuild: Callable[[Task, TaskLog], Child] | None = None) -> str:
+              routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None) -> str:
         """Build every child on this thread, in task order, then join them or dispatch them."""
         started = time.monotonic()
         delegation_id = f"deleg_{secrets.token_hex(4)}"
@@ -142,7 +153,7 @@ class Delegations:
                 children.append(rebuild(task, log))
                 continue
             subagent_id = new_subagent_id(task.index)
-            children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay), log,
+            children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay, routed), log,
                                   self.family.home))
         window = window_of(section(self.family.config).get("child_timeout_seconds"))
         for child in children:
