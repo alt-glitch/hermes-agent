@@ -190,3 +190,6 @@ export const channels = {
 } as const
 
 export type Channels = typeof channels
+
+/** A guard that checks: `name` is a row of the channel table. */
+export const isChannelName = (name: string): name is keyof Channels => Object.hasOwn(channels, name)

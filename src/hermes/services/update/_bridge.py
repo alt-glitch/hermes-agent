@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from hermes.services.update._tree import Outcome, Say, Tree, current_python
+from hermes.services.update._tree import Outcome, Say, Tree, current_python, restart_gateway
 
 #: A completion result's schema, as `main`'s parent checks it (`hermes_cli/update_completion.py`).
 _RESULT_SCHEMA = 1
@@ -42,6 +42,7 @@ class Request(NamedTuple):
     previous: str | None
     previous_version: str
     gateway_mode: bool
+    restart_gateway: bool
 
     @classmethod
     def parse(cls, data: Mapping[str, Any]) -> Request:
@@ -56,6 +57,7 @@ class Request(NamedTuple):
             previous=previous if isinstance(previous, str) else None,
             previous_version=str(data.get("pre_update_version") or "the previous version"),
             gateway_mode=bool(data.get("gateway_mode")),
+            restart_gateway=not data.get("no_gateway_restart"),
         )
 
 
@@ -129,6 +131,11 @@ def complete_from_main(request_path: Path, result_path: Path, environ: Mapping[s
         installed = Outcome(False, "the installer did not publish the new launcher")
     if installed.ok:
         saved.discard()
+        # A chat `/update` (gateway_mode): `main`'s gateway is the caller and restarts itself afterwards.
+        if request.restart_gateway and not request.gateway_mode:
+            restarted = restart_gateway(tree.launcher, request.home, environ)
+            if restarted is not None:
+                say(f"  {'✓' if restarted.ok else '⚠'} {restarted.detail}")
         return _finish(request, result_path, installed, say, rolled_back=None)
     say(f"  ✗ {installed.detail}")
     return _finish(request, result_path, installed, say, rolled_back=_roll_back(tree, request, saved, environ, say))
@@ -161,7 +168,6 @@ def _finish(request: Request, result_path: Path, outcome: Outcome, say: Say, rol
     tree = Tree(request.root)
     if outcome.ok:
         say(f"✓ Hermes now runs the new codebase ({tree.short()}). Your home is unchanged.")
-        say("  If a messaging gateway is running, restart it to use the new version: hermes gateway restart")
         code = 0
     elif rolled_back is not None and rolled_back.ok:
         say("")

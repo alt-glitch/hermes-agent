@@ -38,7 +38,7 @@ export interface Bridge {
   /** Returns the function that removes the listener. */
   on<K extends PushName>(channel: K, listener: (payload: PayloadOf<K>) => void): () => void
   /** The filesystem path of a file the user dropped or pasted, or '' when it has none. */
-  pathForFile(file: Blob): string
+  pathForFile(file: File): string
 }
 
 /** Who sent a call: main resolves this from the IPC event before the handler runs. */

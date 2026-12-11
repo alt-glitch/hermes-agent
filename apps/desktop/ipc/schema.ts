@@ -19,10 +19,13 @@ export type Node =
   | { readonly type: 'literal'; readonly values: readonly (string | number | boolean)[] }
   | { readonly type: 'array'; readonly item: Node; readonly max: number }
   | { readonly type: 'nullable'; readonly inner: Node }
+  | { readonly type: 'union'; readonly options: readonly Node[] }
   | {
       readonly type: 'object'
       readonly fields: Readonly<Record<string, Node>>
       readonly optional: readonly string[]
+      /** Closed: an unknown key is an error. Open: unknown keys are dropped. */
+      readonly closed: boolean
     }
 
 export interface Schema<T> {
@@ -94,14 +97,53 @@ export const none: Schema<undefined> = {
   parse: (input, path = '') => (input === undefined ? ok(undefined) : fail(path, 'expected no value')),
 }
 
+/** A guard that checks: `value` is one of `values` (a literal union kept as a tuple `as const`). */
+export const isOneOf = <const V extends readonly (string | number | boolean)[]>(
+  values: V,
+  value: unknown,
+): value is V[number] => values.some(candidate => candidate === value)
+
 export const literal = <const V extends readonly (string | number | boolean)[]>(
   ...values: V
 ): Schema<V[number]> => ({
   node: { type: 'literal', values },
   parse: (input, path = '') =>
-    values.includes(input as V[number])
-      ? ok(input as V[number])
+    isOneOf(values, input)
+      ? ok(input)
       : fail(path, `expected one of ${values.map(v => JSON.stringify(v)).join(', ')}`),
+})
+
+/**
+ * A brand over `inner`: what `inner` accepts and `guard` then confirms (`isProfileId`). The guard
+ * is the one place the brand is made, so the schema never claims more than it checked.
+ */
+export const brand = <T, B extends T>(
+  inner: Schema<T>,
+  guard: (value: T) => value is B,
+  name: string,
+): Schema<B> => ({
+  node: inner.node,
+  parse: (input, path = '') => {
+    const parsed = inner.parse(input, path)
+    if (!parsed.ok) return parsed
+    return guard(parsed.value) ? ok(parsed.value) : fail(path, `not a ${name}`)
+  },
+})
+
+/** The first of `options` that accepts the value (objects are closed, so variants do not overlap). */
+export const union = <const T extends readonly unknown[]>(
+  ...options: { readonly [K in keyof T]: Schema<T[K]> }
+): Schema<T[number]> => ({
+  node: { type: 'union', options: options.map(option => option.node) },
+  parse: (input, path = '') => {
+    const problems: string[] = []
+    for (const option of options) {
+      const parsed = option.parse(input, path)
+      if (parsed.ok) return parsed
+      problems.push(parsed.error)
+    }
+    return fail(path, `matches no variant (${problems.join('; ')})`)
+  },
 })
 
 export const optional = <T>(inner: Schema<T>): Optional<T> => ({ ...inner, optional: true })
@@ -130,23 +172,29 @@ export const array = <T>(item: Schema<T>, rules: { readonly max?: number } = {})
   }
 }
 
-const isPlainObject = (input: unknown): input is Record<string, unknown> =>
+/** Any JSON object, before a schema has read it. Only decoders hold one. */
+export type JsonRecord = { readonly [key: string]: unknown }
+
+export const isRecord = (input: unknown): input is JsonRecord =>
   typeof input === 'object' && input !== null && !Array.isArray(input)
 
-export const object = <S extends Shape>(shape: S): Schema<InferShape<S>> => {
+const objectOf = <S extends Shape>(shape: S, closed: boolean): Schema<InferShape<S>> => {
   const entries = Object.entries(shape)
   return {
     node: {
       type: 'object',
       fields: Object.fromEntries(entries.map(([key, field]) => [key, field.node])),
       optional: entries.filter(([, field]) => 'optional' in field).map(([key]) => key),
+      closed,
     },
     parse: (input, path = '') => {
-      if (!isPlainObject(input)) return fail(path, `expected an object, got ${describe(input)}`)
-      for (const key of Object.keys(input)) {
-        if (!Object.hasOwn(shape, key)) return fail(path, `unknown key ${JSON.stringify(key)}`)
+      if (!isRecord(input)) return fail(path, `expected an object, got ${describe(input)}`)
+      if (closed) {
+        for (const key of Object.keys(input)) {
+          if (!Object.hasOwn(shape, key)) return fail(path, `unknown key ${JSON.stringify(key)}`)
+        }
       }
-      const out: Record<string, unknown> = {}
+      const out: { [key: string]: unknown } = {}
       for (const [key, field] of entries) {
         const at = path ? `${path}.${key}` : key
         if (!Object.hasOwn(input, key) || input[key] === undefined) {
@@ -157,7 +205,17 @@ export const object = <S extends Shape>(shape: S): Schema<InferShape<S>> => {
         if (!parsed.ok) return parsed
         out[key] = parsed.value
       }
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: every key of `shape` was parsed by its own schema into `out` just above; the compiler cannot follow a loop over keys.
       return ok(out as InferShape<S>)
     },
   }
 }
+
+/** An object with exactly these keys: what a renderer sends (an unknown key is refused). */
+export const object = <S extends Shape>(shape: S): Schema<InferShape<S>> => objectOf(shape, true)
+
+/**
+ * An object with at least these keys; others are dropped. For what this app wrote itself and reads
+ * back (boot facts, files in userData), where another build of the app may have added keys.
+ */
+export const looseObject = <S extends Shape>(shape: S): Schema<InferShape<S>> => objectOf(shape, false)

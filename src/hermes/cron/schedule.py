@@ -26,11 +26,12 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Any
 
 from hermes.core.clock import Instant, parse_instant, wall_instant
+from hermes.core.units import Seconds, seconds
 from hermes.cron._cronexpr import CronExpr, CronSyntaxError
 
 MIN_MINUTES = 1
 MAX_MINUTES = 100 * 366 * 1440
-_DAY = 86400.0
+_DAY = seconds(86400.0)
 _UNITS = {"m": 1, "h": 60, "d": 1440}
 _DURATION = re.compile(r"^(\d*)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$")
 _WEEKDAYS = {"sunday": "0", "sun": "0", "monday": "1", "mon": "1", "tuesday": "2", "tue": "2", "tues": "2",
@@ -70,8 +71,8 @@ class Every:
                                 "and at most 100 years.")
 
     @property
-    def seconds(self) -> float:
-        return self.minutes * 60.0
+    def seconds(self) -> Seconds:
+        return seconds(self.minutes * 60.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +103,7 @@ def next_after(schedule: Schedule, zone: tzinfo, after: Instant, phase: Instant 
         case Every():
             anchor = after if phase is None else phase
             steps = math.floor((after - anchor) / schedule.seconds) + 1
-            candidate = anchor + steps * schedule.seconds
+            candidate = anchor + seconds(steps * schedule.seconds)
             # Float rounding at a lattice point can land on *after* itself.
             return candidate if candidate > after else candidate + schedule.seconds
         case Cron(fields=fields):
@@ -129,7 +130,7 @@ def _cron_next(fields: CronExpr, zone: tzinfo, after: Instant) -> Instant | None
     the clock jumped forward in the day before it, and once it has a hit it keeps looking for as
     far as the clock jumps between *after* and that hit; the earliest instant wins."""
     here = _offset(after, zone)
-    back = max(0.0, here - _offset(after + -_DAY, zone))
+    back = max(0.0, here - _offset(after - _DAY, zone))
     wall = after.at(zone).replace(tzinfo=None, fold=0) - timedelta(seconds=back)
     best: Instant | None = None
     limit: datetime | None = None
@@ -236,7 +237,7 @@ def parse(text: str, zone: tzinfo, now: Instant) -> Schedule:
             minutes = parse_duration(span)
         except ScheduleError:
             raise ScheduleError(f"Invalid duration '{span}' after 'in '. Use e.g. 'in 30m', 'in 2h'.") from None
-        at = (now + minutes * 60.0).at(zone)
+        at = (now + seconds(minutes * 60.0)).at(zone)
         return Once(Instant.of(at), at.isoformat(), f"once in {span}")
     try:
         minutes = parse_duration(text)
