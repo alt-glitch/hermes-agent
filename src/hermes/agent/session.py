@@ -126,6 +126,9 @@ class SessionOptions:
     user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
     chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
     filed_as: str | None = None        # `sessions.source` when it is not `source` (`local_chat`)
+    # `sessions.cwd` is stamped with *cwd* (tools run there either way). False: the row has none, as `main`
+    # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
+    record_cwd: bool = True
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
@@ -207,7 +210,8 @@ class Session:
         cwd = cwd.resolve()
         pinned = _open.pin(setup, session_id, cwd, started)
         record = SessionRecord(
-            id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
+            id=session_id, source=options.source, model=setup.route.model, started_at=started,
+            cwd=str(cwd) if options.record_cwd else None,
             profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,

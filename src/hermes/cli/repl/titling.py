@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _TURNS = 3   # a title the model has not given yet is tried on this many user turns
+# A conversation `chat -q` started stays untitled, also when the REPL continues it: `main` freezes "one-shot" on
+# the session (`agent/oneshot_footprint.py`: "a property of the SESSION, not of one admission").
+_ONESHOT = "oneshot"
 
 
 class Titler:
@@ -64,7 +67,7 @@ class Titler:
     def _wanted(self, session_id: str) -> bool:
         def check(catalog: Catalog) -> bool:
             row = catalog.get(session_id)
-            if row is None or row.title_source in ("llm", "user"):
+            if row is None or row.title_source in ("llm", "user") or row.source == _ONESHOT:
                 return False
             return not (row.title and catalog.user_turns(row.id) > _TURNS)
 
@@ -73,7 +76,7 @@ class Titler:
     @staticmethod
     def _derive(catalog: Catalog, session_id: str, derived: str) -> None:
         row = catalog.get(session_id)
-        if row is not None and row.title is None and catalog.user_turns(row.id) <= _TURNS:
+        if row is not None and row.title is None and row.source != _ONESHOT and catalog.user_turns(row.id) <= _TURNS:
             catalog.auto_title(row.id, derived, "derived")
 
     def _name(self, session: Session, text: str) -> None:

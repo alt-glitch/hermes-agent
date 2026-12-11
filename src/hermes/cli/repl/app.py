@@ -589,6 +589,7 @@ class Repl:
         host.session.end("new_session")
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
+        self.conversation.record_cwd = False
         self.conversation.restart_clock()
         self._meter = self._fresh_meter()
         self._open_behind()

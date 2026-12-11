@@ -12,7 +12,7 @@ class SessionRecord:
     source: str                        # "oneshot", "cli", "telegram", ...
     model: str
     started_at: float                  # unix seconds
-    cwd: str
+    cwd: str | None                    # None: no directory stamped (`main`'s `/new`)
     profile_name: str
     user_id: str | None
     system_prompt: str                 # stored once in `system_prompts`, referenced by hash

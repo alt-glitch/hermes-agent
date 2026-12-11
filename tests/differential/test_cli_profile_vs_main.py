@@ -267,6 +267,10 @@ def tree(case: Path) -> Tree:
         key = re.sub(STAMP, "<stamp>", str(path.relative_to(case)))
         if path.name in ("state.db-wal", "state.db-shm"):
             continue
+        # The rewrite's bundled-skills sync serializes concurrent starts with an empty lock file beside its
+        # manifest (tools, bde94786d2); main has no lock there. Not part of any profile verb.
+        if path.name == ".bundled_manifest.lock" and path.parent.name == "skills":
+            continue
         if path.is_symlink():
             found[key] = ("link", os.readlink(path))
         elif path.is_dir():

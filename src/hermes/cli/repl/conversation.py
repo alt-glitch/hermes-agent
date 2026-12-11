@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +37,7 @@ class Conversation:
         self._clock = clock
         self._started = clock()
         self.session: Session | None = None
+        self.record_cwd = True   # False after `/new`: `main` stamps no directory on that row (e504e030e3)
 
     @property
     def missing(self) -> str | None:
@@ -104,6 +105,7 @@ class Conversation:
             session_id = session_id or new_session_id()
             # `main` files a REPL chat under `local` (created by `cli`) and a `chat -q` under `oneshot`.
             local = local_chat(options, session_id, filed_as="local" if options.source == "cli" else None)
+            local = replace(local, record_cwd=self.record_cwd)
             self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=local,
                                         session_id=session_id, ask=ask)
         return self.session
