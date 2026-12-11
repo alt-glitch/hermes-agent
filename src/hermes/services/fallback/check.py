@@ -57,6 +57,24 @@ _NO_ENDPOINT = {
               "custom provider, use its real name (see providers: in config.yaml).",
 }
 
+# ... and for `auto` when nothing is configured.
+_NO_PROVIDER = ("Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type `/login` in chat, "
+                "or add a key with `hermes auth add <provider>`. (Advanced: put an API key such as OPENROUTER_API_KEY "
+                "in {env}.)")
+
+
+def _shown(home: Home, environ: Mapping[str, str]) -> str:
+    """The home as `main` shows it: under the account home as `~/...`, else in full."""
+    from hermes.core import paths
+
+    account = paths.user_home(environ)
+    if account:
+        try:
+            return "~/" + home.path.relative_to(account).as_posix()
+        except ValueError:
+            pass
+    return str(home.path)
+
 
 @dataclass
 class EntryCheck:
@@ -164,6 +182,9 @@ def _static(home: Home, entry: _Entry, environ: Mapping[str, str], auth: AuthSna
             result.error_class, result.error = "config", _unknown(home, provider, left_core)
         elif error.problem is RouteProblem.MISSING and provider in _NO_ENDPOINT:
             result.configured, result.error_class, result.error = True, "auth", _NO_ENDPOINT[provider]
+        elif error.problem is RouteProblem.MISSING and provider == "auto":
+            result.configured, result.error_class, result.error = True, "auth", _NO_PROVIDER.format(
+                env=f"{_shown(home, environ)}/.env")
         else:
             result.error_class, result.error = "config", _redact(entry, error)
         return result

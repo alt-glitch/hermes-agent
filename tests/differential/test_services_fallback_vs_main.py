@@ -28,6 +28,7 @@ pytestmark = requires_main
 
 NEW = Path(sys.executable).with_name("hermes")
 CHECKED_AT = re.compile(r'"checked_at": "[^"]+"')
+LATENCY = re.compile(r'\b\d+ ms +|"latency_ms": \d+')
 _ABSENT = "<absent>"
 
 _DOCS_CHAIN = (  # main's layout (lists indented under their key, as its save writes them)
@@ -48,7 +49,7 @@ _DOCS_CHAIN = (  # main's layout (lists indented under their key, as its save wr
     "  - provider: openrouter\n"
     "  - provider: xai\n    model: grok-4\n    key_env: MY_XAI\n"
     "  - provider: copilot\n    model: gpt-5\n"
-    "  - provider: morph\n    model: m\n"
+    "  - provider: nosuchprovider\n    model: m\n"
     "  - provider: lmstudio\n    model: local\n"
     "  - provider: bedrock\n    model: amazon.nova-pro-v1:0\n"
     "  - provider: vertex\n    model: gemini\n"
@@ -101,7 +102,8 @@ def _run(side: str, root: Path, argv: list[str], stdin: str | None) -> tuple[int
         env.update(HERMES_HOME=str(home))
     done = subprocess.run(command, capture_output=True, text=True, env=env, cwd=cwd, timeout=180,
                           **({"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}))
-    return done.returncode, CHECKED_AT.sub('"checked_at": "<now>"', done.stdout), done.stderr
+    stdout = LATENCY.sub("<ms>", CHECKED_AT.sub('"checked_at": "<now>"', done.stdout))
+    return done.returncode, stdout, done.stderr
 
 
 def _diff(argv: list[str], main: tuple[int, str, str], new: tuple[int, str, str]) -> str:
@@ -146,6 +148,38 @@ def test_steps_as_main(tmp_path: Path, seed: str) -> None:
             differences.append(_diff(argv, got["main"], got["new"]))
     assert not differences, "\n".join(differences)[:8000]
     _same_files(homes, layout=seed == "chain")
+
+
+def test_live_check_as_main(tmp_path: Path) -> None:
+    """`check --live` against the scripted provider (one answers, one port refuses, one entry has no key, `auto`
+    with nothing configured): the same verdicts, words and exit code, the latency masked."""
+    import socket
+
+    from tests.e2e.fake_provider import serve
+
+    server = serve([], tmp_path / "requests.jsonl")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        closed = probe.getsockname()[1]
+    port = server.server_address[1]
+    config = (f"fallback_providers:\n  - provider: custom\n    model: m1\n    base_url: http://127.0.0.1:{port}/v1\n"
+              f"  - provider: custom\n    model: m2\n    base_url: http://127.0.0.1:{closed}/v1\n"
+              "  - provider: deepseek\n    model: deepseek-chat\n  - provider: auto\n    model: x\n")
+    try:
+        roots = {side: tmp_path / side for side in ("main", "new")}
+        for root in roots.values():
+            _seed(root, {"config.yaml": config})
+        differences = []
+        for argv in (["check", "--live"], ["check", "--live", "--json"]):
+            got = {side: _run(side, root, argv, None) for side, root in roots.items()}
+            got = {side: (code, out.replace(str(roots[side]), "ROOT"), err) for side, (code, out, err) in got.items()}
+            if got["main"] != got["new"]:
+                differences.append(_diff(argv, got["main"], got["new"]))
+        assert not differences, "\n".join(differences)[:8000]
+        sent = [json.loads(line) for line in (tmp_path / "requests.jsonl").read_text().splitlines()]
+        assert len(sent) == 4  # one request per answering entry per run, from each program
+    finally:
+        server.shutdown()
 
 
 # -- a terminal: add and remove's menu --------------------------------------------------------------------
