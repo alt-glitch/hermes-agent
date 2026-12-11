@@ -1,0 +1,214 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Collapse: Appearance" [expanded]'
+  - button "General":
+    - img
+    - text: General
+  - button "Theme":
+    - img
+    - text: Theme
+  - button "Typography":
+    - img
+    - text: Typography
+  - button "Window & layout":
+    - img
+    - text: Window & layout
+  - button "Chat display":
+    - img
+    - text: Chat display
+  - button "Pet":
+    - img
+    - text: Pet
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Appearance":
+    - button "Settings"
+    - button "Appearance"
+    - text: Typography
+  - img
+  - textbox "Search appearance…"
+  - text: "UI Scale Scales text and controls across the whole app. Cmd/Ctrl with +, - and 0 also works. Current: 100%."
+  - button "90%"
+  - button "100%" [pressed]
+  - button "110%"
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: Chat Text Size Scales conversation text and the message editor relative to UI Scale. Sidebars and controls stay the same size.
+  - button "90%"
+  - button "100%"
+  - button "110%" [pressed]
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: Chat Font Choose an installed font for chat and the rest of the app. Handy for readability faces such as OpenDyslexic; leave blank to use the theme's font.
+  - combobox "Chat Font"
+  - button "Show options"
+  - button "Use theme font" [disabled]
+  - text: PreviewThe quick brown fox jumps over the lazy dog. 0123456789 Terminal Font Choose an installed font for Desktop terminals. Nerd Fonts render Powerlevel10k and shell icons; leave blank to use bundled JetBrains Mono.
+  - combobox "Terminal Font"
+  - button "Show options"
+  - button "Use default" [disabled]
+  - text: Glyph preview ~/project git:main ❯
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications":
+  - alert:
+    - img
+    - text: Could not load custom endpoints
+    - paragraph: Not Found
+    - button "Dismiss notification"
+- region "Notifications"

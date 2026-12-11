@@ -232,7 +232,7 @@ const Sessions = ({ query }: { readonly query: string }) => {
 }
 
 export const CommandCenter = ({ section }: { readonly section: CommandSection }) => {
-  const { t, navigate } = useServices()
+  const { t, navigate, backends } = useServices()
   const [query, setQuery] = useState('')
   const [period, setPeriod] = useState<UsagePeriod>(30)
   const label = t.t(`commandCenter.sections.${section}`)
@@ -290,7 +290,7 @@ export const CommandCenter = ({ section }: { readonly section: CommandSection })
               <div className="sc-scroll cc-scroll">
                 {section === 'sessions' && <Sessions query={query} />}
                 {section === 'system' && <System />}
-                {section === 'usage' && <UsageStats agent={null} days={period} />}
+                {section === 'usage' && <UsageStats days={period} profiles={[backends.home()]} />}
                 {section === 'maintenance' && <Maintenance />}
               </div>
             </section>
