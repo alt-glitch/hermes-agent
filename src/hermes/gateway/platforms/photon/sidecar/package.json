@@ -1,0 +1,26 @@
+{
+  "name": "@hermes-agent/photon-sidecar",
+  "private": true,
+  "version": "0.4.0",
+  "description": "Photon's Spectrum SDK behind a loopback API for the Hermes gateway's Photon adapter.",
+  "type": "module",
+  "main": "index.mjs",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "dependencies": {
+    "spectrum-ts": "12.10.1"
+  },
+  "overrides": {
+    "undici": "7.30.1",
+    "protobufjs": "8.8.0",
+    "@opentelemetry/otlp-transformer": "0.223.0",
+    "@opentelemetry/otlp-exporter-base": "0.223.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.223.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.223.0",
+    "@opentelemetry/core": "2.12.0"
+  }
+}

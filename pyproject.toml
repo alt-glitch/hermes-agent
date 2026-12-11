@@ -28,6 +28,18 @@ dependencies = [
   "websockets==15.0.1",  # the WebSocket transport of hermes.rpc (desktop, dashboard); stdlib has none
 ]
 
+[project.optional-dependencies]
+# Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
+teams = [
+  "PyJWT[crypto]==2.15.1",
+  "cryptography==50.0.2",
+]
+# Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
+# the REST APIs it called need only this; the pin is the teams extra's).
+google-chat = [
+  "cryptography==50.0.2",
+]
+
 [project.scripts]
 hermes = "hermes.cli.entry:main"
 
@@ -49,7 +61,9 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml"]
+hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
+          # the Photon sidecar the gateway starts
+          "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc"]
 pm = ["lock.json", "artifact-mirror.json"]
 
 [tool.uv]
