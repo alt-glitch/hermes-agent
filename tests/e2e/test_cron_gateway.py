@@ -106,7 +106,7 @@ def world(tmp_path: Path) -> Iterator[dict[str, Any]]:
         procs[-1].terminate()
         procs[-1].wait(timeout=30)
 
-    yield {"home": home, "log": log, "launch": launch, "stop": stop}
+    yield {"home": home, "log": log, "launch": launch, "stop": stop, "env": env}
     for proc in procs:
         if proc.poll() is None:
             proc.terminate()
@@ -159,6 +159,11 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert stored["a1b2c3d4e5f6"]["last_status"] == "ok"
     assert stored["a1b2c3d4e5f6"]["next_run_at"] == (due + timedelta(minutes=60)).isoformat()
     assert stored["b2c3d4e5f6a1"]["paused_at"] == due.isoformat()   # untouched
+
+    status = subprocess.run([HERMES, "cron", "status"], env=world["env"], cwd=home, capture_output=True, text=True)
+    assert "✓ Gateway is running — cron jobs will fire automatically" in status.stdout, status.stdout
+    listed = subprocess.run([HERMES, "cron", "list"], env=world["env"], cwd=home, capture_output=True, text=True)
+    assert "Scheduler is not ready" not in listed.stdout and "Last run:  " in listed.stdout, listed.stdout
 
     world["stop"]()
     again = world["launch"]()

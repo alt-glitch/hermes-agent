@@ -21,7 +21,7 @@ import pytest
 
 REFS = Path("/home/dev/workspaces/_refs/tmp/cron")
 HERMES = str(Path(sys.executable).parent / "hermes")
-NOT_BUILT = ("hermes cron status", "hermes cron incidents", "hermes cron doctor", "hermes cron tick")
+NOT_BUILT = ("hermes cron incidents", "hermes cron doctor", "hermes cron tick")
 _MASK = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}:\d{2}|\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
                    r"|\b[0-9a-f]{32}\b|\b[0-9a-f]{12}\b")
 pytestmark = [pytest.mark.platforms("posix"),
@@ -41,6 +41,7 @@ def _blocks(text: str) -> list[tuple[str, list[str]]]:
 def _mask(lines: list[str]) -> str:
     text = "\n".join(lines).rstrip("\n")
     text = re.sub(r"Overdue: +(\S+)  \(.*\)", r"Next run:  \1", text)
+    text = re.sub(r"⚠ Next run (\S+) is OVERDUE — .*", r"Next run: \1", text)
     return _MASK.sub("<X>", text)
 
 

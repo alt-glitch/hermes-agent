@@ -558,6 +558,94 @@ def cron_notepad(ctx: Context) -> int:
         return 1
 
 
+FRESH = 3 * 60 + 20   # `main`: a heartbeat older than three ticks and a margin means a stalled ticker
+
+
+def _marker_age(ctx: Context, name: str) -> tuple[float, int | None] | None:
+    try:
+        parts = (ctx.home.path / "cron" / name).read_text(encoding="utf-8-sig").split()
+        return datetime.now(UTC).timestamp() - float(parts[0]), int(parts[1]) if len(parts) > 1 else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def cron_status(ctx: Context) -> int:
+    """Whether a scheduler serves this profile (a live gateway, proven by its fresh heartbeat), and
+    the active jobs' next run."""
+    from hermes.cron.jobs import Store, StoreError, view
+
+    profile = ctx.home.profile.name
+    print()
+    try:
+        jobs = [view(r) for r in Store(ctx.home, lambda: datetime.now(UTC)).read().records()]
+    except StoreError as error:
+        print(_paint(f"  {error}", RED))
+        jobs = []
+    beat, success = _marker_age(ctx, "ticker_heartbeat"), _marker_age(ctx, "ticker_last_success")
+    if _scheduler_ready(ctx) and beat is not None and beat[0] <= FRESH:
+        pid = beat[1]
+        if pid is not None:
+            print(f"  Scheduler host: the host gateway (PID {pid}) serving profiles {profile}")
+        if success is None or success[0] > FRESH:
+            print(_paint("⚠ Gateway and cron ticker are running, but no tick has succeeded "
+                         f"{'in ' + str(int(success[0])) + 's' if success else 'yet'} — ticks may be failing.", YELLOW))
+            print("  Check the gateway log for 'Cron tick error'.")
+        else:
+            print(_paint("✓ Gateway is running — cron jobs will fire automatically", GREEN))
+            if pid is not None:
+                print(f"  PID: {pid}")
+            print(f"  Ticker heartbeat: {int(beat[0])}s ago")
+    else:
+        print(_paint(f"✗ No scheduler is serving profile '{profile}' — its cron jobs will NOT fire", RED))
+        if beat is not None and beat[0] > FRESH:
+            print(_paint(f"  Scheduler last ticked {_lateness(beat[0])} ago — jobs that came due since then have "
+                         "not fired.", YELLOW))
+        print("\n  Start the ONE host gateway (it multiplexes every profile, this one included):\n"
+              "    hermes --profile default gateway install   # user service\n"
+              "    sudo hermes --profile default gateway install --system  # Linux servers: boot-time service\n"
+              "    hermes --profile default gateway run       # Or run in foreground")
+        if profile not in ("default", "custom"):
+            print("\n  It serves this profile automatically. If a per-profile service or gateway\n"
+                  "  from an older release is still installed, fold it in (preflight + dry run):\n"
+                  "      hermes --profile default gateway migrate --multiplex --dry-run\n"
+                  "      hermes --profile default gateway migrate --multiplex\n"
+                  "  Check: hermes cron status from this profile should show its ticker heartbeat.\n")
+    print()
+    _summary([j for j in jobs if j.get("enabled", True)])
+    print()
+    return 0
+
+
+def _summary(jobs: list[dict[str, Any]]) -> None:
+    if not jobs:
+        print("  No active jobs")
+        return
+    print(f"  {len(jobs)} active job(s)")
+    stamps = [(late, j["next_run_at"]) for j in jobs if (late := _overdue(j.get("next_run_at"))) is not None]
+    if stamps:
+        late, earliest = max(stamps, key=lambda item: item[0])
+        if late > OVERDUE_GRACE:
+            print(_paint(f"  ⚠ Next run {earliest} is OVERDUE — passed {_lateness(late)} ago but the job has not "
+                         "fired (is the scheduler running?)", YELLOW))
+        else:
+            print(f"  Next run: {earliest}")
+    late_jobs = [j for j in jobs if isinstance(j.get("last_dispatch"), dict)
+                 and j["last_dispatch"].get("kind") in ("late", "catch_up")]
+    if late_jobs:
+        print()
+        print(_paint(f"  ⚠ {len(late_jobs)} job(s) last fired late:", YELLOW))
+        for j in late_jobs:
+            d = j["last_dispatch"]
+            label = {"catch_up": "catch-up after missed fire"}.get(d.get("kind"), "late")
+            try:
+                late_by = _lateness(float(d.get("lateness_seconds", 0)))
+            except (TypeError, ValueError):
+                late_by = "?"
+            print(f"    {j.get('id', '?')}  {j.get('name', '(unnamed)')}: {label}, scheduled "
+                  f"{d.get('scheduled_at', '?')}, ran {d.get('dispatched_at', '?')} " + _paint(f"({late_by} late)",
+                                                                                                YELLOW))
+
+
 def _zone(ctx: Context) -> Any:
     from hermes.core import clock
     from hermes.core.config.store import ConfigStore
@@ -574,7 +662,8 @@ def main(ctx: Context) -> int:
     handler = {"list": cron_list, "create": cron_create, "add": cron_create, "edit": cron_edit,
                "pause": cron_pause, "resume": cron_resume, "run": cron_run, "remove": cron_remove,
                "rm": cron_remove, "delete": cron_remove, "cancel": cron_cancel, "runs": cron_runs,
-               "history": cron_runs, "notepad": cron_notepad}.get(command)
+               "history": cron_runs, "notepad": cron_notepad,
+               "status": cron_status}.get(command)
     if handler is None:
         raise NotBuilt(f"hermes cron {command}")
     return handler(ctx)

@@ -121,6 +121,7 @@ NODES = (
         A('job_id', help='Job ID to remove'),
     )),
     C(('cron', 'status'),
+      handler='hermes.cli.commands.cron:cron_status',
       help='Check if cron scheduler is running'),
     C(('cron', 'runs'),
       handler='hermes.cli.commands.cron:cron_runs',
