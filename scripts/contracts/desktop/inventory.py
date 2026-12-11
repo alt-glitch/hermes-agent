@@ -1662,6 +1662,11 @@ def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
     return [dict(zip(lines[0], cells, strict=False)) for cells in lines[1:]] if lines else []
 
 
+def stem_of(spec: str) -> str:
+    """`core/boot-lifecycle.spec.ts` -> `boot-lifecycle` (scenario rows key on the file name's stem)."""
+    return Path(spec).name.removesuffix(".spec.ts")
+
+
 def title_pattern(title: str) -> re.Pattern:
     """A `test(...)` title as written, `${...}` parts matching any expansion (Playwright reports the
     expanded titles)."""
@@ -1687,9 +1692,10 @@ def prove_by_main_e2e(rows: list[Row], main_results: Path, mapping: Path, log: P
     error (the map went stale)."""
     results = read_tsv_dicts(main_results)
     failed = rewrite_e2e_failures(log)
-    scenarios_by_key = {(r.evidence[1], r.evidence[0]): r for r in rows if r.kind == "scenario"}
+    playwright = [r for r in rows if r.kind == "scenario" and r.homes and r.homes[0].startswith("e2e/")]
+    scenarios_by_key = {(r.evidence[1], r.evidence[0]): r for r in playwright}
     for entry in read_tsv_dicts(mapping):
-        spec, title, port = entry["spec"].removesuffix(".spec.ts"), entry["main_title"], entry["rewrite_test"]
+        spec, title, port = stem_of(entry["spec"]), entry["main_title"], entry["rewrite_test"]
         row = scenarios_by_key.get((spec, title))
         if row is None:
             raise SystemExit(f"{mapping}: no scenario row for {spec}: {title}")
@@ -1698,10 +1704,10 @@ def prove_by_main_e2e(rows: list[Row], main_results: Path, mapping: Path, log: P
         if re.sub(r"^(portal|classic): ", "", port) not in e2e:
             raise SystemExit(f"{mapping}: this tree has no e2e test {port!r}")
         pattern = title_pattern(title)
-        ran = [r["result"] for r in results if r["spec"].removesuffix(".spec.ts") == spec and pattern.match(r["title"])]
+        ran = [r["result"] for r in results if stem_of(r["spec"]) == spec and pattern.match(r["title"])]
         if ran and all(result == "pass" for result in ran) and port not in failed:
             row.state, row.judge = "proven", f"e2e:{port}"
-            row.tests = [f"main:{spec}.spec.ts", "e2e:" + slug(port)]
+            row.tests = [f"main:{entry['spec']}", "e2e:" + slug(port)]
 
 
 # ── Output ─────────────────────────────────────────────────────────────────────────────────────────

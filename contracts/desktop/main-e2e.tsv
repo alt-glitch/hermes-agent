@@ -1,0 +1,6 @@
+spec	title	result	seconds	commit
+chat.spec.ts	offers stop, steer, and queue actions while busy	fail	6.3	770108ef16
+chat.spec.ts	screenshot of chat with messages	pass	0.8	770108ef16
+chat.spec.ts	send a message and receive a response	pass	5.4	770108ef16
+hidden-history-messages.spec.ts	live verify-on-stop continuations stay out of the transcript	fail	89.2	770108ef16
+hidden-history-messages.spec.ts	resume hides real context-compaction handoffs	pass	43.6	770108ef16
