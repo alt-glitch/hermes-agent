@@ -122,12 +122,9 @@ class AgentEngine:
     notice: Callable[[SessionId, str], None] | None = None
     """Shows a line on a conversation's stream outside its turns: what a background review saved
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
-    process: Callable[[SessionId, Process], None] | None = None
-    """Told each background process value of an open conversation (start, end, watch match): its stream's
-    `process.changed`."""
-    delegation: Callable[[SessionId, Delegation], None] | None = None
-    """Told each delegation value of an open conversation (a child started, began a tool, ended): its stream's
-    `delegation.changed`."""
+    background: Callable[[SessionId, Process | Delegation], None] | None = None
+    """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
+    `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -296,10 +293,9 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
-        if (process := self.process) is not None:
-            opened.session.tool_state.observe_process = lambda value: process(key, value)
-        if (delegation := self.delegation) is not None:
-            opened.session.tool_state.observe_delegation = lambda value: delegation(key, value)
+        if (background := self.background) is not None:
+            opened.session.tool_state.observe_process = lambda value: background(key, value)
+            opened.session.tool_state.observe_delegation = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)

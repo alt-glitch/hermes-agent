@@ -127,14 +127,15 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     def notice(key: SessionId, text: str) -> None:
         streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
 
-    def process(key: SessionId, value: Process) -> None:
-        streams.emit(key, ev.ProcessChanged(process=value))
-
-    def delegation(key: SessionId, value: Delegation) -> None:
-        streams.emit(key, ev.DelegationChanged(delegation=value))
+    def background(key: SessionId, value: Process | Delegation) -> None:
+        match value:
+            case Process():
+                streams.emit(key, ev.ProcessChanged(process=value))
+            case Delegation():
+                streams.emit(key, ev.DelegationChanged(delegation=value))
 
     # also answers `session.info` beside a stand-in
-    agent = _Engine(home, catalog, modules, platform_of, notice, process, delegation)
+    agent = _Engine(home, catalog, modules, platform_of, notice, background)
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -162,10 +163,9 @@ class _Engine:
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
                  notice: Callable[[SessionId, str], None] | None = None,
-                 process: Callable[[SessionId, Process], None] | None = None,
-                 delegation: Callable[[SessionId, Delegation], None] | None = None) -> None:
+                 background: Callable[[SessionId, Process | Delegation], None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
-        self.notice, self.process, self.delegation = notice, process, delegation
+        self.notice, self.background = notice, background
         self._engine: Any = None
         self._lock = threading.Lock()
 
@@ -195,7 +195,7 @@ class _Engine:
                 from hermes.rpc.live.engine import AgentEngine
 
                 self._engine = AgentEngine(home=self.home, catalog=self.catalog, notice=self.notice,
-                                           process=self.process, delegation=self.delegation)
+                                           background=self.background)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine
