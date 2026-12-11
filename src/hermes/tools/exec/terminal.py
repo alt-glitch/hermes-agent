@@ -11,6 +11,7 @@ import re
 import shlex
 import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from hermes.core import platform
@@ -20,7 +21,7 @@ from hermes.tools.exec import _hints as hints
 from hermes.tools.exec import _output as output
 from hermes.tools.exec.local import run_shell
 from hermes.tools.files.paths import dumps, error
-from hermes.tools.types import ToolContext
+from hermes.tools.types import Mutation, ToolContext
 
 FOREGROUND_MAX_TIMEOUT = 600
 _CWD_KEY, _SNAP_KEY = "terminal.cwd", "terminal.snapshot"
@@ -132,7 +133,16 @@ def _workdir_refusal(workdir: Any) -> str | None:
     return None
 
 
+def _before(args: Mapping[str, Any], ctx: ToolContext) -> None:
+    """The conversation's watch (checkpoints) sees every command before it runs, where it would run;
+    the watch decides which commands change files."""
+    command, workdir = args.get("command"), args.get("workdir") or None
+    if ctx.mutations is not None and isinstance(command, str) and isinstance(workdir, str | None):
+        ctx.mutations.before(Mutation("terminal", Path(_start_dir(ctx, workdir)[0]), command))
+
+
 def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    _before(args, ctx)
     if refused := _refusal(args):
         return refused
     command, workdir = args["command"], args.get("workdir") or None

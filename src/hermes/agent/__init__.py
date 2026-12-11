@@ -7,12 +7,22 @@
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver.
+- `checkpoints/`: filesystem snapshots for `/rollback` (`Session.checkpoints`, `.rollback`) and
+  `hermes checkpoints` (its `status`, `prune`, `clear`); the session-facing types are re-exported.
 - `_turn`: the turn loop as an explicit state machine. `_open`: what opening reads and pins.
   `_compacting`: compaction wired to a session (automatic before a request, `Session.compact`).
 
 The question and reply types are `hermes.tools`' (tools ask; they sit below the agent), re-exported.
 """
 
+from hermes.agent.checkpoints import (
+    Checkpoint,
+    CheckpointDiff,
+    CheckpointError,
+    CheckpointsOff,
+    Restored,
+    Rollback,
+)
 from hermes.agent.compaction import CompactionPolicy
 from hermes.agent.events import (
     Compacted,
@@ -58,11 +68,12 @@ from hermes.tools import (
 )
 
 __all__ = [
-    "Approval", "ApprovalReply", "Ask", "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionNotice",
+    "Approval", "ApprovalReply", "Ask", "Checkpoint", "CheckpointDiff", "CheckpointError", "CheckpointsOff",
+    "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionNotice",
     "CompactionPolicy", "CompactionReport", "CompactionStarted", "CompactionWarning", "CompletionReady",
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
-    "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Retrying",
-    "RouteChanged", "RowStored",
+    "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Restored",
+    "Retrying", "Rollback", "RouteChanged", "RowStored",
     "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",
     "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UnknownPersonality",
     "UsageReported", "personalities", "run_oneshot",

@@ -134,6 +134,24 @@ class ConversationState:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class Mutation:
+    """A change a tool is about to make to files on this machine."""
+
+    tool: str                          # write_file, patch, terminal
+    path: Path                         # the file a file tool writes; the directory a command runs in
+    command: str = ""                  # the terminal command
+
+
+class Mutations(Protocol):
+    """The conversation's watch over file changes (the agent's checkpoints). `before` runs before a
+    tool may change files; `landed` after a file tool wrote *path*. Neither may raise."""
+
+    def before(self, mutation: Mutation) -> None: ...
+
+    def landed(self, path: Path) -> None: ...
+
+
 def _quiet(_text: str) -> None:
     pass
 
@@ -156,6 +174,7 @@ class ToolContext:
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
+    mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
 
 
 class Handler(Protocol):

@@ -26,6 +26,17 @@ from hermes.agent import _compacting, _open
 from hermes.agent._compacting import Compaction
 from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
+from hermes.agent.checkpoints import (
+    Checkpoint,
+    CheckpointDiff,
+    CheckpointError,
+    CheckpointPolicy,
+    CheckpointsOff,
+    CheckpointStore,
+    Rollback,
+    Snapshots,
+    resolve_ref,
+)
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
@@ -114,6 +125,10 @@ class Session:
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
                    child.depth if child else 0, setup.packages), setup.store.db, self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
+        self._snapshots = None if child else Snapshots.of(
+            setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
+        if self._snapshots is not None:
+            self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None:
             self._delegations.recover()
 
@@ -180,6 +195,7 @@ class Session:
         message uid (minted when None)."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
+        on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
         emit = self._emit = _serialized(on_event) if on_event else _ignore
         try:
             cancel = self._cancel = Cancel()
@@ -288,6 +304,71 @@ class Session:
         the first reason wins, and resuming clears it. False when it had ended already or was never
         stored (no message yet)."""
         return self._setup.store.end(self.id, reason, time.time())
+
+    def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
+        """`/rollback`'s list: the snapshots of this conversation's directory, newest first; every
+        project's (each with its `workdir`) when *everywhere*. Raises `CheckpointsOff`."""
+        store = self._checkpoint_store()
+        return store.all_checkpoints() if everywhere else store.checkpoints(self._cwd)
+
+    def checkpoint_diff(self, target: str) -> CheckpointDiff:
+        """`/rollback diff <target>`: what changed since that snapshot (*target*: a list number or a
+        hash). Raises `CheckpointsOff`, `CheckpointError` (its message is `main`'s error text)."""
+        store = self._checkpoint_store()
+        return store.diff(self._cwd, self._checkpoint_ref(store, target))
+
+    def rollback(self, target: str, *, file: str | None = None, everything: bool = False) -> Rollback:
+        """`/rollback <target> [file] [--all]`: restore this directory (or one *file*) to a snapshot,
+        after snapshotting the present tree. A whole-tree restore keeps the files someone else
+        changed since the agent wrote them, unless *everything*. When the newest chat turn made or
+        followed that snapshot it is taken back too (as `/undo`), so the model does not remember
+        edits that are gone. Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
+        store = self._checkpoint_store()
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            commit = self._checkpoint_ref(store, target)
+            taken = store.taken_at(self._cwd, commit)
+            restored = store.restore(self._cwd, commit, file=file, safe=not everything and file is None)
+            stamps = self._newest_turn_stamps()
+        finally:
+            self._lock.release()
+        rewind = stamps is not None and (taken is None or not stamps or max(stamps) >= (
+            taken[0] if taken[1] else int(taken[0]) + 1))
+        return Rollback(restored, rewind and self.undo(1) is not None)
+
+    def undo_changes(self, turns: int = 1) -> list[str]:
+        """`/undo`'s hint, asked just before `undo(turns)`: the files under this directory that changed
+        since those turns began, so the user knows `/rollback` can bring them back. Best effort: []
+        when checkpoints are off or none was taken in those turns."""
+        stored = self._setup.store.load(self.id) if self._snapshots is not None else None
+        rows = stored.messages if stored is not None else []
+        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        if self._snapshots is None or turns < 1 or len(users) < turns:
+            return []
+        cut = users[-turns]
+        # a message queued while the previous turn ran is stamped before that turn's snapshots
+        since = max([rows[cut].timestamp, *(m.timestamp for m in rows[:cut] if not m.summary)])
+        return self._snapshots.store.changed_since(self._cwd, since)
+
+    def _checkpoint_store(self) -> CheckpointStore:
+        if self._snapshots is None:
+            raise CheckpointsOff(self.id)
+        return self._snapshots.store
+
+    def _checkpoint_ref(self, store: CheckpointStore, target: str) -> str:
+        listed = store.checkpoints(self._cwd)
+        if not listed:
+            raise CheckpointError(f"No checkpoints found for {self._cwd}")
+        return resolve_ref(listed, target)
+
+    def _newest_turn_stamps(self) -> list[float] | None:
+        """When each stored row of the newest user turn was written; None when there is no turn."""
+        stored = self._setup.store.load(self.id)
+        rows = stored.messages if stored is not None else []
+        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        return [m.timestamp for m in rows[users[-1]:] if not str(m.content or "").startswith(
+            ("[CONTEXT COMPACTION", "[PRIOR CONTEXT"))] if users else None
 
     def completions(self) -> list[str]:
         """Claim the results of background delegations that finished (each exactly once, also against
