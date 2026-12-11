@@ -246,8 +246,9 @@ def test_search_finds_exactly_the_conversations_holding_the_words(chains: list[l
     for page in pages:
         for row in page.rows:
             assert row.match is not None
-            for start, end in row.match.ranges:
-                assert any(row.match.snippet[start:end].lower() == w.lower() for w in [*text.split(), text])
+            for span in row.match.ranges:
+                shown = row.match.snippet[span.start:span.end].lower()
+                assert any(shown == w.lower() for w in [*text.split(), text])
 
 
 @settings(max_examples=60, deadline=None)

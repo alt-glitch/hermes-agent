@@ -27,6 +27,7 @@ from hermes.rpc.types import (
     BusyMode,
     Command,
     ConfigField,
+    ConversationHit,
     CronJob,
     CronJobId,
     Cursor,
@@ -50,6 +51,7 @@ from hermes.rpc.types import (
     Toolset,
     TurnId,
 )
+from hermes.store.queries import SessionQuery
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -152,6 +154,18 @@ class SessionPage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ConversationPage:
+    rows: tuple[ConversationHit, ...]
+    """In the query's order: freshest, newest started, or best match first."""
+    next: Cursor | None
+    """Pass as the query's `after` (with everything else unchanged) for the next page; None at the end."""
+    used: Literal["words", "substring", "none"]
+    """How the text was matched: as words (the last a prefix), as a substring (no word matched), or not at all."""
+    took_ms: float
+    """What the query cost the server, for a surface that shows it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SearchSessions:
     query: str
     limit: int = 20
@@ -227,6 +241,9 @@ class Export:
 
 
 SESSIONS_LIST = Method("sessions.list", ListSessions, SessionPage, "A page of the session list.")
+SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
+                        "Conversations by text, filters and sort, a page at a time: the one query behind every"
+                        " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
@@ -744,8 +761,8 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
-    SESSIONS_LIST, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE, SESSIONS_BRANCH,
-    SESSIONS_EXPORT, SESSIONS_REWIND,
+    SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
+    SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

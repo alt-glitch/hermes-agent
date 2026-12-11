@@ -397,3 +397,23 @@ def test_what_a_background_review_saved_reaches_the_clients_as_a_notice(stdio: A
     notice = peer.until("notice", timeout=60, since=0)["event"]
     assert notice["level"] == "info" and notice["text"].startswith("💾 Self-improvement review: ")
     assert "Likes green tea." in (home / "memories" / "USER.md").read_text()
+
+
+def test_sessions_query_finds_a_conversation_by_a_typed_prefix_with_offsets(stdio: Any) -> None:
+    peer, _log = stdio(TOOL_TURN)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Run echo.", "create": {"source": "tui"}})
+    peer.until("turn.finished")
+    page = peer.call("sessions.query", {"text": "ec"})  # "ec" of "echo", as typed so far
+    assert page["used"] == "words" and page["next"] is None and page["took_ms"] >= 0
+    [row] = page["rows"]
+    match = row["match"]
+    assert row["session"]["id"] == "chat-1" and row["live"] is False and match["hits"] >= 1
+    assert [match["snippet"][r["start"]:r["end"]].lower() for r in match["ranges"]] == ["ec"]
+    assert match["message"] in {m["id"] for m in peer.call("sessions.messages", {"session": "chat-1"})["messages"]}
+    assert peer.call("sessions.query", {"filters": [{"kind": "sources", "names": ["telegram"]}]})["rows"] == []
+    assert [r["session"]["id"] for r in peer.call("sessions.query", {"sort": "started", "limit": 1})["rows"]] == [
+        "chat-1"]
+    bad = peer.request("sessions.query", {"after": "bm90IGEgY3Vyc29y"})
+    peer.pump(lambda: bad in peer.replies)
+    assert peer.replies[bad]["error"]["data"]["kind"] == "invalid_params"

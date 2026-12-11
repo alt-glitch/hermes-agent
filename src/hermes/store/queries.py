@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal, NewType, assert_never
 
-from hermes.core.ids import MessageId
+from hermes.core.ids import MessageId, MessageUid
 from hermes.core.units import EpochSeconds
 from hermes.store import lineage
 from hermes.store.catalog import HIDDEN_SOURCES, SessionRow, fts_query, rows_by_id, text_sql
@@ -41,6 +41,7 @@ class BadCursor(ValueError):
 
 
 # Filters: each one SQL condition over the conversation (`r` its root row, the members through `lineage_walk`).
+# Each carries its `kind` last, so the wire decodes the union by it and a caller still builds one positionally.
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +50,13 @@ class Sources:
 
     names: tuple[str, ...]
     exclude: bool = False
+    kind: Literal["sources"] = "sources"
 
 
 @dataclass(frozen=True, slots=True)
 class Profile:
     name: str
+    kind: Literal["profile"] = "profile"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +64,13 @@ class Model:
     """Any segment of the conversation ran this model (a conversation that switched model matches both)."""
 
     name: str
+    kind: Literal["model"] = "model"
 
 
 @dataclass(frozen=True, slots=True)
 class Provider:
     name: str
+    kind: Literal["provider"] = "provider"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,17 +79,20 @@ class Active:
 
     since: EpochSeconds | None = None
     until: EpochSeconds | None = None
+    kind: Literal["active"] = "active"
 
 
 @dataclass(frozen=True, slots=True)
 class Started:
     since: EpochSeconds | None = None
     until: EpochSeconds | None = None
+    kind: Literal["started"] = "started"
 
 
 @dataclass(frozen=True, slots=True)
 class HasToolCalls:
     value: bool = True
+    kind: Literal["has_tool_calls"] = "has_tool_calls"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,11 +100,13 @@ class Archived:
     """Without this filter only unarchived conversations are listed."""
 
     value: bool = True
+    kind: Literal["archived"] = "archived"
 
 
 @dataclass(frozen=True, slots=True)
 class Pinned:
     value: bool = True
+    kind: Literal["pinned"] = "pinned"
 
 
 type Filter = Sources | Profile | Model | Provider | Active | Started | HasToolCalls | Archived | Pinned
@@ -115,13 +125,21 @@ class SessionQuery:
 
 
 @dataclass(frozen=True, slots=True)
+class Span:
+    """Characters [start, end) of a snippet that matched."""
+
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
 class Match:
-    """Where the text matched: a message (`message` set) or the title (`message` None, `snippet` the title).
-    `ranges` are the matched spans as (start, end) offsets into `snippet`."""
+    """Where the text matched: a message (`message` set) or the title (`message` None, `snippet` the title)."""
 
     snippet: str
-    ranges: tuple[tuple[int, int], ...]
-    message: MessageId | None = None
+    ranges: tuple[Span, ...]
+    message: MessageUid | None = None
+    """The message's stable id (what a client opens the transcript at)."""
     role: str | None = None
     at: EpochSeconds | None = None
     hits: int = 0
@@ -347,15 +365,19 @@ def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | 
         row = conn.execute(_WINDOW_SQL, (words[0].lower() if words else "", hit.message)).fetchone()
         if row is not None:
             snippet, ranges = _snippet(str(row[2] or ""), words, prefix=table == "messages_fts")
-            return Match(snippet, ranges, hit.message, str(row[0]), EpochSeconds(float(row[1])), hit.hits)
+            uid = None if row[3] is None else MessageUid(str(row[3]))
+            return Match(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits)
     shown = title or ""
     return Match(shown, _spans(shown, words, prefix=False))
 
 
 SNIPPET_CHARS: Final = 160
 _WINDOW_SQL: Final = (
-    f"SELECT role, timestamp, substr(body, max(1, instr(lower(body), ?1) - {SNIPPET_CHARS}), {SNIPPET_CHARS * 3})"
-    f" FROM (SELECT role, timestamp, {text_sql('content')} AS body FROM messages WHERE id = ?2)")
+    f"SELECT role, timestamp, substr(body, max(1, instr(lower(body), ?1) - {SNIPPET_CHARS}), {SNIPPET_CHARS * 3}),"
+    f" message_uid FROM (SELECT role, timestamp, message_uid, COALESCE({text_sql('content')}, '') || char(10)"
+    f" || COALESCE(tool_name, '') || ' ' || COALESCE(tool_calls, '') AS body FROM messages WHERE id = ?2)")
+"""The matched message's text, then its tool name and calls (the full-text index holds all three: a search for a
+command finds the assistant row that ran it)."""
 
 
 def _needles(text: str, table: str) -> list[str]:
@@ -363,27 +385,28 @@ def _needles(text: str, table: str) -> list[str]:
     return text.split() if table == "messages_fts" else [text.strip()]
 
 
-def _spans(text: str, needles: Sequence[str], *, prefix: bool) -> tuple[tuple[int, int], ...]:
+def _spans(text: str, needles: Sequence[str], *, prefix: bool) -> tuple[Span, ...]:
     """Where *needles* occur in *text*, case-insensitively; with *prefix*, only at the start of a word."""
     folded = text.lower() if len(text.lower()) == len(text) else text
-    spans: list[tuple[int, int]] = []
+    spans: set[tuple[int, int]] = set()
     for needle in (n.lower() for n in needles if n):
         start = folded.find(needle)
         while start >= 0:
             if not prefix or start == 0 or not folded[start - 1].isalnum():
-                spans.append((start, start + len(needle)))
+                spans.add((start, start + len(needle)))
             start = folded.find(needle, start + 1)
-    return tuple(sorted(set(spans)))
+    return tuple(Span(a, b) for a, b in sorted(spans))
 
 
-def _snippet(window: str, needles: Sequence[str], *, prefix: bool) -> tuple[str, tuple[tuple[int, int], ...]]:
+def _snippet(window: str, needles: Sequence[str], *, prefix: bool) -> tuple[str, tuple[Span, ...]]:
     """One line of about `SNIPPET_CHARS` around the first match in *window*, and the matches in it as offsets."""
     line = " ".join(window.split())
     found = _spans(line, needles, prefix=prefix)
-    begin = max(0, found[0][0] - SNIPPET_CHARS // 3) if found else 0
+    begin = max(0, found[0].start - SNIPPET_CHARS // 3) if found else 0
     cut = line[begin:begin + SNIPPET_CHARS]
     lead = "…" if begin > 0 else ""
     tail = "…" if begin + SNIPPET_CHARS < len(line) else ""
     shift = len(lead) - begin
-    inside = tuple((a + shift, b + shift) for a, b in found if a >= begin and b <= begin + SNIPPET_CHARS)
+    inside = tuple(Span(f.start + shift, f.end + shift) for f in found
+                   if f.start >= begin and f.end <= begin + SNIPPET_CHARS)
     return lead + cut + tail, inside
