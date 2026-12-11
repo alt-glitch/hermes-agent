@@ -7,7 +7,17 @@
 
 import type { MessageId, Prompt } from '@hermes/wire'
 import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
@@ -466,6 +476,72 @@ export const AgentChip = ({ name, profile }: { readonly name: string; readonly p
   </div>
 )
 
+/** A block's height before it is measured (a prompt is ~45 px, a reply a few hundred). */
+const ESTIMATED_BLOCK_PX = 160
+/** Blocks mounted beyond each edge of the viewport: a short chat is mounted whole. */
+const OVERSCAN_BLOCKS = 8
+
+/**
+ * The full thread's blocks, only those near the viewport mounted (`@tanstack/react-virtual`, main's
+ * virtualizer; the transcript benchmark in `plans/desktop.md` chose it over main's windowed tail and
+ * t3code's recycled list). Rows stay in the normal flow between two spacers, so the scroll owner
+ * (`use-stick-to-bottom`) sees one growing content box and keeps following the end. The compact
+ * thread (the HUD) is short and pins prompts with `position: sticky`; it mounts every block.
+ */
+const VirtualBlocks = ({
+  blocks,
+  scroller,
+  timings,
+  onStop,
+  pin,
+}: {
+  readonly blocks: readonly Block[]
+  readonly scroller: () => HTMLElement | null
+  readonly timings: Timings
+  readonly onStop: () => void
+  readonly pin: PinState | null
+}) => {
+  const [list, setList] = useState<HTMLDivElement | null>(null)
+  // Where the list starts inside the scroller (the thread's header sits above it), re-read after
+  // every render: the header can grow.
+  const [margin, setMargin] = useState(0)
+  useLayoutEffect(() => {
+    const element = scroller()
+    if (list === null || element === null) return
+    const next = list.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop
+    if (Math.abs(next - margin) > 0.5) setMargin(next)
+  })
+  const virtualizer = useVirtualizer({
+    count: blocks.length,
+    getScrollElement: scroller,
+    estimateSize: () => ESTIMATED_BLOCK_PX,
+    overscan: OVERSCAN_BLOCKS,
+    getItemKey: index => blocks[index]?.key ?? index,
+    scrollMargin: margin,
+  })
+  const items = virtualizer.getVirtualItems()
+  const before = (items[0]?.start ?? margin) - margin
+  const after = virtualizer.getTotalSize() - ((items.at(-1)?.end ?? margin) - margin)
+  return (
+    <div className="thread-blocks" ref={setList} style={{ paddingTop: before, paddingBottom: after }}>
+      {items.map(item => {
+        const block = blocks[item.index]
+        if (block === undefined) return null
+        return (
+          <div
+            className="thread-block"
+            data-index={item.index}
+            key={item.key}
+            ref={virtualizer.measureElement}
+          >
+            <BlockView block={block} onStop={onStop} pin={pin} timings={timings} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export const Thread = ({
   live,
   header,
@@ -525,9 +601,19 @@ export const Thread = ({
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
               <AskedCalls value={asked}>
-                {blocks.map(block => (
-                  <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
-                ))}
+                {density === 'full' ? (
+                  <VirtualBlocks
+                    blocks={blocks}
+                    onStop={stop}
+                    pin={pin}
+                    scroller={() => scrollRef.current}
+                    timings={timings}
+                  />
+                ) : (
+                  blocks.map(block => (
+                    <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
+                  ))
+                )}
               </AskedCalls>
             </RerunContext>
           </BranchFrom>

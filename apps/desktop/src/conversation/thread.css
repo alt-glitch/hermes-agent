@@ -595,3 +595,10 @@
   display: block;
   margin-top: 2px;
 }
+
+/* The virtualized list (full density): its rows stack as the blocks did in the body's column. */
+.thread-blocks,
+.thread-block {
+  display: flex;
+  flex-direction: column;
+}

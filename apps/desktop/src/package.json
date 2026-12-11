@@ -8,6 +8,7 @@
     "@hermes/desktop-ipc": "workspace:*",
     "@hermes/wire": "workspace:*",
     "@tabler/icons-react": "3.49.0",
+    "@tanstack/react-virtual": "3.14.14",
     "@vscode/codicons": "0.0.45",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
