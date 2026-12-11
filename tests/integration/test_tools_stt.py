@@ -188,3 +188,19 @@ def test_transcript_shape() -> None:
         "success": True, "transcript": "hi", "provider": "groq", "segments": 3}
     assert Transcript.failed("none heard", "", no_speech=True).to_dict() == {
         "success": False, "transcript": "", "error": "none heard", "no_speech": True, "provider": ""}
+
+
+def test_a_home_on_disk_is_a_speech_context(tmp_path: Path, vendor: StandIn, clip: Path) -> None:
+    """Outside a tool call (a gateway voice note) the profile's config.yaml is read as it is now."""
+    from hermes.core.home import Home
+    from hermes.tools.media.stt import HomeSpeech
+
+    vendor.route("POST", "/oa/audio/transcriptions", (200, {"Content-Type": "text/plain"}, b" a voice note \n"))
+    home = tmp_path / "home"
+    home.mkdir()
+    environ = {"PATH": os.environ.get("PATH", ""), "OPENAI_API_KEY": "sk", "HERMES_LOCAL_STT_LANGUAGE": ""}
+    (home / "config.yaml").write_text(f"stt:\n  provider: openai\n  openai:\n    base_url: {vendor.url}/oa\n")
+    assert transcribe(clip, HomeSpeech.of(Home.at(home), environ)).to_dict() == {
+        "success": True, "transcript": "a voice note", "provider": "openai"}
+    (home / "config.yaml").write_text("stt:\n  enabled: false\n")
+    assert not transcribe(clip, HomeSpeech.of(Home.at(home), environ)).success

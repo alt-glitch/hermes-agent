@@ -202,3 +202,24 @@ def local_model(name: Any) -> str:
     if not value or value in OPENAI_MODELS | GROQ_MODELS | RETIRED_GROQ:
         return "base"
     return value
+
+
+@dataclass(frozen=True, slots=True)
+class HomeSpeech:
+    """A `Speech` outside a tool call (the gateway's voice notes): the profile's config as it is on
+    disk when made. Make one per transcription so a config edit applies to the next voice note."""
+
+    home: Home
+    environ: Mapping[str, str]
+    config: Config
+    packages: Provisioner
+    cancel: Cancel
+
+    @classmethod
+    def of(cls, home: Home, environ: Mapping[str, str], packages: Provisioner | None = None) -> HomeSpeech:
+        from hermes.core.config.store import ConfigStore
+        from hermes.model import Cancel
+        from hermes.tools.types import NoProvisioner
+
+        config = ConfigStore(home.path).load(lookup=environ.get)
+        return cls(home, environ, config, packages or NoProvisioner(), Cancel())
