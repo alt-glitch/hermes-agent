@@ -1323,9 +1323,120 @@ def check_board_file(path: Path) -> Checked:
     return Corrupt(tuple(messages), tuple(after), tuple(names), backup)
 
 
+# --- moving a board between machines (`kanban boards export|import`) ------------------------------------
+
+COUNTED: Final = ("tasks", "task_links", "task_comments", "task_events", "task_runs", "task_attachments")
+_DISPATCHABLE: Final = ("ready", "running", "todo", "scheduled")
+
+
+def snapshot(source: Path, target: Path) -> None:
+    """A consistent copy of a live board's file (SQLite's online backup: a file copy would miss pages still in
+    the WAL and could tear under a writer)."""
+    src, dst = sqlite3.connect(source, timeout=BUSY_MS / 1000), sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def _scrub(conn: sqlite3.Connection, now: int) -> None:
+    """Strip what belongs to the exporting machine: chat subscriptions (they would push events into a
+    stranger's chat), claims, pids, heartbeats, sessions, the project link, failure streaks. A task caught
+    mid-run runs nowhere the importer can see: back to `ready`, its run released. This is a copy that no
+    dispatcher sees, so its statuses are rewritten directly rather than moved."""
+    conn.execute("DELETE FROM kanban_notify_subs")
+    conn.execute(
+        "UPDATE tasks SET claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, current_run_id = NULL,"
+        " last_heartbeat_at = NULL, session_id = NULL, project_id = NULL, consecutive_failures = 0,"
+        " last_failure_error = NULL"
+    )
+    conn.execute("UPDATE tasks SET status = 'ready' WHERE status = 'running'")
+    conn.execute(
+        "UPDATE task_runs SET status = 'released', outcome = COALESCE(outcome, 'reclaimed'),"
+        " ended_at = COALESCE(ended_at, ?), last_heartbeat_at = NULL WHERE status = 'running'",
+        (now,),
+    )
+    conn.execute("UPDATE task_runs SET claim_lock = NULL, worker_pid = NULL")
+
+
+def _counts(conn: sqlite3.Connection) -> dict[str, int]:
+    return {table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in COUNTED}
+
+
+def scrub_export(path: Path, now: EpochSeconds) -> dict[str, int]:
+    """Scrub a board snapshot for export (`_scrub`); returns its row counts by table (`COUNTED` order)."""
+    conn = sqlite3.connect(path)
+    try:
+        _scrub(conn, int(now))
+        conn.commit()
+        return _counts(conn)
+    finally:
+        conn.close()
+
+
+@dataclass(frozen=True, slots=True)
+class Adopted:
+    """An imported board made this machine's: counts by table, attachments re-pointed, tasks parked."""
+
+    counts: dict[str, int]
+    attachments: int
+    parked: int
+    warnings: tuple[str, ...]
+
+
+def adopt_import(path: Path, slug: str, attachments: Path, now: EpochSeconds, staged: Path | None = None) -> Adopted:
+    """Make an imported board file (already upgraded to this schema, not yet in place: nothing else reads it)
+    this machine's. Scrubbed again (an archive is untrusted); attachment rows re-pointed under `attachments`
+    (the board's own tree; `staged`: where the archive's files are until they are moved there) or dropped when
+    their file did not travel;
+    workspace paths cleared, and a `dir`/`worktree` task the dispatcher could pick up parked in `triage`
+    (its directory was on the other machine); an `imported` event on every task."""
+    conn = sqlite3.connect(path)
+    try:
+        _scrub(conn, int(now))
+        rehomed = dropped = 0
+        for ident, task, stored in conn.execute("SELECT id, task_id, stored_path FROM task_attachments").fetchall():
+            landed = attachments / str(task) / Path(str(stored)).name
+            if ((staged or attachments) / str(task) / landed.name).is_file():
+                conn.execute("UPDATE task_attachments SET stored_path = ? WHERE id = ?", (str(landed), ident))
+                rehomed += 1
+            else:
+                conn.execute("DELETE FROM task_attachments WHERE id = ?", (ident,))
+                dropped += 1
+        warnings = [f"{dropped} attachment record(s) dropped — the files were not in the archive"] if dropped else []
+        parked = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT id FROM tasks WHERE workspace_kind IN ('dir', 'worktree')"
+                f" AND status IN ({','.join('?' for _ in _DISPATCHABLE)})",
+                _DISPATCHABLE,
+            ).fetchall()
+        ]
+        conn.execute("UPDATE tasks SET workspace_path = NULL, branch_name = NULL")
+        if parked:
+            conn.execute(f"UPDATE tasks SET status = 'triage' WHERE id IN ({','.join('?' for _ in parked)})", parked)
+            warnings.append(
+                f"{len(parked)} task(s) moved to triage — their workspace was a directory or git worktree on the"
+                " exporting machine and needs to be pointed somewhere on this one"
+            )
+        for (task,) in conn.execute("SELECT id FROM tasks").fetchall():
+            conn.execute(
+                "INSERT INTO task_events (task_id, run_id, kind, payload, created_at)"
+                " VALUES (?, NULL, 'imported', ?, ?)",
+                (task, json.dumps({"board": slug, "parked": task in parked}, ensure_ascii=False), int(now)),
+            )
+        conn.commit()
+        return Adopted(_counts(conn), rehomed, len(parked), tuple(warnings))
+    finally:
+        conn.close()
+
+
 __all__ = [
     "BLOCK_KINDS",
+    "COUNTED",
     "DELIVERY_MODES",
+    "Adopted",
     "Backfill",
     "BoardWriter",
     "Body",
@@ -1343,6 +1454,7 @@ __all__ = [
     "Title",
     "Verdict",
     "add_attachment",
+    "adopt_import",
     "check_board_file",
     "note_cleanup_deferred",
     "prune_events",
@@ -1352,6 +1464,8 @@ __all__ = [
     "reopen_review",
     "request_changes",
     "request_review",
+    "scrub_export",
+    "snapshot",
     "subscribe",
     "unsubscribe",
 ]

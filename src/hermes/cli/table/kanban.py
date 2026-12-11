@@ -74,6 +74,7 @@ NODES = (
         A('path', nargs='?', help='Absolute path to use as default workdir. Omit to clear.'),
     )),
     C(('kanban', 'boards', 'export'),
+      handler='hermes.services.kanban.transfer:export_command',
       help='Export a board to a portable .tar.gz archive',
       description="Package a board's tasks, comments, links, history, and file attachments into one archive that can be imported on another machine. Claims, worker PIDs, chat subscriptions, and paths belonging to this machine are stripped. Workspaces are never included — they are rebuilt on demand.",
       arguments=(
@@ -84,6 +85,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'boards', 'import'),
+      handler='hermes.services.kanban.transfer:import_command',
       help='Import a board archive as a new board',
       description='Import a .tar.gz produced by `hermes kanban boards export`. The board always lands as a NEW board — the slug gains a numeric suffix if it is already taken — so an import can never overwrite or merge into a board you already have.',
       arguments=(

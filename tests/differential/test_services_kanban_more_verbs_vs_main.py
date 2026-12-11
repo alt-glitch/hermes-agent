@@ -113,12 +113,21 @@ def _with(side: str, home: Path, argv: list[str], extra: dict[str, str]) -> tupl
     return done.returncode, done.stdout, done.stderr
 
 
+def _placed(arg: str, homes: dict[str, Path], side: str) -> str:
+    """`{HOME}` is the side's own home, `{OTHER}` the other side's (an archive one build made, read by the other)."""
+    other = homes["new" if side == "main" else "main"]
+    return arg.replace("{HOME}", str(homes[side])).replace("{OTHER}", str(other))
+
+
 def _compare(
     homes: dict[str, Path], steps: list[list[str]], known: set[str], extra: dict[str, str] | None = None
 ) -> list[object]:
     differences: list[object] = []
     for argv in steps:
-        got = {side: _with(side, home, argv, extra or {}) for side, home in homes.items()}
+        got = {
+            side: _with(side, home, [_placed(a, homes, side) for a in argv], extra or {})
+            for side, home in homes.items()
+        }
         cleaned = {
             side: (rc, _mask(_clean(out, homes[side], known)), _mask(_clean(err, homes[side], known)))
             for side, (rc, out, err) in got.items()
@@ -129,10 +138,11 @@ def _compare(
 
 
 CORRUPT = re.compile(r"\.corrupt\.[0-9a-f]{16}\.bak")
+SIZE = re.compile(r'(Size: +[\d.]+ [KMGT]?B|"size": \d+)')
 
 
 def _mask(text: str) -> str:
-    text = CORRUPT.sub(".corrupt.HASH.bak", text)
+    text = SIZE.sub("SIZE", CORRUPT.sub(".corrupt.HASH.bak", text))
     return ELAPSED.sub("ELAPSED", AGE.sub(", AGE", ARCHIVED.sub(r"\1-T", text)))
 
 
@@ -447,3 +457,78 @@ def test_gc_and_repair(tmp_path: Path) -> None:
         # B's stored path is the building home's (outside this home's managed roots): kept, as `main` keeps it
         assert sorted(p.name for p in (home / "kanban" / "workspaces").iterdir()) == sorted([ids["B"], ids["C"]])
         assert sorted(p.name for p in (home / "kanban" / "logs").iterdir()) == ["new.log"]
+
+
+def _archive(path: Path) -> dict[str, object]:
+    import tarfile
+
+    with tarfile.open(path, "r:gz") as tar:
+        names = sorted(m.name for m in tar.getmembers())
+        root = names[0].split("/")[0]
+        manifest = json.load(tar.extractfile(f"{root}/manifest.json"))  # type: ignore[arg-type]
+        meta = json.load(tar.extractfile(f"{root}/board.json"))  # type: ignore[arg-type]
+    for key in ("exported_at", "hermes_version"):
+        manifest.pop(key)
+    meta.pop("created_at", None)
+    return {"names": names, "manifest": manifest, "board": meta}
+
+
+def test_export_import(tmp_path: Path) -> None:
+    files = tmp_path / "files"
+    files.mkdir()
+    (files / "spec.md").write_text("# spec\n")
+    creates = [
+        ("A", ["create", "with file", "--assignee", "w1", "--body", "b"]),
+        ("B", ["create", "running", "--assignee", "w2"]),
+        ("C", ["create", "dir task", "--workspace", f"dir:{tmp_path}"]),
+        ("D", ["create", "child", "--parent", "A"]),
+    ]
+    k = ["kanban"]
+
+    def prepare(base: Path, ids: dict[str, str]) -> None:
+        a, b = ids["A"], ids["B"]
+        for argv in (
+            [*k, "attach", a, str(files / "spec.md")],
+            [*k, "comment", a, "a note"],
+            [*k, "claim", b],
+            [*k, "notify-subscribe", a, "--platform", "slack", "--chat-id", "C9"],
+            [*k, "boards", "rename", "default", "Home Board"],
+            [*k, "boards", "set-default-workdir", "default", "/tmp/wd"],
+        ):
+            assert _run("main", base, argv)[0] == 0
+        (base / "kanban" / "logs").mkdir(parents=True, exist_ok=True)
+        (base / "kanban" / "logs" / f"{b}.log").write_text("worked\n")
+
+    homes, ids = _base(tmp_path, creates, prepare)
+    steps = [
+        [*k, "boards", "export", "-o", "{HOME}/out/default.tar.gz"],
+        [*k, "boards", "export", "--json", "-o", "{HOME}/out/lean", "--no-attachments", "--include-logs"],
+        [*k, "boards", "export", "nope"],
+        [*k, "boards", "import", "{HOME}/out/default.tar.gz"],
+        [*k, "boards", "import", "{HOME}/out/default.tar.gz", "--as", "Copy", "--switch"],
+        [*k, "boards", "import", "{HOME}/out/lean.tar.gz"],
+        [*k, "boards", "import", "{HOME}/out/missing.tar.gz"],
+        [*k, "boards", "import", "{HOME}/out/default.tar.gz", "--as", "Bad Slug"],
+        [*k, "boards", "import", "{OTHER}/out/default.tar.gz", "--as", "crossed"],
+        [*k, "boards", "list"],
+        [*k, "boards", "show"],
+        [*k, "--board", "default-2", "list"],
+        [*k, "--board", "default-2", "show", ids["A"]],
+        [*k, "--board", "default-2", "attachments", ids["A"]],
+        [*k, "--board", "default-3", "attachments", ids["A"]],
+        [*k, "--board", "crossed", "show", ids["B"]],
+        [*k, "--board", "copy", "boards", "export", "--json", "-o", "{HOME}/out/copy.tgz"],
+        [*k, "boards", "export", "copy", "-o", "{HOME}/out/copy"],
+        [*k, "boards", "import", "{HOME}/out/copy.tar.gz"],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
+    for slug in ("default-2", "default-3", "copy", "crossed", "copy-2"):
+        boards = {
+            side: json.dumps(_board(home / "kanban" / "boards" / slug), sort_keys=True).replace(str(home), "HOME")
+            for side, home in homes.items()
+        }
+        assert boards["main"] == boards["new"], slug
+    for name in ("default.tar.gz", "lean.tar.gz", "copy.tar.gz"):
+        assert _archive(homes["main"] / "out" / name) == _archive(homes["new"] / "out" / name), name
