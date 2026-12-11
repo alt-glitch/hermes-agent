@@ -20,18 +20,23 @@ from hermes.core.endpoint import Endpoint
 from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
-from hermes.model.types import AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
 from hermes.model.wire._sse import Decoder
 
 MAX_ERROR_BODY = 64 * 1024
 
 
 def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
-             on_delta: Callable[[Delta], None] | None = None, cancel: Cancel | None = None) -> AssistantTurn:
+             on_delta: Callable[[Delta], None] | None = None, cancel: Cancel | None = None,
+             stream: bool = True) -> AssistantTurn:
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
-    when *cancel* is set while the request is in flight (the connection is cut at once)."""
+    when *cancel* is set while the request is in flight (the connection is cut at once).
+    `stream=False` asks for one JSON reply (chat completions only: the probe a stream's 5xx earns)."""
+    if not stream and route.api_mode is not ApiMode.CHAT:
+        raise ValueError("a non-streamed call is built for the chat-completions wire only")
     accumulator = wire.accumulator(route, request)
-    for event in _post_events(route, wire.build_request(route, request), environ, cancel or Cancel()):
+    sent = wire.build_request(route, request, stream=stream)
+    for event in _post_events(route, sent, environ, cancel or Cancel()):
         for delta in accumulator.feed(event):
             if on_delta is not None:
                 on_delta(delta)
@@ -57,8 +62,13 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
-                is_aws = (response.getheader("content-type") or "").startswith("application/vnd.amazon.eventstream")
-                yield from _aws_events(response) if is_aws else _sse(response)
+                kind = response.getheader("content-type") or ""
+                if kind.startswith("application/vnd.amazon.eventstream"):
+                    yield from _aws_events(response)
+                elif not request.body.get("stream", True) and kind.startswith("application/json"):
+                    yield _checked(_chunk_of(json.loads(response.read() or b"{}")))
+                else:
+                    yield from _sse(response)
             except (OSError, http.client.HTTPException, ModelError) as error:
                 cancel.check()
                 if isinstance(error, ModelError):
@@ -79,7 +89,7 @@ def _cut(connection: http.client.HTTPConnection) -> None:
 
 def _http_error(response: http.client.HTTPResponse) -> Any:
     raw = response.read(MAX_ERROR_BODY).decode("utf-8", "replace")
-    message, code = raw, ""
+    message, code, parsed = raw, "", None
     try:
         parsed = json.loads(raw)
         error = parsed.get("error")
@@ -91,12 +101,30 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
             message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
-    retry = response.getheader("retry-after")
-    try:
-        retry_after = float(retry) if retry else None
-    except ValueError:
-        retry_after = None
-    return classify(response.status, message, retry_after, code=code)
+    return classify(response.status, message, _retry_after(response.getheader("retry-after"), parsed), code=code)
+
+
+def _retry_after(header: str | None, body: Any) -> float | None:
+    """The provider's own cooldown in seconds: the `Retry-After` header (seconds or an HTTP date),
+    else a `retry_after` field in the body (under `error` or at the top). None when absent or not
+    in the future: a zero wait would hot-loop the provider."""
+    value: float | None = None
+    if header:
+        try:
+            value = float(header)
+        except ValueError:
+            with contextlib.suppress(TypeError, ValueError, IndexError):
+                from email.utils import parsedate_to_datetime
+
+                value = parsedate_to_datetime(header).timestamp() - datetime.datetime.now(datetime.UTC).timestamp()
+    if value is None and isinstance(body, dict):
+        nested = body.get("error")
+        for holder in (nested if isinstance(nested, dict) else {}, body):
+            field = holder.get("retry_after")
+            if isinstance(field, int | float) and not isinstance(field, bool):
+                value = float(field)
+                break
+    return value if value is not None and value > 0 else None
 
 
 def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
@@ -130,6 +158,20 @@ def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
         for message in decoder.feed(chunk):
             if (event := _eventstream.bedrock_event(message)) is not None:
                 yield _checked(event)
+
+
+def _chunk_of(reply: Any) -> dict[str, Any]:
+    """A whole chat completion as the one stream chunk that carries the same reply."""
+    if not isinstance(reply, dict):
+        return {}
+    choices = []
+    for choice in reply.get("choices") or ():
+        message = dict(choice.get("message") or {})
+        message["tool_calls"] = [{**call, "index": i} for i, call in enumerate(message.get("tool_calls") or ())]
+        choices.append({"index": choice.get("index", 0), "delta": message,
+                        "finish_reason": choice.get("finish_reason")})
+    return {k: v for k, v in (("choices", choices), ("usage", reply.get("usage")), ("error", reply.get("error")))
+            if v is not None}
 
 
 def _checked(event: dict[str, Any]) -> dict[str, Any]:

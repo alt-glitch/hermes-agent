@@ -38,5 +38,10 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         sys.stdout.write(result.text + "\n")
         sys.stdout.flush()
         return 0
+    if result.reason is EndReason.MODEL_ERROR and result.notice:
+        # As `main`: the failure in words on stdout, closed by the turn's boundary notice; exit 2.
+        sys.stdout.write(f"{result.notice}\n")
+        sys.stdout.flush()
+        return 2
     sys.stderr.write(f"hermes: {result.error or result.reason.value}\n")
     return 130 if result.reason is EndReason.INTERRUPTED else 1

@@ -25,6 +25,7 @@ USER_AGENT = "HermesAgent"
 class RouteProblem(enum.Enum):
     UNSUPPORTED = "unsupported"        # no row for this provider
     MISSING = "missing"                # the config lacks a value the provider needs
+    INVALID = "invalid"                # a value the config gives cannot be used (a base_url that is no URL)
 
 
 class RouteError(Exception):
@@ -91,7 +92,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
-    endpoint = Endpoint.parse(base_url)
+    try:
+        endpoint = Endpoint.parse(base_url)
+    except ValueError as error:
+        raise RouteError(RouteProblem.INVALID, f"base_url {base_url!r}: {error}") from error
     if not row.id:
         row = table.endpoint_for(endpoint.host) or Provider(id="", wire=ApiMode.CHAT)
     if not request.model:
@@ -109,6 +113,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     own = {name.lower() for name, _ in request.headers}
     headers = tuple((name, value.replace("{user_agent}", user_agent)) for name, value in quirks.headers.items()
                     if name.lower() not in own) + request.headers
+    if endpoint.host == "openrouter.ai":
+        headers += response_cache_headers(_section(request.config, "openrouter"), environ)
+    if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
+        quirks, headers = _guardrail(quirks, headers, request.config)
     local = _is_local(endpoint)
     named = row.id not in ("", "custom")
     found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
@@ -139,6 +147,32 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         if str(main.get("provider") or "").strip() in ("custom", ""):
             base_url = str(main.get("base_url") or "").strip()  # a side task follows the main custom endpoint
     return row, base_url
+
+
+def _guardrail(quirks: Provider, headers: tuple[tuple[str, str], ...], config: Mapping[str, Any]
+               ) -> tuple[Provider, tuple[tuple[str, str], ...]]:
+    """`bedrock.guardrail`: a `guardrailConfig` body field on Converse, headers on Claude's Messages."""
+    from hermes.model.wire.bedrock import guardrail_config, guardrail_headers
+
+    if quirks.wire is ApiMode.ANTHROPIC:
+        return quirks, headers + guardrail_headers(config)
+    guard = guardrail_config(config)
+    return (dataclasses.replace(quirks, body={**quirks.body, "guardrailConfig": guard}) if guard else quirks), headers
+
+
+def response_cache_headers(section: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """OpenRouter's response cache (identical requests answered free), on by default: config
+    `openrouter.response_cache` / `response_cache_ttl` (1-86400 s), overridden by
+    `HERMES_OPENROUTER_CACHE` / `HERMES_OPENROUTER_CACHE_TTL`."""
+    flag = environ.get("HERMES_OPENROUTER_CACHE", "").strip().lower()
+    if not (flag in ("1", "true", "yes", "on") if flag else section.get("response_cache", True)):
+        return ()
+    headers = [("X-OpenRouter-Cache", "true")]
+    env_ttl = environ.get("HERMES_OPENROUTER_CACHE_TTL", "").strip()
+    ttl: Any = int(env_ttl) if env_ttl.isdigit() else None if env_ttl else section.get("response_cache_ttl", 300)
+    if isinstance(ttl, int | float) and not isinstance(ttl, bool) and 1 <= ttl <= 86400:
+        headers.append(("X-OpenRouter-Cache-TTL", str(int(ttl))))
+    return tuple(headers)
 
 
 def _section(config: Mapping[str, Any], *path: str) -> Mapping[str, Any]:

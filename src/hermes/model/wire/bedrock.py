@@ -35,7 +35,7 @@ from hermes.model.types import (
     Usage,
 )
 from hermes.model.wire.anthropic import forbids_sampling, output_limit, thinking_fields
-from hermes.model.wire.chat import canonical_arguments
+from hermes.model.wire.chat import canonical_arguments, decoded_arguments, output_cap
 
 PLACEHOLDER = "(empty)"  # Converse rejects blank text, a lone space included
 CACHE_POINT = {"cachePoint": {"type": "default"}}
@@ -53,12 +53,12 @@ ISSUER_REPLAY = ("openai.gpt-6",)
 
 def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
     model = route.model
-    cache = _cache_placements(model) if route.purpose is Purpose.MAIN else ()
+    cache = cache_placements(route) if route.purpose is Purpose.MAIN else ()
     tools = [_tool_spec(t) for t in request.tools] if not any(p in model.lower() for p in NO_TOOLS) else []
     messages = request.messages if tools else _tool_history_as_text(request.messages)
     system, converted = convert(messages, model)
-    max_tokens = request.max_tokens if request.max_tokens is not None else (
-        output_limit(model) if "claude" in model.lower() else None)
+    cap = output_cap(route, request)
+    max_tokens = cap if cap is not None else (output_limit(model) if "claude" in model.lower() else None)
     inference: dict[str, Any] = {} if max_tokens is None else {"maxTokens": max_tokens}
     body: dict[str, Any] = {"messages": converted}
     if system:
@@ -94,8 +94,24 @@ def guardrail_config(config: Mapping[str, Any]) -> dict[str, Any] | None:
     return out
 
 
-def _cache_placements(model: str) -> tuple[str, ...]:
-    lowered = model.lower()
+def guardrail_headers(config: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """The guardrail as InvokeModel takes it (Claude over Messages has no `guardrailConfig` field)."""
+    guard = guardrail_config(config)
+    if guard is None:
+        return ()
+    headers = [("X-Amzn-Bedrock-GuardrailIdentifier", str(guard["guardrailIdentifier"])),
+               ("X-Amzn-Bedrock-GuardrailVersion", str(guard["guardrailVersion"]))]
+    if str(guard.get("trace", "")).lower() in ("enabled", "enabled_full", "true"):
+        headers.append(("X-Amzn-Bedrock-Trace", "ENABLED"))
+    return tuple(headers)
+
+
+def cache_placements(route: Route) -> tuple[str, ...]:
+    """Where this route's requests take a cachePoint: the model family's places, or, once Bedrock has
+    refused one, the places left (`quirks.cache_markers`, "none" for no place; `wire.repair` sets it)."""
+    if kept := route.quirks.cache_markers:
+        return () if kept == "none" else tuple(kept.split(","))
+    lowered = route.model.lower()
     return next((places for family, places in CACHE_PLACEMENTS if family in lowered), ())
 
 
@@ -422,7 +438,9 @@ class Accumulator:
             elif (canonical := canonical_arguments(joined)) is None and finish is Finish.LENGTH:
                 truncated.append(block.call_id)
             else:
-                calls.append(ToolCall(block.call_id, block.name, canonical if canonical is not None else joined))
+                # Stored as `main` stores it (`json.dumps(input_dict)`); requests send the canonical form.
+                stored = decoded_arguments(joined) if canonical is not None else None
+                calls.append(ToolCall(block.call_id, block.name, stored if stored is not None else joined))
         if calls and finish is Finish.STOP:
             finish = Finish.TOOL_CALLS
         if details and self.model:

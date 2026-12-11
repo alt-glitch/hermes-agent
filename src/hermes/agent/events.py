@@ -144,11 +144,21 @@ class CompactionReport:
 
 
 @dataclass(frozen=True, slots=True)
+class RouteChanged:
+    """The model layer moved the conversation (a key rotated or refreshed, a fallback, the primary
+    back at a turn's start, a recovery wait). `text` is what `main` prints for it, `notice` the
+    model layer's record (`hermes.model.Notice`)."""
+
+    notice: object
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnded:
     result: TurnResult
 
 
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | RowStored | CompactionStarted | CompactionWarning | Compacted
-         | CompletionReady | TurnEnded)
+         | CompletionReady | RouteChanged | TurnEnded)
 EventSink = Callable[[Event], None]
