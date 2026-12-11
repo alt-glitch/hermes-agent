@@ -30,9 +30,10 @@ _KIND = {"tts": "text-to-speech", "stt": "speech-to-text", "stt-streaming": "liv
 def _literal_names(path: Path, name: str) -> list[tuple[str, int]]:
     """The string elements (and their lines) of the set/tuple literal assigned to `name` in `path`."""
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(
-            node, ast.AnnAssign) else []
-        if node.value is not None and any(isinstance(t, ast.Name) and t.id == name for t in targets):
+        if not isinstance(node, ast.Assign | ast.AnnAssign) or node.value is None:
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
             return [(c.value, c.lineno) for c in ast.walk(node.value)
                     if isinstance(c, ast.Constant) and isinstance(c.value, str)]
     raise LookupError(f"{name} not found in {path}")
