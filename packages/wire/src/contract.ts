@@ -1193,7 +1193,7 @@ export type Params<M extends MethodName> = Methods[M]['params'];
 export type Result<M extends MethodName> = Methods[M]['result'];
 
 /** Per-method metadata: the type names, how the server schedules it, and the events it may cause. */
-export const METHODS: { readonly [M in MethodName]: { readonly params: string; readonly result: string; readonly lane: 'read' | 'write' | 'control'; readonly emits: readonly string[] } } = {
+export const METHODS: { readonly [M in MethodName]: { readonly params: string; readonly result: string; readonly lane: 'read' | 'write' | 'control' | 'plugin'; readonly emits: readonly string[] } } = {
   "hello": {
     "params": "HelloParams",
     "result": "Hello",
@@ -1555,7 +1555,7 @@ export const METHODS: { readonly [M in MethodName]: { readonly params: string; r
   "plugin.call": {
     "params": "PluginCall",
     "result": "PluginResult",
-    "lane": "write",
+    "lane": "plugin",
     "emits": [
       "plugin.event"
     ]

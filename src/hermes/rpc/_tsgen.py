@@ -256,7 +256,7 @@ def _methods_block(entries: list[tuple[methods.Method, str, str]]) -> str:
             for m, p, r in entries}
     lines.append("/** Per-method metadata: the type names, how the server schedules it, and the events it may"
                  " cause. */\nexport const METHODS: { readonly [M in MethodName]: { readonly params: string;"
-                 " readonly result: string; readonly lane: 'read' | 'write' | 'control';"
+                 f" readonly result: string; readonly lane: {' | '.join(repr(lane.value) for lane in methods.Lane)};"
                  " readonly emits: readonly string[] } } = ")
     lines.append(json.dumps(meta, indent=2) + ";\n\n")
     lines.append("/** Methods whose params are all optional, so a client may call them with no argument. */\n")

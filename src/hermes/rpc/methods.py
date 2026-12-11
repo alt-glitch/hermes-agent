@@ -81,6 +81,7 @@ class Lane(enum.Enum):
     READ = "read"          # reads only; runs concurrently with anything
     WRITE = "write"        # changes stored state; runs on a worker thread
     CONTROL = "control"    # must not wait behind other work (interrupt, respond, follow)
+    PLUGIN = "plugin"      # a plugin's own code: its own small pool, so a slow plugin holds no client's write
 
 
 @dataclass(frozen=True, slots=True)
@@ -735,7 +736,7 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
 PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
-                     "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.WRITE,
+                     "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
 
 

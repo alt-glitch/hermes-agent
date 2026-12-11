@@ -79,6 +79,20 @@ class Streams:
         with self._lock:  # the store is read outside the lock; the first one made wins
             return self._streams.setdefault(key, Stream(key, state=state))
 
+    def has(self, key: SessionId | None) -> bool:
+        """Whether this server streams *key* (a client followed it, or something was sent on it)."""
+        with self._lock:
+            return key in self._streams
+
+    def emit_existing(self, key: SessionId | None, event: ev.Event) -> int | None:
+        """`emit` on a stream that exists; None (nothing sent, nothing made) for one that does not."""
+        with self._lock:
+            stream = self._streams.get(key)
+        if stream is None:
+            return None
+        with stream.lock:
+            return self._emit_locked(stream, event)
+
     def emit(self, key: SessionId | None, event: ev.Event) -> int:
         stream = self.stream(key)
         with stream.lock:
