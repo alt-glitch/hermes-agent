@@ -191,11 +191,11 @@ def plugin_disabled(tree: Mapping[str, Any], name: str) -> str | None:
     return next((entry for entry in listed if entry in (f"platforms/{name}", f"{name}-platform")), None)
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
+def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _text(value: Any) -> str | None:
+def _text(value: object) -> str | None:
     if value is None or isinstance(value, bool):
         return None
     text = str(value).strip()
@@ -207,12 +207,12 @@ def _secret(text: str | None) -> Secret | None:
     return Secret(text) if text else None
 
 
-def _reply_mode(value: Any) -> ReplyMode:
+def _reply_mode(value: object) -> ReplyMode:
     text = (_text(value) or "first").lower()
-    return text if text in ("off", "first", "all") else "first"  # type: ignore[return-value]
+    return "off" if text == "off" else "all" if text == "all" else "first"
 
 
-def _home(value: Any, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
+def _home(value: object, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
     if chat := _text(secrets.get(variable)):
         thread = _text(secrets.get(f"{variable}_THREAD_ID"))
         return HomeChannel(chat_id=ids.chat_id(chat), thread_id=ids.thread_id(thread) if thread else None,
@@ -254,6 +254,10 @@ class GatewaySettings:
     write_sessions_json: bool = True
     busy_window: Busy = field(default_factory=Busy)
     stt: bool = True
+    stranger: Stranger | None = None    # `unauthorized_dm_behavior` for every platform, when written
+    confirm_new: bool = True            # `approvals.destructive_slash_confirm`: `/new` asks first
+    model: str = ""                     # `model.default` (or a bare `model:`), for `/status` and `/new`
+    provider: str = ""                  # `model.provider`
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -265,7 +269,9 @@ class GatewaySettings:
             return parse_bool(tree.get(key, gateway.get(key)), default=default)
 
         mode = (secrets.get("HERMES_GATEWAY_BUSY_INPUT_MODE") or _text(display.get("busy_input_mode")) or "").lower()
-        busy: BusyMode = mode if mode in ("queue", "steer") else "interrupt"  # type: ignore[assignment]
+        busy: BusyMode = "queue" if mode == "queue" else "steer" if mode == "steer" else "interrupt"
+        model = tree.get("model")
+        chosen = _mapping(model)
         enabled = parse_bool(streaming.get("enabled"), default=False) or bool(_text(streaming.get("mode")))
         return cls(
             group_sessions_per_user=top("group_sessions_per_user", True),
@@ -283,12 +289,33 @@ class GatewaySettings:
             stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
             busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),
                              _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
+            stranger=stranger(tree.get("unauthorized_dm_behavior")),
+            confirm_new=parse_bool(_mapping(tree.get("approvals")).get("destructive_slash_confirm"), default=True),
+            model=str(chosen.get("default") or chosen.get("model") or "") if isinstance(model, Mapping)
+            else str(model or ""),
+            provider=str(chosen.get("provider") or ""),
         )
 
 
-def _transport(value: Any) -> Literal["auto", "draft", "edit"]:
+type Stranger = Literal["pair", "decline", "ignore"]
+
+
+def stranger(value: object) -> Stranger | None:
+    """An `unauthorized_dm_behavior` value: what a stranger's DM gets; None when unset or unknown."""
+    match str(value or "").strip().lower():
+        case "pair":
+            return "pair"
+        case "decline":
+            return "decline"
+        case "ignore":
+            return "ignore"
+        case _:
+            return None
+
+
+def _transport(value: object) -> Literal["auto", "draft", "edit"]:
     text = (_text(value) or "auto").lower()
-    return text if text in ("draft", "edit") else "auto"  # type: ignore[return-value]
+    return "draft" if text == "draft" else "edit" if text == "edit" else "auto"
 
 
 def _number(value: Any, default: float, lo: float, hi: float) -> float:

@@ -342,7 +342,7 @@ def _decode(payload: bytes, charset: str | None) -> str:
     return payload.decode("latin-1", errors="replace")
 
 
-def _header(raw: Any) -> str:
+def _header(raw: object) -> str:
     """An RFC 2047 header as text; never raises."""
     try:
         parts = decode_header(str(raw))

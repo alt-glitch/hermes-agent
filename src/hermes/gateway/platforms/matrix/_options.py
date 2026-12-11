@@ -119,12 +119,12 @@ def _e2ee(extra: Mapping[str, Any], mode: str | None, legacy: str | None) -> E2E
     return "required" if enabled else "off"
 
 
-def _ids(raw: Any) -> frozenset[str]:
+def _ids(raw: object) -> frozenset[str]:
     parts = raw if isinstance(raw, list | tuple | set) else str(raw).split(",") if raw is not None else ()
     return frozenset(str(part).strip() for part in parts if str(part).strip())
 
 
-def _patterns(raw: Any) -> tuple[re.Pattern[str], ...]:
+def _patterns(raw: object) -> tuple[re.Pattern[str], ...]:
     found: list[re.Pattern[str]] = []
     for pattern in sorted(_ids(raw)):
         try:

@@ -26,7 +26,6 @@ import enum
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.config import PlatformSettings
@@ -39,7 +38,7 @@ class Verdict(enum.Enum):
     DENY = "deny"
 
 
-def id_list(value: Any) -> frozenset[str]:
+def id_list(value: object) -> frozenset[str]:
     """A list as users write it: CSV, a YAML list, or a JSON list in a string."""
     if value is None or value is False:
         return frozenset()

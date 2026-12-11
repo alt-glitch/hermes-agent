@@ -68,17 +68,17 @@ _ACTIVITY_FIELDS = frozenset({
 _BASICS = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "SSL_CERT_FILE")
 
 
-def has_content(value: Any) -> bool:
+def has_content(value: object) -> bool:
     if isinstance(value, dict):
         return any(str(k).strip().lower() in _CONTENT or has_content(v) for k, v in value.items())
     return isinstance(value, list) and any(has_content(item) for item in value)
 
 
-def _safe(value: Any) -> bool:
+def _safe(value: object) -> bool:
     return isinstance(value, str) and 0 < len(value) <= 120 and bool(_SAFE.match(value))
 
 
-def activity(value: Any) -> dict[str, Any]:
+def activity(value: object) -> dict[str, Any]:
     """A `raft-activity.v1` event, checked field by field (`ValueError` says which); long tool
     input or output is cut to 4,096 characters and marked truncated."""
     if not isinstance(value, dict):

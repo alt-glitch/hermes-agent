@@ -111,7 +111,7 @@ def url_only(text: str) -> str | None:
     return candidate if rest and rest[0] not in "/?#" else None
 
 
-def _dict(value: Any) -> dict[str, Any]:
+def _dict(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 

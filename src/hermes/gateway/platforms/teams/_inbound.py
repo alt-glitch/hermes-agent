@@ -38,7 +38,7 @@ class Reading:
     """Whether an activity id is one the bot sent (a reply to it is addressed)."""
 
 
-def _dict(value: Any) -> Mapping[str, Any]:
+def _dict(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 

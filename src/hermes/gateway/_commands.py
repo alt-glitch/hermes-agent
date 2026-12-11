@@ -29,6 +29,7 @@ from hermes.slash import Busy
 if TYPE_CHECKING:
     from hermes.gateway._routing import Route
     from hermes.gateway._runtime import Platform, Runtime
+    from hermes.gateway.config import GatewaySettings
 
 log = logging.getLogger("hermes.gateway.commands")
 
@@ -151,7 +152,7 @@ class Commands:
 
     async def _new(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, name: str,
                    title: str, *, running: bool) -> None:
-        if not running and _confirm_on(self.runtime.tree):
+        if not running and self.runtime.settings.confirm_new:
             confirm = Confirm(secrets.token_hex(4), name, title)
             self.confirms[route.session] = confirm
             buttons = confirm_buttons(confirm.id) if served.adapter.caps.buttons else ()
@@ -186,7 +187,7 @@ class Commands:
         old, new = rt.router.reset(inbound.chat, inbound.sender, inbound.message_id, time.time())
         header = (texts.RESET_TITLED.format(title=title) if title else
                   texts.RESET_EXISTING if old else texts.RESET_NEW)
-        info = _session_info(rt.tree)
+        info = _session_info(rt.settings)
         body = f"{header}\n\n{info}" if info else header
         await rt.say(route.session, target, body + texts.reset_tip() + suffix)
         del new   # its row is stored with its first turn
@@ -255,7 +256,7 @@ class Commands:
         entry = rt.router.routes.get(rt.router.scope, route.key) or {}
         created = _stamp(entry.get("created_at"))
         updated = _stamp(entry.get("updated_at"))
-        model, provider = _model(rt.tree)
+        model, provider = rt.settings.model, rt.settings.provider
         tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens + row.reasoning_tokens) if row else 0
         lines = [texts.STATUS_HEADER, "", f"**Session ID:** `{route.session}`"]
         title = row.title if row is not None else None
@@ -294,13 +295,6 @@ def _registry() -> Any:
     return registry()
 
 
-def _confirm_on(tree: Any) -> bool:
-    from hermes.core.scalars import parse_bool
-
-    approvals = tree.get("approvals") if isinstance(tree.get("approvals"), dict) else {}
-    return parse_bool(approvals.get("destructive_slash_confirm"), default=True)
-
-
 def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
     from hermes.core.config.store import ConfigStore
 
@@ -311,21 +305,13 @@ def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
     return True
 
 
-def _model(tree: Any) -> tuple[str, str]:
-    model = tree.get("model")
-    if isinstance(model, dict):
-        return str(model.get("default") or model.get("model") or ""), str(model.get("provider") or "")
-    return str(model or ""), ""
-
-
-def _session_info(tree: Any) -> str:
-    model, provider = _model(tree)
-    if not model:
+def _session_info(settings: GatewaySettings) -> str:
+    if not settings.model:
         return ""
-    return f"◆ Model: `{model}`\n◆ Provider: {provider or 'openrouter'}"
+    return f"◆ Model: `{settings.model}`\n◆ Provider: {settings.provider or 'openrouter'}"
 
 
-def _stamp(raw: Any) -> str:
+def _stamp(raw: object) -> str:
     try:
         return datetime.datetime.fromisoformat(str(raw)).strftime("%Y-%m-%d %H:%M")
     except (TypeError, ValueError):

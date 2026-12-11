@@ -122,7 +122,7 @@ def _inert(text: str) -> str:
     return "".join(chars)
 
 
-def at(raw: Any) -> float:
+def at(raw: object) -> float:
     """Baileys' `messageTimestamp`: seconds as a number, a numeric string or a `Long` object."""
     if isinstance(raw, bool):
         return 0.0

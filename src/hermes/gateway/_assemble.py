@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.gateway._supervise import PlatformState
     from hermes.gateway.adapter import Adapter, JobTrigger, Listener
     from hermes.gateway.bots import Peers
+    from hermes.gateway.config import GatewaySettings
     from hermes.gateway.scheduler import Scheduler
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
@@ -158,7 +159,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
             log.warning("%s stays off: plugins.disabled lists %s", spec.label, entry)
             continue
         configured = dataclasses.replace(configured, listener=listener, jobs=jobs)
-        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
+        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, settings, user)
         if isinstance(served, str):
             if down is not None:
                 down[spec.name] = served
@@ -209,7 +210,7 @@ def _platform_of(source: str) -> str | None:
     return source if Table.load().knows(source) else None
 
 
-def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
+def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, settings: GatewaySettings,
              user: Mapping[str, Any]) -> Platform | str:
     """The platform ready to connect, or why it stays down."""
     from hermes.gateway import _display
@@ -233,7 +234,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
                           fold=spec.fold_ids, trusted=spec.trusted)
     link = Link()   # the supervisor writes it; the lane reads it to hold a write over an outage
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter, link=link), link=link, access=access,
-                    stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
+                    stranger=_stranger_policy(settings, configured, spec, access), home_env=spec.home_env,
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
                     thread_follows=spec.thread_follows,
@@ -249,22 +250,19 @@ def _reactions_on(configured: Any) -> bool:
     return parse_bool(raw if raw is not None else configured.extra.get("reactions"), default=True)
 
 
-def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access: Any) -> str:
+def _stranger_policy(settings: GatewaySettings, configured: Any, spec: Any, access: Any) -> str:
     """`unauthorized_dm_behavior`: the platform's own value, else the platform's default (email
     ignores strangers unless its own block opts in, as `main`'s adapter did), else a global one that
     is not `pair`, else `ignore` where an allowlist silences pairing (Telegram), else `pair`."""
-    def valid(value: Any) -> str | None:
-        text = str(value or "").strip().lower()
-        return text if text in ("pair", "decline", "ignore") else None
+    from hermes.gateway.config import stranger
 
-    own = valid(configured.extra.get("unauthorized_dm_behavior"))
+    own = stranger(configured.extra.get("unauthorized_dm_behavior"))
     if own:
         return own
     if spec.stranger:
         return spec.stranger
-    overall = valid(tree.get("unauthorized_dm_behavior"))
-    if overall and overall != "pair":
-        return overall
+    if settings.stranger and settings.stranger != "pair":
+        return settings.stranger
     return "ignore" if spec.allowlist_silences_pairing and access.any_list else "pair"
 
 

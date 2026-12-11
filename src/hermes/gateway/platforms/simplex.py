@@ -87,7 +87,7 @@ class Policy:
     files_folder: str = ""
 
 
-def _mapping(value: Any) -> dict[str, Any]:
+def _mapping(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 

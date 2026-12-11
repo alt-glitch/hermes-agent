@@ -83,5 +83,5 @@ def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mappin
     )
 
 
-def _map(value: Any) -> Mapping[str, Any]:
+def _map(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}

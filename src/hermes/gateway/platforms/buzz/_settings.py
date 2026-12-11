@@ -48,7 +48,7 @@ def origin(value: str) -> tuple[str, int] | None:
     return (host, port) if host and parts.scheme in ("", "https", "wss") else None
 
 
-def _csv(value: Any) -> list[str]:
+def _csv(value: object) -> list[str]:
     items = value.split(",") if isinstance(value, str) else value if isinstance(value, list | tuple) else []
     return [str(item).strip() for item in items if str(item).strip()]
 
@@ -129,5 +129,5 @@ def read(settings: PlatformSettings) -> Settings:
         flat=mode == "off" or (in_thread is not None and str(in_thread).strip().lower() in ("false", "0", "no", "off")))
 
 
-def _pubkeys(value: Any) -> frozenset[str]:
+def _pubkeys(value: object) -> frozenset[str]:
     return frozenset(k for k in map(_nostr.hex_pubkey, _csv(value)) if k)

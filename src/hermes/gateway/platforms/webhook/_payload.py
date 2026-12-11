@@ -61,7 +61,7 @@ def render_extra(extra: Mapping[str, Any], payload: Mapping[str, Any]) -> dict[s
     return {key: render(value, payload, "", "") if isinstance(value, str) else value for key, value in extra.items()}
 
 
-def _text(value: Any) -> str:
+def _text(value: object) -> str:
     if value is _MISSING:
         return ""
     return json.dumps(value, sort_keys=True) if isinstance(value, dict | list) else str(value)

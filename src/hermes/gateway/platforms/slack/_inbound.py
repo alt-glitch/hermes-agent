@@ -490,7 +490,7 @@ def _slash_thread(payload: Mapping[str, Any]) -> ThreadId | None:
     return None
 
 
-def _dict(value: Any) -> dict[str, Any]:
+def _dict(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 

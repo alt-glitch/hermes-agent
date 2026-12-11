@@ -74,7 +74,7 @@ def render(text: str) -> str:
     return _IMAGE_LINK.sub(r"\2", text)
 
 
-def _ids(value: Any) -> frozenset[str]:
+def _ids(value: object) -> frozenset[str]:
     items = value if isinstance(value, list | tuple) else str(value or "").split(",")
     return frozenset(str(item).strip() for item in items if str(item).strip())
 
