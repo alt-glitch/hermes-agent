@@ -85,7 +85,7 @@ describe('the new transcript', () => {
           }
           const ids = Array.from({ length: store.count }, (_, i) => store.idAt(i))
           expect(new Set(ids).size).toBe(ids.length)
-          const sorted = [...ids].sort()
+          const sorted = ids.toSorted()
           expect(ids).toEqual(sorted)
         },
       ),
