@@ -15,6 +15,7 @@ import { CONFIG_ROWS } from '../pages/config-rows'
 import { PAGE_VIEWS } from '../pages/views'
 import { AppliesTo } from '../scope'
 import { settingsRoute, type SettingsPlace, type SettingsTab } from '../tabs'
+import { ResetConfirm, useConfigTransfer } from '../transfer'
 import { CommandCenter } from './command-center'
 import './classic-settings.css'
 
@@ -95,6 +96,7 @@ const NavGroup = ({
 
 const Nav = ({ tab, page }: { readonly tab: SettingsTab; readonly page: string | null }) => {
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({})
+  const transfer = useConfigTransfer()
   return (
     <aside className="sc-nav">
       {CLASSIC_NAV.map(def => {
@@ -111,16 +113,25 @@ const Nav = ({ tab, page }: { readonly tab: SettingsTab; readonly page: string |
         )
       })}
       <div className="sc-nav-foot">
-        <button className="sc-icon-button" type="button">
+        <button
+          className="sc-icon-button"
+          onClick={() => void transfer.exportConfig().catch(() => undefined)}
+          type="button"
+        >
           <IconDownload size={14} />
         </button>
-        <button className="sc-icon-button" type="button">
+        <button
+          className="sc-icon-button"
+          onClick={() => void transfer.importConfig().catch(() => undefined)}
+          type="button"
+        >
           <IconUpload size={14} />
         </button>
-        <button className="sc-icon-button" type="button">
+        <button className="sc-icon-button" onClick={transfer.askReset} type="button">
           <IconRefresh size={14} />
         </button>
       </div>
+      <ResetConfirm transfer={transfer} />
     </aside>
   )
 }

@@ -14,6 +14,7 @@ import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 import { CONFIG_ROWS } from './config-rows'
+import { ResetConfirm, useConfigTransfer } from '../transfer'
 import type { PageViewProps } from './views'
 
 /** Main's own English copy for the links (not in the catalog). */
@@ -37,6 +38,7 @@ const Search = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
 
 const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => {
   const { t, navigate } = useServices()
+  const transfer = useConfigTransfer()
   const [desktop, ...rest] = rows
   return (
     <>
@@ -46,17 +48,27 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
       <Section title={t.t('features.settingsPages.configuration.title')}>
         <Card>
           <SettingRow
-            control={<Button>{t.t('features.settingsPages.configuration.export')}</Button>}
+            control={
+              <Button onClick={() => void transfer.exportConfig().catch(() => undefined)}>
+                {t.t('features.settingsPages.configuration.export')}
+              </Button>
+            }
             description={t.t('features.settingsPages.configuration.exportDesc')}
             label={t.t('settings.exportConfig')}
           />
           <SettingRow
-            control={<Button>{t.t('features.settingsPages.configuration.import')}</Button>}
+            control={
+              <Button onClick={() => void transfer.importConfig().catch(() => undefined)}>
+                {t.t('features.settingsPages.configuration.import')}
+              </Button>
+            }
             description={t.t('features.settingsPages.configuration.importDesc')}
             label={t.t('settings.importConfig')}
           />
           <SettingRow
-            control={<Button>{t.t('features.settingsPages.configuration.reset')}</Button>}
+            control={
+              <Button onClick={transfer.askReset}>{t.t('features.settingsPages.configuration.reset')}</Button>
+            }
             description={t.t('features.settingsPages.configuration.resetDesc')}
             label={t.t('settings.resetToDefaults')}
           />
@@ -84,6 +96,7 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
       <Card>
         <Rows rows={rest} />
       </Card>
+      <ResetConfirm transfer={transfer} />
     </>
   )
 }
