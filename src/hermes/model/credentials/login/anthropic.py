@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.model.credentials.login._flow import Console, json_body, query_url, reply_json
+from hermes.model.credentials.login._flow import Console, Prompt, json_body, query_url, reply_json
 from hermes.model.credentials.oauth import (
     FileSite,
     Places,
@@ -89,6 +89,7 @@ def sign_in(console: Console, post: Post) -> dict[str, Any] | None:
             console.say("  (Browser opened automatically)")
         except Exception:
             pass
+    console.show(Prompt(url=url))
     console.say("\nAfter authorizing, you'll see a code. Paste it below.\n")
     try:
         pasted = console.ask("Authorization code: ").strip()

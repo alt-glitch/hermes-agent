@@ -221,6 +221,9 @@ class RefreshSpec:
     defaults: Mapping[str, Any] = field(default_factory=dict)  # fields a refreshed login gains when missing
     mirror_keys: tuple[str, ...] = ()  # fields beside the pair the mirror rows carry too
     after: Callable[[str, Mapping[str, Any], Places, float], None] | None = None   # "commit" | "dead"
+    # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
+    # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
+    exchange: Callable[[Mapping[str, Any]], Tokens | Refused] | None = None
 
     def requests(self, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float,
                  post: Post) -> tuple[TokenRequest, ...]:
@@ -456,12 +459,13 @@ def _lock_path(path: Path) -> Path:
 
 def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force: bool = False,
             failed_access_token: str = "", clock: Callable[[], float] = time.time, timeout: float = 20.0,
-            user_agent: str = "hermes-cli", places: Places | None = None) -> Grant:
+            user_agent: str = "hermes-cli", places: Places | None = None, spec: RefreshSpec | None = None) -> Grant:
     """A live grant for *ref*: the stored one when it is fresh (or a peer already replaced the
     *failed_access_token* a request was refused with), else a refreshed one. Raises
     `SignInRequired` or `RefreshUnavailable`. Waits for a peer's refresh rather than racing it.
-    *places*: where file grants live (default: this store's home and the account's)."""
-    spec = specs().get(ref.provider)
+    *places*: where file grants live (default: this store's home and the account's). *spec*: a
+    plugin provider's (the built-in table's otherwise)."""
+    spec = spec or specs().get(ref.provider)
     if spec is None:
         raise SignInRequired(ref, "unsupported", f"{ref.provider} sign-ins are not refreshed by this build")
     places = places or default_places(store)
@@ -473,7 +477,7 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
             # now, after the profile's), so the rotated pair lands where every profile reads it.
             return refresh(holder, ref, post, force=force, failed_access_token=failed_access_token, clock=clock,
                            timeout=timeout, user_agent=user_agent,
-                           places=dataclasses.replace(places, home=holder.path.parent))
+                           places=dataclasses.replace(places, home=holder.path.parent), spec=spec)
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
         path = site.locate(places) if site else None
         if path is not None:
@@ -497,11 +501,11 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
     if state is GrantState.LIVE and not force and held.access_token != failed:
         return held  # fresh, or a peer replaced the token the request was refused with
     try:
-        requests = spec.requests(home, held.refresh_token, user_agent, timeout, post)
+        requests = () if spec.exchange else spec.requests(home, held.refresh_token, user_agent, timeout, post)
     except (OSError, ValueError) as error:
         raise RefreshUnavailable(ref, "unreachable", f"The token endpoint could not be found: {error}") from error
     store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
-    outcome = _send(store, ref, spec, post, requests, now)
+    outcome = spec.exchange(home) if spec.exchange else _send(store, ref, spec, post, requests, now)
     now = clock()
     if isinstance(outcome, Tokens):
         if site is not None and path is not None:
