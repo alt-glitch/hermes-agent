@@ -12,11 +12,11 @@ from typing import Any
 
 from hermes.agent.conversation import codec, legacy, wire
 from hermes.agent.conversation.parts import (
+    AssistantMessage,
+    AssistantPart,
     Call,
     Message,
     Output,
-    Reply,
-    ReplyPart,
     Said,
     Stub,
     Summary,
@@ -60,7 +60,7 @@ def user(record: MessageRecord) -> UserMessage:
     return legacy.decode(content, record.api_content)
 
 
-def reply(record: MessageRecord) -> Reply:
+def reply(record: MessageRecord) -> AssistantMessage:
     """*record* (an assistant row): its words, reasoning and calls from `main`'s columns; the summary
     of a carrier from its parts, else (a row stored without them) from its text."""
     content = record.content or ""
@@ -74,7 +74,7 @@ def reply(record: MessageRecord) -> Reply:
             logger.info("a stored reply's summary cannot be read (%s); reading its text", error)
     if summary is None:
         summary = legacy.carrier(content, "assistant", calls=bool(record.tool_calls))
-    parts: list[ReplyPart] = [summary] if summary is not None else [Said(content)] if content else []
+    parts: list[AssistantPart] = [summary] if summary is not None else [Said(content)] if content else []
     if record.reasoning:
         parts.append(Thought(record.reasoning))
     for call in record.tool_calls:
@@ -86,7 +86,7 @@ def reply(record: MessageRecord) -> Reply:
         finish = Finish(record.finish_reason) if record.finish_reason else None
     except ValueError:
         finish = None
-    return Reply(tuple(parts), finish)
+    return AssistantMessage(tuple(parts), finish)
 
 
 def result(record: MessageRecord) -> ToolResult:
@@ -104,13 +104,13 @@ def result(record: MessageRecord) -> ToolResult:
     return ToolResult(record.tool_call_id or "", record.tool_name or "", stub if stub is not None else Output(content))
 
 
-def reply_of(row: Mapping[str, Any]) -> Reply:
+def reply_of(row: Mapping[str, Any]) -> AssistantMessage:
     """A wire assistant row nothing typed (a test's rows, a caller's own): its text read by `legacy` once."""
     content = row.get("content")
     text = content if isinstance(content, str) else ""
     calls = [c for c in row.get("tool_calls") or () if isinstance(c, Mapping)]
     summary = legacy.carrier(text, "assistant", calls=bool(calls))
-    parts: list[ReplyPart] = [summary] if summary is not None else [Said(text)] if text else []
+    parts: list[AssistantPart] = [summary] if summary is not None else [Said(text)] if text else []
     if isinstance(reasoning := row.get("reasoning"), str) and reasoning:
         parts.append(Thought(reasoning))
     for call in calls:
@@ -118,7 +118,7 @@ def reply_of(row: Mapping[str, Any]) -> Reply:
         function = function if isinstance(function, Mapping) else {}
         parts.append(Call(str(call.get("id") or ""), str(function.get("name") or ""),
                           str(function.get("arguments") or "")))
-    return Reply(tuple(parts))
+    return AssistantMessage(tuple(parts))
 
 
 def result_of(row: Mapping[str, Any], name: str) -> ToolResult:

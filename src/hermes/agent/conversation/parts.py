@@ -1,7 +1,7 @@
 """Every row of a conversation as a typed message: what each piece of a row is, decided where it enters
 (or where compaction writes it), never read back from text.
 
-`Message = UserMessage | Reply | ToolResult`. Each holds a closed union of parts matched with `match` +
+`Message = UserMessage | AssistantMessage | ToolResult`. Each holds a closed union of parts matched with `match` +
 `assert_never`. Which parts a message holds says everything a reader asks of it (typed by a person, a notice
 and its kind, pictures, a compaction's summary, a tool result compaction shortened); the text a provider is
 sent and the text a store keeps are made from the parts by `wire` alone. A row stored without parts is read
@@ -316,15 +316,15 @@ class Call:
     arguments: str
 
 
-ReplyPart = Said | Thought | Call | Summary
+AssistantPart = Said | Thought | Call | Summary
 
 
 @dataclass(frozen=True, slots=True)
-class Reply:
+class AssistantMessage:
     """One assistant row: what the model said, thought and called, and how its reply finished (None
     for a row Hermes made, a carrier). A compaction's summary merged into it is a `Summary` part."""
 
-    parts: tuple[ReplyPart, ...]
+    parts: tuple[AssistantPart, ...]
     finish: Finish | None = None
 
     @property
@@ -384,7 +384,7 @@ class ToolResult:
         return self.body.content
 
 
-Message = UserMessage | Reply | ToolResult
+Message = UserMessage | AssistantMessage | ToolResult
 
 
 def summary_of(message: Message) -> Summary | None:

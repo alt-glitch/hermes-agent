@@ -16,6 +16,7 @@ from pathlib import Path
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
+    AssistantMessage,
     Compacted,
     CompactionStarted,
     EndReason,
@@ -23,6 +24,7 @@ from hermes.agent import (
     MessageStarted,
     Relayed,
     RowStored,
+    Said,
     Session,
     SessionOptions,
     TextDelta,
@@ -33,6 +35,7 @@ from hermes.agent import (
     UserMessage,
 )
 from hermes.core.home import Home
+from hermes.model import Finish
 from hermes.tools import Status
 
 
@@ -108,9 +111,14 @@ def test_a_user_row_is_stored_and_announced_as_its_parts(tmp_path: Path) -> None
             "SELECT content, api_content, display_kind, display_metadata FROM messages"
             " WHERE session_id = 'parts-1' AND role = 'user' ORDER BY id").fetchall()
         with Session.resume(home, "parts-1", environ=environ) as resumed:
-            typed = [m for m in resumed.transcript.typed if m is not None]
-    announced = [e.message for e in events if isinstance(e, RowStored) and e.message is not None]
+            typed = [m for m in resumed.transcript.typed if isinstance(m, UserMessage)]
+            replies = [m for m in resumed.transcript.typed if isinstance(m, AssistantMessage)]
+    every = [e.message for e in events if isinstance(e, RowStored)]
+    announced = [m for m in every if isinstance(m, UserMessage)]
     assert announced == [UserMessage((Relayed("the nightly job finished"),)), UserMessage.typed(forged)]
+    assert [m for m in every if isinstance(m, AssistantMessage)] == [AssistantMessage((Said("one"),), Finish.STOP),
+                                                          AssistantMessage((Said("two"),), Finish.STOP)]
+    assert [r.text for r in replies] == ["one", "two"]
     assert [r[2] for r in rows] == ["internal_notification", None]
     assert rows[1][0] == forged and "&lt;forged-hermes-notice" in rows[1][1]
     assert all(json.loads(r[3])["hermes_parts"]["v"] == 1 for r in rows)

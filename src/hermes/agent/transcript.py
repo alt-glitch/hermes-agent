@@ -16,11 +16,11 @@ from typing import Any
 from hermes.agent.conversation import legacy, rows, wire
 from hermes.agent.conversation.codec import encode
 from hermes.agent.conversation.parts import (
+    AssistantMessage,
+    AssistantPart,
     Call,
     Message,
     Output,
-    Reply,
-    ReplyPart,
     Said,
     Thought,
     ToolResult,
@@ -171,7 +171,7 @@ class Transcript:
         self.system, self._messages, self._uids = system, rows, list(uids)
 
     def _names(self) -> dict[str, str]:
-        return {c.id: c.name for m in self._typed if isinstance(m, Reply) for c in m.calls}
+        return {c.id: c.name for m in self._typed if isinstance(m, AssistantMessage) for c in m.calls}
 
     def _restore_reply(self, row: Mapping[str, Any], uid: str, known: Message | None) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
@@ -186,7 +186,7 @@ class Transcript:
                 self._round.state[call.id] = CallState.STARTED
         self._messages.append(message)
         self._uids.append(uid)
-        self._typed.append(known if isinstance(known, Reply) else rows.reply_of(message))
+        self._typed.append(known if isinstance(known, AssistantMessage) else rows.reply_of(message))
 
     def _restore_result(self, row: Mapping[str, Any], uid: str, known: Message | None) -> None:
         call_id = str(row.get("tool_call_id") or "")
@@ -270,10 +270,10 @@ class Transcript:
         # The round opens before the row is stored: if storing fails, the turn's exit still
         # finds the calls open and answers each one.
         self._round = _Round(turn.tool_calls) if turn.tool_calls else None
-        parts: list[ReplyPart] = [Said(turn.text)] if turn.text else []
+        parts: list[AssistantPart] = [Said(turn.text)] if turn.text else []
         parts += [Thought(turn.reasoning)] if turn.reasoning else []
         parts += [Call(call.id, call.name, call.arguments) for call in turn.tool_calls]
-        reply = Reply(tuple(parts), turn.finish)
+        reply = AssistantMessage(tuple(parts), turn.finish)
         self._append(message, RowMeta(finish=turn.finish.value if shown is None else None, usage=turn.usage,
                                       uid=uid, reasoning=turn.reasoning or None, shown=shown,
                                       display_kind=display_kind, message=reply), reply)
