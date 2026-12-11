@@ -316,6 +316,7 @@ export class TerminalApp {
         break
       case 'up':
         if (matches.length > 0) this.completion = (this.completion + matches.length - 1) % matches.length
+        else if (this.draft.empty && this.session.queue.length > 0) void this.unqueueLast()
         else if (this.draft.empty || this.draft.onFirstLine()) this.recall(-1)
         else this.draft.vertical(-1)
         break
@@ -344,6 +345,17 @@ export class TerminalApp {
           this.completion = 0
         }
     }
+    this.render()
+  }
+
+  /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
+  private async unqueueLast(): Promise<void> {
+    const last = this.session.queue.at(-1)
+    if (last === undefined) return
+    const r = await this.backend.client
+      .call('turn.unqueue', { session: this.session.id, request: last.request })
+      .catch(() => null)
+    if (r?.removed === true && this.draft.empty) this.draft.set(last.text)
     this.render()
   }
 

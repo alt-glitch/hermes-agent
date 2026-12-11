@@ -132,6 +132,20 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, '↓ new below')
   }, 60_000)
 
+  test('typing while busy queues; Up takes the queued message back into the draft', async () => {
+    const { pty } = await start('queue', [
+      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
+      { text: 'second answer' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'esc to interrupt')
+    await type(pty, 'follow-up text\r')
+    await waitFor(pty, 'queued follow-up text')
+    pty.write('\x1b[A')
+    await waitFor(pty, /❯ follow-up text/)
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)
