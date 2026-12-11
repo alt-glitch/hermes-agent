@@ -27,6 +27,7 @@ from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
+from hermes.agent.compacting import policy as compaction_policy
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
@@ -516,6 +517,21 @@ class Session:
         snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain)
         return context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages, self.transcript.uids,
                                        self._readings, compaction.policy.context_length, self._route.model)
+
+    def switch(self, route: Route) -> None:
+        """`/model`: the conversation's model calls take *route* from the next request (`main`'s session-only
+        switch: the window, the compaction policy, the fallback chain and the side routes follow; the stored
+        rows and the pinned prompt do not change). `SessionBusy` while a turn runs."""
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            self._setup = replace(self._setup, route=route)
+            self._caller = _open.caller(self._setup, self._limits)
+            self._route = route
+            self._compaction.setup = self._setup
+            self._compaction.policy = compaction_policy(self._setup)
+        finally:
+            self._lock.release()
 
     @property
     def route(self) -> Route:
