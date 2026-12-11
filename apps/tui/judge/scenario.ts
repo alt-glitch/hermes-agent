@@ -47,8 +47,10 @@ export interface Scenario {
  */
 const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b\d{8}_\d{6}_[0-9a-f]{6,}\b/g, '<session-id>'],
-  // The same id cut to a column (the session switcher): its date part changes every day.
+  // The same id cut to a column (the session switcher): its date part changes every day. Main's
+  // gateway names its sessions `local-<hex>`, random per run, cut the same way.
   [/\b\d{8}_\d{0,6}…/g, '<sid>…'],
+  [/\blocal-[0-9a-f]{0,8}…/g, '<sid>…'],
   // The composer's empty-state example is picked at random.
   [/Try "[^"]*"( for commands)?|Try <placeholder>|Ask me anything…/g, '<placeholder>'],
   [/(Session:? +)[0-9a-f]{6,12}\b/g, '$1<id>'],

@@ -87,6 +87,12 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | model-steps | 100x30 | 04-back | "Select model" |  |
 | sessions-stored | 100x30 | 01-switcher | "Sessions" |  |
 | sessions-stored | 100x30 | 02-stored-row |  |  |
+| sessions-delete | 100x30 | 01-confirm-new | "Start a new session?" |  |
+| sessions-delete | 100x30 | 02-switcher | "1 resumable" |  |
+| sessions-delete | 100x30 | 03-history-row | "d delete" |  |
+| sessions-delete | 100x30 | 04-confirm | "press d again" |  |
+| sessions-delete | 100x30 | 05-deleted | "0 resumable" |  |
+| sessions-delete | 100x30 | 06-closed | /\u2500 ready \u2502/ |  |
 
 ## Scenarios
 
@@ -121,3 +127,4 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 - **skills-inspect** (100x30): /skills, Enter on the first category, Enter on its first skill: the inspect view; Esc goes back
 - **model-steps** (100x30): /model: ^g toggles the persist scope, Enter on the current provider shows step 2, Enter on its model step 3, Esc back
 - **sessions-stored** (100x30): one turn, relaunch, Ctrl+X: the switcher; Ctrl+D on the earlier session leaves it resumable (main: its daemon still held it live); d d deletes it
+- **sessions-delete** (100x30): one turn, /new (main asks first), Ctrl+X: the ended session is resumable, in the history columns (age, message count); d arms the delete, d deletes
