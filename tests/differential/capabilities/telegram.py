@@ -69,7 +69,6 @@ CASES = {
     "typing": TYPING,
     "reactions": REACT,
     "drafts": Step("draft", {"id": 7, "text": "Thinking about **it**"}),
-    "threads": Step("topic", {"text": "In the **topic**"}),
     "inbound:image": sent("photo", None, "photo.jpg", "look at this", ".jpg"),
     "inbound:voice": sent("voice", "audio/ogg", "voice.ogg", "", ".oga"),
     "inbound:audio": sent("audio", "audio/mpeg", "song.mp3", "a song", ".mp3"),
@@ -85,6 +84,10 @@ PENDING = {
     # cached by its unique id; here the emoji fallback) and attaches no file; the rewrite attaches the sticker
     # as a picture of the turn (`inbound/media.py`).
     "inbound:sticker": sent("sticker", None, "sticker.webp", "", ".webp"),
+    # Not `main`'s capability: its `threads` row is `create_handoff_thread` (opens a DM topic for a session
+    # handed off from the CLI), which the rewrite has no counterpart for. Both reply into a forum topic
+    # (`message_thread_id`) the same way; that is compared here but proves a different thing.
+    "threads": Step("topic", {"text": "In the **topic**"}),
 }
 # Different on purpose, and asserted: `main` labels a user's photo `image/<extension>` (`image/jpg` for
 # Telegram's `.jpg`, 5404a8fcd8, which cached photos for vision; the label came with it) and every audio file
