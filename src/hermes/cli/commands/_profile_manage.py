@@ -96,7 +96,7 @@ def gateway_running(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
         return True
     if profile.is_default:
         return False
-    if listing.host_owner_may_live(ctx.environ):
+    if listing.host_owner_may_live(ctx.environ, ctx.home.root):
         raise NotBuilt("hermes profile (a live host gateway)")
     root = ctx.home.root
     if listing.gateway_pid(root) is None:
