@@ -19,7 +19,6 @@ run's identity and its unwrapped output) instead of the wrapped chat text.
 Sending is the host's (`Courier`: the gateway, which holds the platforms' connections). A run with
 no courier has nowhere to send; its outcome says so and the output file keeps the text.
 """
-from __future__ import annotations
 
 import re
 from collections.abc import Mapping

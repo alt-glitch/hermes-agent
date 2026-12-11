@@ -7,7 +7,6 @@ the event as that one run's extra context (`manual_run_prompt`), under the jobs 
 serving the profile takes it once, so the claim, the run, its delivery and `[SILENT]` are the
 schedule's own. The job's stored prompt is never changed.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime

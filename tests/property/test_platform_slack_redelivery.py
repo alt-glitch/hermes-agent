@@ -12,7 +12,6 @@ its label, whatever characters their ids hold (`:` and `%` included), judged on 
 resolves to through the gateway's route store (`tests/property/routes_world.py`). Broken variant
 (origin check skipped): `_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`.
 """
-from __future__ import annotations
 
 import asyncio
 from typing import Any
@@ -23,9 +22,9 @@ from tests.property.routes_world import conversations
 
 from hermes.core.secret import Secret
 from hermes.gateway import KeyPolicy
-from hermes.gateway.platforms.slack._api import Api
-from hermes.gateway.platforms.slack._inbound import Memory, Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api
+from hermes.gateway.platforms.slack.inbound import Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.options import Options
 
 DEAD = "http://127.0.0.1:9"   # name lookups fail fast; the reader falls back to ids
 KINDS = {"D1": "im", "G7": "mpim", "C1": "channel", "C2": "group"}

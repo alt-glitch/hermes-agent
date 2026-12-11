@@ -8,7 +8,6 @@ at all (`adapter.py:1242-1252`), so there is no Matrix counterexample of its own
 `@example`s feed the values that broke other platforms' parsers (`bugclasses/gateway-delivery.md`
 GD-12: `inf`, `1e400`, a 5,000-digit integer).
 """
-from __future__ import annotations
 
 import asyncio
 import json
@@ -24,10 +23,10 @@ from hypothesis import strategies as st
 
 from hermes.core.secret import Secret
 from hermes.gateway.platforms.matrix import MatrixAdapter
-from hermes.gateway.platforms.matrix._api import Api
-from hermes.gateway.platforms.matrix._inbound import Reader
-from hermes.gateway.platforms.matrix._options import Options
-from hermes.gateway.platforms.matrix._rooms import Rooms, Threads
+from hermes.gateway.platforms.matrix.api import Api
+from hermes.gateway.platforms.matrix.inbound import Reader
+from hermes.gateway.platforms.matrix.options import Options
+from hermes.gateway.platforms.matrix.rooms import Rooms, Threads
 from hermes.gateway.types import ChatRef, ChatType, Outbound, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "body": b"", "header": ""}

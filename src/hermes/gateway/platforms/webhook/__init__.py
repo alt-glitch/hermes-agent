@@ -4,12 +4,12 @@ agent runs, and the answer goes where the route says.
 Configured by `WEBHOOK_ENABLED=true` (or a `webhook:` block), `WEBHOOK_PORT` / `port` (8644), `host`
 (every interface), `WEBHOOK_SECRET` / `secret` (the routes' default secret), `rate_limit` (30 a minute
 per route), `max_body_bytes` (1 MiB), `script_timeout_seconds` (30), `gh_command` (`gh`) and `routes`
-(`_routes`), plus the dynamic routes in `<home>/webhook_subscriptions.json`.
+(`routes`), plus the dynamic routes in `<home>/webhook_subscriptions.json`.
 
-In: `POST /webhooks/<route>`: the body cap, then the signature (`_sign`; a bad one is the same 404
+In: `POST /webhooks/<route>`: the body cap, then the signature (`signatures`; a bad one is the same 404
 as an unknown route, so route names cannot be probed), the rate limit, the body (JSON, else a form),
 the route's `events` (`X-GitHub-Event`, `X-GitLab-Event`, the body's `event_type` or `type`), its
-filters and script (`_payload`), then the prompt. Each delivery is its own conversation: the chat id
+filters and script (`payload`), then the prompt. Each delivery is its own conversation: the chat id
 is `webhook:v2:<base64 of [profile, route, delivery id]>` and the message id the provider's delivery
 id (`X-GitHub-Delivery`, `svix-id`, `webhook-id`, `X-Request-ID`, else a fresh one), so a provider's
 retry is answered from the ledger, not run again. The run is admitted before the 202 answer.
@@ -22,7 +22,6 @@ a run of that job for the profile's scheduler (202). Delivery to another chat pl
 `skills`/`toolsets`, `coalesce` and `mirror_to_session` need the gateway (see the platform's
 report); such routes are refused or run plainly, and say so in the log.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -39,11 +38,11 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.core.secret import Secret
-from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, JobTrigger, Listener, Sink
-from hermes.gateway.platforms.webhook import _sign
-from hermes.gateway.platforms.webhook._payload import Filters, child_env, render, render_extra, run_script
-from hermes.gateway.platforms.webhook._routes import SUBSCRIPTIONS, Route, RouteError, Table, parse, usable
+from hermes.gateway.platforms.webhook import signatures
+from hermes.gateway.platforms.webhook.payload import Filters, child_env, render, render_extra, run_script
+from hermes.gateway.platforms.webhook.routes import SUBSCRIPTIONS, Route, RouteError, Table, parse, usable
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -159,7 +158,7 @@ class WebhookAdapter:
             return _error(f"Route disabled: {name}", 403)
         if len(request.body) > self.options.max_body:
             return _error("Payload too large", 413)
-        if not route.unsigned and not _sign.valid(request.headers, request.body, route.secret.reveal(), route.signature,
+        if not route.unsigned and not signatures.valid(request.headers, request.body, route.secret.reveal(), route.signature,
                                                         name, self._warned):
             log.warning("[webhook] Invalid signature for route %s", name)
             return _error(f"Unknown route: {name}", 404)

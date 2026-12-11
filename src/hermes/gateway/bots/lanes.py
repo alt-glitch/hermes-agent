@@ -1,4 +1,4 @@
-"""The cron targets that are not chats, as the gateway's scheduler lanes (`hermes.gateway.scheduler.Lane`):
+"""The cron targets that are not chats, as the gateway's scheduler lanes (`hermes.gateway.cron_host.Lane`):
 `bot-chat[:<profile>]`, `inbox` and `room:<id>[@<profile>]`, each given the run's `Report`.
 
 A target names a profile (the job's own unless the token names another). The gateway reaches a
@@ -16,7 +16,7 @@ from hermes.cron.deliver import BOT_CHAT, INBOX, ROOM, Report, Sent, Target
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway.scheduler import Lane
+    from hermes.gateway.cron_host import Lane
     from hermes.rpc.host import App
 
 log = logging.getLogger("hermes.gateway.run")

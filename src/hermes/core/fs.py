@@ -14,8 +14,6 @@ Every state file goes through four rules:
   writers can never drop each other's change.
 """
 
-from __future__ import annotations
-
 import errno
 import os
 import stat

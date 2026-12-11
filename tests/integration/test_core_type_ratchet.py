@@ -4,7 +4,6 @@ time or size parameter, or a bag of optional fields beyond `scripts/lint/py_type
 The counts only go down: a change that needs one more `Any` in a package removes one elsewhere in it, and
 `python3 scripts/lint/py_types.py --ratchet` lowers the baseline after a clean-up.
 """
-from __future__ import annotations
 
 import json
 import subprocess

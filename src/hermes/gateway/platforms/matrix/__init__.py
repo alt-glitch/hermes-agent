@@ -3,7 +3,7 @@
 Users configure `MATRIX_HOMESERVER` and either `MATRIX_ACCESS_TOKEN` (its user and device come
 from `whoami`) or `MATRIX_USER_ID` + `MATRIX_PASSWORD` (logged in once per process as device
 "Hermes Agent", `MATRIX_DEVICE_ID` kept); `MATRIX_HOME_ROOM` is the home room, `MATRIX_PROXY` a
-proxy. Gating, threading and media options are read in `_options` (`main`'s names).
+proxy. Gating, threading and media options are read in `options` (`main`'s names).
 
 End-to-end encryption is not served. `main` kept it in an optional `mautrix[encryption]` extra
 (off by default) whose `python-olm` builds the archived libolm from source on every Python Hermes
@@ -12,8 +12,8 @@ platform down with a `Fatal` that says so, `optional` serves unencrypted rooms w
 each encrypted room is named in the log the first time its events arrive undecryptable.
 
 In: the first sync of a process is a full one; its messages are older than the start and dropped,
-unless `catch_up_window_seconds` resumes from the saved cursor (`_rooms.SyncToken`) and replays the
-newest of them. Then each `/sync` waits up to 30 s; its events go through `_inbound` and each
+unless `catch_up_window_seconds` resumes from the saved cursor (`rooms.SyncToken`) and replays the
+newest of them. Then each `/sync` waits up to 30 s; its events go through `inbound` and each
 message to the sink before the next batch is asked for, so a crash replays a batch, which the
 gateway's ledger drops (an event id is a message id). Invites are joined when the inviter may use
 the bot (the gateway's own access rule); a direct invite is recorded in `m.direct`. A room's chat
@@ -22,13 +22,12 @@ message itself.
 
 Out: `PUT /rooms/{room}/send` with a fresh transaction id; a write whose answer was lost is
 settled by sending it again with the same id, which the homeserver answers with the event it
-already made (`resolve`). Text is `_html.content` (Markdown body, HTML `formatted_body`, mentions),
+already made (`resolve`). Text is `message_html.content` (Markdown body, HTML `formatted_body`, mentions),
 15,000 characters per message (`main` counted UTF-8 bytes; see the report). Edits are
 `m.replace`, deletes redactions, typing `PUT typing` (cleared once a message lands), reactions
 `m.annotation` events (the previous one redacted five seconds later, as `main` did), choices as
-reactions the bot seeds (`_out.controls`), files through the content repository.
+reactions the bot seeds (`outbound.controls`), files through the content repository.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -41,12 +40,12 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.matrix import _html, _out
-from hermes.gateway.platforms.matrix._api import CLIENT, Api, Refusal, q, txn
-from hermes.gateway.platforms.matrix._inbound import Reader
-from hermes.gateway.platforms.matrix._options import Options
-from hermes.gateway.platforms.matrix._rooms import Cursor, Rooms, SyncToken, Threads, store_dir
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
+from hermes.gateway.platforms.matrix import message_html, outbound
+from hermes.gateway.platforms.matrix.api import CLIENT, Api, Refusal, q, txn
+from hermes.gateway.platforms.matrix.inbound import Reader
+from hermes.gateway.platforms.matrix.options import Options
+from hermes.gateway.platforms.matrix.rooms import Cursor, Rooms, SyncToken, Threads, store_dir
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -300,9 +299,9 @@ class MatrixAdapter:
         if target is None or not sender or sender.lower() == self.me.lower() or not event.get("event_id"):
             return None
         chat, choices = target
-        data = choices.get(_out.key(str(relates.get("key") or "")))
-        if data is None and _out.key(str(relates.get("key") or "")) == _out.key("❎"):
-            data = choices.get(_out.key("❌"))
+        data = choices.get(outbound.key(str(relates.get("key") or "")))
+        if data is None and outbound.key(str(relates.get("key") or "")) == outbound.key("❎"):
+            data = choices.get(outbound.key("❌"))
         if data is None or chat.chat_id != room_id:
             return None
         stamp = event.get("origin_server_ts")
@@ -387,15 +386,15 @@ class MatrixAdapter:
 
     def render(self, text: str) -> str:
         """What the homeserver measures: the plain body (the HTML rides beside it)."""
-        return _html.body_of(text)
+        return message_html.body_of(text)
 
     async def send(self, out: Outbound) -> SendResult:
         chat = out.target.chat
         if out.file is not None:
             return await self._send_file(out)
-        legend, choices = _out.controls(out.buttons) if out.buttons else ("", {})
-        content = _html.content(out.text + legend, room_mentions=self.options.room_mentions)
-        _out.relate(content, out.target.reply_to, chat.thread_id)
+        legend, choices = outbound.controls(out.buttons) if out.buttons else ("", {})
+        content = message_html.content(out.text + legend, room_mentions=self.options.room_mentions)
+        outbound.relate(content, out.target.reply_to, chat.thread_id)
         result = await self._put(chat.chat_id, "m.room.message", content, out.key)
         if result.outcome.value == "ok" and result.message_id:
             await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/typing/{q(self.me)}", {"typing": False})
@@ -404,7 +403,7 @@ class MatrixAdapter:
         return result
 
     async def _seed(self, chat: ChatRef, message_id: str, choices: dict[str, str]) -> None:
-        self._choices[message_id] = (chat, {_out.key(emoji): data for emoji, data in choices.items()})
+        self._choices[message_id] = (chat, {outbound.key(emoji): data for emoji, data in choices.items()})
         while len(self._choices) > KEPT:
             del self._choices[next(iter(self._choices))]
         for emoji in choices:
@@ -434,7 +433,7 @@ class MatrixAdapter:
             return SendResult.refused(f"cannot read {path.name}: {error}")
         if size > self.options.max_media:
             return SendResult.refused(f"Media file exceeds Matrix limit ({size} > {self.options.max_media} bytes)")
-        voice = await asyncio.to_thread(_out.voice_file, path) if out.file.kind is MediaKind.VOICE else None
+        voice = await asyncio.to_thread(outbound.voice_file, path) if out.file.kind is MediaKind.VOICE else None
         data, name, meta = voice if voice else (await asyncio.to_thread(path.read_bytes), path.name, None)
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         answer = await write(self.api.upload(data, name, mime))
@@ -443,7 +442,7 @@ class MatrixAdapter:
         uri = (answer.json() or {}).get("content_uri") if answer.ok else None
         if not uri:
             return SendResult.refused(f"upload of {name} failed: {Refusal.of(answer)}")
-        content: dict[str, Any] = {"msgtype": _out.MSGTYPES[out.file.kind], "body": out.file.caption or name,
+        content: dict[str, Any] = {"msgtype": outbound.MSGTYPES[out.file.kind], "body": out.file.caption or name,
                                    "info": {"mimetype": mime, "size": len(data)}, "url": str(uri)}
         if meta is not None:
             content[_VOICE] = {}
@@ -451,14 +450,14 @@ class MatrixAdapter:
                 content["info"]["duration"] = meta["duration"]
             if meta:
                 content["org.matrix.msc1767.audio"] = meta
-        _out.relate(content, out.target.reply_to, out.target.chat.thread_id)
+        outbound.relate(content, out.target.reply_to, out.target.chat.thread_id)
         return await self._put(out.target.chat.chat_id, "m.room.message", content, out.key)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Matrix shows no drafts")
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
-        fresh = _html.content(out.text, room_mentions=self.options.room_mentions)
+        fresh = message_html.content(out.text, room_mentions=self.options.room_mentions)
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"* {fresh['body']}", "m.new_content": fresh}
         if "m.mentions" in fresh:
             content["m.mentions"] = fresh["m.mentions"]
@@ -466,10 +465,10 @@ class MatrixAdapter:
             content["format"] = "org.matrix.custom.html"
             content["formatted_body"] = f"* {fresh['formatted_body']}"
         content["m.relates_to"] = {"rel_type": "m.replace", "event_id": message_id}
-        if _html.size(content) > _html.CONTENT_BUDGET:
+        if message_html.size(content) > message_html.CONTENT_BUDGET:
             content.pop("format", None)
             content.pop("formatted_body", None)
-            room = max(0, _html.CONTENT_BUDGET - _html.size({**content, "body": ""}))
+            room = max(0, message_html.CONTENT_BUDGET - message_html.size({**content, "body": ""}))
             content["body"] = "* " + fresh["body"].encode()[: room // 6].decode("utf-8", "ignore") + "…"
         result = await self._put(out.target.chat.chat_id, "m.room.message", content, "")
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
@@ -592,7 +591,7 @@ def _rejoined(event: dict[str, Any], own: str, saved_at: float) -> bool:
 
 
 def create(settings: PlatformSettings, home: Home) -> MatrixAdapter:
-    from hermes.gateway._access import Access, Verdict
+    from hermes.gateway.inbound.access import Access, Verdict
     from hermes.gateway.pairing import PairingStore
 
     options = Options.parse(settings)

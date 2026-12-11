@@ -6,7 +6,6 @@ ids, types, thread ids, sender names and text. Thread mode on and off, a free-re
 `main` runs in its own interpreter (`HERMES_BASELINE`), once per batch; its REST calls (none are
 needed for these events) would go to a closed port.
 """
-from __future__ import annotations
 
 import asyncio
 import json

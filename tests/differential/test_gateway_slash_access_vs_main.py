@@ -7,7 +7,6 @@ the same generated cases: platform blocks with admin and command lists in every 
 types, senders, commands and their folded forms. Each case must give the same refusal text, or none
 on both sides. Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 from typing import Any
 

@@ -11,7 +11,6 @@ signal-cli's JSON-RPC and server-sent-event interface as `main`'s Signal adapter
 `echo` makes the daemon behave as a linked device of the account's own phone: every message sent
 comes back on the stream as a `syncMessage.sentMessage` with the send's timestamp.
 """
-from __future__ import annotations
 
 import base64
 import itertools

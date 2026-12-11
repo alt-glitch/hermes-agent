@@ -21,7 +21,6 @@ server keeps every message until the gateway's sink has returned for it (the ack
 a message whose acknowledgement a drop cut off is handed over again after the reconnect, and a
 message sent while the connection is down waits for it; while down, every write is refused.
 """
-from __future__ import annotations
 
 import asyncio
 import base64

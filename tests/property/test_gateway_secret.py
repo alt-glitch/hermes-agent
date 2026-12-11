@@ -21,7 +21,7 @@ from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from hermes.core.secret import Secret
-from hermes.gateway._supervise import masked
+from hermes.gateway.process.supervisor import masked
 from hermes.gateway.config import platform_settings
 
 CREDENTIAL = st.text(alphabet="abcdefXYZ0123456789:_-.~+/=", min_size=8, max_size=48)

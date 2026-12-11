@@ -10,7 +10,6 @@ profiles; a named profile's `gateway run` attaches to the host (exit 0) or, with
 the host; a profile created while the host runs is served without a restart; two profiles with
 one bot token: the second's adapter is refused.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

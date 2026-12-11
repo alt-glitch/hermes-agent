@@ -8,7 +8,6 @@ over `<timestamp>.<body>` with `X-Webhook-Timestamp`), the rejected body-only V1
 that stands in for the GitHub CLI: it appends its arguments as one JSON line to a file and exits 0
 (or with the status in `<file>.fail`).
 """
-from __future__ import annotations
 
 import base64
 import hashlib

@@ -7,8 +7,6 @@ inserts at an atom boundary; a paste over the threshold enters the draft as its 
 The counterexample from main's terminal UI: two 6-line tracebacks sharing their first 16 and last
 28 characters, A pasted at the end, then B at the start, sent A's body first."""
 
-from __future__ import annotations
-
 import tempfile
 from datetime import datetime
 from pathlib import Path

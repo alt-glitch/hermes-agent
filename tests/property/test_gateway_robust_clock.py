@@ -1,6 +1,6 @@
 """The wall clock jumps by hours (NTP setting a Raspberry Pi that booted with no real-time clock, a
 VM resumed, a user fixing the time zone by hand), over the real gateway runtime
-(`hermes.gateway._assemble`: ledger, router, rpc's live registry on a real `state.db`, feeds,
+(`hermes.gateway.process.assembly`: ledger, router, rpc's live registry on a real `state.db`, feeds,
 lanes) with the loopback platform. The test moves `time.time` (the standard library's wall clock,
 the boundary every wall-time reader goes through) by generated amounts; `time.monotonic` is left
 alone, as the kernel leaves it.
@@ -24,7 +24,6 @@ The rest of the clock rules hold by construction and are checked here once each:
 hour, settle and busy timers, typing cadence, retry-after and the reconnect backoff are measured on
 the monotonic clock (`Lane(clock=time.monotonic)`, `Bursts(clock=time.monotonic)`, `loop.time()`).
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -42,7 +41,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
-from hermes.gateway._assemble import Running, start, stop
+from hermes.gateway.process.assembly import Running, start, stop
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, TextPart

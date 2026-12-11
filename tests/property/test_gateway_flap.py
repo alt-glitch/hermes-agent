@@ -1,4 +1,4 @@
-"""A platform whose connection flaps, over the real gateway runtime (`hermes.gateway._assemble`):
+"""A platform whose connection flaps, over the real gateway runtime (`hermes.gateway.process.assembly`):
 the supervisor, the durable ledger, the router, `hermes.rpc`'s live registry on a real `state.db`,
 the feeds and the write lanes, with the loopback platform as the platform (it keeps each message
 until the gateway has taken it, refuses writes while its connection is down, and can be told to
@@ -25,7 +25,6 @@ Counterexample before the fix (`_refs/tmp/gateway-robust/broken/flap-before.txt`
 release: the answer was refused while the platform was down, then "delivery failed" was refused
 too, and the user never heard the answer (`test_answer_ready_while_down_is_shown_after_reconnect`).
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -42,9 +41,9 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Outbound, Outcome, Sender, SendResult
-from hermes.gateway._assemble import Running, start, stop
-from hermes.gateway._egress import POSSIBLE_DUPLICATE
-from hermes.gateway._supervise import Backoff
+from hermes.gateway.process.assembly import Running, start, stop
+from hermes.gateway.delivery.writes import POSSIBLE_DUPLICATE
+from hermes.gateway.process.supervisor import Backoff
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, TextPart

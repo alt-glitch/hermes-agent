@@ -13,7 +13,6 @@ the same text for every reply in the corpus and for generated tables, except `IN
 
 `main` runs in its own interpreter (`HERMES_BASELINE`), once per batch.
 """
-from __future__ import annotations
 
 import asyncio
 import importlib.util
@@ -29,7 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.discord._format import render
+from hermes.gateway.platforms.discord.format import render
 from hermes.gateway.types import Inbound
 
 if TYPE_CHECKING:

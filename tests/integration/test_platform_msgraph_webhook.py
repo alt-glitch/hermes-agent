@@ -9,7 +9,6 @@ malformed body is 400, a request from outside the allowed networks is 403 and re
 `client_state`, or bound to every interface without a source allowlist, the listener stays down and
 says why.
 """
-from __future__ import annotations
 
 import json
 import sys

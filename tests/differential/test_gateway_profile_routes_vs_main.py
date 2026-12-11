@@ -1,19 +1,18 @@
 """`gateway.profile_routes`: for generated route tables and messages, the route the rewrite picks
-(`hermes.gateway.profile_routes.parse` + `match`) is the one `main`'s `parse_profile_routes` +
+(`hermes.gateway.inbound.profile_routes.parse` + `match`) is the one `main`'s `parse_profile_routes` +
 `match_profile_route` picks: specificity order, AND of discriminators, a chat route covering its
 threads (`parent_id`), `bot_profile` gating (#104933), `user_id` routes, ids YAML read as ints.
 
 Runs `main` once over a batch (skipped unless `HERMES_BASELINE` is set). WhatsApp LID aliases are
 left out: they need the bridge's mapping files.
 """
-from __future__ import annotations
 
 import random
 
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import ChatRef, ChatType, Sender
-from hermes.gateway.profile_routes import match, parse
+from hermes.gateway.inbound.profile_routes import match, parse
 
 _CODE = r"""
 import json, sys

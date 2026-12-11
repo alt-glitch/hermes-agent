@@ -20,7 +20,6 @@ written outside OUT_DIR; HERMES_HOME is a scratch directory.
 
 Labels: `k01`..`k23` in first-parent order, `head`. Default: all.
 """
-from __future__ import annotations
 
 import json
 import os

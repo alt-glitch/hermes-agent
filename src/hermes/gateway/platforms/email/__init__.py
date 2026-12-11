@@ -11,7 +11,7 @@ In: the first connect takes every message already in the inbox as old (only mail
 is answered); each poll reads the UNSEEN messages not handled yet. Their headers are read first,
 and mail from ourselves, from automated senders (`noreply@`, `Auto-Submitted`, bulk `Precedence`,
 `List-Unsubscribe`, ...) or whose `From:` the user's receiving server does not vouch for
-(`_sender.verify`) is marked seen and dropped without its body being downloaded. The rest becomes
+(`sender.verify`) is marked seen and dropped without its body being downloaded. The rest becomes
 one DM per sender: the chat is the sender's address, the message id its `Message-ID`, the text
 `[Subject: ...]` and the body (no subject line for a `Re:`), the plain-text part or the HTML part
 with its tags stripped. Attachments are files the gateway fetches by UID and part. A message is
@@ -21,7 +21,6 @@ Out: one mail per part, plain text (the model is asked not to write Markdown), `
 the sender's last mail, `In-Reply-To`/`References` to it, a `Message-ID` on our domain; a file is
 an attachment. Lengths are characters, 50,000 per mail.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -45,8 +44,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.email import _sender
-from hermes.gateway.platforms.email._mailbox import Account, Mailbox, Server, quit_quietly, smtp_session
+from hermes.gateway.platforms.email import sender as _sender
+from hermes.gateway.platforms.email.mailbox import Account, Mailbox, Server, quit_quietly, smtp_session
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

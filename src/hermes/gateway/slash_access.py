@@ -1,6 +1,6 @@
 """Who may run which slash command in a chat: `main`'s per-platform admin gating (`gateway/slash_access.py`).
 
-A second axis beside who may talk at all (`_access`): of the people allowed to talk to the bot,
+A second axis beside who may talk at all (`inbound.access`): of the people allowed to talk to the bot,
 which may run which commands. Two lists per scope, written in the platform's block
 (`telegram: {allow_admin_from: [...], user_allowed_commands: [...]}`, and `group_` forms for
 groups): admins run everything; everyone else runs `/help`, `/whoami` and the commands listed.
@@ -12,7 +12,6 @@ by the bot that received it, as `main` decides (#121705).
 Not here: WhatsApp's LID-to-phone matching of an admin (`main`'s `same_principal`); an admin
 listed by phone number is matched by the id the platform sends only.
 """
-from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass

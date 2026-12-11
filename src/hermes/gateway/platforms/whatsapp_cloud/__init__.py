@@ -8,14 +8,13 @@ them: `_APP_SECRET` (the key of `X-Hub-Signature-256`; without it every webhook 
 `_API_VERSION` (`v20.0`), `_DM_POLICY`, `_ALLOWED_USERS`/`_ALLOW_FROM`, `_ALLOW_ALL_USERS`; the
 block's `health_path` (`/health`), `reply_prefix` and `graph_base_url` (a local Graph stand-in).
 
-In: a webhook server on the gateway's loop (`hermes.gateway._http`); each signed POST is parsed
-(`_inbound`), every message handed to the sink, and only then answered 200, so Meta retries what was
+In: a webhook server on the gateway's loop (`hermes.gateway.listener.server`); each signed POST is parsed
+(`inbound`), every message handed to the sink, and only then answered 200, so Meta retries what was
 not admitted and the ledger drops what was. Out: `POST /<version>/<phone id>/messages` (text with
 WhatsApp markup, interactive buttons, media uploaded through `/media` first). Typing marks the chat's
 latest message read and shows the indicator, which Meta couples. Lengths are characters, 4096 per
 message (less a configured reply prefix, at least 1024). No edits, deletes or reactions.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -32,11 +31,11 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.platform import Search, which
 from hermes.core.secret import Secret
-from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.whatsapp._format import render
-from hermes.gateway.platforms.whatsapp_cloud._inbound import Gate, messages, translate
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.whatsapp.markup import render
+from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, messages, translate
 from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
@@ -371,7 +370,7 @@ def _setting(settings: PlatformSettings, key: str, env: str, default: str = "") 
 
 
 def _gate(settings: PlatformSettings) -> Gate:
-    from hermes.gateway.platforms.whatsapp._setup import ids
+    from hermes.gateway.platforms.whatsapp.settings import ids
 
     allow = frozenset()
     for key in ("allow_from", "allowFrom"):

@@ -10,7 +10,6 @@ Each request is parsed once, at its route, into a frozen value (`Create`, `Patch
 code. Rows are read and written through `hermes.store` (`session_rows`, `catalog`, `SessionStore`); a turn goes
 through the profile's live registry exactly like a chat completion (`Api.start`, `Api.events`).
 """
-from __future__ import annotations
 
 import json
 import re
@@ -20,12 +19,12 @@ from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.gateway._http import Request, Response, Stream
+from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId, Usage
 
 if TYPE_CHECKING:
-    from hermes.gateway._api import Api, Turn
+    from hermes.gateway.api.openai import Api, Turn
     from hermes.store.db import Database
     from hermes.store.session_rows import Json, MessageColumns, MessageQuery, ModelLock, SessionColumns
 
@@ -681,7 +680,7 @@ def _missing(session: str) -> Refusal:
 
 
 def _reply(status: int, value: object, headers: tuple[tuple[str, str], ...] = ()) -> Response:
-    from hermes.gateway._api import _json
+    from hermes.gateway.api.openai import _json
 
     return _json(status, value, headers)
 

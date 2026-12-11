@@ -14,7 +14,6 @@
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import asyncio
 import random
@@ -25,10 +24,10 @@ from baseline import requires_baseline, run_baseline
 from hermes.core.secret import Secret
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
-from hermes.gateway.platforms.slack._api import Api
-from hermes.gateway.platforms.slack._format import to_mrkdwn
-from hermes.gateway.platforms.slack._inbound import Memory, Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
+from hermes.gateway.platforms.slack.inbound import Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.options import Options
 
 CORPUS = [
     "Sure! I've set a reminder for 5 p.m. tomorrow.",

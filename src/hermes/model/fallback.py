@@ -5,7 +5,6 @@ reason whose ladder says FALLBACK: `fallback_providers` first, then the legacy `
 the same route never twice. `scoped_chain` is the chain of a route owner that may pin its own
 primary (a subagent, a cron job). `auxiliary_request` is the route of a side task (`auxiliary.<task>`).
 """
-from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
@@ -13,8 +12,8 @@ from typing import Any
 
 from hermes.core.endpoint import ProviderId
 from hermes.core.scalars import parse_bool
-from hermes.model._catalog import catalog
-from hermes.model._reasoning import parse_reasoning
+from hermes.model.provider_table import catalog
+from hermes.model.reasoning import parse_reasoning
 from hermes.model.routing import RouteRequest
 from hermes.model.types import Purpose
 

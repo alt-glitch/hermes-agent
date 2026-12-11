@@ -1,4 +1,4 @@
-"""GD-13 (one process per bot token) over `hermes.gateway._supervise.take_token`, with real child
+"""GD-13 (one process per bot token) over `hermes.gateway.process.supervisor.take_token`, with real child
 processes on real files: each child tries to take the token's lock and, if it got it, holds it
 until killed. Rules: start a contender, SIGKILL a holder or a contender, start another.
 
@@ -11,7 +11,6 @@ still-empty file and both believed they held the token. Here the empty-file wind
 the kernel lock is the only judge, so the schedule "A creates, B starts before A writes" is just
 `start, start`, which the machine runs first in every example.
 """
-from __future__ import annotations
 
 import os
 import signal
@@ -29,7 +28,7 @@ CHILD = """
 import sys, time
 from pathlib import Path
 from hermes.core.secret import Secret
-from hermes.gateway._supervise import take_token
+from hermes.gateway.process.supervisor import take_token
 from hermes.gateway.adapter import Fatal
 try:
     lease = take_token(Path(sys.argv[1]), "telegram", Secret("123:token"))

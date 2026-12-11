@@ -1,6 +1,6 @@
 """A send slower than the turn that follows it: per chat, answers are shown in the order their
 turns ran, none overtakes an earlier one, none is lost. Over the real gateway runtime
-(`hermes.gateway._assemble`, rpc's live registry on a real `state.db`, feeds, write lanes) with the
+(`hermes.gateway.process.assembly`, rpc's live registry on a real `state.db`, feeds, write lanes) with the
 loopback platform, whose sends are made to take a generated time (`LoopbackAdapter.slow`) on the
 loop's clock, which the test moves forward (`SkipLoop`). The scripted agent answers at once.
 
@@ -14,7 +14,6 @@ Invariant: in each chat the `echo:` answers appear in the order the turns ran, e
 Broken variant (`_refs/tmp/gateway-robust/broken/order-*.txt`): each answer shown from its own
 task instead of in the feed's order fails it.
 """
-from __future__ import annotations
 
 import asyncio
 import itertools
@@ -28,7 +27,7 @@ from hypothesis import strategies as st
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
-from hermes.gateway._assemble import Running, start, stop
+from hermes.gateway.process.assembly import Running, start, stop
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, SessionId, TextPart

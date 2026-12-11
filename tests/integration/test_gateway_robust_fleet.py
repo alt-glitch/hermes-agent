@@ -17,7 +17,6 @@ What the user of such a setup observes, and what this checks:
 Broken variants (`_refs/tmp/gateway-robust/broken/fleet-*.txt`): a supervisor that logs every
 retry fails the log bound; one that never reports `retrying` fails the state check.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

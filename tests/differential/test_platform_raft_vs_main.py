@@ -9,7 +9,6 @@ same reason. One intended difference: an unhashable `status` (an object) crashed
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import random
 from typing import Any

@@ -3,8 +3,6 @@ profiles), and on with saved routes of every kind (filters, scripts, cron jobs, 
 target no gateway can reach). Run through the real `hermes`; nothing is written, no lock is taken.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

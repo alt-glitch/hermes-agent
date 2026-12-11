@@ -15,7 +15,6 @@ own lock (`gateway.lock` held by `flock`), which this tree's gateway never holds
 stops its gateways for the swap and leaves them stopped for "the next `hermes` command"
 (`resume_paused`, which `restart_running` runs when nothing is running).
 """
-from __future__ import annotations
 
 import contextlib
 import os
@@ -61,7 +60,8 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
     """Start the gateway that serves *home* if a login service for it is installed (never install,
     never start an unmanaged process)."""
     from hermes.core.platform import is_container
-    from hermes.gateway import _service, commands
+    from hermes.gateway.service import systemd
+    from hermes.gateway import commands
 
     root = _root(home)
     if commands.running(root) is not None or commands._hosted(home) is not None:
@@ -71,10 +71,10 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
             "Run hermes gateway run as the container main process; use a Docker restart policy for persistence.",))
     if not _supported(environ):
         return GatewayStart(StartOutcome.UNSUPPORTED, ("No supported service manager found. Run: hermes gateway run",))
-    if not _service.installed(root, environ):
+    if not systemd.installed(root, environ):
         return GatewayStart(StartOutcome.NOT_INSTALLED,
                             ("No service installed. Run: hermes gateway run", NO_SERVICE_NOTE))
-    done = _service.control(root, environ, "start")
+    done = systemd.control(root, environ, "start")
     if done.returncode != 0:
         why = done.stderr.strip() or done.returncode
         return GatewayStart(StartOutcome.FAILED, (f"Gateway service setup failed: {why}",
@@ -86,18 +86,19 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
 def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STOP_WAIT) -> GatewayStart:
     """Restart the gateway serving *home* (this tree's or one `main` started) on the code installed now;
     nothing when none runs."""
-    from hermes.gateway import _service, commands
+    from hermes.gateway.service import systemd
+    from hermes.gateway import commands
 
     root = _root(home)
     theirs = legacy_holder(root)   # first: looking at our lock rewrites `gateway.lock` (see `commands.running`)
     ours = commands.running(root) if theirs is None else None
     if ours is None and theirs is None:   # `main`'s update may have stopped it for the swap
         return resume_paused(root, environ)
-    if _service.installed(root, environ) and _service.active(root, environ):
-        if _service.manager() == "systemd" and _service.unit_path(root, environ).read_text(encoding="utf-8") != \
-                _service.unit_text(root, environ):
-            _service.install(root, environ, force=True, start_now=False, start_on_login=None, if_missing=False)
-        done = _service.control(root, environ, "restart")
+    if systemd.installed(root, environ) and systemd.active(root, environ):
+        if systemd.manager() == "systemd" and systemd.unit_path(root, environ).read_text(encoding="utf-8") != \
+                systemd.unit_text(root, environ):
+            systemd.install(root, environ, force=True, start_now=False, start_on_login=None, if_missing=False)
+        done = systemd.control(root, environ, "restart")
         if done.returncode != 0:
             return GatewayStart(StartOutcome.FAILED, (f"✗ Could not restart the gateway service: {done.stderr.strip()}",
                                          "  Run: hermes gateway restart"))
@@ -218,7 +219,7 @@ def legacy_holder(home: Home) -> int | None:
 def _stop(root: Home, pid: int, *, legacy: bool, wait: float) -> bool:
     """SIGTERM the gateway (a planned stop: it exits 0) and wait until it lets go of its lock."""
     from hermes.gateway import commands
-    from hermes.gateway._serve import planned_stop
+    from hermes.gateway.process.serve import planned_stop
 
     if not legacy:
         planned_stop(root, pid)
@@ -234,9 +235,9 @@ def _stop(root: Home, pid: int, *, legacy: bool, wait: float) -> bool:
 
 def _root(home: Home) -> Home:
     """The home whose gateway serves *home*: the root's (one gateway serves every profile)."""
-    from hermes.gateway import _fleet
+    from hermes.gateway.process import fleet
 
-    return home if home.profile.is_default else _fleet.root_home(home)
+    return home if home.profile.is_default else fleet.root_home(home)
 
 
 def _supported(environ: Mapping[str, str]) -> bool:

@@ -7,8 +7,6 @@ Sections that belong to other packages (messaging platforms, tools, text-to-spee
 this build yet, name the command that will do them, and the walk goes on.
 """
 
-from __future__ import annotations
-
 import enum
 import os
 import shutil
@@ -17,8 +15,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from hermes.core.endpoint import provider_id
-from hermes.services.setup import _model, current
-from hermes.services.setup._files import Files
+from hermes.services.setup import model_setup, current
+from hermes.services.setup.files import Files
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
 from hermes.services.setup.flow import Ctx, Ending, Flow, Interrupted, ask, sections
 from hermes.services.setup.steps import (
@@ -242,7 +240,7 @@ def _power(ctx: Ctx, files: Files, key: str) -> Flow[bool]:
 def nous(ctx: Ctx, files: Files) -> Flow[bool]:
     """`main`'s Nous Portal step: sign in unless signed in already, then a Nous model. False when the
     sign-in did not complete (its words and the retry command are said)."""
-    if not _model.signed_in(files, "nous"):
+    if not model_setup.signed_in(files, "nous"):
         ctx.say("Not logged into Nous Portal. Starting login...")
         ctx.say()
         answer = yield from ask(SignIn(provider_id("nous"), "Nous Portal", "hermes portal"), "signin.nous")
@@ -253,7 +251,7 @@ def nous(ctx: Ctx, files: Files) -> Flow[bool]:
                     ctx.say(line)
             ctx.say("Sign-in did not complete; run `hermes portal` to try again.")
             return False
-    return (yield from _model.after_sign_in(ctx, files, _model.facts("nous")))
+    return (yield from model_setup.after_sign_in(ctx, files, model_setup.facts("nous")))
 
 
 def recommended_defaults(ctx: Ctx, files: Files) -> None:
@@ -277,7 +275,7 @@ def primer(ctx: Ctx, files: Files) -> None:
     """The end of a first run: which model Hermes will use, then where to go next."""
     now = current.read(files.store, ctx.environ)
     ctx.say()
-    if _model.active_provider(now, files):
+    if model_setup.active_provider(now, files):
         ctx.success(f"Hermes is ready. Model: {now.model}" if now.model else "Hermes is ready.")
     else:
         ctx.warning("No model is set up yet, so Hermes cannot chat. Pick one with: hermes model")
@@ -323,7 +321,7 @@ def _install_dir() -> str:
 def model_section(ctx: Ctx, files: Files) -> Flow[None]:
     ctx.header("Inference Provider")
     ctx.info("Choose how to connect to your main chat model.", f"   Guide: {DOCS}/integrations/providers", None)
-    yield from _model.choose(ctx, files)
+    yield from model_setup.choose(ctx, files)
     files.apply(Stamp())  # main's setup_model_provider saves at its end, whatever was chosen
 
 
@@ -697,7 +695,7 @@ def quick(ctx: Ctx, files: Files) -> Flow[None]:
     messaging key checklists are not in it yet."""
     ctx.header("Quick Setup — Missing Items Only", gap=True)
     now = current.read(files.store, ctx.environ)
-    if not _model.active_provider(now, files):
+    if not model_setup.active_provider(now, files):
         yield from model_section(ctx, files)
     else:
         ctx.success("Everything is configured! Nothing to do.")
@@ -725,7 +723,7 @@ def portal(ctx: Ctx, files: Files) -> Flow[None]:
 
 def summary(ctx: Ctx, files: Files) -> None:
     now = current.read(files.store, ctx.environ)
-    if not _model.active_provider(now, files):
+    if not model_setup.active_provider(now, files):
         ctx.say()
         ctx.warning("No inference provider is configured — Hermes cannot chat yet.")
         ctx.info("  Finish this one step with either of:", "    hermes model            (pick any provider/model)",
@@ -821,7 +819,7 @@ def guidance(ctx: Ctx, reason: str | None) -> None:
 def model_only(ctx: Ctx) -> Flow[Ending]:
     """`hermes model`."""
     files = Files(ctx.home)
-    yield from sections(ctx, [("Model", lambda: _model.choose(ctx, files))])
+    yield from sections(ctx, [("Model", lambda: model_setup.choose(ctx, files))])
     return Ending()
 
 

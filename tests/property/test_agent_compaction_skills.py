@@ -10,7 +10,6 @@ were in the rows (a whole `skill_view` body, a `/skill` turn) or named by a mark
 its body is still in the rows whole, or a row names its marker. Real files, the real archive; the
 summarizer is the only stand-in (the property is about what compaction does with any reply).
 """
-from __future__ import annotations
 
 import json
 import re

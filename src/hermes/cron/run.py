@@ -6,7 +6,6 @@ then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a f
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping

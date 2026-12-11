@@ -8,7 +8,6 @@ model as `reaction:added:<emoji>` quoting that message; in a group with `require
 message naming the bot is answered, its wake word taken out; a picture reaches the model and a file
 the model names reaches the chat; credentials Photon refuses keep the platform down and say why.
 """
-from __future__ import annotations
 
 import base64
 import json

@@ -8,7 +8,6 @@ answer lands in it, and the thread then needs no mention; a free-response channe
 place; a 429 is waited out and the message still arrives once; slash commands and buttons work; a
 file comes in and goes out; a rejected token or a refused intent keeps Discord down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

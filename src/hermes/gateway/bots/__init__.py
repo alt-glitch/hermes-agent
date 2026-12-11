@@ -12,7 +12,7 @@ Modules:
   unread through `last_read_at`), as `main`'s `cron/inbox.py`.
 - ``rooms``: one cron result posted into a group chat's log, as `main`'s
   `cron/scheduler_delivery_room.py` (the post only; the room driver is not here).
-- ``lanes``: the three as `hermes.gateway.scheduler.Lane`s over the profiles this gateway serves.
+- ``lanes``: the three as `hermes.gateway.cron_host.Lane`s over the profiles this gateway serves.
 """
 from hermes.gateway.bots.botchat import Admitted, DeliveryId, admit, cron_message, delivery_id, ensure, find
 from hermes.gateway.bots.inbox import file_run

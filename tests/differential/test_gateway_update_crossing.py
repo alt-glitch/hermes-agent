@@ -6,7 +6,6 @@ the bridge tells the user to run. The gateway `main` started keeps `main`'s code
 Everything happens inside one sandbox invocation: each `sbx.sh` call is its own PID namespace, whose
 processes end with it.
 """
-from __future__ import annotations
 
 import os
 import subprocess

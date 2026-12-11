@@ -14,7 +14,6 @@ streamed to the reader, oldest name first; each call is appended to `calls.jsonl
 ends the current `/inbound` stream; `PHOTON_STANDIN_REFUSE=1` exits 78 at start, as the real
 sidecar does when Photon refuses the project credentials.
 """
-from __future__ import annotations
 
 import itertools
 import json

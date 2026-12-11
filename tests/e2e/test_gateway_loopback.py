@@ -8,7 +8,6 @@ answered in order, and a burst sent while busy is one turn; steer: the new messa
 running turn after its tool call); `/stop` answers "Stopped" and the stopped turn says nothing after
 it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mirror names it).
 """
-from __future__ import annotations
 
 import importlib.util
 import json

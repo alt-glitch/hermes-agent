@@ -9,8 +9,6 @@ never replaced (CFG-BLANK-READ-CLOBBER). A change that leaves the text as it was
 YAML keeps a ``${NAME}`` reference (SECRET-ROUTING).
 """
 
-from __future__ import annotations
-
 import os
 import threading
 from collections.abc import Callable, Iterator, Mapping

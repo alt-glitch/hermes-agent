@@ -9,8 +9,6 @@ wall-time stamp or a lifetime counted from one), and what the stand-in received:
 and every body field except the per-run random ones (`code_challenge`, `code_verifier`, `state`).
 """
 
-from __future__ import annotations
-
 import json
 import re
 import socket

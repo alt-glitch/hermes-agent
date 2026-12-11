@@ -5,8 +5,6 @@ ends in `Done`. The terminal draws them with `main`'s screens; the desktop and t
 their own way and answer with the same `Answer` values. Nothing here reads a terminal or a file.
 """
 
-from __future__ import annotations
-
 import enum
 import re
 from dataclasses import dataclass, field

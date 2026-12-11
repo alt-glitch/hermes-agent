@@ -8,7 +8,6 @@ a character outside an image link, and every cut part fits 4,000 characters once
 (`notes/bugclasses/gateway-delivery.md`: a code block's indentation stripped in continuations);
 the `@example` feeds that input.
 """
-from __future__ import annotations
 
 import re
 
@@ -16,7 +15,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.secret import Secret
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter, render
 

@@ -10,7 +10,6 @@ contract's `ChatType` lacks; the rewrite keys it as a group) and undoing the GD-
 
 Skipped unless `HERMES_BASELINE` is set (see `baseline.py`).
 """
-from __future__ import annotations
 
 import random
 from typing import Any

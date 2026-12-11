@@ -5,7 +5,6 @@ history a page at a time, rename, pin and hide it, fork it, lock its model, dele
 `main` by `tests/differential/test_gateway_api_sessions_vs_main.py`; these tests hold what a user relies on
 whether or not `main` is on the machine.
 """
-from __future__ import annotations
 
 import json
 import threading

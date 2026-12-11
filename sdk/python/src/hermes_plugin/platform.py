@@ -23,7 +23,6 @@ are `hermes_plugin.ids` types (`ChatId`, `ThreadId`, `UserId`, `PlatformMessageI
 made by the adapter once from its payload with `chat_id(raw)`, `thread_id(raw)`, ... so a type checker
 keeps a message id out of a chat id's place.
 """
-from __future__ import annotations
 
 import enum
 import math
@@ -34,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes_plugin.ids import ChatId, PlatformMessageId, ThreadId, UserId, platform_message_id
 
 if TYPE_CHECKING:
-    from hermes_plugin._context import Plugin
+    from hermes_plugin._internal.context import Plugin
 
 
 def _utf16_len(text: str) -> int:

@@ -11,14 +11,13 @@ typing, read receipts, replies to a message and new chats need), then the webhoo
 and its URL registered with the server (`/api/v1/webhook`, once: a registration left by an unclean
 stop is reused) and unregistered at close. Every REST call carries the password as a query
 parameter, which is also how BlueBubbles authenticates its posts to us (it cannot send headers).
-In: each authenticated POST is parsed (`_inbound`), handed to the sink, then answered `ok`. Out:
+In: each authenticated POST is parsed (`inbound`), handed to the sink, then answered `ok`. Out:
 `POST /api/v1/message/text` to the chat's guid (an address is looked up in `/api/v1/chat/query`, or
 with the Private API a new chat is opened), Markdown stripped (links keep their URL on the next
 line, which iMessage links again), 4,000 characters per message; files by multipart upload, a voice
 note as an iMessage audio message. A chat a message came from is marked read when the agent starts
 on it (only admitted messages reach that point, so a stranger never sees "Read").
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -35,11 +34,11 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
-from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._plain import strip_markdown
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.bluebubbles._inbound import Gate, parse, translate, wake_words
+from hermes.gateway.platforms.plain_text import strip_markdown
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

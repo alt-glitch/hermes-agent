@@ -32,7 +32,6 @@ the baseline and today. So a change that adds an `Any` must remove one in the sa
 one case only: the overall lead merging branches that were cut before a count existed takes the merged tree's
 counts once, in the merge commit, and says so in its message.
 """
-from __future__ import annotations
 
 import argparse
 import ast

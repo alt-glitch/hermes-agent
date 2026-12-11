@@ -1,6 +1,6 @@
-"""Hook events and answers. The composition rule of each event is in `_hooks`' docstring and `EVENTS`."""
+"""Hook events and answers. The composition rule of each event is in `_internal.hooks`' docstring and `EVENTS`."""
 
-from hermes_plugin._hooks import (
+from hermes_plugin._internal.hooks import (
     CONTRIBUTE,
     EVENTS,
     GATE,

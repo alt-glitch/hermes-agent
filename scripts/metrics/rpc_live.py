@@ -11,7 +11,6 @@ handful of calls on a cheap model.
 Writes `OUT_DIR/{fake,live}.events.json` (every event, deltas included) and `OUT_DIR/summary.txt`
 (the sequences with runs of deltas folded, where usage arrived, empty deltas, offsets checked).
 """
-from __future__ import annotations
 
 import argparse
 import importlib.util

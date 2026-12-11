@@ -2,11 +2,10 @@
 tracked background process.
 
 The conversation's `cd` and exported variables carry to the next command on every backend (the
-shared wrapper in `_shell`). Output is shaped by `_output` (redaction before the cut). A trailing `&`
+shared wrapper in `shell`). Output is shaped by `output` (redaction before the cut). A trailing `&`
 runs the command in the background; a foreground timeout over the cap starts it in the background
 with notify on; a command that detaches itself or starts a server is refused with the call to make.
 Results keep `main`'s keys, order and wording."""
-from __future__ import annotations
 
 import os
 from collections.abc import Mapping
@@ -16,14 +15,14 @@ from typing import Any
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.tools.exec import _environment, _guards, _shell
-from hermes.tools.exec import _hints as hints
-from hermes.tools.exec import _output as output
-from hermes.tools.exec._processes import Launch
-from hermes.tools.exec.backends._base import BackendDegraded, BackendError, BackendMissing
+from hermes.tools.exec import environment, guards, shell
+from hermes.tools.exec import hints as hints
+from hermes.tools.exec import output as output
+from hermes.tools.exec.processes import Launch
+from hermes.tools.exec.backends.contract import BackendDegraded, BackendError, BackendMissing
 from hermes.tools.exec.policy import PolicyError, TerminalPolicy, policy
 from hermes.tools.files.paths import dumps, error
-from hermes.tools.types import Mutation, ToolContext
+from hermes.tools.registry.types import Mutation, ToolContext
 
 _WORKDIR_SAFE = frozenset("/\\:_-.~ +@=,")
 SILENT_HINT = (
@@ -154,16 +153,16 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
         return _error_json(f"Failed to execute command: {exc}", status="error")
     promoted, auto = None, False
     if not request.background:
-        if (stripped := _guards.trailing_amp(request.command)) is not None:
+        if (stripped := guards.trailing_amp(request.command)) is not None:
             request = Request(stripped, True, request.timeout, request.workdir, False, False, (), 0, False)
             auto = True
-        elif guidance := _guards.foreground_guidance(request.command):
+        elif guidance := guards.foreground_guidance(request.command):
             return _error_json(guidance, status="error")
         elif request.timeout and request.timeout > pol.max_foreground_timeout:
             promoted = request.timeout
             request = Request(request.command, True, request.timeout, request.workdir, False, True, (), 0, False)
     try:
-        env = _environment.environment(ctx, pol)
+        env = environment.environment(ctx, pol)
     except (ImportError, BackendMissing) as exc:
         return _error_json(f"Terminal tool disabled: environment creation failed ({exc})", status="disabled")
     except BackendDegraded as exc:
@@ -198,7 +197,7 @@ def _usable(path: str) -> bool:
     return os.path.isdir(path) and os.access(path, os.X_OK)
 
 
-def _start_dir(env: _environment.Environment, workdir: str | None, ctx: ToolContext
+def _start_dir(env: environment.Environment, workdir: str | None, ctx: ToolContext
                ) -> tuple[str, dict[str, str] | None]:
     """Where the command starts, and the fallback note when the session's directory is gone (only an
     inherited directory on the host falls back; a named `workdir` is refused by the caller)."""
@@ -222,14 +221,14 @@ def _fallback_note(fallback: dict[str, str]) -> str:
             "destructive and `cd` to the intended directory explicitly.")
 
 
-def _foreground(ctx: ToolContext, env: _environment.Environment, request: Request, cwd: str,
+def _foreground(ctx: ToolContext, env: environment.Environment, request: Request, cwd: str,
                 fallback: dict[str, str] | None) -> str:
     timeout = request.timeout or env.policy.timeout
-    marker = _shell.new_marker()
-    script = _shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env)
+    marker = shell.new_marker()
+    script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env)
     with env.lock:
         done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
-        ended, raw = _shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
+        ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             env.cwd = ended
     limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
@@ -274,7 +273,7 @@ def _ci_poller(command: str) -> bool:
     return "statusCheckRollup" in command or (has_gh and has_jq)
 
 
-def _background(ctx: ToolContext, env: _environment.Environment, request: Request, cwd: str,
+def _background(ctx: ToolContext, env: environment.Environment, request: Request, cwd: str,
                 fallback: dict[str, str] | None, *, auto: bool, promoted: int | None) -> str:
     """Start the process, then report it with `main`'s keys in `main`'s order."""
     normalized = " ".join(request.command.lower().split())
@@ -289,10 +288,10 @@ def _background(ctx: ToolContext, env: _environment.Environment, request: Reques
     if notify and watch:
         flags["watch_patterns_ignored"] = WATCH_CONFLICT
         watch = ()
-    procs = _environment.processes(ctx, env.policy.daemon_term_grace_seconds)
+    procs = environment.processes(ctx, env.policy.daemon_term_grace_seconds)
     launch = Launch(request.command, cwd, notify, watch, request.heartbeat if notify else 0, request.persist, pty)
     try:
-        proc = procs.start(env.backend, _shell.background(request.command, cwd, env.snapshot), launch)
+        proc = procs.start(env.backend, shell.background(request.command, cwd, env.snapshot), launch)
     except (OSError, BackendError) as exc:
         return dumps({"output": "", "exit_code": -1,
                       "error": procs.redact_command(f"Failed to start background process: {exc}")})

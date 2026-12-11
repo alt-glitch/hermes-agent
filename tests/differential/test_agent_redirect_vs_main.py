@@ -11,7 +11,6 @@ Cases (the provider streams slowly so the redirect lands mid-request; times have
 - `twice`: two redirects cut the same request: one correction, the second joined to the first.
 - `after-tools`: the redirect cuts the request that follows a tool round.
 """
-from __future__ import annotations
 
 import json
 import os

@@ -11,8 +11,6 @@ Rows, events and payloads are the ones `main` writes (`hermes_cli/kanban_db.py`)
 every board UI keep reading a board this module wrote.
 """
 
-from __future__ import annotations
-
 import enum
 import json
 import sqlite3

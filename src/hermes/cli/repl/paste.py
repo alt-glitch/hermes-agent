@@ -7,8 +7,6 @@ screen shows it with every placeholder replaced by its own paste, in screen orde
 T23: chips found by label text paired equal labels by insertion order instead).
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable
 from datetime import datetime

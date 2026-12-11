@@ -3,7 +3,6 @@ WebSocket, a temp `HERMES_HOME`, `tests/e2e/fake_provider.py` as the model. What
 observe: event order and identity, the stored transcript, the provider's request count (a resent
 request id runs nothing), interrupt, a queued follow-up, a disconnect mid-turn and the replay
 from the client's cursor."""
-from __future__ import annotations
 
 import importlib.util
 import json
