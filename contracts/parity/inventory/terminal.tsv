@@ -6,9 +6,9 @@ terminal	terminal.composing.history	Up/Down prompt history, persisted in ~/.herm
 terminal	terminal.composing.history-search	Ctrl+R reverse history search	hermes_cli/cli_tui_mixin.py:2043	built	apps/tui/tests/integration/terminal.test.ts	the REPL's idea, kept: Ctrl+R searches history
 terminal	terminal.composing.paste-chip	a large paste collapses into a chip; Ctrl+P expands; sent whole	ui-tui/src/app/interfaces.ts:371	built	apps/tui/tests/integration/terminal.test.ts	
 terminal	terminal.composing.bracketed-paste	bracketed paste (and paste bursts without it) never submit early	ui-tui/packages/hermes-ink/src/ink/components/App.tsx:336	built	apps/tui/tests/requirements	requirement rows K01-K04
-terminal	terminal.composing.image-paste	paste or drop an image, /paste, /image PATH	ui-tui/src/app/createGatewayEventHandler.ts:1049	absent		
+terminal	terminal.composing.image-paste	paste or drop an image, /paste, /image PATH	ui-tui/src/app/createGatewayEventHandler.ts:1049	built	apps/tui/tests/integration/terminal.test.ts	a dropped or pasted path and /image; clipboard image reading not yet
 terminal	terminal.composing.slash-completion	/ completion with descriptions under the composer	ui-tui/src/hooks/useCompletion.ts:74	built		from commands.list
-terminal	terminal.composing.file-completion	@ file and path completion	ui-tui/src/components/textInput.tsx:928	absent		wire files.complete
+terminal	terminal.composing.file-completion	@ file and path completion	ui-tui/src/components/textInput.tsx:928	built	apps/tui/tests/integration/terminal.test.ts	files.complete
 terminal	terminal.composing.shell-escape	!cmd shell escape and {!cmd} interpolation	hermes_cli/bang_shell.py:23	absent		through the backend, wire need W6
 terminal	terminal.composing.external-editor	Ctrl+G opens $EDITOR on the draft	ui-tui/src/app/interfaces.ts:440	built	apps/tui/tests/integration/terminal.test.ts	
 terminal	terminal.composing.placeholder	placeholder hint in the empty composer	ui-tui/src/components/textInput.tsx:74	absent		one quiet line
@@ -56,7 +56,7 @@ terminal	terminal.life.suspend	Ctrl+Z suspends, fg resumes	ui-tui/src/app/usePro
 terminal	terminal.life.exit-scrollback	after exit, the last exchange stays on the normal screen	ui-tui/src/app/interfaces.ts:382	built	apps/tui/tests/integration/terminal.test.ts	the REPL's idea, kept
 terminal	terminal.life.mouse	mouse wheel and click; display.mouse_tracking	ui-tui/src/app/useConfigSync.ts:93	built	apps/tui/tests/integration/terminal.test.ts	HERMES_TUI_DISABLE_MOUSE=1 turns capture off
 terminal	terminal.life.skins	skins and light/dark detection	ui-tui/src/app/createGatewayEventHandler.ts:31	built		light theme; skins as data not yet
-terminal	terminal.life.errors	provider errors, backend crash and restart, /logs	ui-tui/src/app/createGatewayEventHandler.ts:680	built		errors as rows; backend restart not yet
+terminal	terminal.life.errors	provider errors, backend crash and restart, /logs	ui-tui/src/app/createGatewayEventHandler.ts:680	built	apps/tui/tests/integration/terminal.test.ts	restart 3 in 60 s, said in notices; /logs
 terminal	terminal.life.voice	push-to-talk and spoken replies	ui-tui/src/app/createGatewayEventHandler.ts:74	absent		
 terminal	terminal.life.line-fallback	a pipe, no tty or TERM=dumb: plain lines, never a frame	cli.py:522	built	apps/tui/tests/integration/terminal.test.ts	new: the Ink TUI refused without a tty
 terminal	terminal.life.inline-mode	inline mode in the terminal's own scrollback (HERMES_TUI_INLINE)	ui-tui/src/config/env.ts:69	different on purpose		dropped as a second renderer; the epilogue and the line fallback cover it
