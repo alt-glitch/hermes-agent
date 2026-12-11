@@ -17,12 +17,13 @@ from typing import Any
 
 import pytest
 from baseline import requires_baseline, run_baseline
-from capabilities import signal
+from capabilities import bluebubbles, buzz, email, line, mattermost, photon, signal, simplex, whatsapp, whatsapp_cloud
 from capabilities.harness import MAIN_DRIVER, Rig, run_ours, write_files
 
 pytestmark = requires_baseline
 
-RIGS: tuple[Rig, ...] = (signal.RIG,)
+MODULES = (signal, bluebubbles, buzz, email, line, mattermost, photon, simplex, whatsapp, whatsapp_cloud)
+RIGS: tuple[Rig, ...] = tuple(m.RIG for m in MODULES if m.RIG is not None)
 BY_PLATFORM = {rig.platform: rig for rig in RIGS}
 ROWS = [f"{rig.platform}:{capability}" for rig in RIGS for capability in rig.cases]
 

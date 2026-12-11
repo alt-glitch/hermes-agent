@@ -131,7 +131,7 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
     return found, await adapter.fetch(found.media[0], 1 << 20)
 
 
-RIG = Rig(
+RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=lambda: StandIn(ACCOUNT), url=lambda s: s.url, main_setup=MAIN,
     ours=ours, chat=ChatRef(PLATFORM, ALICE, ChatType.DM), received=received, prepare=prepare,
     ours_inbound=read_inbound, ours_seen=seen,
