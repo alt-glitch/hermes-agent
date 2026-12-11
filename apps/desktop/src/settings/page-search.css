@@ -1,5 +1,6 @@
 .s-search-box:focus-within {
   border-color: var(--color-ring);
+  box-shadow: 0 0 0 1px var(--color-ring);
 }
 
 .s-search-clear {
@@ -82,6 +83,7 @@
 .s-search-hit-label,
 .s-search-hit-desc {
   display: block;
+  line-height: 1.5;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -124,4 +126,9 @@
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+:root[data-shell='classic'] .s-search-wrap .s-search-box {
+  height: 42px;
+  margin-bottom: 8px;
 }
