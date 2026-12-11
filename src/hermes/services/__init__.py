@@ -7,10 +7,11 @@ exports nothing, so importing one service never imports another.
   and the RPC server drive.
 - ``update``: ``hermes update`` (checks, channels, applying, rollback, the hand-off from ``main``'s updater).
 - ``backup``: ``hermes backup`` and ``hermes import`` (archives, quick snapshots, restore).
-- ``kanban``: ``hermes kanban`` (board verbs, claims, the dispatcher).
+- ``kanban``: ``hermes kanban`` (board verbs, the dispatcher as a process, the worker that holds a claim).
 - ``projects``: ``hermes project`` (named multi-folder workspaces in ``projects.db``).
 - ``memory``: ``hermes memory`` (built-in memory switches and files, the external provider's name).
 - ``estop``: ``hermes pause`` and ``hermes resume`` (the reader is ``hermes.core.estop``).
+- ``webhooks``: the gateway's dynamic webhook routes (``hermes webhook subscribe``, ``remove``, ``test``).
 """
 
 __all__: list[str] = []

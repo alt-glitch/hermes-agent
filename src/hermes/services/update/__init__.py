@@ -9,6 +9,8 @@
 - ``_bridge``: `main`'s updater has moved the checkout here and runs this tree's completion script:
   install this tree, or put `main` back, and answer `main` in the format it reads.
 - ``_net``: `main`'s launcher still in place over this tree: finish the install and hand over.
+- ``backups``: what an update saves before it moves code (`updates.pre_update_backup`: quick snapshots of every
+  profile, or those and a zip of the root); called by the command line, never by the bridge.
 
 Every module here is standard library only (plus `pm` and `hermes.core.fs`, also standard library
 only): the bridge and the net run in a bare interpreter before this tree has an environment.
