@@ -1,12 +1,27 @@
-/** The window's root: the shell the user chose, around the route's page. */
+/** The window's root: for the app window, the shell the user chose around the route's page. */
 
 import { useServices } from './services'
 import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
+import { PetWindow } from '../windows/pet'
+import { WakeCue } from '../windows/wake'
 
-export const App = () => {
+const MainWindow = () => {
   const { look } = useServices()
   const shell = useStore(look, value => value.shell)
   return shell === 'portal' ? <PortalShell /> : <ClassicShell />
+}
+
+/** What each kind of window shows; main decides the kind before the first paint. */
+export const App = () => {
+  const { bridge } = useServices()
+  switch (bridge.boot.window.kind) {
+    case 'wake':
+      return <WakeCue />
+    case 'pet':
+      return <PetWindow />
+    default:
+      return <MainWindow />
+  }
 }
