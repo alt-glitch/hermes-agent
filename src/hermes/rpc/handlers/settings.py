@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config import layers, schema
@@ -61,7 +62,7 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def models_list(call: Call[Services], params: m.Empty) -> m.ModelCatalog:
-    return _catalog(_config.read(call.services.home).merged)
+    return _catalog(call.services.home, _config.read(call.services.home).merged)
 
 
 def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.ModelCatalog:
@@ -69,7 +70,7 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
     home = call.services.home
     if not choice.model.strip():
         raise Fail("invalid_params", "name a model", path="$.choice.model")
-    offered = {provider.id for provider in _catalog(_config.read(home).merged).providers}
+    offered = {provider.id for provider in _catalog(home, _config.read(home).merged).providers}
     if choice.provider not in offered:
         raise Fail("not_found", f"provider {choice.provider!r} is not offered here", path="$.choice.provider")
 
@@ -86,11 +87,13 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
 
     snapshot = _config.write(home, change)
     _config.changed(call.services, "model.default", "model.provider")
-    return _catalog(snapshot.merged)
+    return _catalog(home, snapshot.merged)
 
 
-def _catalog(merged: Mapping[str, Any]) -> m.ModelCatalog:
-    from hermes.model import providers
+def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
+    """Every provider of the model layer's table in its order, with its label and whether it has a
+    usable credential (`hermes.model.inventory`, read-only), then the user's named endpoints."""
+    from hermes.model import inventory
 
     raw = merged.get("model")
     section: Mapping[str, Any] = raw if isinstance(raw, dict) else {"default": raw} if isinstance(raw, str) else {}
@@ -98,12 +101,13 @@ def _catalog(merged: Mapping[str, Any]) -> m.ModelCatalog:
     current_provider = str(section.get("provider") or "").strip() or "auto"
     context = section.get("context_length") if isinstance(section.get("context_length"), int) else None
     entries: dict[str, ProviderEntry] = {}
-    # Only the endpoint row until the picker can say which providers have credentials (model lead).
-    for row in (row for row in providers() if row.id == "custom"):
-        models = (ModelEntry(id=current_model, name=current_model, context_length=context),) \
-            if current_model and current_provider == row.id else ()
-        entries[row.id] = ProviderEntry(id=row.id, name=row.display or row.id, models=models,
-                                        configured=bool(row.base_url or section.get("base_url")))
+    seen = inventory(home.path, merged, _config.environ(home))
+    for view in seen.providers:
+        models = tuple(ModelEntry(id=model, name=model) for model in view.models)
+        if current_model and current_provider == view.id and current_model not in view.models:
+            models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)
+        configured = view.usable or (view.id == "custom" and bool(section.get("base_url")))
+        entries[view.id] = ProviderEntry(id=view.id, name=view.label, configured=configured, models=models)
     for slug, entry in _named_providers(merged):
         entries.setdefault(slug, ProviderEntry(
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
@@ -157,7 +161,8 @@ def _names(value: Any) -> list[str]:
 
 def config_get(call: Call[Services], params: m.GetConfig) -> m.ConfigSnapshot:
     snapshot = _config.read(call.services.home)
-    return m.ConfigSnapshot(values=_values(snapshot.merged, params.keys), revision=snapshot.revision)
+    values = _values(snapshot.merged, params.keys)
+    return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision)
 
 
 def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
@@ -180,7 +185,8 @@ def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
     snapshot = _config.write(call.services.home, change, params.revision)
     keys = tuple(key for key, _path_, _value in changes)
     _config.changed(call.services, *keys)
-    return m.ConfigSnapshot(values=_values(snapshot.merged, keys), revision=snapshot.revision)
+    values = _values(snapshot.merged, keys)
+    return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision)
 
 
 def config_schema(call: Call[Services], params: m.Empty) -> m.ConfigSchema:
@@ -202,6 +208,13 @@ def _values(merged: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Json]
         if value is not missing and not _config.is_secret(path):
             values[key] = _config.public(value, path)
     return values
+
+
+def _explicit(user: Mapping[str, Any], values: Mapping[str, Json]) -> tuple[str, ...]:
+    """The keys config.yaml itself sets, so a client can tell `display.busy_input_mode: queue`
+    written by the user from the default it falls back to."""
+    missing = object()
+    return tuple(key for key in values if layers.get(user, *key.split("."), default=missing) is not missing)
 
 
 def _path(key: str, where: str) -> tuple[str, ...]:
@@ -389,5 +402,20 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
     except Unreadable:
         model = None
     name = model.get("default") if isinstance(model, dict) else model
+    meta = _meta(path)
     return Profile(name=profile.name, path=os.fspath(path), active=active == profile.name,
-                   model=str(name) if isinstance(name, str) and name.strip() else None)
+                   model=str(name) if isinstance(name, str) and name.strip() else None,
+                   display_name=meta.get("display_name"), description=meta.get("description"))
+
+
+def _meta(path: Path) -> dict[str, str]:
+    """`profile.yaml`'s presentation fields, non-empty ones only; a missing or unreadable file
+    names nothing (it must never break the profile list)."""
+    from hermes.core.config import yaml
+
+    try:
+        data = yaml.parse((path / "profile.yaml").read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError):  # YamlError is a ValueError
+        return {}
+    return {key: str(data[key]).strip() for key in ("display_name", "description")
+            if isinstance(data, dict) and isinstance(data.get(key), str | int | float) and str(data[key]).strip()}

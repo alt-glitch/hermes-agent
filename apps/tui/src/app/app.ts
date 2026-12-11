@@ -390,10 +390,11 @@ export class App {
       this.confirmDestructive = values['approvals.destructive_slash_confirm'] !== false
       const skin = values['display.skin']
       if (typeof skin === 'string' && skin !== '') this.theme = skinned(this.theme, skin)
-      // `interrupt` is also what an unset key reads as (the config default every surface shares),
-      // and an unset key means the TUI's own default, `queue`; config.get cannot tell them apart.
+      // An unset key means the TUI's own default, `queue` (the shared config default reads `interrupt`):
+      // only a value config.yaml sets itself counts.
       const mode = config.value.values['display.busy_input_mode']
-      if (mode === 'steer' || mode === 'queue') this.inputs.mode = mode
+      const set = config.value.explicit.includes('display.busy_input_mode')
+      if (set && (mode === 'steer' || mode === 'queue' || mode === 'interrupt')) this.inputs.mode = mode
     }
   }
 

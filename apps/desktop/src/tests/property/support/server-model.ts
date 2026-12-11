@@ -23,6 +23,7 @@ import type {
   RequestId,
   Session,
   SessionId,
+  NoticeId,
   ToolCallId,
   TurnId,
   TurnOutcome,
@@ -226,6 +227,9 @@ export const project = (state: LiveState, event: Event): LiveState => {
             arguments: event.arguments,
             status: 'running',
             progress: '',
+            preview: event.preview,
+            labels: event.labels,
+            started_at: event.started_at,
           },
         ],
       }))
@@ -291,7 +295,16 @@ type Draft =
 const promptFor = (kind: Prompt['kind'], id: PromptId, turn: TurnId, call: ToolCallId): Prompt => {
   switch (kind) {
     case 'approval':
-      return { kind, id, turn, call, title: 'Run this command?', detail: 'ls', choices: ['once', 'deny'] }
+      return {
+        kind,
+        id,
+        turn,
+        call,
+        title: 'Run this command?',
+        detail: 'ls',
+        choices: ['once', 'deny'],
+        expires_at: null,
+      }
     case 'clarify':
       return {
         kind,
@@ -378,6 +391,7 @@ class Server {
       role: 'user',
       parts: [{ kind: 'text', text }, ...parts],
       created_at: 1000 + this.frames.length,
+      display_kind: null,
     }
   }
 }
@@ -498,7 +512,13 @@ class TurnRun {
       ...(r.text === '' ? [] : [{ kind: 'text' as const, text: r.text }]),
       ...calls,
     ]
-    const message: Message = { id, role: 'assistant', parts, created_at: 1000 + this.server.frames.length }
+    const message: Message = {
+      id,
+      role: 'assistant',
+      parts,
+      created_at: 1000 + this.server.frames.length,
+      display_kind: null,
+    }
     this.server.emit({ kind: 'message.committed', message, turn: this.id })
     const drafts = tools.map((t, j): ToolDraft => ({
       key: `${id}/${ids.call(j)}`,
@@ -531,6 +551,9 @@ class TurnRun {
       call,
       name: t.name,
       arguments: `{"n":${j}}`,
+      preview: null,
+      labels: [],
+      started_at: null,
     })
     if (t.ask !== 'none') {
       const prompt = promptFor(t.ask, ids.prompt(this.i, k, j), this.id, call)
@@ -546,6 +569,7 @@ class TurnRun {
       role: 'tool',
       parts: [part],
       created_at: 1000 + server.frames.length,
+      display_kind: null,
     }
     server.emit({ kind: 'message.committed', message, turn: this.id })
     if (draft !== undefined) {
@@ -573,7 +597,12 @@ class TurnRun {
 
   private notice(): void {
     const text = 'Done.'
-    const seq = this.server.emit({ kind: 'notice', level: 'warning', text })
+    const seq = this.server.emit({
+      kind: 'notice',
+      id: `n${this.server.frames.length}` as NoticeId,
+      level: 'warning',
+      text,
+    })
     this.server.drafts.push({
       kind: 'notice',
       key: `notice:${ids.epoch}:${seq}`,

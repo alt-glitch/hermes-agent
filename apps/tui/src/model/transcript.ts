@@ -262,6 +262,8 @@ export class Transcript {
         return true
       }
       case 'message.committed':
+        // A failed turn's stored notice: its end line already says it live; pages show it on reopening.
+        if (event.message.display_kind === 'failed_turn') return false
         this.storeMessage(event.message, event.turn)
         return true
       case 'turn.finished': {

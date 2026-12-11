@@ -37,7 +37,8 @@ def session_of(row: SessionRow) -> Session:
 
 def message_of(row: StoredMessage) -> Message:
     role = row.role if row.role in ("user", "assistant", "tool", "system") else "system"
-    return Message(id=MessageId(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp)
+    return Message(id=MessageId(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp,
+                   display_kind=row.display_kind)
 
 
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:

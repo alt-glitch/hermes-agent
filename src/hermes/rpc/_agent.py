@@ -7,9 +7,9 @@ connection), the least recently used closed first. The agent's events become the
 (`_Relay`); an interrupt reaches the agent through the job's cancel hook.
 
 Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
-the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced. A steer's
-row is the one the agent does not yet take a uid for (asked of the `agent` lead, `notes/plans/rpc.md`):
-`_adopt` writes the steer's request id onto it before anyone is told of it.
+the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced, a steer
+under its request id (`steer(uid=)`; steers joined into one row carry the first one's, and
+`SteersLanded` names them all), a redirect's correction under its request id.
 
 Questions: the agent hands each one to the host as an `OpenQuestion` handle (`QuestionOpened`); it
 becomes a `prompt.opened`, and `turn.respond` answers the handle. The session's `ask` callable is a
@@ -17,13 +17,14 @@ no-op, because the event carries everything and an answer comes later from anoth
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,7 @@ from hermes.agent import (
     SecretReply,
     Session,
     SessionOptions,
+    SteersLanded,
     TextDelta,
     ToolFinished,
     ToolProgress,
@@ -56,7 +58,7 @@ from hermes.agent import (
     titles,
 )
 from hermes.model import context_window
-from hermes.rpc._live import Ended, Host, Job
+from hermes.rpc._live import Ended, Host, Job, Unanswered
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import _config
 from hermes.rpc.handlers._rows import message_of
@@ -78,6 +80,7 @@ from hermes.rpc.types import (
     SessionInfo,
     ToolCallId,
     ToolGroup,
+    ToolLabel,
     TurnId,
     Usage,
 )
@@ -110,6 +113,9 @@ class AgentEngine:
     platform_of: Callable[[str], str | None] = lambda _source: None
     """The platform a session of this source runs as (a messaging host maps `telegram` to itself);
     None: the surface this server gives the source (`surface_of`)."""
+    notice: Callable[[SessionId, str], None] | None = None
+    """Shows a line on a conversation's stream outside its turns: what a background review saved
+    (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -129,12 +135,9 @@ class AgentEngine:
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
-            # Images the user attached reach the model through `Session.run_turn(images=)`.
-            images = tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
-                           if a.mime.startswith("image/"))
             try:
                 with job.cancel.on_cancel(stop):
-                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=images)
+                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job))
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -147,6 +150,12 @@ class AgentEngine:
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)
         return Ended(outcome, result.notice or result.error or None)
+
+    def _images(self, job: Job) -> tuple[Path, ...]:
+        """The pictures the user attached, as the files `attachments.put` stored (`main` sends them
+        as images or describes them, per route); other files stay referenced by the text only."""
+        return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+                     if a.mime.startswith("image/"))
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
@@ -164,6 +173,15 @@ class AgentEngine:
                            context_window=context_window(route.model, route.provider,
                                                          length if isinstance(length, int) else None),
                            cwd=str(session.cwd))
+
+    def rewind(self, key: SessionId, through: MessageId) -> str | None:
+        """Take back the stored conversation from the user message *through* on (`Session.rewind`);
+        its text, or None when *through* is not a user message of it."""
+        if self.catalog.get(key) is None:
+            raise KeyError(key)
+        opened, _created = self._session(key, None)
+        rewound = opened.session.rewind(through=through)
+        return rewound.text if rewound is not None else None
 
     def _title_later(self, key: SessionId, text: str, host: Host) -> None:
         """After an answered turn: the model's title replaces the derived one, off the turn's thread."""
@@ -221,6 +239,11 @@ class AgentEngine:
         source = create.source if create else "desktop"
         options = SessionOptions(source=source, platform=self._platform(source),
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
+        if create is not None:  # the launch options a client hands a new conversation (`hermes --tui -t -s --yolo`)
+            options = replace(options, reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
+                              yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
+                              accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
+                              ignore_user_config=create.ignore_user_config)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
@@ -230,6 +253,8 @@ class AgentEngine:
         return self.platform_of(source) or surface_of(source)
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
+        if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
+            opened.session.on_review(lambda saved: notice(key, saved.summary()))
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)
@@ -290,7 +315,8 @@ class _Relay:
                 self._stored(row, message_id, uid)
             case ToolStarted(call):
                 caller = self.callers.get(call.id) or self.streaming or MessageId("")
-                self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments)
+                self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments, *_line(call.name,
+                                                                                                    call.arguments))
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
             case ToolFinished(call, status, _content):
@@ -312,6 +338,10 @@ class _Relay:
                                       model_seconds=time.monotonic() - self.asked))
             case Retrying(reason, delay, attempt):
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
+            case SteersLanded(uids):
+                for uid in uids:
+                    self.pushed = deque(taken for taken in self.pushed if taken[0] != uid)
+                    self.host.steer_landed(RequestId(uid))
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:
@@ -323,11 +353,8 @@ class _Relay:
             self.began = True
             self._name()
             self.host.begin(self._message(rowid), self.created)
-        elif role == "user" and self.pushed:
-            request, _text = self.pushed.popleft()
-            _adopt(self.catalog, rowid, request)
+        elif role == "user":  # steers (under the first one's request id) and a redirect's correction
             self.host.committed(self._message(rowid))
-            self.host.steer_landed(request)
         elif role == "assistant":
             self.streaming = None
             self.host.committed(self._message(rowid))
@@ -357,7 +384,7 @@ class _Relay:
         taken = self.host.take_steer()
         if taken is None:
             return
-        if self.session.steer(taken[1]):
+        if self.session.steer(taken[1], uid=taken[0]):
             self.pushed.append(taken)
         else:
             self.host.steers_returned([taken])
@@ -366,7 +393,7 @@ class _Relay:
         call = ToolCallId(question.call.id) if question.call is not None else None
         turn = self.job.turn
 
-        def settle(answer: Answer | None) -> bool:
+        def settle(answer: Answer | Unanswered) -> bool:
             return question.answer(_reply(answer))
 
         prompt = self.host.open_prompt(lambda pid: _prompt(pid, turn, call, question), settle)
@@ -383,10 +410,29 @@ class _Relay:
         return message_of(stored)
 
 
+def _line(name: str, arguments: str) -> tuple[str | None, tuple[ToolLabel, ...]]:
+    """What the tool's line shows beside its name: `main`'s preview (80 characters, as its terminal
+    UI's `tool.start` context) and labels."""
+    from hermes.tools import preview
+
+    try:
+        args = json.loads(arguments or "{}")
+    except ValueError:
+        args = {}
+    labels = tuple(ToolLabel(kind=label.kind if label.kind in ("mcp", "connector") else "tool", app=label.app,
+                             action=label.action, emoji=label.emoji, text=label.text, name=label.name,
+                             preview=label.preview) for label in preview.labels(name, args))
+    return preview.preview(name, args, 80), labels
+
+
 def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: OpenQuestion) -> Prompt:
     match question.question:
-        case Approval(title, detail, choices):
-            return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices)
+        case Approval(title, detail, choices, timeout):
+            # `title` and `detail` are the gate's display copy (`hermes.tools.approval.visible`):
+            # what will run with nothing hidden; the command that runs is never this text.
+            expires = time.time() + timeout if timeout is not None else None
+            return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices,
+                                  expires_at=expires)
         case Clarify(questions):
             return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
                 ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)
@@ -395,7 +441,7 @@ def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: O
             return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
 
 
-def _reply(answer: Answer | None) -> Reply:
+def _reply(answer: Answer | Unanswered) -> Reply:
     match answer:
         case ApprovalAnswer(decision=decision):
             return ApprovalReply(decision)
@@ -403,15 +449,12 @@ def _reply(answer: Answer | None) -> Reply:
             return ClarifyReply(dict(answers))
         case SecretAnswer(value=value):
             return SecretReply(value)
-        case None:
+        case "expired":
+            return NoReply(Outcome.TIMED_OUT, "nobody answered in time")
+        case "withdrawn":
             return NoReply(Outcome.CANCELLED, "the question was withdrawn")
 
 
 def _ask(_question: OpenQuestion) -> None:
     """The session's host callable: the `QuestionOpened` event already put the question to the
     clients, and `turn.respond` answers the handle later."""
-
-
-def _adopt(catalog: Catalog, rowid: int, uid: str) -> None:
-    """Stopgap until `Session.steer` takes the steer row's uid (`notes/plans/rpc.md`)."""
-    catalog.db.write(lambda conn: conn.execute("UPDATE messages SET message_uid = ? WHERE id = ?", (uid, rowid)))

@@ -1,10 +1,12 @@
 """T12 (clarify/approval card lifecycle), server side: every question a turn asks is opened once
-and closed once, as answered (by whichever client answered first) or withdrawn (the turn was
-stopped or ended); the live state a late client receives in a `reset` holds exactly the open
-ones; an answer to a closed question is refused, never applied.
+and closed once, as answered (by whichever client answered first), withdrawn (the turn was
+stopped or ended) or expired (an approval nobody answered by its `expires_at`); the live state a
+late client receives in a `reset` holds exactly the open ones; an answer to a closed question is
+refused, never applied; the asker hears exactly how its question closed.
 
 The agent is a stand-in that asks a scripted series of questions; Hypothesis picks how the user
-reacts to each (answer, answer twice as two windows would, answer with the wrong kind, stop).
+reacts to each (answer, answer twice as two windows would, answer with the wrong kind, stop, let
+it expire: three closers race for one card).
 Baseline counterexample (desktop-tui-state.md T12): a replayed older request overwrote a newer
 one in a slot keyed by session; here cards are keyed by prompt id and a closed id never reopens
 (`@example`: two answers to one question, the second refused).
@@ -48,8 +50,9 @@ PICK = ClarifyAnswer(answers={"q0": "a"})
 
 
 class AskingAgent:
-    def __init__(self, kinds: list[str]) -> None:
+    def __init__(self, kinds: list[str], reactions: list[str] | None = None) -> None:
         self.kinds = kinds
+        self.reactions = reactions or []
         self.answers: list[Any] = []
         self.asking = threading.Event()
         self.db: Database | None = None
@@ -64,9 +67,12 @@ class AskingAgent:
             MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request))
         host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
                            created_at=time.time()), True)
-        for kind in self.kinds:
+        for index, kind in enumerate(self.kinds):
+            expiring = self.reactions[index % len(self.reactions)] == "expire" if self.reactions else False
             if kind == "approval":
-                build = lambda pid: ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Run rm?", detail="rm x")  # noqa: E731
+                expires = time.time() + 0.05 if expiring else time.time() + 60
+                build = lambda pid, e=expires: ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Run rm?",  # noqa: E731
+                                                              detail="rm x", expires_at=e)
             else:
                 build = lambda pid: ClarifyPrompt(id=pid, turn=job.turn, questions=WHICH)  # noqa: E731
             self.asking.set()
@@ -103,17 +109,18 @@ class Recorder:
         self.frames.append(json.loads(text)["params"])
 
 
-REACTIONS = st.sampled_from(["answer", "answer_twice", "wrong_kind", "stop"])
+REACTIONS = st.sampled_from(["answer", "answer_twice", "wrong_kind", "stop", "expire"])
 
 
 @settings(max_examples=40, deadline=None)
 @given(kinds=st.lists(st.sampled_from(["approval", "clarify"]), min_size=1, max_size=4),
        reactions=st.lists(REACTIONS, min_size=4, max_size=4))
 @example(kinds=["clarify"], reactions=["answer_twice", "answer", "answer", "answer"])
+@example(kinds=["approval", "approval"], reactions=["expire", "answer", "expire", "answer"])
 def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: list[str]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         db = open_state(Path(directory))
-        streams, recorder, agent = Streams(Epoch("e")), Recorder(), AskingAgent(kinds)
+        streams, recorder, agent = Streams(Epoch("e")), Recorder(), AskingAgent(kinds, reactions)
         agent.db = db
         live = Live(streams, Admissions(db), agent, epoch=1)
         streams.follow(SESSION, recorder, None, None)
@@ -125,6 +132,11 @@ def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: l
             if live.running(SESSION) is None:
                 break
             prompt = streams.state(SESSION).prompts[0]
+            if reactions[index % len(reactions)] == "expire" and prompt.kind == "approval":
+                _wait(lambda p=prompt.id: p not in {q.id for q in streams.state(SESSION).prompts})
+                assert not live.respond(SESSION, prompt.id, ApprovalAnswer(decision="once"))  # too late
+                refused += 1
+                continue
             answer = ApprovalAnswer(decision="once") if prompt.kind == "approval" else PICK
             wrong = PICK if prompt.kind == "approval" else ApprovalAnswer(decision="deny")
             match reactions[index % len(reactions)]:
@@ -139,7 +151,7 @@ def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: l
                     except ValueError:
                         refused += 1
                     assert live.respond(SESSION, prompt.id, answer)
-                case "stop":
+                case "stop" | "expire":  # a clarify never expires: stop it instead
                     live.interrupt(SESSION, None)
             _wait(lambda p=prompt.id: p not in {q.id for q in streams.state(SESSION).prompts})
         live.join(timeout=10)
@@ -149,10 +161,12 @@ def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: l
     closed = [f["event"]["prompt"] for f in recorder.frames if f["event"]["kind"] == "prompt.closed"]
     assert len(opened) == len(set(opened)) and sorted(opened) == sorted(closed), (opened, closed)
     assert "turn.finished" in kinds_seen and streams.state(SESSION).prompts == ()
-    answered = [f["event"]["prompt"] for f in recorder.frames
-                if f["event"]["kind"] == "prompt.closed" and f["event"]["outcome"] == "answered"]
-    assert sum(a is not None for a in agent.answers) == len(answered)
-    assert refused == sum(1 for r in reactions[:len(opened)] if r in ("answer_twice", "wrong_kind"))
+    outcomes = [f["event"]["outcome"] for f in recorder.frames if f["event"]["kind"] == "prompt.closed"]
+    heard = [a if a in ("withdrawn", "expired") else "answered" for a in agent.answers if a is not None]
+    assert heard == outcomes  # the asker hears exactly how each card closed
+    expected = [r for r, kind in zip([reactions[i % len(reactions)] for i in range(len(opened))], kinds, strict=False)]
+    assert refused == sum(1 for r, kind in zip(expected, kinds, strict=False)
+                          if r in ("answer_twice", "wrong_kind") or (r == "expire" and kind == "approval"))
     for frame in recorder.frames:  # a closed id is never reopened after its close
         if frame["event"]["kind"] == "prompt.opened":
             later = recorder.frames[recorder.frames.index(frame):]

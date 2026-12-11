@@ -62,7 +62,7 @@ const c = (name: string, description: string, aliases: string[] = []): Command =
   args: '',
   category: 'Session',
   runs: 'server',
-  shared: false,
+  shared: true,
 })
 
 describe('slash palette', () => {

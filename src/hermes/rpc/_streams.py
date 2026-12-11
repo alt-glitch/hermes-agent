@@ -8,6 +8,10 @@ the log above any cursor. `follow` registers a follower under the same lock afte
 it missed, so nothing falls between the replay and the live frames.
 
 A follower's `deliver` must not block (it enqueues on its connection).
+
+`LiveState.last_message` is the newest stored message at every seq: a client that joins with a
+`reset` holds every stored row up to it (`apps/desktop/src/transcript/order.ts`). A session's
+stream starts from the store (`seed`), so a restarted server does not claim an empty transcript.
 """
 from __future__ import annotations
 
@@ -48,6 +52,9 @@ class Stream:
     state: LiveState | None = None
 
 
+type Seed = Callable[[SessionId], MessageId | None]
+"""The newest stored message of a session, read when its stream is first made."""
+
 type Observer = Callable[[SessionId | None, int, ev.Event], None]
 """Told every event of every stream, typed, in each stream's seq order, under its lock (so it must
 not block): how a host in the same process (the messaging gateway) follows sessions."""
@@ -55,14 +62,11 @@ not block): how a host in the same process (the messaging gateway) follows sessi
 
 class Streams:
     def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY, observer: Observer | None = None,
-                 last: Callable[[SessionId], MessageId | None] | None = None) -> None:
+                 seed: Seed = lambda key: None) -> None:
         self.epoch = epoch
         self.capacity = capacity
         self.observer = observer
-        # The newest stored message of a session this process has not streamed yet (one written by
-        # the CLI, another process, or before a restart): a reset must name it, or a client reads
-        # `last_message: null` as "nothing stored" and never pages the history in.
-        self.last = last
+        self.seed = seed
         self._streams: dict[SessionId | None, Stream] = {}
         self._lock = threading.Lock()
 
@@ -71,13 +75,23 @@ class Streams:
             stream = self._streams.get(key)
         if stream is not None:
             return stream
-        last = None if key is None or self.last is None else self.last(key)
+        state = None if key is None else LiveState(session=key, turn=None, last_message=self.seed(key))
+        with self._lock:  # the store is read outside the lock; the first one made wins
+            return self._streams.setdefault(key, Stream(key, state=state))
+
+    def has(self, key: SessionId | None) -> bool:
+        """Whether this server streams *key* (a client followed it, or something was sent on it)."""
+        with self._lock:
+            return key in self._streams
+
+    def emit_existing(self, key: SessionId | None, event: ev.Event) -> int | None:
+        """`emit` on a stream that exists; None (nothing sent, nothing made) for one that does not."""
         with self._lock:
             stream = self._streams.get(key)
-            if stream is None:
-                state = None if key is None else LiveState(session=key, turn=None, last_message=last)
-                stream = self._streams[key] = Stream(key, state=state)
-            return stream
+        if stream is None:
+            return None
+        with stream.lock:
+            return self._emit_locked(stream, event)
 
     def emit(self, key: SessionId | None, event: ev.Event) -> int:
         stream = self.stream(key)
@@ -152,7 +166,8 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
         case ev.TurnStarted():
             started = LiveTurn(id=event.turn, request=event.request, started_at=event.message.created_at,
                                phase="requesting")
-            return replace(state, turn=started, queue=tuple(q for q in state.queue if q.request != event.request))
+            return replace(state, turn=started, queue=tuple(q for q in state.queue if q.request != event.request),
+                           last_message=event.message.id)
         case ev.TurnFinished():
             return replace(state, turn=None)
         case ev.TurnPhaseChanged() if turn is not None:
@@ -165,7 +180,8 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
             return replace(state, turn=_on_message(turn, event.message, lambda m: _delta(m, event)))
         case ev.ToolStarted() if turn is not None:
             tool = LiveTool(call=event.call, message=event.message, name=event.name, arguments=event.arguments,
-                            status="running")
+                            status="running", preview=event.preview, labels=event.labels,
+                            started_at=event.started_at)
             return replace(state, turn=replace(turn, tools=(*turn.tools, tool)))
         case ev.ToolProgress() | ev.ToolFinished() if turn is not None:
             return replace(state, turn=_on_tool(turn, event.call, event))
@@ -179,6 +195,8 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
             return replace(state, prompts=tuple(p for p in state.prompts if p.id != event.prompt))
         case ev.QueueChanged():
             return replace(state, queue=event.queue)
+        case ev.HistoryRewound():
+            return replace(state, last_message=event.last_message)
         case _:
             return state
 
