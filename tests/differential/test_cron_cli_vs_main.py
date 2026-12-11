@@ -6,7 +6,6 @@ and wall times masked (the transcripts were captured on 2026-12-11 and the clock
 Skipped unless `HERMES_MAIN` names `main`'s checkout (the transcripts live beside it in `_refs`).
 Commands this build does not have yet are listed in `NOT_BUILT` and must say so (exit 69).
 """
-from __future__ import annotations
 
 import difflib
 import os

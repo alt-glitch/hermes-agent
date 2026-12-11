@@ -2,7 +2,6 @@
 scripted provider): when it runs and when it does not, that a person's next turn is never held up
 by it, that a resumed conversation keeps counting, and what an unattended review may not do.
 """
-from __future__ import annotations
 
 import json
 import os

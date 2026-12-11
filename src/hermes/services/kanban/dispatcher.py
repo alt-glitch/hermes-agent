@@ -8,8 +8,6 @@ turns (the non-blocking dispatch lock), and even without it the claim's compare-
 run per task. Processes, the clock and the caps are passed in, so a test drives every path.
 """
 
-from __future__ import annotations
-
 import contextlib
 import os
 import socket

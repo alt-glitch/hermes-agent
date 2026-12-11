@@ -4,8 +4,6 @@ Values are read as the runtime reads them (one truth table for booleans); a sect
 mapping reads as the defaults. A provider's own settings are kept only as the text `status` shows.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NewType

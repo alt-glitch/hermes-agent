@@ -5,7 +5,6 @@ exact match). Without one, looser matchers run in order: whole lines compared st
 leading indentation, or with only the first and last stripped; then by similarity (anchored first
 and last lines; every line 0.80 similar). A loose match re-indents the replacement onto the file.
 The V4A shape is not in this build."""
-from __future__ import annotations
 
 import difflib
 import hashlib
@@ -17,10 +16,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.files import _ledger as ledger
+from hermes.tools.files import ledger as ledger
 from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
 from hermes.tools.files.write import line_ending, with_ending, write_text
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 Span = tuple[int, int]
 Finder = Callable[[str, str], list[Span]]

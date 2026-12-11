@@ -5,7 +5,6 @@ garbage cells included), so these reads return plain column mappings and leave s
 file format that writes them. Nothing here writes: `SessionReader` runs these on a read-only
 connection.
 """
-from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable

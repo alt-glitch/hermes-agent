@@ -10,7 +10,6 @@ Threads: `run_turn` blocks the calling thread; `interrupt` may be called from an
 and stops the running turn at once (the model stream is cut, a running command is killed, an open
 question is cancelled). Questions tools put to the user go to the `ask` callable given at open.
 """
-from __future__ import annotations
 
 import hashlib
 import itertools
@@ -24,11 +23,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import assert_never
 
-from hermes.agent import _compacting, _delivery, _images, _open, context_usage, failures
-from hermes.agent._compacting import Compaction
-from hermes.agent._hooks import Fired
-from hermes.agent._live import Live
-from hermes.agent._turn import Turn, run_turn
+from hermes.agent import compacting, notice_delivery, images as _images, setup as _open, context_usage, failures
+from hermes.agent.compacting import Compaction
+from hermes.agent.plugin_hooks import Fired
+from hermes.agent.redirect import Live
+from hermes.agent.turn import Turn, run_turn
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -229,7 +228,7 @@ class Session:
             model_config=options.child.model_config if options.child else {},
             parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
+        compaction = Compaction(setup, session_id, cwd, started, transcript, compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
         session._personality = _overlay(setup, options.child)
@@ -663,13 +662,13 @@ class Session:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)
             return run(notice)
-        return _delivery.deliver(self._delegations.ledger, notice, _delivery.Claimant.here(), in_transcript=self._holds,
+        return notice_delivery.deliver(self._delegations.ledger, notice, notice_delivery.Claimant.here(), in_transcript=self._holds,
                                   run=run)
 
     def _holds(self, notice: Notice) -> bool:
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
-        return _delivery.stored(notice, ((m.role, str(m.content or "")) for m in rows))
+        return notice_delivery.stored(notice, ((m.role, str(m.content or "")) for m in rows))
 
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte

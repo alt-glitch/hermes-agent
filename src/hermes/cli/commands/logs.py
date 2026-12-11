@@ -4,8 +4,6 @@ A record is a stamped line plus the unstamped lines under it (a traceback, a lon
 filter decides on the stamped line and its continuation lines go with it.
 """
 
-from __future__ import annotations
-
 import re
 import sys
 import time

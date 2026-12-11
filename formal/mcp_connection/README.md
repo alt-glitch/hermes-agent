@@ -11,7 +11,7 @@ Bug class: TS15 (MCP connection lifecycle: park, revive, breaker and reconnect),
 - `NoRetryStorm` (new only): a connection parked on refused credentials or a broken command starts
   no attempt by itself.
 - `MovesFollowTheTable` (new only): every state change is a row of `TABLE`
-  (`src/hermes/tools/mcp/_lifecycle.py`).
+  (`src/hermes/tools/mcp/client/lifecycle.py`).
 
 ## Old code ↔ constants of `McpConnectionOld`
 

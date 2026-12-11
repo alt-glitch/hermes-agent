@@ -13,8 +13,6 @@ and every context member it uses is one the new registries can back (`BACKED`).
 Homes are private: a plugin is named only when it is in the official catalog.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import re

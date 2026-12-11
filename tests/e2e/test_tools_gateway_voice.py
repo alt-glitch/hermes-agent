@@ -1,7 +1,6 @@
 """A voice note sent to the gateway is transcribed through the profile's `stt.*` settings and the
 model reads the words in `main`'s shape (`"<words>"` then `[User sent audio: <path>]`); the real
 `hermes gateway run` process, the loopback adapter, an OpenAI-shaped speech-to-text stand-in."""
-from __future__ import annotations
 
 import base64
 from pathlib import Path

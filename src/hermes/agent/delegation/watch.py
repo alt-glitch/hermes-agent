@@ -8,7 +8,6 @@ its first chunk and a tool every 30 s, a terminal command every 10 s (so a 75 s 
 30 s window is never warned, as `main` was observed doing). Time comes from a `Clock`, so a test
 can run a 30 s window in a fraction of that.
 """
-from __future__ import annotations
 
 import enum
 import math

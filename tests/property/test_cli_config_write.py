@@ -9,8 +9,6 @@ CA-03): a set or unset changes only the key it names; every comment line and eve
 does not know survives byte for byte.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import io
@@ -23,7 +21,7 @@ from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.cli.commands import config as read_cmd
-from hermes.cli.commands import config_write as write_cmd
+from hermes.cli.commands.config import write as write_cmd
 from hermes.cli.context import Context
 from hermes.core import home as homes
 from hermes.core.config import schema

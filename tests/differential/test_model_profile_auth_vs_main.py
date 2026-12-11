@@ -16,7 +16,6 @@ to the same stand-in. Refresh results are compared on the pair each place holds 
 row) in each file, plus the POSTs, since the two programs stamp different bookkeeping on a refreshed row
 even without a profile (`last_status: "ok"`, a seeded `base_url`).
 """
-from __future__ import annotations
 
 import base64
 import dataclasses

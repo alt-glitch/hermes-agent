@@ -14,7 +14,6 @@ from the same file:
   MCP `tools` filters in config.yaml;
 - `hermes tools --summary` prints the same text with platform tokens set.
 """
-from __future__ import annotations
 
 import json
 import os

@@ -1,8 +1,6 @@
 """The rewrite's routes for the home in HERMES_HOME, resolved as a turn resolves them: the main model
 (`inventory`), then each entry of `fallback_chain`."""
 
-from __future__ import annotations
-
 import os
 import sys
 from pathlib import Path
@@ -28,7 +26,7 @@ def record(role: str, route, home: str, environ) -> None:
 
 
 def plugin_table(home: str, environ):
-    """The provider table a session of *home* resolves against, as `hermes.agent._open` builds it: the shipped
+    """The provider table a session of *home* resolves against, as `hermes.agent.setup` builds it: the shipped
     one with the profile's plugin providers (manifests only); None without a plugin."""
     from hermes.core.home import Home
     from hermes.plugins import Plugins, has_any

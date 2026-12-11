@@ -6,8 +6,6 @@ authority (`derived` < `llm` < `user`). The chrome reads the title back from `st
 does (polled at most every 1.5 s on a repaint), so a new title shows on the first repaint after that.
 """
 
-from __future__ import annotations
-
 import logging
 import threading
 from collections.abc import Callable

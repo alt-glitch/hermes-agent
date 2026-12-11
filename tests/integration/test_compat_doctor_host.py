@@ -3,8 +3,6 @@ terminal backend, `agent.disabled_toolsets` cutting an enabled toolset down. Syn
 invented values; the doctor runs as a process with PATH holding only stand-in programs, and leaves
 the home and the user's directory exactly as they were."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

@@ -11,7 +11,6 @@ before any request; ours is checked against the stand-in in tests/integration), 
 Microsoft that edge-tts cannot be pointed elsewhere; neither environment has edge-tts, so only the
 refusal is compared), the local engines (not installed on either side; refusals compared).
 """
-from __future__ import annotations
 
 import base64
 import json

@@ -7,8 +7,6 @@ across the 64 KiB window's edge, uppercase and partial spellings) are judged by 
 `libc_of_loader_bytes`. main kept the two probes identical by hand (f090ac7cb5).
 """
 
-from __future__ import annotations
-
 import subprocess
 import tempfile
 from pathlib import Path
@@ -17,7 +15,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from pm._target import libc_of_loader_bytes
+from pm.artifacts.target import libc_of_loader_bytes
 
 INSTALLER = Path(__file__).resolve().parents[2] / "packaging" / "install.sh"
 pytestmark = pytest.mark.skipif(not INSTALLER.is_file(), reason="the installer is not in this tree")

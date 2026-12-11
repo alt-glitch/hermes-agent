@@ -1,7 +1,6 @@
 """The system prompt on the new tree, built in a real temp home and judged against the golden
 captured from the old code (`contracts/turns/text/system-prompt.txt`) and against the rules the
 old builder applied: which sections appear, where, and what never reaches the prompt."""
-from __future__ import annotations
 
 import json
 import os
@@ -10,7 +9,7 @@ from pathlib import Path
 
 from hermes.agent.prompt.build import Extras, build
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
-from hermes.tools.skills.sync import ensure_bundled
+from hermes.tools.knowledge.skills.sync import ensure_bundled
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home

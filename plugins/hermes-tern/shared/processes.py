@@ -1,7 +1,5 @@
 """Whether a process runs, on every OS the plugin supports."""
 
-from __future__ import annotations
-
 import os
 from typing import Any
 

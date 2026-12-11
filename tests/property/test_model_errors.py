@@ -9,7 +9,6 @@ Counterexample from `main`: a status-less "Rate limit exceeded, please slow down
 billing (rotate, no retry), and "Token limit exceeded" / "Context length limit exceeded" too, instead of
 backoff and compression (`_by_message` sent any "limit exceeded" to `_classify_402`).
 """
-from __future__ import annotations
 
 from hypothesis import example, given
 from hypothesis import strategies as st

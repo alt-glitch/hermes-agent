@@ -11,8 +11,6 @@ The JSONL record and its renderer are called in-process (`record`, `render`): th
 the record, and a process per example would make the search too slow to be useful.
 """
 
-from __future__ import annotations
-
 import json
 import sqlite3
 import tempfile
@@ -21,7 +19,7 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.cli.commands._sessions_export import record, render
+from hermes.cli.commands.sessions.jsonl_export import record, render
 from hermes.store.sessions import SessionReader, open_state, open_state_reader
 
 TEXTS = st.text(st.characters(exclude_categories=("Cs",)), max_size=12)

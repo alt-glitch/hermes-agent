@@ -19,8 +19,6 @@ turns the effective tree into those classes, one rule for every field:
 in the effective tree by `cls.PATH` and caches the result on the `Config`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from functools import cache
 from typing import TYPE_CHECKING, ClassVar, Final, NoReturn, Self, assert_never

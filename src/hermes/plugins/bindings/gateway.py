@@ -1,0 +1,67 @@
+"""Plugin platforms as gateway `PlatformSpec` rows.
+
+The row is data (name, label, the variables that turn it on), so a gateway with a plugin platform that is
+not configured imports nothing of the plugin. When the platform is configured, the gateway calls `load()`;
+the plugin is activated, its factory is handed a `PlatformSetup`, and what it returns is an adapter of the
+same contract the built-in platforms implement. A plugin may not take a built-in platform's name
+(`main`'s c19dd99597: a plugin re-registered `telegram` and waived its allowlists).
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from hermes.gateway.adapter import Fatal, PlatformSpec
+
+if TYPE_CHECKING:
+    from hermes_plugin import Platform
+
+    from hermes.core.home import Home
+    from hermes.gateway.adapter import Adapter, Factory
+    from hermes.gateway.config import PlatformSettings
+    from hermes.plugins.runtime.host import Plugins
+
+
+@dataclass(frozen=True, slots=True)
+class PluginPlatformSpec(PlatformSpec):
+    plugin: str = ""
+    loader: Callable[[], Factory] | None = field(default=None, compare=False, repr=False)
+
+    def load(self) -> Factory:
+        assert self.loader is not None
+        return self.loader()
+
+
+def platform_specs(plugins: Plugins, builtin: frozenset[str]) -> tuple[tuple[PluginPlatformSpec, ...], list[str]]:
+    specs: list[PluginPlatformSpec] = []
+    clashes: list[str] = []
+    taken = set(builtin)
+    for entry, platform in plugins.each_enabled(lambda m: m.platforms):
+        if platform.name in taken:
+            clashes.append(f"{entry.id}: platform {platform.name} is not offered: that name is taken")
+            continue
+        taken.add(platform.name)
+        specs.append(PluginPlatformSpec(
+            name=platform.name, label=platform.label, factory=f"plugin:{entry.id}",
+            env_prefix=platform.name.upper().replace("-", "_"), env=platform.env, plugin=entry.id,
+            loader=lambda e=entry.id, p=platform: _factory(plugins, e, p)))
+    return tuple(specs), clashes
+
+
+def _factory(plugins: Plugins, plugin_id: str, platform: Platform) -> Factory:
+    def build(settings: PlatformSettings, home: Home) -> Adapter:
+        from hermes_plugin.platform import PlatformSetup
+
+        from hermes.plugins.runtime.call import Failed
+
+        handle = plugins.activation(plugin_id).handle
+        setup = PlatformSetup(name=settings.name, plugin=handle, token=settings.token or "",
+                              api_key=settings.api_key or "",
+                              home_channel=settings.home_channel.chat_id if settings.home_channel else "",
+                              extra=dict(settings.extra), secrets=dict(settings.secrets))
+        made: Any = plugins.call(plugin_id, platform.factory, setup)
+        if isinstance(made, Failed):
+            raise Fatal(f"plugin {plugin_id} could not start {platform.label}: {made.reason}")
+        return made
+
+    return build

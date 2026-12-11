@@ -4,7 +4,6 @@ break of its own (it would end the line and start a raw command), and no word of
 lost when a long line is cut. Broken variant shown to fail (cutting at 450 characters instead of
 450 bytes): `_refs/tmp/platforms/broken/irc-gd01.txt`.
 """
-from __future__ import annotations
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st

@@ -11,7 +11,6 @@ Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-12): `main`'s
 `OverflowError` for a 5,000-digit integer; `main`'s Slack send passes that through
 (`_retry_after_from_exc`). The `@example`s feed those headers.
 """
-from __future__ import annotations
 
 import asyncio
 import math
@@ -24,9 +23,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway.platforms.slack import SlackAdapter
-from hermes.gateway.platforms.slack._api import Api, SlackError
-from hermes.gateway.platforms.slack._inbound import Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api, SlackError
+from hermes.gateway.platforms.slack.inbound import Reader, Workspace
+from hermes.gateway.platforms.slack.options import Options
 from hermes.gateway.types import ChatRef, ChatType, Outbound, ReplyTarget
 
 HEADER: dict[str, str] = {"value": ""}

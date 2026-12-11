@@ -7,14 +7,13 @@ store (`Router.route` on a real `state.db`, `tests/property/routes_world.py`), w
 alphabet holding `:`, `;`, `@`, `%` and `=`; labels stay `main`'s raw join for the first chat to ask.
 Broken variant (origin check skipped): `_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`.
 """
-from __future__ import annotations
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy
-from hermes.gateway.platforms.teams._inbound import Reading, message
+from hermes.gateway.platforms.teams.inbound import Reading, message
 
 IDS = st.text(alphabet="19a:;@%=.xt", min_size=1, max_size=12)
 KINDS = st.sampled_from(["personal", "groupChat", "channel"])

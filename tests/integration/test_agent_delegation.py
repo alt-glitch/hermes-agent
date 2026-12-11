@@ -5,7 +5,6 @@ Covers what the `-z` differential cannot: the background path (the dispatch payl
 re-entering between turns as `main`'s frame, exactly once), stopping a child, closing the parent,
 recovering a unit whose owner process died, and interrupting a parent that joins its children.
 """
-from __future__ import annotations
 
 import json
 import os

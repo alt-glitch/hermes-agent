@@ -13,7 +13,6 @@ A login is stored the way `main` stores it, in one locked write each (`AuthStore
 provider's own `providers.<id>` login where `main` keeps one (Nous, MiniMax, Qwen), and a pool row per
 account (`manual:<flow>`), so a second account never replaces the first.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -25,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.json import JsonMapping
-from hermes.model.credentials.login._flow import Cancelled, Console, LoginFailed, Prompt, transport
+from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed, Prompt, transport
 from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
 from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
 from hermes.model.credentials.store import AuthStore, PoolRow, pool_rows

@@ -13,7 +13,6 @@ IRC has no message ids and never redelivers, so each line gets a fresh one. Out:
 plain text the IRC way (links as `text (url)`, images as their URL), one `PRIVMSG` per non-empty
 line, each cut to fit the 512-byte protocol line, 0.3 s apart (servers drop flooding clients).
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib

@@ -8,13 +8,12 @@ Identity is carried, never rebuilt from content: a message has one `MessageId` f
 starts streaming to its stored row; a user message's id is the `RequestId` the client minted when
 the user pressed Enter; a tool call has one `ToolCallId` from the model's request to its result.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, NewType
 
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 
 SessionId = NewType("SessionId", str)
 """A conversation. Stable for its life: the server resolves it to the stored row that holds the

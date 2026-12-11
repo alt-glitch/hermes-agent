@@ -7,7 +7,7 @@ Contract (what the `platforms` adapters code against):
   `Listener` (where an HTTP-receiving adapter is served).
 - `config`: `PlatformSettings` and the parse of a profile's config and secrets.
 - `keys`: `Address`, a conversation's identity, and `session_key`, the label `main` stored it under
-  (the route store resolves an address to its label, `_routing.Router.resolve`).
+  (the route store resolves an address to its label, `inbound.routing.Router.resolve`).
 - `platforms`: the registry (`SPECS`) and the adapters themselves.
 """
 
@@ -41,3 +41,6 @@ __all__ = [
     "Outbound", "Outcome", "PlatformSettings", "PlatformSpec", "ReplyTarget", "SendResult", "Sender", "Settle",
     "Sink", "Wait", "address", "session_key",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["adapter", "api", "commands", "config", "cron_host", "inbound", "keys", "pairing", "platforms", "types"]

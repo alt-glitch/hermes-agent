@@ -8,7 +8,6 @@ sends and reads. The Web API answers `POST /api/<method>` (form or JSON body, Be
 the acknowledgements. Uploads land on `/upload/<file>`, files are served from `/files-pri/...` to
 the bot token only, and a slash command's `response_url` is `/response/<n>`.
 """
-from __future__ import annotations
 
 import asyncio
 import itertools

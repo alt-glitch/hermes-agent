@@ -11,7 +11,6 @@ subscription keeps Google Chat down and says why; files sent by a user reach the
 go up as the user whose OAuth token `main`'s `/setup-files` stored, or the chat is told how to enable
 them.
 """
-from __future__ import annotations
 
 import json
 import sys

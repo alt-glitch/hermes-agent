@@ -7,7 +7,6 @@ the conversation, rules and memory categories. A bare `AIAgent`'s prompt and too
 session's by construction, so the system prompt, skills and tool categories are compared by running this
 tree's arithmetic on `main`'s own tiers, memory blocks and tools[].
 """
-from __future__ import annotations
 
 import json
 import os

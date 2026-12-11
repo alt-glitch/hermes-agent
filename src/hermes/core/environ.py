@@ -9,8 +9,6 @@ The variables the kernel itself reads are declared here; a package declares its 
 code that reads them, with the same parsers.
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Callable, Mapping
 from pathlib import Path

@@ -3,7 +3,6 @@
 real-looking replies and generated soups with long lines, multi-byte text and Markdown. Equal for
 every case and target.
 """
-from __future__ import annotations
 
 import random
 

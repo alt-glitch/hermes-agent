@@ -1,7 +1,7 @@
 """NT4: a notification that starts a turn is delivered exactly once across crashes and restarts.
 
 A state machine over the real ledger (`DelegationLedger` on a real `state.db`) and the real delivery
-protocol (`hermes.agent._delivery.deliver`): background results complete; delivery attempts run, and
+protocol (`hermes.agent.notice_delivery.deliver`): background results complete; delivery attempts run, and
 some die at a random point (before the row is stored, after it is stored but before the ledger is
 settled), leaving their hold behind as a dead process would. The conversation's rows are the list
 `deliver` stores into (the same seam `Session.deliver` passes: store a row, look rows up).
@@ -13,7 +13,6 @@ Broken variants shown failing (`_refs/tmp/notices/broken/nt4-lookup.txt`, `nt4-o
 delivery that does not look for its row before running (a crash after storing doubles it), and the
 old claim-then-run order (a crash before storing loses it).
 """
-from __future__ import annotations
 
 import contextlib
 import json
@@ -26,7 +25,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from hermes.agent import Kind, Notice, parse, render
-from hermes.agent._delivery import Claimant, deliver, stored
+from hermes.agent.notice_delivery import Claimant, deliver, stored
 from hermes.core import proc
 from hermes.store import open_state
 from hermes.store.delegations import DelegationLedger
