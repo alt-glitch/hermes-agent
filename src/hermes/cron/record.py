@@ -121,6 +121,7 @@ class Job:
     workdir: str | None = None
     wrap_response: bool | None = None
     failure_streak: int = 0
+    last_delivery_error: str | None = None
     manual: str | None = None               # `manual_run_at`: a run-now request not yet taken
     manual_prompt: str | None = None        # `manual_run_prompt`: that request's extra context
     problems: tuple[Problem, ...] = ()
@@ -386,7 +387,8 @@ def _decode(raw: JsonObject, profile_zone: tzinfo) -> Job:
         context_from=f.names("context_from") or (), deliver=_deliver(f, "deliver"),
         failure_deliver=_deliver(f, "failure_deliver"), origin=_origin(f), pin=pin,
         toolsets=f.names("enabled_toolsets"), workdir=f.text("workdir"), wrap_response=f.flag("wrap_response"),
-        failure_streak=f.count("failure_streak") or 0, manual=manual, manual_prompt=f.text("manual_run_prompt"),
+        failure_streak=f.count("failure_streak") or 0, last_delivery_error=f.text("last_delivery_error"),
+        manual=manual, manual_prompt=f.text("manual_run_prompt"),
         problems=tuple(f.problems), stored=raw)
 
 

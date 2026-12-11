@@ -36,6 +36,7 @@ log = logging.getLogger("hermes.cron")
 
 MAX_SLEEP = 60.0
 MAX_COUNTED = 1000
+MAX_KEPT = 1000          # execution rows the ledger keeps per home (`main`'s retention)
 UNKNOWN_REASON = ("Scheduler restarted after this execution's owner exited before a durable terminal state; "
                   "whether side effects ran is unknown.")
 

@@ -6,6 +6,7 @@ copy of the home; the rewrite with `hermes.cron.host.Work.message` over another 
 masked is the run-time line, which reads each side's clock.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ from hermes.cron.host import Config as CronConfig
 from hermes.cron.host import Work
 from hermes.cron.record import Job, decode
 from hermes.cron.run import Result
+from hermes.store.cron import open_executions
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 
@@ -41,6 +43,28 @@ def _skill(home: Path, where: str, name: str, body: str, front: str = "") -> Non
     (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {name} skill\n{front}---\n\n{body}\n")
 
 
+def _framed(name: str, prompt: str, response: str) -> str:
+    """A run document as `main`'s agent runs write it (length frames)."""
+    return (f"# Cron Job: {name}\n\n**Job ID:** x\n**Run Time:** 2026-12-10 09:00:00\n**Schedule:** every 60m\n\n"
+            f"**Prompt Characters:** {len(prompt)}\n## Prompt\n\n{prompt}\n\n"
+            f"**Response Characters:** {len(response)}\n## Response\n\n{response}\n")
+
+
+DOCUMENTS = {   # job id -> documents oldest first
+    "a1b2c3d4e5f6": [_framed("digest", "p", "Yesterday: 3 emails, one from the bank."),
+                     _framed("digest", "p", "[SILENT]")],
+    "b2c3d4e5f6a1": ["# Cron Job: watch\n\n**Job ID:** b2c3d4e5f6a1\n**Run Time:** 2026-12-10 09:00:00\n"
+                     "**Mode:** no_agent (script)\n\n---\n\ndisk: 91%\n"],
+    "c3d4e5f6a1b2": [_framed("up", "p", "fine"), "# Cron Job: up (FAILED)\n\n**Job ID:** c3d4e5f6a1b2\n**Run Time:** "
+                     "2026-12-10 10:00:00\n**Schedule:** every 60m\n\n## Prompt\n\np\n\n## Error\n\n```\nboom\n```\n"],
+    "d4e5f6a1b2c3": [_framed("mon", "p", "monitor ok"), "# Cron Job: mon\n\n**Job ID:** d4e5f6a1b2c3\n**Run Time:** "
+                     "2026-12-10 10:00:00\n**Mode:** monitor\n**Status:** no_change (agent run suppressed)\n"],
+    "e5f6a1b2c3d4": ["# Cron Job: old\n\n## Prompt\n\nask ## Response quoted\n\n## Response\n\nlegacy answer\n",
+                     _framed("old", "p", "cut short").replace("Response Characters:** 9", "Response Characters:** 90")],
+    "f6a1b2c3d4e5": [_framed("big", "p", "".join(f"line {i:05d} of a long report\n" for i in range(800)))],
+}
+
+
 def _home(root: Path, config: str = "") -> Path:
     home = root / "home"
     (home / "cron").mkdir(parents=True)
@@ -50,6 +74,18 @@ def _home(root: Path, config: str = "") -> Path:
     _skill(home, "b", "twin", "second twin")
     _skill(home, "ops", "switched-off", "never loaded")
     (home / "config.yaml").write_text("skills:\n  disabled: [switched-off]\n" + config)
+    for job_id, documents in DOCUMENTS.items():
+        folder = home / "cron" / "output" / job_id
+        folder.mkdir(parents=True)
+        for i, text in enumerate(documents):
+            path = folder / f"2026-12-10_0{i}-00-00.md"
+            path.write_text(text)
+            os.utime(path, (1_765_000_000 + i * 60, 1_765_000_000 + i * 60))
+    ledger = open_executions(home)   # the self job's last message was refused by the platform
+    ledger.db.write(lambda c: c.execute(
+        "INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at, delivery_outcome) "
+        "VALUES ('x1', 'a1b2c3d4e5f6', 'tick', 'p', 1, 'completed', '2026-12-10T09:00:00+00:00', 'failed')"))
+    ledger.close()
     return home
 
 
@@ -74,9 +110,13 @@ def _ours(home: Path, job: dict[str, Any]) -> str:
     from hermes.core.config.store import ConfigStore
 
     tree = ConfigStore(home).load(lookup=lambda _: None).to_dict()
-    work = Work(Home.at(home), {"HOME": str(home)}, CronConfig.of(tree, {}), None,
-                lambda *_: Result(True, ""), Config(tree))
-    return work.message(decoded, Instant.now(), manual=False)
+    ledger = open_executions(home)
+    try:
+        work = Work(Home.at(home), {"HOME": str(home)}, CronConfig.of(tree, {}), None,
+                    lambda *_: Result(True, ""), Config(tree), ledger)
+        return work.message(decoded, Instant.now(), manual=False)
+    finally:
+        ledger.close()
 
 
 CASES = {
@@ -89,6 +129,17 @@ CASES = {
     "duplicate listed twice": _job(skills=["daily-digest", "daily-digest"]),
     "no skills": _job(),
     "run-now context": _job(manual_run_prompt=None),
+    "context: self, newest silent, last delivery refused": _job(
+        context_from=["self"], last_delivery_error="telegram: chat not found"),
+    "context: self as a string": _job(context_from="self"),
+    "context: a no_agent job, whole document": _job(context_from=["b2c3d4e5f6a1"]),
+    "context: newest run failed": _job(context_from=["c3d4e5f6a1b2"]),
+    "context: newest is a silent audit": _job(context_from=["d4e5f6a1b2c3"]),
+    "context: truncated frames, then legacy": _job(context_from=["e5f6a1b2c3d4"]),
+    "context: clipped to 8000": _job(context_from=["f6a1b2c3d4e5"]),
+    "context: missing, invalid and several": _job(
+        context_from=["ffffffffffff", "../etc", "JOB-UPPER", "b2c3d4e5f6a1", "self", "c3d4e5f6a1b2"]),
+    "context and skills together": _job(context_from=["self"], skills=["daily-digest"]),
 }
 
 

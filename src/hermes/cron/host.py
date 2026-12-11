@@ -16,14 +16,14 @@ from hermes.core import clock, scalars
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config as ProfileConfig
 from hermes.core.home import Home
+from hermes.cron import archive, notepad, prompt, script, skills
 from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
-from hermes.cron import notepad, prompt, script, skills
 from hermes.cron import run as turns
 from hermes.cron.deliver import Courier
-from hermes.cron.ledger import Delivery, Execution, Status
+from hermes.cron.ledger import Delivery, Execution, Ledger, Status
 from hermes.cron.record import Job
-from hermes.cron.scheduler import Outcome, Scheduler, Settings, this_process
+from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
 from hermes.store.cron import open_executions
 from hermes.tools.exec._env import child_environ
 
@@ -64,6 +64,16 @@ class Work:
     courier: Courier | None
     turn: turns.Turn
     profile: ProfileConfig = field(default_factory=lambda: ProfileConfig({}))
+    ledger: Ledger | None = None
+
+    def last_outcome(self, job_id: str) -> str | None:
+        """The delivery outcome of the job's latest run that had a message to deliver."""
+        if self.ledger is None:
+            return None
+        for row in self.ledger.history(job_id, MAX_KEPT):
+            if row.delivery not in (None, Delivery.SUPPRESSED.value, "suppressed_acked"):
+                return row.delivery
+        return None
 
     @property
     def output_root(self) -> Path:
@@ -87,6 +97,7 @@ class Work:
         parts = prompt.Parts(
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
             notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id), script=data,
+            context=archive.blocks(job, self.output_root, self.last_outcome),
             extra=job.manual_prompt if manual else None)
         return prompt.message(parts)
 
@@ -152,7 +163,8 @@ def serve(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], couri
           stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None) -> None:
     """Run the profile's jobs until *stop* is set. Blocks; call it on a thread of its own."""
     sched, config = scheduler(home, environ, tree)
-    work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree))
+    work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
+                sched.ledger)
     try:
         sched.serve(work.run, stop, wake, deliverer=work.deliver)
     finally:
