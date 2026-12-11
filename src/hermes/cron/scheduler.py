@@ -109,6 +109,21 @@ Runner = Callable[[Job, Execution, threading.Event], Outcome]
 Recover = Callable[[Job, Execution], Outcome | None]
 """A finished, never-sent run -> what it would have delivered (None: nothing to send)."""
 Deliverer = Callable[[Job, Outcome], tuple[Delivery, tuple[str, ...]]]
+LATE_TOLERANCE = 300.0   # `main`'s `_LATE_DISPATCH_TOLERANCE_SECONDS`
+
+
+def dispatch_stamp(job: Job, slot: Instant, now: Instant) -> JsonObject:
+    """`main`'s `last_dispatch` for a recurring job's scheduled run (scheduled against actual, #99879):
+    `on_time` within 5 minutes, `late` within the job's grace, `catch_up` past it. `hermes cron list`
+    and `cron status` show it."""
+    if isinstance(job.schedule, Once):
+        return {}
+    lateness = max(0.0, float(now - slot))
+    grace = grace_seconds(job.schedule, job.zone, now, job.grace_minutes)
+    kind = "catch_up" if lateness > grace else "late" if lateness > LATE_TOLERANCE else "on_time"
+    return {"last_dispatch": {"scheduled_at": slot.at(job.zone).isoformat(),
+                              "dispatched_at": now.at(job.zone).isoformat(),
+                              "lateness_seconds": round(lateness, 1), "kind": kind}}
 
 
 @dataclass
@@ -182,11 +197,13 @@ class Scheduler:
                 self.ledger.abandon(row, planned.reason or f"{MISSED}1 (claim abandoned)", now)
             if planned.missed:
                 self.ledger.miss(job.id, planned.missed[-1], planned.reason, self.owner, now)
+            dispatched: JsonObject = {}
             if planned.run is not None:
                 got = self.ledger.claim(job.id, planned.run, Source.TICK.value, self.owner, now, self.lapsed,
                                         planned.limit)
                 if isinstance(got, Claimed):
                     fires.append(Fire(job, got.execution))
+                    dispatched = dispatch_stamp(job, planned.run, now)
             if planned.retry is not None:
                 got = self.ledger.claim(job.id, planned.retry, Source.RETRY.value, self.owner, now, self.lapsed)
                 if isinstance(got, Claimed):
@@ -194,7 +211,7 @@ class Scheduler:
             if planned.manual is not None and self._take_request(job, planned.manual):
                 got = self.ledger.claim(job.id, None, Source.TICK.value, self.owner, now, self.lapsed)
                 fires.append(Fire(job, got.execution))
-            self._advance(job, planned.upcoming)
+            self._advance(job, planned.upcoming, dispatched)
         return fires
 
     def _take_request(self, job: Job, stamp: str) -> bool:
@@ -264,14 +281,14 @@ class Scheduler:
                     tuple(stale_at[at] for at in decision.missed if at in stale_at), decision.reason, upcoming, limit,
                     manual=manual if decision.run is None else None)
 
-    def _advance(self, job: Job, upcoming: Instant | None) -> None:
+    def _advance(self, job: Job, upcoming: Instant | None, dispatched: JsonObject) -> None:
         if isinstance(job.schedule, Once):
             if upcoming is None and job.state.value != "completed":
                 self._patch(job, {"next_run_at": None})
             return
         text = None if upcoming is None else upcoming.at(job.zone).isoformat()
-        if job.stored.get("next_run_at") != text:
-            self._patch(job, {"next_run_at": text})
+        if job.stored.get("next_run_at") != text or dispatched:
+            self._patch(job, {"next_run_at": text, **dispatched})
 
     def _patch(self, job: Job, updates: JsonObject) -> bool:
         """Write derived fields, unless the user changed the job's schedule meanwhile."""

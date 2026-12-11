@@ -50,3 +50,23 @@ def test_ten_slots_asleep(tmp_path: Path, extra: dict, runs: int, missed: str) -
         assert again == [] and len(ledger.history("a1b2c3d4e5f6", 50)) == len(rows)
     finally:
         ledger.close()
+
+
+@pytest.mark.parametrize(("late", "kind"), [(10.0, "on_time"), (420.0, "late"), (1200.0, "catch_up")])
+def test_the_dispatch_says_how_late_it_ran(tmp_path: Path, late: float, kind: str) -> None:
+    """`main`'s `last_dispatch` (#99879), which `hermes cron list` and `cron status` show: within 5 minutes
+    `on_time`, within the job's grace (15 minutes for every 30m) `late`, past it `catch_up`."""
+    home = _home(tmp_path)
+    slot = START + seconds(1800.0)
+    woke = slot + seconds(late)
+    ledger = open_executions(home)
+    try:
+        sched = Scheduler(jobfile.Store(Home.at(home), lambda: woke.at(UTC)), ledger, Owner("me", 1, 1), UTC,
+                          Settings(), clock=lambda: woke)
+        fires, _ = sched.tick(woke)
+        assert len(fires) == 1
+        stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]
+        assert stored["last_dispatch"] == {"scheduled_at": slot.isoformat(UTC), "dispatched_at": woke.isoformat(UTC),
+                                           "lateness_seconds": late, "kind": kind}
+    finally:
+        ledger.close()

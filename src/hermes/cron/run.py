@@ -1,8 +1,9 @@
 """One occurrence's work: the agent turn the job asks for, its run document, and its delivery.
 
-The model is sent the run's `prompt.Message`: its `cron-run` notice (`main`'s cron hint and the run's
-wall time in the job's zone) in front of the job's text (`cron/scheduler_prompt.py:274-375`). The turn runs in a fresh session on the
-`cron` surface, joined to its delegated children, with nobody to answer questions. The document goes
+The model is sent the run's `prompt.Message`: its `cron-run` notice (`main`'s cron hint and the
+run's wall time in the job's zone) in front of the job's text (`cron/scheduler_prompt.py:274-375`).
+The turn runs in a fresh session on the `cron` surface, joined to its delegated children, with
+nobody to answer questions. The document goes
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
