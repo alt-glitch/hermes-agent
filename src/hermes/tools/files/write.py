@@ -16,7 +16,7 @@ from typing import Any
 from hermes.core import fs
 from hermes.tools.files import _ledger as ledger
 from hermes.tools.files import _lint as lint
-from hermes.tools.files.paths import dumps, error, resolve, write_block_error
+from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
 from hermes.tools.types import ToolContext
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
@@ -122,6 +122,7 @@ def _arg_error(args: Mapping[str, Any]) -> str | None:
 
 
 def write_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    before_write("write_file", args.get("path"), ctx)
     if bad := _arg_error(args):
         return error(bad)
     raw, content = args["path"], args["content"]
@@ -145,4 +146,5 @@ def write_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
     else:
         out["files_modified"] = [resolved]
         ledger.note_write(ctx, resolved, written.sha256)
+        wrote(resolved, ctx)
     return dumps(out)

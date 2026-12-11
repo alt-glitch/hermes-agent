@@ -1,7 +1,8 @@
 """Tools: what the model may call, pinned per conversation, and running one call.
 
 - `types`: `ToolSpec` (one tool as a row), `SurfaceContext` (what a surface build reads),
-  `ToolContext` (what a handler reads), `ToolOutcome` and `Status`, `Provisioner`.
+  `ToolContext` (what a handler reads), `ToolOutcome` and `Status`, `Provisioner`, `Mutation` and
+  `Mutations` (told before a tool changes files: the agent's checkpoints).
 - `registry`: the built-in spec table and the toolset table, as data.
 - `surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
 - `dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
@@ -37,6 +38,8 @@ from hermes.tools.surface import build as build_surface
 from hermes.tools.todo.handler import restore_from as restore_todos
 from hermes.tools.types import (
     ConversationState,
+    Mutation,
+    Mutations,
     NoProvisioner,
     Provisioner,
     ProvisioningUnavailable,
@@ -56,6 +59,8 @@ __all__ = [
     "ClarifyReply",
     "ConversationState",
     "Decision",
+    "Mutation",
+    "Mutations",
     "NoProvisioner",
     "NoReply",
     "Outcome",
