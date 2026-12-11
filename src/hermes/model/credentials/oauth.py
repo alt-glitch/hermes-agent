@@ -177,6 +177,7 @@ class Places:
     home: Path
     user_home: Path
     environ: Mapping[str, str] = field(default_factory=dict)
+    keychain: Any = None               # `keychain.Keychain` on macOS, where other programs keep logins
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +191,12 @@ class FileSite:
     owned: bool = False
     indent: int = 2
     sort_keys: bool = False
+    # Where the login may also live (the macOS Keychain): `load` reads the document in place of the file,
+    # `guard` says why a refresh must not spend this refresh token (its other copy cannot be updated),
+    # `mirror` writes the rotated pair to that copy after the file.
+    load: Callable[[Places], dict[str, Any] | None] | None = None
+    guard: Callable[[Places, str], str] | None = None
+    mirror: Callable[[Places, Tokens, str, float], None] | None = None
 
 
 Build = Callable[["RefreshSpec", Mapping[str, Any], str, str, float, Post], tuple[TokenRequest, ...]]
@@ -320,7 +327,7 @@ def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec, pl
     site = site_of(spec, home, ref)
     if site is not None:
         path = site.locate(places) if places else None
-        data = read_file(path)
+        data = site.load(places) if site.load and places else read_file(path)
         access, refresh_token, expires = site.read(data) if data is not None else ("", "", None)
     else:
         pair = _pair(home, ref, spec)
@@ -448,7 +455,18 @@ def urllib_post(request: TokenRequest) -> TokenReply:
 
 
 def default_places(store: AuthStore) -> Places:
-    return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ))
+    return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ), system_keychain())
+
+
+def system_keychain() -> Any:
+    """The login Keychain on macOS (through `security`), else None."""
+    import sys
+
+    if sys.platform != "darwin":
+        return None
+    from hermes.model.credentials.keychain import Keychain
+
+    return Keychain()
 
 
 def _lock_path(path: Path) -> Path:
@@ -481,6 +499,8 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
         path = site.locate(places) if site else None
         if path is not None:
+            # A login only the Keychain holds has no folder yet; the refresh writes the file there anyway.
+            path.parent.mkdir(parents=True, exist_ok=True)
             held_locks.enter_context(FileLock(_lock_path(path), timeout=timeout + LOCK_TIMEOUT))
         return _refresh_locked(store, ref, spec, post, force, failed_access_token, clock, timeout, user_agent,
                                places, site, path)
@@ -504,12 +524,16 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
         requests = () if spec.exchange else spec.requests(home, held.refresh_token, user_agent, timeout, post)
     except (OSError, ValueError) as error:
         raise RefreshUnavailable(ref, "unreachable", f"The token endpoint could not be found: {error}") from error
+    if site is not None and site.guard is not None and (why := site.guard(places, held.refresh_token)):
+        raise RefreshUnavailable(ref, "refresh_blocked", why)
     store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
     outcome = spec.exchange(home) if spec.exchange else _send(store, ref, spec, post, requests, now)
     now = clock()
     if isinstance(outcome, Tokens):
         if site is not None and path is not None:
             _write_file(site, path, outcome, now)
+            if site.mirror is not None:
+                site.mirror(places, outcome, held.refresh_token, now)
         store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
         committed = store.transact(lambda document: read_grant(document, ref, spec, places))
         assert committed is not None

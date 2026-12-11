@@ -63,7 +63,9 @@ def open_auth(ctx: Context) -> Auth:
     profile = _config_read.load(ctx)
     ctx.home.mkdir()  # the store's lock lives beside it; `main` makes the home on every start
     user_home = ctx.environ.get("HOME") or str(Path.home())
-    sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home))
+    from hermes.model.credentials.oauth import system_keychain
+
+    sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home), system_keychain())
     return Auth(AuthStore.at(ctx.home.path), sources, ctx.home.path, ctx.home.root)
 
 

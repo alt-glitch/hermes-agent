@@ -126,7 +126,9 @@ def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str
     from hermes.model.credentials.singletons import claude_code_login, qwen_path
 
     account = paths.user_home(environ)
-    sources = Sources(environ, config, None, Path(account) if account else None)
+    from hermes.model.credentials.oauth import system_keychain
+
+    sources = Sources(environ, config, None, Path(account) if account else None, system_keychain())
     found = []
     if claude_code_login(sources) is not None:
         found.append("anthropic")

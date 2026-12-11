@@ -36,7 +36,7 @@ def console(auth: pool.Auth) -> Console:
 
 
 def places(auth: pool.Auth) -> Places:
-    return Places(auth.home, auth.sources.user_home or auth.home, dict(auth.sources.environ))
+    return Places(auth.home, auth.sources.user_home or auth.home, dict(auth.sources.environ), auth.sources.keychain)
 
 
 def auth_error_text(auth: pool.Auth, error: LoginFailed) -> str:

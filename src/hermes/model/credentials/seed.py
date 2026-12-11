@@ -160,6 +160,7 @@ class Sources:
     config: Mapping[str, Any] = field(default_factory=dict)
     home: Path | None = None
     user_home: Path | None = None
+    keychain: Any = None               # `keychain.Keychain` on macOS (Claude Code keeps its login there)
 
     def env(self, name: str) -> str:
         return (self.environ.get(name) or "").strip()
