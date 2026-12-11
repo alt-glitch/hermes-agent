@@ -3,7 +3,7 @@
 
 - ``_boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
-- ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
+- ``_read``: `kanban list`, `kanban stats`, `kanban boards list`, as `main` prints them.
 """
 
 from __future__ import annotations
@@ -40,6 +40,13 @@ def list_command(ctx: Invocation) -> int:
     return list_tasks(_request(ctx), print)
 
 
+def stats_command(ctx: Invocation) -> int:
+    """`hermes kanban stats`."""
+    from hermes.services.kanban._read import stats
+
+    return stats(_request(ctx), print)
+
+
 def boards_list_command(ctx: Invocation) -> int:
     """`hermes kanban boards list`."""
     from hermes.services.kanban._read import list_boards
@@ -47,4 +54,4 @@ def boards_list_command(ctx: Invocation) -> int:
     return list_boards(_request(ctx), print)
 
 
-__all__ = ["Invocation", "boards_list_command", "list_command"]
+__all__ = ["Invocation", "boards_list_command", "list_command", "stats_command"]

@@ -185,7 +185,9 @@ NAMED: list[tuple[str, re.Pattern[str], str]] = [
     # The one line the rewrite prints when it upgrades a file `main` wrote (config.yaml, state.db); `main`
     # does the same upgrade silently (REASONS.md rows "config.yaml from an older main", "state.db from an
     # older main").
-    ("upgrade-notice", re.compile(r"^\n?Upgraded (\S*config\.yaml from version|state\.db \(schema) .*\n?", re.M), ""),
+    ("upgrade-notice", re.compile(r"^\n?Upgraded (\S*config\.yaml from version |\S+\.db \().*\n?", re.M), ""),
+    # A wall-clock age printed in seconds; the two sides read the clock a second apart.
+    ("age-seconds", re.compile(r"^(Oldest ready task age: )\d+s$", re.M), r"\1<n>s"),
     # Where each side is installed (`config show`'s Install row).
     ("install-path", re.compile(r"^(  Install: +).*$", re.M), r"\1<install>"),
 ]
