@@ -20,7 +20,7 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
-import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-kit'
+import { createMarkdownLoader, type MarkdownLoader } from '../conversation/markdown-loader'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
@@ -112,8 +112,8 @@ export interface Services extends WindowBasics {
   readonly toasts: Toasts
   /** What the new-chat composer holds: main names the new chat's tab with it. */
   readonly newChatDraft: Store<string>
-  /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
-  readonly markdown: MarkdownKit
+  /** How replies draw (streamdown, KaTeX, the highlighter), loaded after the first paint. */
+  readonly markdown: MarkdownLoader
   /** The chat the window showed last (a page keeps it): the status bar's folder chip names its folder. */
   readonly focusedChat: ReadStore<FocusedChat>
   /** Where the next new chat starts (the folder chip's menu on the new-chat landing changes it). */
@@ -263,6 +263,9 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     const focus = focusOf(window.route.get())
     if (focus !== null) focusedChat.set(focus)
   })
+  // Reply rendering loads beside the first paint, not in front of it.
+  const markdown = createMarkdownLoader()
+  void markdown.load()
   const projectDir = createStore<string | null>(null)
   const bridge = deps.bridge
   bridge.invoke('settings.get').then(
@@ -293,7 +296,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
     toasts,
     newChatDraft: createStore(''),
-    markdown: createMarkdownKit(),
+    markdown,
     focusedChat,
     newChatFolder: createStore<NewChatFolder>({ kind: 'default' }),
     projectDir,

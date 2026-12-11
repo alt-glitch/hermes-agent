@@ -28,7 +28,6 @@ import type { Row } from '../transcript/types'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
-import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
@@ -204,10 +203,18 @@ const ItemView = ({
     case 'text':
       return (
         <div className="response-text">
-          <Markdown live={live} text={item.text} />
+          <ReplyMarkdown live={live} text={item.text} />
         </div>
       )
   }
+}
+
+/** A reply's text as Markdown once the renderer's chunk is in; as written until then. */
+const ReplyMarkdown = ({ text, live }: { readonly text: string; readonly live: boolean }) => {
+  const loaded = useStore(useServices().markdown.state)
+  if (loaded === null) return <div className="response-plain">{text}</div>
+  const { Markdown } = loaded
+  return <Markdown kit={loaded.kit} live={live} text={text} />
 }
 
 /** Main's classic glyphs for the footer's codicons (tabler's, through main's `lib/icons.ts`). */

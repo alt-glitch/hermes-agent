@@ -9,13 +9,17 @@
 
 import type { Element, ElementContent } from 'hast'
 import { toText } from 'hast-util-to-text'
-import { Component, memo, useEffect, useState, type ReactNode } from 'react'
+import { Component, createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Streamdown, type Components } from 'streamdown'
 
 import { useServices } from '../app/services'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
+import type { MarkdownKit } from './markdown-kit'
+
+/** The window's kit (highlighter, plugins), handed in by whoever loaded this module. */
+const Kit = createContext<MarkdownKit | null>(null)
 
 const CONTAINER = cn(
   'prose w-full min-w-0 max-w-none overflow-hidden text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) text-foreground',
@@ -99,7 +103,8 @@ const CodeCard = ({
   readonly language: string
   readonly live: boolean
 }) => {
-  const { t, bridge, markdown } = useServices()
+  const { t, bridge } = useServices()
+  const kit = useContext(Kit)
   if (code.trim() === '') return null
   const label = t.t('assistant.tool.copyCode')
   return (
@@ -121,10 +126,10 @@ const CodeCard = ({
         className="font-mono text-[length:calc(0.7rem*var(--conversation-text-scale,1))] leading-relaxed text-foreground/90 [&_pre]:m-0 [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:font-mono [&_pre]:leading-relaxed"
         data-slot="code-card-body"
       >
-        {live ? (
+        {live || kit === null ? (
           <PlainCode code={code} />
         ) : (
-          <Highlighted code={code} highlighter={markdown.highlighter} language={language} />
+          <Highlighted code={code} highlighter={kit.highlighter} language={language} />
         )}
       </div>
     </div>
@@ -229,23 +234,26 @@ class ReplyBoundary extends Component<
   }
 }
 
-export const Markdown = memo(({ text, live }: { readonly text: string; readonly live: boolean }) => {
-  const { markdown } = useServices()
-  if (text.length > MAX_MARKDOWN_CHARS) return <PlainReply text={text} />
-  return (
-    <ReplyBoundary text={text}>
-      <Streamdown
-        className={CONTAINER}
-        components={live ? LIVE : SETTLED}
-        controls={false}
-        isAnimating={live}
-        lineNumbers={false}
-        mode={live ? 'streaming' : 'static'}
-        parseIncompleteMarkdown={live}
-        plugins={markdown.plugins}
-      >
-        {text}
-      </Streamdown>
-    </ReplyBoundary>
-  )
-})
+export const Markdown = memo(
+  ({ text, live, kit }: { readonly text: string; readonly live: boolean; readonly kit: MarkdownKit }) => {
+    if (text.length > MAX_MARKDOWN_CHARS) return <PlainReply text={text} />
+    return (
+      <Kit value={kit}>
+        <ReplyBoundary text={text}>
+          <Streamdown
+            className={CONTAINER}
+            components={live ? LIVE : SETTLED}
+            controls={false}
+            isAnimating={live}
+            lineNumbers={false}
+            mode={live ? 'streaming' : 'static'}
+            parseIncompleteMarkdown={live}
+            plugins={kit.plugins}
+          >
+            {text}
+          </Streamdown>
+        </ReplyBoundary>
+      </Kit>
+    )
+  },
+)

@@ -602,3 +602,9 @@
   display: flex;
   flex-direction: column;
 }
+
+/* A reply drawn before the Markdown renderer's chunk is in: its text as written. */
+.response-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
