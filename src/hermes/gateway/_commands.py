@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import logging
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -28,6 +29,8 @@ from hermes.slash import Busy
 if TYPE_CHECKING:
     from hermes.gateway._routing import Route
     from hermes.gateway._runtime import Platform, Runtime
+
+log = logging.getLogger("hermes.gateway.commands")
 
 CONFIRM_DETAIL = "This starts a fresh session and discards the current conversation history."
 _BEHAVIOR = {"queue": ("queues for next turn", "Messages will be queued for the next turn while Hermes is busy."),
@@ -72,6 +75,9 @@ class Commands:
         name, rest = name.split("@", 1)[0].lower().replace("_", "-"), rest.strip()
         command = _registry().resolve(name)
         typed, name = name, command.name if command is not None else name
+        if command is not None and name != "start" and (refused := self._refused(served, inbound, name, rest)):
+            await rt.say(rt.router.route(inbound.chat, inbound.sender, inbound.message_id).session, target, refused)
+            return
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
         turn = rt.app.services.live.running(SessionId(route.session))
         session = route.session
@@ -124,6 +130,22 @@ class Commands:
                                                  f"/{typed} {rest}".rstrip(), running=running)
                 if answer:
                     await rt.say(session, target, answer)
+
+    @staticmethod
+    def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:
+        """`main`'s admin gating (`slash_access`): the refusal when this sender may not run it."""
+        from hermes.gateway import slash_access
+
+        rule = slash_access.policy(served.settings.extra, inbound.chat.chat_type)
+        sender = inbound.sender
+        refused = slash_access.denial(rule, sender.id, name, rest)
+        if refused is not None and sender.id_alt is not None:   # listed under the person's other id (Signal's uuid)
+            refused = slash_access.denial(rule, sender.id_alt, name, rest) and refused
+        if refused is not None:
+            log.info("Slash command /%s denied for %s:%s (not admin, not in user_allowed_commands)", name,
+                     inbound.chat.platform, sender.id)
+            return refused
+        return None
 
     # --- /new and its confirmation -------------------------------------------------------------
 
