@@ -37,7 +37,7 @@ def main(ctx: Context[object]) -> int:
     from hermes.cli.context import Context
     from hermes.cli.table.sessions import SessionsList
 
-    return list_sessions(Context(ctx.invocation, ctx.home, ctx.environ, SessionsList.defaults(), ctx.config_ignored))
+    return list_sessions(Context(ctx.invocation, ctx.home, ctx.environ, SessionsList.defaults(), ctx.root))
 
 
 def list_sessions(ctx: Context[SessionsList]) -> int:

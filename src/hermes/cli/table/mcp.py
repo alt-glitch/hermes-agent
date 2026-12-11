@@ -1,6 +1,13 @@
 """`hermes mcp`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S
+
+
+class McpList(Args):
+    as_json: Annotated[bool, A('--json', action='store_true', help='Output machine-readable JSON', dest='as_json')]
+
 
 NODES = (
     C(('mcp',),
@@ -31,9 +38,7 @@ NODES = (
       aliases=('ls',),
       help='List configured MCP servers',
       handler='hermes.cli.commands.mcp:list_servers',
-      arguments=(
-        A('--json', action='store_true', help='Output machine-readable JSON', dest='as_json'),
-    )),
+      arguments=McpList),
     C(('mcp', 'get'),
       help='Show details for an MCP server',
       arguments=(

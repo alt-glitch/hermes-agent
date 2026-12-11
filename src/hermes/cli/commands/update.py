@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli import install
+from hermes.cli.table.update import Update
 from hermes.core import fs
 
 if TYPE_CHECKING:
@@ -47,25 +48,25 @@ Notes:
 EXIT_REFUSED = 2
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Update]) -> int:
     from hermes.services import update as service
 
     args, home, environ = ctx.args, ctx.home, ctx.environ
     root = str(Path(__file__).resolve().parents[4])  # src/hermes/cli/commands/update.py
     facts, stamp = install.read(root, home, environ)
-    if getattr(args, "install_id", False):
+    if args.install_id:
         print(facts.id)
         return 0
-    if getattr(args, "set_channel", None):
+    if args.set_channel:
         return _set_channel(facts, home, args.set_channel)
-    if getattr(args, "list_venv_holders", False):
+    if args.list_venv_holders:
         print("[]")  # no venv is ever replaced in place: pm builds a new generation beside it
         return 0
     refusal = _refusal(facts, home, environ)
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return EXIT_REFUSED
-    if getattr(args, "plan", False):
+    if args.plan:
         return _plan(facts, home)
     tree = service.Tree(Path(facts.root))
     checkout = facts.checkout or install.Checkout()
@@ -81,7 +82,7 @@ def main(ctx: Context) -> int:
         return 1
     current = install.version(facts)[0]
     if args.check:
-        return service.check(tree, channel, branch, current, _say, as_json=getattr(args, "json", False))
+        return service.check(tree, channel, branch, current, _say, as_json=args.json)
     run = service.Run(
         tree=tree,
         home=home.path,
@@ -98,7 +99,7 @@ def main(ctx: Context) -> int:
         argv=tuple(sys.argv[1:]),
         snapshot=_snapshot(args, home),
     )
-    if getattr(args, "desktop_handoff", False):
+    if args.desktop_handoff:
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
     code = service.update(run, _say)
     if args.gateway:  # the chat's /update watches this file for the run's end (main's contract)
@@ -165,10 +166,10 @@ _OFF, _FULL = frozenset({"off", "false", "none", "disabled"}), frozenset({"full"
 PRE_UPDATE_MAX_FILE = 1 << 30  # main: a snapshot protects small state, never copies a 24 GB state.db per update
 
 
-def _snapshot(args: object, home: Home) -> Callable[[], str | None] | None:
+def _snapshot(args: Update, home: Home) -> Callable[[], str | None] | None:
     """`updates.pre_update_backup` (quick, the default; full; off; main's legacy booleans) under
     `--no-backup` / `--backup`: the quick state snapshot of this home, or None when off."""
-    if getattr(args, "no_backup", False):
+    if args.no_backup:
         return None
     from hermes.core.config.store import ConfigStore
 
@@ -178,9 +179,9 @@ def _snapshot(args: object, home: Home) -> Callable[[], str | None] | None:
     except Exception:  # an unreadable config keeps the default, as main does
         raw = "quick"
     mode = "off" if raw is False or str(raw).strip().lower() in _OFF else "quick"
-    if mode == "off" and not getattr(args, "backup", False):
+    if mode == "off" and not args.backup:
         return None
-    if getattr(args, "backup", False) or raw is True or str(raw).strip().lower() in _FULL:
+    if args.backup or raw is True or str(raw).strip().lower() in _FULL:
         print(
             "  ℹ A full pre-update zip is not in this build yet; taking the quick snapshot. "  # noqa: RUF001
             "For a full copy run `hermes backup` first."

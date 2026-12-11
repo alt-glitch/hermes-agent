@@ -1,51 +1,109 @@
 """`hermes gateway`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import SUPPRESS, A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import SUPPRESS, A, Args, C, S
+
+
+class Gateway(Args):
+    gateway_command: Annotated[str | None, S(dest='gateway_command')]
+    accept_hooks: Annotated[bool | None, A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).')]
+
+
+class GatewayRun(Args):
+    verbose: Annotated[int, A('-v', '--verbose', action='count', default=0, help='Increase stderr log verbosity (-v=INFO, -vv=DEBUG)')]
+    quiet: Annotated[bool, A('-q', '--quiet', action='store_true', help='Suppress all stderr log output')]
+    replace: Annotated[bool, A('--replace', action='store_true', help='Replace any existing gateway instance (useful for systemd)')]
+    force: Annotated[bool, A('--force', action='store_true', help='Start a foreground gateway even when a systemd/launchd/s6 service already supervises this profile. Without --force, the command refuses because a second dispatcher escapes the service and can corrupt shared gateway state.')]
+    no_supervise: Annotated[bool, A('--no-supervise', action='store_true', help="Inside the s6-overlay Docker image, normally `gateway run` is automatically redirected to the supervised s6 service (so the gateway gets auto-restart on crash, plus a supervised dashboard if HERMES_DASHBOARD is set). Pass --no-supervise to opt out and get the historical pre-s6 foreground behavior: the gateway is the container's main process and the container exits with the gateway's exit code. No effect outside an s6 container.")]
+    external_supervisor: Annotated[bool, A('--external-supervisor', action='store_true', help='Declare that an external process manager owns this foreground gateway. In-chat restarts and updates exit back to that manager instead of spawning a detached replacement. Use this when a launchd/systemd wrapper strips its native environment markers.')]
+    idle_exit: Annotated[bool, A('--idle-exit', action='store_true', help=SUPPRESS)]
+    sessions_only: Annotated[bool, A('--sessions-only', action='store_true', help=SUPPRESS)]
+    accept_hooks: Annotated[bool | None, A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).')]
+
+
+class GatewayEnsure(Args):
+    json: Annotated[bool, A('--json', action='store_true', help='Emit one credential-free JSON result (default)')]
+    timeout: Annotated[str, A('--timeout', default='60', help='Total startup deadline in seconds (default: 60)')]
+
+
+class GatewayAttach(Args):
+    json: Annotated[bool, A('--json', action='store_true', help='Emit one JSON result (default)')]
+    start: Annotated[bool, A('--start', action='store_true', help='Start the gateway when none serves this profile', mutex=1)]
+    recover: Annotated[bool, A('--recover', action='store_true', help="Discover first; start (or replace an older Hermes's) gateway only when it is not ready", mutex=1)]
+    timeout: Annotated[str, A('--timeout', default='60', help='Start deadline in seconds for --start/--recover (default: 60)')]
+
+
+class GatewayStart(Args):
+    system: Annotated[bool, A('--system', action='store_true', help='Target the Linux system-level gateway service')]
+    all: Annotated[bool, A('--all', action='store_true', help='Kill ALL stale gateway processes across all profiles before starting')]
+    force: Annotated[bool, A('--force', action='store_true', help='Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)')]
+    platform: Annotated[str | None, A('--platform', help=SUPPRESS)]
+
+
+class GatewayStop(Args):
+    system: Annotated[bool, A('--system', action='store_true', help='Target the Linux system-level gateway service')]
+    all: Annotated[bool, A('--all', action='store_true', help='Stop ALL gateway processes across all profiles')]
+    interrupt: Annotated[bool, A('-y', '--yes', '--interrupt', action='store_true', help='stop without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt')]
+
+
+class GatewayRestart(Args):
+    system: Annotated[bool, A('--system', action='store_true', help='Target the Linux system-level gateway service')]
+    all: Annotated[bool, A('--all', action='store_true', help='Kill ALL gateway processes across all profiles before restarting')]
+    force: Annotated[bool, A('--force', action='store_true', help='Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)')]
+    interrupt: Annotated[bool, A('-y', '--yes', '--interrupt', action='store_true', help='restart without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt')]
+    detach: Annotated[bool, A('--detach', action='store_true', help='Without an installed service, start the replacement in the background (as `gateway ensure` does) instead of in this terminal; used by apps that run the restart as a short-lived client')]
+    platform: Annotated[str | None, A('--platform', help=SUPPRESS)]
+
+
+class GatewayStatus(Args):
+    deep: Annotated[bool, A('--deep', action='store_true', help='Deep status check')]
+    full: Annotated[bool, A('-l', '--full', action='store_true', help='Show full, untruncated service/log output where supported')]
+    system: Annotated[bool, A('--system', action='store_true', help='Target the Linux system-level gateway service')]
+    platform: Annotated[str | None, A('--platform', help=SUPPRESS)]
+
+
+class GatewayInstall(Args):
+    force: Annotated[bool, A('--force', action='store_true', help='Force reinstall, and install even when the default multiplexer already serves this profile')]
+    system: Annotated[bool, A('--system', action='store_true', help='Install as a Linux system-level service (starts at boot)')]
+    run_as_user: Annotated[str | None, A('--run-as-user', help='User account the Linux system service should run as')]
+    start_now: Annotated[bool | None, A('--start-now', action='store_true', default=None, help='Start the gateway service immediately after installing'), A('--no-start-now', action='store_false', help='Do not start the gateway service after installing', dest='start_now')]
+    start_on_login: Annotated[bool | None, A('--start-on-login', action='store_true', default=None, help='Enable the service to start automatically on login/boot'), A('--no-start-on-login', action='store_false', help='Do not enable the service to start on login/boot', dest='start_on_login')]
+    if_missing: Annotated[bool, A('--if-missing', action='store_true', help='Do nothing when a gateway service is already installed')]
+    force_unit_path: Annotated[bool, A('--force-unit-path', action='store_true', help='Repoint a service definition that pins another HERMES_HOME at this one')]
+    elevated_handoff: Annotated[bool, A('--elevated-handoff', action='store_true', help=SUPPRESS)]
+    decline: Annotated[bool, A('--decline', action='store_true', help='Record that you do not want the gateway service; installs nothing')]
+
+
+class GatewayUninstall(Args):
+    system: Annotated[bool, A('--system', action='store_true', help='Target the Linux system-level gateway service')]
+    decline: Annotated[bool, A('--decline', action='store_true', help='After uninstalling, record that you do not want the gateway service')]
+    keep_running: Annotated[bool, A('--keep-running', action='store_true', help='Only turn off start at login; leave a running gateway running')]
+
 
 NODES = (
     C(('gateway',),
       handler='hermes.gateway.commands:run',
       help='Messaging gateway management',
       description='Manage the messaging gateway (Telegram, Discord, WhatsApp, Weixin, and more)',
-      arguments=(
-        S(dest='gateway_command'),
-        A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
-    )),
+      arguments=Gateway),
     C(('gateway', 'run'),
       handler='hermes.gateway.commands:run',
       config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
-      arguments=(
-        A('-v', '--verbose', action='count', default=0, help='Increase stderr log verbosity (-v=INFO, -vv=DEBUG)'),
-        A('-q', '--quiet', action='store_true', help='Suppress all stderr log output'),
-        A('--replace', action='store_true', help='Replace any existing gateway instance (useful for systemd)'),
-        A('--force', action='store_true', help='Start a foreground gateway even when a systemd/launchd/s6 service already supervises this profile. Without --force, the command refuses because a second dispatcher escapes the service and can corrupt shared gateway state.'),
-        A('--no-supervise', action='store_true', help="Inside the s6-overlay Docker image, normally `gateway run` is automatically redirected to the supervised s6 service (so the gateway gets auto-restart on crash, plus a supervised dashboard if HERMES_DASHBOARD is set). Pass --no-supervise to opt out and get the historical pre-s6 foreground behavior: the gateway is the container's main process and the container exits with the gateway's exit code. No effect outside an s6 container."),
-        A('--external-supervisor', action='store_true', help='Declare that an external process manager owns this foreground gateway. In-chat restarts and updates exit back to that manager instead of spawning a detached replacement. Use this when a launchd/systemd wrapper strips its native environment markers.'),
-        A('--idle-exit', action='store_true', help=SUPPRESS),
-        A('--sessions-only', action='store_true', help=SUPPRESS),
-        A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
-    )),
+      arguments=GatewayRun),
     C(('gateway', 'ensure'),
       handler='hermes.rpc.commands:gateway_ensure',
       help='Ensure a local runtime without installing or replacing a service',
       epilog='Exit codes: 0 ready; 2 invalid invocation; 3 incompatible; 4 authorization/profile mismatch; 5 deadline; 6 draining/update-paused; 7 inaccessible/conflicting supervisor. Pending startup is not readiness.',
-      arguments=(
-        A('--json', action='store_true', help='Emit one credential-free JSON result (default)'),
-        A('--timeout', default='60', help='Total startup deadline in seconds (default: 60)'),
-    )),
+      arguments=GatewayEnsure),
     C(('gateway', 'attach'),
       handler='hermes.rpc.commands:gateway_attach',
       help="Attach a local client: the gateway's WebSocket URL and a single-use session ticket",
       description='Print the WebSocket URL of the gateway serving this profile and one single-use session ticket for it, for a local client that dials /api/ws itself. The ticket is a credential: it is printed for the calling process only, never logged, and expires 30 seconds after it is minted.',
       epilog='Exit codes: 0 attached; 2 invalid invocation; otherwise the exit code `hermes gateway ensure` gives the same verdict.',
       groups=(False, ),
-      arguments=(
-        A('--json', action='store_true', help='Emit one JSON result (default)'),
-        A('--start', action='store_true', help='Start the gateway when none serves this profile', mutex=1),
-        A('--recover', action='store_true', help="Discover first; start (or replace an older Hermes's) gateway only when it is not ready", mutex=1),
-        A('--timeout', default='60', help='Start deadline in seconds for --start/--recover (default: 60)'),
-    )),
+      arguments=GatewayAttach),
     C(('gateway', 'service-status'),
       help='Report the login gateway service as one JSON line (read-only)',
       description='Print whether this host can run the gateway as a login service, whether it is installed, and the saved install choice. Never starts or installs anything.',
@@ -65,65 +123,28 @@ NODES = (
     C(('gateway', 'start'),
       handler='hermes.gateway.commands:start',
       help='Start the installed systemd/launchd background service',
-      arguments=(
-        A('--system', action='store_true', help='Target the Linux system-level gateway service'),
-        A('--all', action='store_true', help='Kill ALL stale gateway processes across all profiles before starting'),
-        A('--force', action='store_true', help='Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)'),
-        A('--platform', help=SUPPRESS),
-    )),
+      arguments=GatewayStart),
     C(('gateway', 'stop'),
       handler='hermes.gateway.commands:stop',
       help='Stop gateway service',
-      arguments=(
-        A('--system', action='store_true', help='Target the Linux system-level gateway service'),
-        A('--all', action='store_true', help='Stop ALL gateway processes across all profiles'),
-        A('-y', '--yes', '--interrupt', action='store_true', help='stop without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt'),
-    )),
+      arguments=GatewayStop),
     C(('gateway', 'restart'),
       handler='hermes.gateway.commands:restart',
       help='Restart gateway service',
-      arguments=(
-        A('--system', action='store_true', help='Target the Linux system-level gateway service'),
-        A('--all', action='store_true', help='Kill ALL gateway processes across all profiles before restarting'),
-        A('--force', action='store_true', help='Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)'),
-        A('-y', '--yes', '--interrupt', action='store_true', help='restart without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt'),
-        A('--detach', action='store_true', help='Without an installed service, start the replacement in the background (as `gateway ensure` does) instead of in this terminal; used by apps that run the restart as a short-lived client'),
-        A('--platform', help=SUPPRESS),
-    )),
+      arguments=GatewayRestart),
     C(('gateway', 'status'),
       handler='hermes.gateway.commands:status',
       config_free=True,
       help='Show gateway status',
-      arguments=(
-        A('--deep', action='store_true', help='Deep status check'),
-        A('-l', '--full', action='store_true', help='Show full, untruncated service/log output where supported'),
-        A('--system', action='store_true', help='Target the Linux system-level gateway service'),
-        A('--platform', help=SUPPRESS),
-    )),
+      arguments=GatewayStatus),
     C(('gateway', 'install'),
       handler='hermes.gateway.commands:install',
       help='Install gateway as a systemd/launchd background service',
-      arguments=(
-        A('--force', action='store_true', help='Force reinstall, and install even when the default multiplexer already serves this profile'),
-        A('--system', action='store_true', help='Install as a Linux system-level service (starts at boot)'),
-        A('--run-as-user', help='User account the Linux system service should run as'),
-        A('--start-now', action='store_true', default=None, help='Start the gateway service immediately after installing'),
-        A('--no-start-now', action='store_false', help='Do not start the gateway service after installing', dest='start_now'),
-        A('--start-on-login', action='store_true', default=None, help='Enable the service to start automatically on login/boot'),
-        A('--no-start-on-login', action='store_false', help='Do not enable the service to start on login/boot', dest='start_on_login'),
-        A('--if-missing', action='store_true', help='Do nothing when a gateway service is already installed'),
-        A('--force-unit-path', action='store_true', help='Repoint a service definition that pins another HERMES_HOME at this one'),
-        A('--elevated-handoff', action='store_true', help=SUPPRESS),
-        A('--decline', action='store_true', help='Record that you do not want the gateway service; installs nothing'),
-    )),
+      arguments=GatewayInstall),
     C(('gateway', 'uninstall'),
       handler='hermes.gateway.commands:uninstall',
       help='Uninstall gateway service',
-      arguments=(
-        A('--system', action='store_true', help='Target the Linux system-level gateway service'),
-        A('--decline', action='store_true', help='After uninstalling, record that you do not want the gateway service'),
-        A('--keep-running', action='store_true', help='Only turn off start at login; leave a running gateway running'),
-    )),
+      arguments=GatewayUninstall),
     C(('gateway', 'list'),
       handler='hermes.gateway.commands:gateways',
       help='List all profiles and their gateway status'),

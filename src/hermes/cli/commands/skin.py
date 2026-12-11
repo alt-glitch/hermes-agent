@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.skin import Skin, SkinSet, SkinUse
+from hermes.core.config.views import DisplaySection
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -20,18 +22,22 @@ if TYPE_CHECKING:
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
-def main(ctx: Context) -> int:
-    verb = getattr(ctx.args, "skin_command", None)
-    if verb == "set":
-        return _set(ctx, ctx.args.key, ctx.args.value, getattr(ctx.args, "skin", None))
-    if verb == "use":
-        _use(ctx, ctx.args.name)
-        print(f"✓ active skin → {ctx.args.name} (live within ~1s)")
-        return 0
+def main(ctx: Context[Skin]) -> int:
+    """Bare `hermes skin` lists the skins (`list`, `use` and `set` are their own paths)."""
     return _list(ctx)
 
 
-def _list(ctx: Context) -> int:
+def use(ctx: Context[SkinUse]) -> int:
+    _use(ctx, ctx.args.name)
+    print(f"✓ active skin → {ctx.args.name} (live within ~1s)")
+    return 0
+
+
+def set_colour(ctx: Context[SkinSet]) -> int:
+    return _set(ctx, ctx.args.key, ctx.args.value, ctx.args.skin)
+
+
+def _list(ctx: Context[object]) -> int:
     active = _active(ctx)
     for name, source, description in listed(ctx.home.path):
         print(f"{'*' if name == active else ' '} {name:<16} {source:<8} {description}")
@@ -65,20 +71,19 @@ def _skin_file(path: Path) -> Mapping[str, Any] | None:
     return data if isinstance(data, dict) and "name" in data else None
 
 
-def _active(ctx: Context) -> str:
+def _active(ctx: Context[object]) -> str:
     from hermes.cli.commands.config.read import load
 
-    display = load(ctx).config.get("display")
-    return str((display.get("skin") if isinstance(display, Mapping) else None) or "default")
+    return DisplaySection.of(load(ctx).config).skin or "default"
 
 
-def _use(ctx: Context, name: str) -> None:
+def _use(ctx: Context[object], name: str) -> None:
     from hermes.cli.commands.config.write import set_key
 
     set_key(ctx, "display.skin", name)
 
 
-def _set(ctx: Context, key: str, value: str, skin: str | None) -> int:
+def _set(ctx: Context[object], key: str, value: str, skin: str | None) -> int:
     from hermes.cli.repl.display import skins
     from hermes.core import fs
     from hermes.core.config import yaml
@@ -115,7 +120,7 @@ def _set(ctx: Context, key: str, value: str, skin: str | None) -> int:
     return 0
 
 
-def _shown(ctx: Context) -> str:
+def _shown(ctx: Context[object]) -> str:
     from hermes.core import paths
 
     account = paths.user_home(ctx.environ)

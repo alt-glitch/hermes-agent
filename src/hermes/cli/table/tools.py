@@ -19,15 +19,17 @@ class ToolsEnable(Args):
     platform: Annotated[str, A('--platform', default='cli', help='Platform to apply to (default: cli)')]
 
 
+class Tools(Args):
+    summary: Annotated[bool, A('--summary', action='store_true', help='Print a summary of enabled tools per platform and exit')]
+    tools_action: Annotated[str | None, S(dest='tools_action')]
+
+
 NODES = (
     C(('tools',),
       handler='hermes.cli.commands.tools:main',
       help='Configure which tools are enabled per platform',
       description="Enable, disable, or list tools for CLI, Telegram, Discord, etc.\n\nBuilt-in toolsets use plain names (e.g. web, memory).\nMCP tools use server:tool notation (e.g. github:create_issue).\n\nRun 'hermes tools' with no subcommand for the interactive configuration UI.",
-      arguments=(
-        A('--summary', action='store_true', help='Print a summary of enabled tools per platform and exit'),
-        S(dest='tools_action'),
-    )),
+      arguments=Tools),
     C(('tools', 'list'),
       handler='hermes.cli.commands.tools:list_toolsets',
       help='Show all tools and their enabled/disabled status',

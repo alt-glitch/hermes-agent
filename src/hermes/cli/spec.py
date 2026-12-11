@@ -93,6 +93,17 @@ class Args:
             setattr(value, name, None if default == SUPPRESS else default)
         return value
 
+    @classmethod
+    def of(cls, **given: object) -> Self:
+        """The value argparse gives for *given* with every other argument left out (a menu that runs a path's
+        handler as if its arguments were typed)."""
+        value = cls.defaults()
+        for name, field in given.items():
+            if name not in _fields(cls):
+                raise TypeError(f"{cls.__name__} has no argument {name!r}")
+            setattr(value, name, field)
+        return value
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(f'{n}={v!r}' for n, v in vars(self).items())})"
 

@@ -22,14 +22,16 @@ class SkillsDiff(Args):
     name: Annotated[str, A('name', help='Skill name to diff (e.g. google-workspace)')]
 
 
+class Skills(Args):
+    skills_action: Annotated[str | None, S(dest='skills_action')]
+
+
 NODES = (
     C(('skills',),
       handler='hermes.cli.commands.skills:usage',
       help='Search, install, configure, and manage skills',
       description='Search, install, inspect, audit, configure, and manage skills from skills.sh, well-known agent skill endpoints, GitHub, ClawHub, and other registries.',
-      arguments=(
-        S(dest='skills_action'),
-    )),
+      arguments=Skills),
     C(('skills', 'trust'),
       help='Trust a project so its repo-local skills (./.hermes/skills, ./.agents/skills) load',
       arguments=(

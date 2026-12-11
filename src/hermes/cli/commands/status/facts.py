@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.core.config.views import ModelCatalogSection
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -44,8 +45,7 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
 
     refuse_cloud(environ)
     user = config.user
-    excluded = config.get("model_catalog.excluded_providers")
-    hidden = {str(p).strip().lower() for p in excluded} if isinstance(excluded, list) else set()
+    hidden = {str(p).strip().lower() for p in config.view(ModelCatalogSection).excluded_providers}
     own_raw = user.get("providers")
     own = own_raw if isinstance(own_raw, Mapping) else {}
     hidden |= {str(name).strip().lower() for name, entry in own.items()

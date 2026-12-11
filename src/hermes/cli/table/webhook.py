@@ -1,6 +1,13 @@
 """`hermes webhook`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S
+
+
+class WebhookRemove(Args):
+    name: Annotated[str, A('name', help='Subscription name to remove')]
+
 
 NODES = (
     C(('webhook',),
@@ -36,9 +43,7 @@ NODES = (
       handler='hermes.cli.commands.webhook:remove_route',
       aliases=('rm',),
       help='Remove a subscription',
-      arguments=(
-        A('name', help='Subscription name to remove'),
-    )),
+      arguments=WebhookRemove),
     C(('webhook', 'test'),
       help='Send a test POST to a webhook route',
       arguments=(

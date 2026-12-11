@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 _OPEN_SECTIONS = frozenset({("moa", "presets")})
 
 
-def check(ctx: Context) -> int:
+def check(ctx: Context[object]) -> int:
     p = load(ctx)
     current, latest = config_version(p), schema.CONFIG_VERSION
     lines = ["", p.paint("📋 Configuration Status", CYAN, BOLD), ""]
@@ -48,7 +48,7 @@ def check(ctx: Context) -> int:
     return 0
 
 
-def _toolset_warnings(ctx: Context, written: Mapping[str, Any]) -> list[str]:
+def _toolset_warnings(ctx: Context[object], written: Mapping[str, Any]) -> list[str]:
     """The saved `platform_toolsets` judged against this build's toolsets, the bundled plugin toolsets and
     the toolsets of the profile's enabled plugins (`hermes.tools.toolsets.saved_warnings`)."""
     toolsets = written.get("platform_toolsets")
@@ -103,7 +103,7 @@ def _disabled_platforms(p: Profile) -> list[str]:
     return lines
 
 
-def _diagnostics(ctx: Context, p: Profile) -> list[str]:
+def _diagnostics(ctx: Context[object], p: Profile) -> list[str]:
     written = p.written
     lines = _toolset_warnings(ctx, written)
     voice = written.get("voice")
@@ -129,7 +129,7 @@ def _diagnostics(ctx: Context, p: Profile) -> list[str]:
     return lines
 
 
-def migrate(ctx: Context) -> int:
+def migrate(ctx: Context[object]) -> int:
     """Main's interactive pass, for a config at the current version: the settings not set yet are
     listed and nothing is asked (main's questions are about settings new since an older version, or
     about skill settings: not built). The version-independent steps run silently, as main's start-up

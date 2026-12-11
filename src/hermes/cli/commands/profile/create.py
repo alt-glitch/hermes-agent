@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.profile import ProfileCreate
 from hermes.core import home as homes
 from hermes.core.profiles import channels
 from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS
@@ -46,7 +47,7 @@ class _Made:
     cloned: list[str] | None = None  # a clone's lines in place of the skills lines
 
 
-def create_profile(ctx: Context) -> int:
+def create_profile(ctx: Context[ProfileCreate]) -> int:
     args, store = ctx.args, ctx.home.store
     try:
         profile = _refuse(ctx)
@@ -67,7 +68,7 @@ def create_profile(ctx: Context) -> int:
     return 0
 
 
-def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
+def _create_clone(ctx: Context[ProfileCreate], profile: homes.ProfileId) -> int:
     from hermes.cli.commands.profile import clone as clone
 
     store = ctx.home.store
@@ -93,7 +94,7 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
     return 0
 
 
-def _refuse(ctx: Context) -> homes.ProfileId:
+def _refuse(ctx: Context[ProfileCreate]) -> homes.ProfileId:
     """The old refusals, in the old order. Returns the name to create."""
     args, store = ctx.args, ctx.home.store
     cloned = bool(args.clone or args.clone_from is not None or args.clone_all)
@@ -122,7 +123,7 @@ def _refuse(ctx: Context) -> homes.ProfileId:
     return profile
 
 
-def _not_built_anywhere(ctx: Context) -> None:
+def _not_built_anywhere(ctx: Context[object]) -> None:
     """What no create builds yet, fresh or cloned; checked before anything is written."""
     from hermes.cli.commands import profile as listing
 
@@ -135,7 +136,7 @@ def _not_built_anywhere(ctx: Context) -> None:
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
 
 
-def _not_built_forms(ctx: Context) -> None:
+def _not_built_forms(ctx: Context[ProfileCreate]) -> None:
     """Fresh-profile forms whose outcome depends on parts not rebuilt; checked before anything is written."""
     launch, root = ctx.home.path, ctx.home.root
     if _has_entries(launch / "plugins"):
@@ -190,7 +191,7 @@ def _model_seed(launch: Path) -> dict[str, Any] | None:
 # --- the build, inside the staging directory ----------------------------------------------------
 
 
-def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made) -> None:
+def _build(staging: Path, ctx: Context[ProfileCreate], seed: dict[str, Any] | None, made: _Made) -> None:
     args, launch = ctx.args, ctx.home.path
     for part in PROFILE_DIRS:
         (staging / part).mkdir(parents=True, exist_ok=True)
@@ -264,7 +265,7 @@ def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
 # --- the announcement ------------------------------------------------------------------------------
 
 
-def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
+def _announce(ctx: Context[ProfileCreate], profile: homes.ProfileId, made: _Made) -> None:
     args, environ = ctx.args, ctx.environ
     raw = args.profile_name
     out = [f"\nProfile '{raw}' created at {made.path}"]
@@ -295,7 +296,7 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     sys.stdout.write("\n".join(out) + "\n\n")
 
 
-def _alias_lines(ctx: Context, profile: homes.ProfileId) -> list[str]:
+def _alias_lines(ctx: Context[ProfileCreate], profile: homes.ProfileId) -> list[str]:
     raw, environ = ctx.args.profile_name, ctx.environ
     collision = names.alias_collision(raw, ctx.home, environ)
     if collision:

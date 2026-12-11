@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.tools import Tools
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -21,7 +22,7 @@ NO_TERMINAL = ("Error: 'hermes tools' requires an interactive terminal.\n"
                "Run it directly in your terminal instead.\n")
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Tools]) -> int:
     if not sys.stdin.isatty():
         sys.stderr.write(NO_TERMINAL)
         return 1

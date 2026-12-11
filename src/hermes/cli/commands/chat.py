@@ -38,7 +38,7 @@ def main(ctx: Context) -> int:
     return single.run(conversation, launch)
 
 
-def _first_run(ctx: Context) -> int | None:
+def _first_run(ctx: Context[object]) -> int | None:
     """No provider anywhere: `main`'s first-run offer of `hermes setup` (services' `first_run`)."""
     from types import SimpleNamespace
 

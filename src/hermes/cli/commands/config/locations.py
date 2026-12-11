@@ -6,11 +6,11 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 
-def config_path(ctx: Context) -> int:
+def config_path(ctx: Context[object]) -> int:
     print(ctx.home.path / "config.yaml")
     return 0
 
 
-def env_path(ctx: Context) -> int:
+def env_path(ctx: Context[object]) -> int:
     print(ctx.home.path / ".env")
     return 0

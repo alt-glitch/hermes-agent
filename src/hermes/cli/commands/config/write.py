@@ -62,7 +62,7 @@ def set_value(ctx: Context[ConfigSet]) -> int:
     return 0
 
 
-def set_key(ctx: Context, key: str, value: str) -> None:
+def set_key(ctx: Context[object], key: str, value: str) -> None:
     """`hermes config set --force KEY VALUE` for a command that changes one setting itself."""
     _set(load(ctx), key, value, force=True)
 
@@ -285,7 +285,7 @@ def _unset(p: Profile, key: str) -> None:
 # --- edit ----------------------------------------------------------------------------------
 
 
-def edit(ctx: Context) -> int:
+def edit(ctx: Context[object]) -> int:
     config = ctx.home.path / "config.yaml"
     if not config.exists():
         config.parent.mkdir(parents=True, exist_ok=True)

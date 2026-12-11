@@ -14,6 +14,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.doctor import Doctor
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -24,17 +25,17 @@ ADVISORIES = ("shai-hulud-2026-05",)
 RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Doctor]) -> int:
     if ctx.args.ack:
         return ack(ctx, ctx.args.ack)
-    if getattr(ctx.args, "fix", False):
+    if ctx.args.fix:
         raise NotBuilt("hermes doctor --fix")
-    if getattr(ctx.args, "live", False):
+    if ctx.args.live:
         raise NotBuilt("hermes doctor --live")
     return run(ctx)
 
 
-def run(ctx: Context) -> int:
+def run(ctx: Context[object]) -> int:
     from hermes.cli.commands.doctor import config, home, host, network, profiles, tools
     from hermes.cli.commands.doctor.facts import gather
     from hermes.cli.commands.doctor.report import Painter, Report, render
@@ -58,7 +59,7 @@ def run(ctx: Context) -> int:
                                   and sys.stdout.isatty()))
 
 
-def ack(ctx: Context, advisory: str) -> int:
+def ack(ctx: Context[object], advisory: str) -> int:
     """Add *advisory* to `security.acked_advisories` (a list; anything else there is replaced)."""
     from hermes.core.config.store import ConfigStore, Unreadable
 
@@ -83,13 +84,13 @@ def ack(ctx: Context, advisory: str) -> int:
     return 0
 
 
-def _say(ctx: Context, text: str, colour: str) -> None:
+def _say(ctx: Context[object], text: str, colour: str) -> None:
     environ = ctx.environ
     painted = environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb" and sys.stdout.isatty()
     print(f"{colour}{text}{RESET}" if painted else text)
 
 
-def _shown(ctx: Context) -> str:
+def _shown(ctx: Context[object]) -> str:
     from hermes.core import paths
 
     account = paths.user_home(ctx.environ) or os.path.expanduser("~")

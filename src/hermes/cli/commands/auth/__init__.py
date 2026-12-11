@@ -1,22 +1,33 @@
 """`hermes auth`, `hermes login` and `hermes logout`: the credential pool and sign-ins as users manage them.
 
-`auth add` adds a key or signs in (`auth.add`); `list`, `remove`, `reset`, `priority` and `refresh`
-work on one provider's pool; `status`, `logout` and `disconnect` on its sign-in (`auth.status`).
-`hermes auth` alone shows every pool and offers the same actions as a menu (`auth.menu`).
+`auth add` adds a key or signs in (`auth.add`); `list`, `remove`, `reset` and `priority` work on one
+provider's pool (`auth.manage`); `refresh`, `status`, `logout` and `disconnect` on its sign-in
+(`auth.status`). `hermes auth` alone shows every pool and offers the same actions as a menu (`auth.menu`).
+Each command path has its handler here, given that path's typed arguments.
 """
 
-import time
-from typing import TYPE_CHECKING
+from collections.abc import Callable
 
+from hermes.cli.commands.auth import add, manage, menu, status
 from hermes.cli.commands.auth import pool as pool
-from hermes.cli.commands.auth.pool import Exit
+from hermes.cli.context import Context
+from hermes.cli.table.auth import (
+    Auth,
+    AuthAdd,
+    AuthDisconnect,
+    AuthList,
+    AuthLogout,
+    AuthPriority,
+    AuthRefresh,
+    AuthRemove,
+    AuthReset,
+    AuthStatus,
+    AuthUpgrade,
+)
+from hermes.cli.table.logout import Logout
 
-if TYPE_CHECKING:
 
-    from hermes.cli.context import Context
-
-
-def login(ctx: Context) -> int:
+def login(ctx: Context[object]) -> int:
     print(
         "The 'hermes login' command has been removed.\nUse 'hermes auth' to manage credentials,\n"
         "'hermes model' to select a provider, or 'hermes setup' for full setup."
@@ -24,143 +35,56 @@ def login(ctx: Context) -> int:
     return 0
 
 
-def logout(ctx: Context) -> int:
-    from hermes.cli.commands.auth import status
-
-    auth = pool.open_auth(ctx)
-    return pool.run(lambda: status.logout(auth, getattr(ctx.args, "provider", None)))
+def logout(ctx: Context[Logout]) -> int:
+    opened = pool.open_auth(ctx)
+    return pool.run(lambda: status.logout(opened, ctx.args.provider))
 
 
-def auth(ctx: Context) -> int:
-    from hermes.cli.commands.auth import add, menu, status
-
-    args = ctx.args
-    actions = {
-        "add": add.add,
-        "list": list_pools,
-        "remove": remove,
-        "reset": reset,
-        "priority": priority,
-        "refresh": refresh,
-        "status": status.status,
-        "logout": status.auth_logout,
-        "disconnect": status.disconnect,
-        "upgrade": status.upgrade,
-    }
-    action = actions.get(getattr(args, "auth_action", None) or "", menu.menu)
-    auth_ = pool.open_auth(ctx)
-    return pool.run(lambda: action(auth_, args))
+def _run[T](ctx: Context[T], body: Callable[[pool.Auth, T], None]) -> int:
+    opened = pool.open_auth(ctx)
+    return pool.run(lambda: body(opened, ctx.args))
 
 
-def _pools_to_list(auth: pool.Auth) -> list[str]:
-    from hermes.model.credentials import providers as known
-
-    stored = pool.stored_keys(auth)
-    keyed = [k for k in stored if k.startswith(known.CUSTOM_PREFIX)]
-    return sorted({*known.auth_ids(), "openrouter", *keyed, *stored})
+def auth(ctx: Context[Auth]) -> int:
+    opened = pool.open_auth(ctx)
+    return pool.run(lambda: menu.menu(opened))
 
 
-def list_pools(auth: pool.Auth, args: pool.Args) -> None:
-    wanted = pool.typed(auth, getattr(args, "provider", "") or "", listed=True)
-    now = time.time()
-    for provider in [wanted] if wanted else _pools_to_list(auth):
-        rows = pool.load(auth, provider)
-        if not rows:
-            continue
-        if provider == "nous" and all(r.raw.get("auth_method") == "anonymous" for r in rows):
-            print(f"{provider}: {pool.FREE_TIER[0]}\n  {pool.FREE_TIER[1]}\n")
-            continue
-        current = pool.peek(rows, now)
-        print(f"{provider} ({len(rows)} credentials):")
-        for index, row in enumerate(rows, start=1):
-            marker = "← " if current is not None and row.id == current.id else "  "
-            line = (
-                f"  #{index}  {row.raw.get('label') or row.source!s:<20} {pool.auth_type(row):<7} "
-                f"id={row.id} priority={row.priority} {pool.display_source(row.source)}"
-                f"{pool.format_status(row, now)} {marker}"
-            )
-            print(line.rstrip())
-            for model, left in pool.model_cooldowns(row, now):
-                print(f"        cooling down for {model} ({pool.format_wait(left)} left)")
-        if any(pool.model_cooldowns(r, now) for r in rows):
-            print(f"  Model cooldowns expire on their own; `hermes auth reset {provider}` clears them now.")
-        print()
-    if (not wanted or wanted in pool.EXTERNAL_LOGIN_PROVIDERS) and not auth.sources.adopt_external:
-        print(pool.ADOPT_NOTICE)
+def auth_add(ctx: Context[AuthAdd]) -> int:
+    return _run(ctx, add.add)
 
 
-def remove(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth import status
-    from hermes.model.credentials import providers as known
-
-    provider = pool.typed(auth, getattr(args, "provider", ""), listed=True)
-    target = getattr(args, "target", None)
-    rows = pool.load(auth, provider)
-    index, row = pool.target_or_exit(rows, target, provider)
-    if not pool.remove_row(auth, provider, row.id):
-        raise Exit(f'No credential matching "{target}" for provider {provider}.')
-    print(f"Removed {provider} credential #{index} ({row.raw.get('label') or row.source})")
-    canonical = known.normalize(provider, auth.config)
-    if canonical != provider:
-        if status.removal_step(canonical, row.source) is not None:
-            pool.suppress(auth, provider, row.source)
-            print(f"Left {row.source} in place: {canonical} still reads it.")
-        return
-    step = status.removal_step(provider, row.source)
-    if step is not None:
-        step(auth, provider, row)
+def auth_list(ctx: Context[AuthList]) -> int:
+    return _run(ctx, manage.list_pools)
 
 
-def reset(auth: pool.Auth, args: pool.Args) -> None:
-    provider = pool.typed(auth, getattr(args, "provider", ""), listed=True)
-    target = getattr(args, "target", None)
-    rows = pool.load(auth, provider)
-    if target is None or not str(target).strip():
-        print(f"Reset status on {len(pool.reset_rows(auth, provider, None))} {provider} credentials")
-        return
-    index, row = pool.target_or_exit(rows, target, provider)
-    if not pool.reset_rows(auth, provider, {row.id}):
-        raise Exit(f'No credential matching "{target}" for provider {provider}.')
-    print(f"Reset status on {provider} credential #{index} ({row.raw.get('label') or row.source})")
+def auth_remove(ctx: Context[AuthRemove]) -> int:
+    return _run(ctx, manage.remove)
 
 
-def report_priority(auth: pool.Auth, provider: str, moved: pool.PoolRow, requested: int, verb: str, prep: str) -> None:
-    import sys
-
-    from hermes.model.credentials import providers as known
-
-    print(
-        f'{verb} {provider} credential "{moved.raw.get("label") or moved.source}" {prep} priority {moved.priority} '
-        f"(#{moved.priority + 1} in `hermes auth list {provider}`)"
-    )
-    size = len(pool.load(auth, provider))
-    sys.stdout.flush()
-    if moved.priority != requested:
-        reason = (
-            f"the pool has {size} credentials, so it was clamped"
-            if requested < 0 or requested >= size
-            else "anthropic keeps manually added credentials ahead of seeded ones"
-        )
-        sys.stderr.write(
-            f"note: requested priority {requested}; effective priority is {moved.priority} because {reason}.\n"
-        )
-    strategy = known.strategy(auth.config, provider)
-    if strategy != "fill_first":
-        sys.stderr.write(f"note: {provider} uses the {strategy} strategy; priority only orders fill_first selection.\n")
+def auth_reset(ctx: Context[AuthReset]) -> int:
+    return _run(ctx, manage.reset)
 
 
-def priority(auth: pool.Auth, args: pool.Args) -> None:
-    provider = pool.typed(auth, getattr(args, "provider", ""), listed=True)
-    rows = pool.load(auth, provider)
-    _, row = pool.target_or_exit(rows, getattr(args, "target", None), provider)
-    requested = int(args.priority)
-    moved = pool.move_row(auth, provider, row.id, requested)
-    if moved is None:
-        raise Exit(f'No credential matching "{getattr(args, "target", None)}" for provider {provider}.')
-    report_priority(auth, provider, moved, requested, "Set", "to")
+def auth_priority(ctx: Context[AuthPriority]) -> int:
+    return _run(ctx, manage.priority)
 
 
-def refresh(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth import status
+def auth_refresh(ctx: Context[AuthRefresh]) -> int:
+    return _run(ctx, status.refresh)
 
-    status.refresh(auth, args)
+
+def auth_status(ctx: Context[AuthStatus]) -> int:
+    return _run(ctx, status.status)
+
+
+def auth_logout(ctx: Context[AuthLogout]) -> int:
+    return _run(ctx, status.auth_logout)
+
+
+def auth_disconnect(ctx: Context[AuthDisconnect]) -> int:
+    return _run(ctx, status.disconnect)
+
+
+def auth_upgrade(ctx: Context[AuthUpgrade]) -> int:
+    return _run(ctx, status.upgrade)

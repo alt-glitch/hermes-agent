@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.profile import ProfileCreate
 from hermes.core import home as homes
 from hermes.core.profiles import clone as cloning
 
@@ -37,7 +38,7 @@ class Source:
     prepared: cloning.Prepared
 
 
-def prepare(ctx: Context) -> Source:
+def prepare(ctx: Context[ProfileCreate]) -> Source:
     """Read the source and decide every refusal, in the old words, before anything is written."""
     from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 
@@ -62,7 +63,7 @@ def prepare(ctx: Context) -> Source:
         raise _not_built(ctx, refused) from None
 
 
-def build(staging: Path, ctx: Context, source: Source) -> bool:
+def build(staging: Path, ctx: Context[ProfileCreate], source: Source) -> bool:
     """Fill *staging* with the clone. True when its `.env` took the launch profile's keys."""
     try:
         copied = cloning.build(staging, source.prepared)
@@ -73,7 +74,7 @@ def build(staging: Path, ctx: Context, source: Source) -> bool:
     return copied
 
 
-def _not_built(ctx: Context, refused: cloning.CloneRefused) -> NotBuilt:
+def _not_built(ctx: Context[ProfileCreate], refused: cloning.CloneRefused) -> NotBuilt:
     what = "hermes profile create --clone-all" if ctx.args.clone_all else "hermes profile create --clone"
     return NotBuilt(f"{what} ({_WORDS[refused.reason]})")
 
@@ -81,7 +82,7 @@ def _not_built(ctx: Context, refused: cloning.CloneRefused) -> NotBuilt:
 # --- the announcement ------------------------------------------------------------------------------
 
 
-def lines(ctx: Context, source: Source, path: Path) -> list[str]:
+def lines(ctx: Context[ProfileCreate], source: Source, path: Path) -> list[str]:
     """What the old command printed about the clone, between the path and the alias."""
     args, raw = ctx.args, ctx.args.profile_name
     out = [f"Full copy from {source.label} (excluding session history, cron jobs, backups, and snapshots)."
@@ -110,7 +111,7 @@ def lines(ctx: Context, source: Source, path: Path) -> list[str]:
     return out
 
 
-def _launch_label(ctx: Context) -> str:
+def _launch_label(ctx: Context[object]) -> str:
     from hermes.cli.commands import profile as listing
 
     return listing.active_name(ctx.home)

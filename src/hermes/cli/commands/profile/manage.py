@@ -10,6 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.profile import (
+    ProfileAlias,
+    ProfileDelete,
+    ProfileDescribe,
+    ProfileRename,
+    ProfileShow,
+    ProfileUse,
+)
 from hermes.core import home as homes
 
 if TYPE_CHECKING:
@@ -18,7 +26,7 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 
-def use_profile(ctx: Context) -> int:
+def use_profile(ctx: Context[ProfileUse]) -> int:
     raw = ctx.args.profile_name
     store = ctx.home.store
     try:
@@ -87,7 +95,7 @@ def skill_count(home: Path) -> int:
     return count
 
 
-def gateway_running(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
+def gateway_running(ctx: Context[object], profile: homes.ProfileId, home: Path) -> bool:
     from hermes.cli.commands import profile as listing
 
     if listing.gateway_pid(home) is not None:
@@ -102,23 +110,23 @@ def gateway_running(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
     return listing.served_by_default(root, ctx.environ)(profile.name)
 
 
-def _stop_needed(ctx: Context, profile: homes.ProfileId, home: Path) -> None:
+def _stop_needed(ctx: Context[object], action: str, profile: homes.ProfileId, home: Path) -> None:
     """A delete or rename that would have to stop or rewire something not rebuilt yet says so first."""
     from hermes.cli.commands import profile as listing
 
     if listing.gateway_pid(home) is not None or listing.gateway_pid(ctx.home.root) is not None:
-        raise NotBuilt(f"hermes profile {ctx.args.profile_action} (with a running gateway)")
+        raise NotBuilt(f"hermes profile {action} (with a running gateway)")
     if _gateway_unit(ctx.environ, profile):
-        raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with a gateway service)")
+        raise NotBuilt(f"hermes profile {action} (a profile with a gateway service)")
     if _backends(profile, home):
-        raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with running backends)")
+        raise NotBuilt(f"hermes profile {action} (a profile with running backends)")
     from hermes.cli.commands.profile import identity as identity
 
     # A delete settles the root's file only: the profile's own goes with its directory.
-    identity.check_stores(ctx.args.profile_action, ctx.home.root,
-                          *((home,) if ctx.args.profile_action == "rename" else ()))
+    identity.check_stores(action, ctx.home.root,
+                          *((home,) if action == "rename" else ()))
     memory = _config_of(home).get("memory")
-    if ctx.args.profile_action == "rename" and isinstance(memory, dict) and memory.get("provider"):
+    if action == "rename" and isinstance(memory, dict) and memory.get("provider"):
         raise NotBuilt("hermes profile rename (a profile with a memory provider)")
 
 
@@ -212,7 +220,7 @@ def _env_home(pid: int) -> str | None:
 # --- delete ----------------------------------------------------------------------------------------
 
 
-def delete_profile(ctx: Context) -> int:
+def delete_profile(ctx: Context[ProfileDelete]) -> int:
     store = ctx.home.store
     try:
         profile = _existing(ctx.args.profile_name, store, default_refusal=(
@@ -220,7 +228,7 @@ def delete_profile(ctx: Context) -> int:
     except names.Refused as refused:
         return refused.report()
     home = store.home(profile).path
-    _stop_needed(ctx, profile, home)
+    _stop_needed(ctx, "delete", profile, home)
     wrapper = names.our_wrapper(ctx.environ, profile.name)
     _summary(profile, home, wrapper)
     if not ctx.args.yes:
@@ -296,7 +304,7 @@ def _summary(profile: homes.ProfileId, home: Path, wrapper: Path | None) -> None
 # --- show ----------------------------------------------------------------------------------------
 
 
-def show_profile(ctx: Context) -> int:
+def show_profile(ctx: Context[ProfileShow]) -> int:
     raw, store = ctx.args.profile_name, ctx.home.store
     profile = _live(raw, store)
     if profile is None:
@@ -345,7 +353,7 @@ def _no_profile(raw: str, store: homes.ProfileStore) -> str:
 # --- alias ---------------------------------------------------------------------------------------
 
 
-def alias_profile(ctx: Context) -> int:
+def alias_profile(ctx: Context[ProfileAlias]) -> int:
     raw, store, environ = ctx.args.profile_name, ctx.home.store, ctx.environ
     custom = ctx.args.alias_name
     alias = custom or raw
@@ -386,7 +394,7 @@ def alias_profile(ctx: Context) -> int:
 # --- describe ------------------------------------------------------------------------------------
 
 
-def describe_profile(ctx: Context) -> int:
+def describe_profile(ctx: Context[ProfileDescribe]) -> int:
     args = ctx.args
     raw, text = args.profile_name, args.text
     checks = ((args.all_missing and not args.auto, "--all requires --auto"),
@@ -398,6 +406,8 @@ def describe_profile(ctx: Context) -> int:
             return names.Refused(f"profile describe: {message}", code=2, stderr=True).report()
     if args.auto:
         raise NotBuilt("hermes profile describe --auto")
+    if raw is None:  # refused above: a name is required without --all
+        return 2
     try:
         home = ctx.home.path if names.canonical(raw) == "default" else ctx.home.store.home(names.parse(
             raw, reserved_ok=True)).path
@@ -425,7 +435,7 @@ def describe_profile(ctx: Context) -> int:
 # --- rename --------------------------------------------------------------------------------------
 
 
-def rename_profile(ctx: Context) -> int:
+def rename_profile(ctx: Context[ProfileRename]) -> int:
     args, store = ctx.args, ctx.home.store
     try:
         old = names.parse(args.old_name)
@@ -443,7 +453,7 @@ def rename_profile(ctx: Context) -> int:
         return names.Refused(f"Error: {refused}").report()
     except names.Refused as refused:
         return refused.report()
-    _stop_needed(ctx, old, source)
+    _stop_needed(ctx, "rename", old, source)
     sticky, live = store.read_sticky(), store.state(old) is homes.ProfileState.LIVE
     try:
         store.rename(old, new)
@@ -494,7 +504,7 @@ def _record_previous_name(home: Path, old: homes.ProfileId) -> None:
         names.write_meta(home, meta)
 
 
-def _move_wrapper(ctx: Context, old: homes.ProfileId, new: homes.ProfileId) -> None:
+def _move_wrapper(ctx: Context[object], old: homes.ProfileId, new: homes.ProfileId) -> None:
     wrapper = names.our_wrapper(ctx.environ, old.name)
     if wrapper is not None:
         with contextlib.suppress(OSError):

@@ -13,10 +13,10 @@ from hermes.cli.argv import Invocation, scan
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    import argparse
     from collections.abc import Mapping
 
     from hermes.cli.spec import CommandSpec
+    from hermes.cli.table import Root
     from hermes.core.home import Home
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
@@ -51,11 +51,10 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
         container.route(home, environ, invocation.argv)  # returns only when the home is served here
     if not invocation.help and invocation.rest in _VERSION_ARGV:
-        from types import SimpleNamespace  # argparse is not needed to know this argv
+        from hermes.cli.table import ROOT, Root  # argparse is not needed to know this argv
 
-        from hermes.cli import table
-
-        return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+        root = Root.of(version=True)
+        return _call(ROOT.flags["version"], invocation, home, environ, root, root)
     if invocation.command_word is not None and not invocation.command_path:
         _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)
@@ -65,25 +64,28 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
                             lambda prog, value: _unknown_hint(prog, value, home))
-    spec = node(path)
-    handler, what = _handler(spec, namespace)
-    from hermes.cli.context import user_config_ignored
+    from hermes.cli.context import config_ignored
+    from hermes.cli.table import Root
 
-    if user_config_ignored(namespace, environ) and not _runs_without_config(spec, namespace):
+    given = vars(namespace)   # argparse's answer, read here once: each path's handler gets its typed value
+    root = Root.parse(namespace)
+    spec = node(path)
+    handler, what = _handler(spec, given, root)
+    ignored = config_ignored(root, environ)
+    if ignored and not _runs_without_config(spec, given):
         sys.stderr.write("Error: config.yaml is ignored in this run (--ignore-user-config, --safe-mode): "
                          "start Hermes without it to change settings\n")
         return 1
     if handler is None:
         return _not_built(what)
-    ignored = user_config_ignored(namespace, environ)
     if not ignored:
         from hermes.services.config_upgrade import on_start
 
         on_start(home, environ)
-    shape = spec.shape if handler == spec.handler else None   # a root flag's handler (`-z`) takes the namespace
-    args = shape.parse(namespace) if shape is not None else namespace
+    shape = spec.shape
+    args = shape.parse(namespace) if shape is not None else root if not spec.path else namespace
     _trust_the_os_store()
-    return _call(handler, invocation, home, environ, args, config_ignored=ignored)
+    return _call(handler, invocation, home, environ, args, root)
 
 
 def _trust_the_os_store() -> None:
@@ -105,21 +107,21 @@ def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, st
     return route(home, environ, invocation.command_word, words[words.index(invocation.command_word) + 1:])
 
 
-def _handler(spec: CommandSpec, namespace: argparse.Namespace) -> tuple[str | None, str]:
+def _handler(spec: CommandSpec, given: Mapping[str, object], root: Root) -> tuple[str | None, str]:
     """The handler argparse's answer selects and how to name it: a command's, or with no command
     a root flag's (`-z`), else the chat REPL's (the root row's own)."""
     if spec.path:
         return spec.handler, "hermes " + " ".join(spec.path)
     for dest, target in spec.flags.items():
-        if dest != "version" and getattr(namespace, dest, None):
+        if dest != "version" and given.get(dest):
             return target, f"hermes --{dest}"
-    launch = next((flag for flag in ("tui", "worktree") if getattr(namespace, flag, None)), None)
+    launch = "tui" if root.tui else "worktree" if root.worktree else None
     return spec.handler, f"hermes --{launch}" if launch else "hermes (the chat REPL)"
 
 
-def _runs_without_config(spec: CommandSpec, namespace: argparse.Namespace) -> bool:
+def _runs_without_config(spec: CommandSpec, given: Mapping[str, object]) -> bool:
     if isinstance(spec.config_free, tuple):
-        return not any(getattr(namespace, dest, None) for dest in spec.config_free)
+        return not any(given.get(dest) for dest in spec.config_free)
     return spec.config_free
 
 
@@ -259,14 +261,14 @@ def _not_built(what: str) -> int:
 
 
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
-          args: object, *, config_ignored: bool = False) -> int:
+          args: object, root: Root) -> int:
     import importlib
 
     from hermes.cli.context import Context, NotBuilt
 
     module_name, _, function = handler.partition(":")
     try:
-        context = Context(invocation, home, environ, args, config_ignored)
+        context = Context(invocation, home, environ, args, root)
         return getattr(importlib.import_module(module_name), function)(context)
     except NotBuilt as missing:
         return _not_built(missing.what)

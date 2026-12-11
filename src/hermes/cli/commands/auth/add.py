@@ -8,8 +8,10 @@ printed, and re-adding a credential lifts every suppression the user set for the
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands.auth import logins, manage, status
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.cli.table.auth import AuthAdd
 from hermes.model.credentials import providers as known
 
 if TYPE_CHECKING:
@@ -46,10 +48,8 @@ def base_url_for(auth: pool.Auth, provider: str) -> str:
     return row.base_url if row else ""
 
 
-def add(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth import status
-
-    provider = pool.typed(auth, getattr(args, "provider", ""))
+def add(auth: pool.Auth, args: AuthAdd) -> None:
+    provider = pool.typed(auth, args.provider)
     if (plugin := _plugin_provider(auth, provider)) is not None:
         _add_plugin_login(auth, args, plugin)
         return
@@ -58,7 +58,7 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
             raise Exit(f"Unknown provider '{provider}'. {hint}")
         raise pool.unknown_provider(auth, provider)
     custom = provider.startswith(known.CUSTOM_PREFIX)
-    wanted = str(getattr(args, "auth_type", "") or "").strip().lower()
+    wanted = (args.auth_type or "").strip().lower()
     wanted = (
         "api_key"
         if wanted == "api-key"
@@ -69,13 +69,11 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
         pool.unsuppress(auth, provider)
     adder = _add_key if wanted == "api_key" else _add_login
     added = adder(auth, args, provider, rows)
-    priority = getattr(args, "priority", None)
+    priority = args.priority
     if priority is not None and added is not None:
-        from hermes.cli.commands.auth import report_priority
-
-        moved = pool.move_row(auth, provider, added.id, int(priority))
+        moved = pool.move_row(auth, provider, added.id, priority)
         if moved is not None:
-            report_priority(auth, provider, moved, int(priority), "Placed", "at")
+            manage.report_priority(auth, provider, moved, priority, "Placed", "at")
 
 
 def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
@@ -88,16 +86,15 @@ def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
     return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
 
 
-def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Found) -> None:
+def _add_plugin_login(auth: pool.Auth, args: AuthAdd, plugin: Found) -> None:
     """The plugin's own sign-in, run as every sign-in is (`hermes.model.sign_in` with the plugin's flow); what it
     returns is stored as a row of the provider's pool (`auth.json`)."""
-    from hermes.cli.commands.auth.logins import options
     from hermes.model import sign_in
     from hermes.model.credentials.signin import NotSaved, Unfinished
     from hermes.plugins import signin
 
     try:
-        sign_in(plugin.declared.id, auth.store, auth.sources, _plugin_console(auth, args), options(args),
+        sign_in(plugin.declared.id, auth.store, auth.sources, _plugin_console(auth, args), logins.options(args),
                 flow=signin.flow(plugin))
     except (signin.SignInError, Unfinished, NotSaved) as error:
         raise Exit(str(error)) from None
@@ -105,14 +102,14 @@ def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Found) -> None:
         raise Exit("Cancelled.") from None
 
 
-def _plugin_console(auth: pool.Auth, args: pool.Args) -> Console:
+def _plugin_console(auth: pool.Auth, args: AuthAdd) -> Console:
     """This terminal, answering the first secret prompt from `--api-key` when it was given; end of input
     cancels."""
     import getpass
 
     from hermes.model.credentials.login import Console
 
-    given = [str(getattr(args, "api_key", "") or "").strip()]
+    given = [(args.api_key or "").strip()]
 
     def secret(prompt: str) -> str:
         if given[0]:
@@ -124,12 +121,12 @@ def _plugin_console(auth: pool.Auth, args: pool.Args) -> Console:
                    environ=dict(auth.sources.environ))
 
 
-def _add_key(auth: pool.Auth, args: pool.Args, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow:
-    token = (getattr(args, "api_key", None) or "").strip() or ask("Paste your API key: ", secret_prompt) or ""
+def _add_key(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow:
+    token = (args.api_key or "").strip() or ask("Paste your API key: ", secret_prompt) or ""
     if not token:
         raise Exit("No API key provided.")
     default = f"api-key-{len(rows) + 1}"
-    label = (getattr(args, "label", None) or "").strip()
+    label = (args.label or "").strip()
     if not label and sys.stdin.isatty():
         answer = ask(f"Label (optional, default: {default}): ")
         if answer is None:
@@ -151,8 +148,7 @@ def _add_key(auth: pool.Auth, args: pool.Args, provider: str, rows: list[pool.Po
     return added
 
 
-def _add_login(auth: pool.Auth, args: pool.Args, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow | None:
-    from hermes.cli.commands.auth import logins
+def _add_login(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow | None:
     from hermes.model.credentials.login import LoginFailed
 
     try:

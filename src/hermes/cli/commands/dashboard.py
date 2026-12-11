@@ -14,6 +14,6 @@ MESSAGE = ("The web dashboard is deprecated and not part of this build of Hermes
            "or Hermes Desktop.")
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[object]) -> int:
     print(MESSAGE)
     return 1

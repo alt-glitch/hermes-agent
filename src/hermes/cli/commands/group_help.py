@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[object]) -> int:
     from hermes.cli.entry import placeholders
     from hermes.cli.parser import Builder, node
 

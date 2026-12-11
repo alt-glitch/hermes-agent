@@ -9,31 +9,31 @@ from typing import TYPE_CHECKING
 from hermes.agent import SessionOptions, run_oneshot
 from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 from hermes.cli.context import NotBuilt
+from hermes.cli.table import Root
 from hermes.core.home import initialize
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
-# Flags that pick another launch (TUI, worktree, resumed session, profiler) around the one turn. Flags
-# that shape the turn itself go to the agent, which refuses (exit 2) any it cannot honor yet.
-_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "cli": "--cli", "tui_dev": "--dev",
-                 "worktree": "--worktree", "in_dir": "--in", "no_restore_cwd": "--no-restore-cwd",
-                 "cpu_profile": "--cpu-profile", "resume": "--resume", "continue_last": "--continue"}
-
-
-def main(ctx: Context) -> int:
+def main(ctx: Context[Root]) -> int:
     args = ctx.args
-    unbuilt = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)
+    # Flags that pick another launch (TUI, worktree, resumed session, profiler) around the one turn. Flags
+    # that shape the turn itself go to the agent, which refuses (exit 2) any it cannot honor yet.
+    other = ((args.tui, "--tui"), (args.tui_native, "--native"), (args.cli, "--cli"), (args.tui_dev, "--dev"),
+             (args.worktree, "--worktree"), (args.in_dir, "--in"), (args.no_restore_cwd, "--no-restore-cwd"),
+             (args.cpu_profile, "--cpu-profile"), (args.resume, "--resume"), (args.continue_last, "--continue"))
+    unbuilt = next((flag for given, flag in other if given), None)
     if unbuilt:
         raise NotBuilt(f"hermes -z {unbuilt}")
-    safe = bool(args.safe_mode)
+    if not args.oneshot:   # entry routes here only when `-z` has text
+        return 2
+    safe = args.safe_mode
     options = SessionOptions(
         model=args.model, provider=args.provider, reasoning=args.reasoning, toolsets=_split(args.toolsets),
         skills=tuple(name for value in args.skills or () for name in _split(value) or ()),
-        usage_file=args.usage_file, yolo=bool(args.yolo), accept_hooks=bool(args.accept_hooks),
-        pass_session_id=bool(args.pass_session_id), checkpoints=bool(args.checkpoints),
-        ignore_user_config=safe or bool(args.ignore_user_config) or ctx.environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
-        ignore_rules=safe or bool(args.ignore_rules))
+        usage_file=args.usage_file, yolo=args.yolo, accept_hooks=args.accept_hooks,
+        pass_session_id=args.pass_session_id, checkpoints=args.checkpoints,
+        ignore_user_config=ctx.ignores_user_config, ignore_rules=safe or args.ignore_rules)
     initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
     from hermes.cli.gateway_demand import ensure_behind
 

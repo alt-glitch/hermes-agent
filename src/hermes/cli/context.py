@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from types import SimpleNamespace
 
     from hermes.cli.argv import Invocation
+    from hermes.cli.table import Root
     from hermes.core.home import Home
 
 NOT_BUILT = 69  # EX_UNAVAILABLE: distinct from every exit code a built command uses
@@ -32,21 +33,21 @@ def not_built_message(what: str) -> str:
 
 class Context[T = argparse.Namespace | SimpleNamespace](NamedTuple):
     """`args` is the command path's typed value (`hermes.cli.spec.Args`) when its row declares one, else
-    argparse's answer (paths not converted yet; `--version` alone needs no parser)."""
+    argparse's answer (a path with neither arguments nor a class); `root` the root's options (`--model`,
+    `--ignore-user-config`, ...), which a command's own same-named options override."""
 
     invocation: Invocation
     home: Home
     environ: Mapping[str, str]
     args: T
-    config_ignored: bool = False   # the root's `--ignore-user-config`/`--safe-mode`, or the environment's
+    root: Root
 
     @property
     def ignores_user_config(self) -> bool:
         """`--ignore-user-config`, `--safe-mode` or `HERMES_IGNORE_USER_CONFIG=1`: config.yaml is
         not read, and nothing may change it."""
-        return self.config_ignored or user_config_ignored(self.args, self.environ)
+        return config_ignored(self.root, self.environ)
 
 
-def user_config_ignored(args: object, environ: Mapping[str, str]) -> bool:
-    return (bool(getattr(args, "ignore_user_config", False)) or bool(getattr(args, "safe_mode", False))
-            or environ.get("HERMES_IGNORE_USER_CONFIG") == "1")
+def config_ignored(root: Root, environ: Mapping[str, str]) -> bool:
+    return root.ignore_user_config or root.safe_mode or environ.get("HERMES_IGNORE_USER_CONFIG") == "1"

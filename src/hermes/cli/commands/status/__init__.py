@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.status import Status
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -142,7 +143,7 @@ def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> s
     return f" ({note})" if note else ""
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Status]) -> int:
     from hermes.cli.commands.status import facts as facts
 
     if ctx.args.full or ctx.args.deep:

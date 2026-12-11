@@ -13,7 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.cli.table.auth import AuthAdd
 from hermes.core import units
+from hermes.core.config.views import ModelSection
+from hermes.model.credentials import providers as known
 from hermes.model.credentials.login import Cancelled, Console, LoginFailed, transport
 from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
 from hermes.model.credentials.signin import SignInOptions, Tls, grant_expiring
@@ -45,25 +48,21 @@ def auth_error_text(auth: pool.Auth, error: LoginFailed) -> str:
     return words.message.removeprefix("Login failed: ")
 
 
-def options(args: pool.Args) -> SignInOptions:
-    def text(name: str) -> str:
-        return str(getattr(args, name, None) or "")
-
-    timeout = getattr(args, "timeout", None)
+def options(args: AuthAdd) -> SignInOptions:
     return SignInOptions(
-        label=text("label").strip(),
-        open_browser=not getattr(args, "no_browser", False),
-        browser=bool(getattr(args, "browser", False)),
-        timeout=None if timeout is None else units.seconds(float(timeout)),
-        portal_url=text("portal_url"),
-        inference_url=text("inference_url"),
-        client_id=text("client_id"),
-        scope=text("scope"),
-        tls=Tls(insecure=bool(getattr(args, "insecure", False)), ca_bundle=text("ca_bundle")),
+        label=(args.label or "").strip(),
+        open_browser=not args.no_browser,
+        browser=args.browser,
+        timeout=None if args.timeout is None else units.seconds(args.timeout),
+        portal_url=args.portal_url or "",
+        inference_url=args.inference_url or "",
+        client_id=args.client_id or "",
+        scope=args.scope or "",
+        tls=Tls(insecure=args.insecure, ca_bundle=args.ca_bundle or ""),
     )
 
 
-def add_login(auth: pool.Auth, args: pool.Args, provider: str, rows: list[PoolRow]) -> PoolRow | None:
+def add_login(auth: pool.Auth, args: AuthAdd, provider: str, rows: list[PoolRow]) -> PoolRow | None:
     """Run the provider's sign-in on this terminal and store it (`hermes.model.credentials.signin`)."""
     from hermes.model.credentials import signin
     from hermes.model.credentials.login import nous
@@ -98,7 +97,6 @@ def forget_shared_nous(auth: pool.Auth) -> None:
 
 
 def status_of(auth: pool.Auth, provider: str) -> dict[str, Any]:
-    from hermes.cli.commands.auth.status import api_key_status
     from hermes.model.credentials.providers import auth_row
 
     readers = {
@@ -261,3 +259,28 @@ def refresh_row(auth: pool.Auth, provider: str, row: PoolRow) -> PoolRow | None:
     auth.store.transact(healthy)
     after = next((r for r in auth.store.read().rows(provider) if r.id == row.id), None)
     return after if after is not None and after.status is not RowStatus.DEAD else None
+
+
+def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
+    """Logged in when a usable key is set for the provider or held by its pool."""
+    from hermes.model.credentials.singletons import usable_secret
+
+    row = known.auth_row(provider)
+    if row is None or (row.auth != "api_key" and provider != "openrouter"):
+        return {"logged_in": False}
+    keys = ("OPENROUTER_API_KEY",) if provider == "openrouter" else row.keys
+    model = ModelSection.of(auth.config)
+    if model.provider.strip().lower() == provider:
+        legacy = model.unknown.get("api_key_env")  # main's earlier spelling of key_env, still read
+        pointer = (model.key_env or (legacy if isinstance(legacy, str) else "")).strip()
+        keys = (pointer, *keys) if pointer else keys
+
+    def fits(value: str) -> bool:
+        return usable_secret(value) and (provider != "openrouter" or value.strip().startswith("sk-or-"))
+
+    if any(fits(auth.sources.env(k)) for k in keys):
+        return {"logged_in": True}
+    rows = pool.load(auth, provider)
+    first = pool.peek(rows, time.time())
+    ordered = ([first] if first else []) + [r for r in rows if r is not first]
+    return {"logged_in": any(fits(r.secret.reveal()) for r in ordered)}

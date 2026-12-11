@@ -11,6 +11,8 @@ import json
 import shlex
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.table.webhook import WebhookRemove
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -49,7 +51,7 @@ _REPAIR_TEXT = (("prompt", "--prompt"), ("description", "--description"), ("scri
                 ("cron_job", "--cron-job"))
 
 
-def list_routes(ctx: Context) -> int:
+def list_routes(ctx: Context[object]) -> int:
     from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders
     from hermes.gateway.config import platform_settings
@@ -75,13 +77,13 @@ def list_routes(ctx: Context) -> int:
     return 0
 
 
-def remove_route(ctx: Context) -> int:
+def remove_route(ctx: Context[WebhookRemove]) -> int:
     """`hermes webhook remove NAME`: drop one dynamic route under the subscriptions lock (`main`'s words)."""
     from hermes.services import webhooks
 
     if (code := _off(ctx, "hermes webhook remove")) is not None:
         return code
-    name = str(ctx.args.name).strip().lower()
+    name = ctx.args.name.strip().lower()
     if not webhooks.remove(ctx.home.path, name):
         print(f"  No subscription named '{name}'.")
         print("  Note: Static routes from config.yaml cannot be removed here.")
@@ -90,7 +92,7 @@ def remove_route(ctx: Context) -> int:
     return 0
 
 
-def _off(ctx: Context, command: str) -> int | None:
+def _off(ctx: Context[object], command: str) -> int | None:
     """The setup hint and exit 1 while the gateway would not serve the webhook platform."""
     from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders

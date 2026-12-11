@@ -51,7 +51,7 @@ _NOT_A_MAPPING: Mapping[str, Any] = MappingProxyType({})
 _HOST_ROLES = ("gateway", "serve", "desktop-serve")
 
 
-def list_profiles(ctx: Context) -> int:
+def list_profiles(ctx: Context[object]) -> int:
     home, environ = ctx.home, ctx.environ
     store = home.store
     try:
@@ -85,7 +85,7 @@ def list_profiles(ctx: Context) -> int:
     return 0
 
 
-def profile_status(ctx: Context) -> int:
+def profile_status(ctx: Context[object]) -> int:
     """Bare `hermes profile`: the active profile, its home, and (for a profile of the root) its
     model, gateway, skill count and alias, as the list computes them."""
     from hermes.cli.commands.profile.manage import skill_count

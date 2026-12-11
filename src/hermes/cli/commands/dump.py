@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.dump import Dump
 
 if TYPE_CHECKING:
     from hermes.cli.commands.config.read import Profile
@@ -52,13 +53,13 @@ OVERRIDES = (
 )
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Dump]) -> int:
     from hermes.cli.commands.config.read import load
     from hermes.cli.commands.profile import active_name
 
     p = load(ctx)
     config = p.config
-    keys = _key_rows(p, show=bool(getattr(ctx.args, "show_keys", False)))
+    keys = _key_rows(p, show=ctx.args.show_keys)
     gateway = _gateway(ctx)
     model, provider = _model(config)
     toolsets = config.get("toolsets", ["hermes-cli"])
@@ -162,7 +163,7 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
     return False
 
 
-def _gateway(ctx: Context) -> str:
+def _gateway(ctx: Context[object]) -> str:
     from hermes.cli.commands.status import facts as _status_facts
     from hermes.core.platform import is_container, is_termux, is_wsl
 
@@ -265,7 +266,7 @@ def _support_text(text: str) -> str:
     return _EMAIL.sub("[REDACTED_EMAIL]", str(Redactor().redact(text, Mode(force=True, urls=True, egress=True))))
 
 
-def _version(ctx: Context) -> str:
+def _version(ctx: Context[object]) -> str:
     from hermes.cli import install
 
     root = str(Path(__file__).resolve().parents[4])
@@ -296,13 +297,13 @@ def _openai() -> str:
         return "not installed"
 
 
-def _account(ctx: Context) -> str:
+def _account(ctx: Context[object]) -> str:
     from hermes.core import paths
 
     return paths.user_home(ctx.environ) or os.path.expanduser("~")
 
 
-def _shown(ctx: Context) -> str:
+def _shown(ctx: Context[object]) -> str:
     try:
         return "~/" + ctx.home.path.relative_to(_account(ctx)).as_posix()
     except ValueError:

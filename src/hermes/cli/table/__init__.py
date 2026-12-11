@@ -4,7 +4,39 @@ Each top-level command's rows live in the module its `TopRow` names, imported on
 command is chosen; the root help page and the argv scan need nothing beyond this module.
 """
 
-from hermes.cli.spec import A, C, H, S, TopRow
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, H, S, TopRow
+
+
+class Root(Args):
+    version: Annotated[bool, A('--version', '-V', action='store_true', help='Show version and exit')]
+    oneshot: Annotated[str | None, A('-z', '--oneshot', help='One-shot mode: send a single prompt and print ONLY the final response text to stdout. No banner, no spinner, no tool previews, no session_id line. Tools, memory, rules, and AGENTS.md in the CWD are loaded as normal; approvals are auto-bypassed. Intended for scripts / pipes.', metavar='PROMPT')]
+    usage_file: Annotated[str | None, A('--usage-file', help='One-shot mode only: after the run, write a JSON usage report (estimated cost, token counts, model, api_calls) to PATH. The report is written even when the run fails, so pipelines can always account for spend. No effect outside -z/--oneshot.', metavar='PATH')]
+    cpu_profile: Annotated[str | None, A('--cpu-profile', help="Profile this process with cProfile and write PATH (pstats) plus PATH.txt (top functions) on exit. A relative PATH goes under the profile's logs/profiles/. Adds overhead for as long as the process runs; under --tui it profiles the launcher, not the agent backend.", metavar='PATH')]
+    model: Annotated[str | None, A('-m', '--model', help='Model override for this invocation (e.g. anthropic/claude-sonnet-4.6). Applies to -z/--oneshot and --tui. Also settable via HERMES_INFERENCE_MODEL env var.')]
+    provider: Annotated[str | None, A('--provider', help='Provider override for this invocation (e.g. openrouter, anthropic). Applies to -z/--oneshot and --tui. The persistent provider lives in config.yaml under model.provider — use `hermes setup` or edit the file to change it.')]
+    reasoning: Annotated[str | None, A('--reasoning', help='Reasoning effort for this invocation: none, minimal, low, medium, high, xhigh, max, or ultra. Overrides agent.reasoning_effort in config.yaml for this run only; the persistent level lives there (or per-model under agent.reasoning_overrides).', metavar='LEVEL')]
+    toolsets: Annotated[str | None, A('-t', '--toolsets', help='Comma-separated toolsets to enable for this invocation. Applies to -z/--oneshot and --tui.')]
+    resume: Annotated[str | None, A('--resume', '-r', help="Resume a previous session by ID or title, or pass 'latest' for the most recent session (workspace-scoped, like -c with no name)", metavar='SESSION')]
+    no_restore_cwd: Annotated[bool, A('--no-restore-cwd', action='store_true', help="Don't cd into a resumed session's recorded working directory.")]
+    in_dir: Annotated[str | None, A('--in', help="Change into DIR before starting or resuming. Combined with '--resume latest' or -c, the most recent session for DIR's workspace is picked, and the session stays in DIR (skips the recorded-cwd restore).", metavar='DIR', dest='in_dir')]
+    continue_last: Annotated[str | bool | None, A('--continue', '-c', nargs='?', const=True, help='Resume a session by name, or the most recent if no name given', metavar='SESSION_NAME', dest='continue_last')]
+    worktree: Annotated[bool, A('--worktree', '-w', action='store_true', help='Run in an isolated git worktree (for parallel agents)')]
+    accept_hooks: Annotated[bool, A('--accept-hooks', action='store_true', help="Auto-approve any unseen shell hooks declared in config.yaml without a TTY prompt.  Equivalent to HERMES_ACCEPT_HOOKS=1 or hooks_auto_accept: true in config.yaml.  Use on CI / headless runs that can't prompt.")]
+    skills: Annotated[list[str] | None, A('--skills', '-s', action='append', help='Preload one or more skills for the session (repeat flag or comma-separate)')]
+    yolo: Annotated[bool, A('--yolo', action='store_true', help='Bypass all dangerous command approval prompts (use at your own risk)')]
+    pass_session_id: Annotated[bool, A('--pass-session-id', action='store_true', help="Include the session ID in the agent's system prompt")]
+    checkpoints: Annotated[bool, A('--checkpoints', action='store_true', help='Enable filesystem checkpoints before destructive file operations (use /rollback to restore)')]
+    ignore_user_config: Annotated[bool, A('--ignore-user-config', action='store_true', help=H('Ignore {home}/config.yaml and fall back to built-in defaults (credentials in .env are still loaded)'))]
+    ignore_rules: Annotated[bool, A('--ignore-rules', action='store_true', help='Skip auto-injection of AGENTS.md, SOUL.md, .cursorrules, memory, and preloaded skills')]
+    safe_mode: Annotated[bool, A('--safe-mode', action='store_true', help='Troubleshooting mode: disable ALL customizations — user config, AGENTS.md/memory injection, plugins, and MCP servers (implies --ignore-user-config and --ignore-rules)')]
+    tui: Annotated[bool, A('--tui', action='store_true', help='Launch the modern TUI instead of the classic REPL')]
+    tui_native: Annotated[bool, A('--native', '--tui-native', action='store_true', help='With --tui: use native terminal scrollback and disable mouse tracking', dest='tui_native')]
+    cli: Annotated[bool, A('--cli', action='store_true', help='Force the classic prompt_toolkit REPL (overrides display.interface=tui)')]
+    tui_dev: Annotated[bool, A('--dev', action='store_true', help='With --tui: run TypeScript sources via tsx (skip dist build)', dest='tui_dev')]
+    command: Annotated[str | None, S(dest='command', help='Command to run', metavar='<command>')]
+
 
 ROOT = C((),
       handler='hermes.cli.commands.chat:main',
@@ -14,34 +46,7 @@ ROOT = C((),
       formatter='raw_description',
       description='Hermes Agent - AI assistant with tool-calling capabilities',
       epilog='\nExamples:\n    hermes                        Start interactive chat\n    hermes chat -q "Hello"        Single query mode\n    hermes --tui                  Launch the modern TUI (or set display.interface: tui)\n    hermes --cli                  Force the classic REPL (overrides display.interface: tui)\n    hermes -c                     Resume the most recent session\n    hermes -c "my project"        Resume a session by name (latest in lineage)\n    hermes --resume <session_id>  Resume a specific session by ID\n    hermes --resume latest        Resume the most recent session (same as -c)\n    hermes --tui --resume latest --in ./dir   Resume ./dir\'s latest session in the TUI\n    hermes setup                  Run setup wizard\n    hermes logout                 Clear stored authentication\n    hermes auth add <provider>    Add a pooled credential\n    hermes auth list              List pooled credentials\n    hermes auth remove <p> <t>    Remove pooled credential by index, id, or label\n    hermes auth reset <p> [t]     Clear exhaustion status for a provider, or one credential\n    hermes auth priority <p> <t> <n>  Move a pooled credential to priority n (0 = tried first)\n    hermes auth refresh <p> [t]   Refresh a pooled OAuth credential and clear its cooldown\n    hermes model                  Select default model\n    hermes fallback [list]        Show fallback provider chain\n    hermes fallback add           Add a fallback provider (same picker as `hermes model`)\n    hermes fallback remove        Remove a fallback provider from the chain\n    hermes fallback check [--live]  Check each fallback entry can be used (exit 1 if not)\n    hermes config                 View configuration\n    hermes config edit            Edit config in $EDITOR\n    hermes config set model gpt-4 Set a config value\n    hermes gateway                Run messaging gateway\n    hermes gateway install        Install gateway background service\n    hermes gateway start          Start the installed gateway service\n    hermes gateway stop           Stop the gateway service\n    hermes gateway status         Show gateway status\n    hermes -p <profile> <cmd>     Run any command against a named profile\'s\n                                  home (also --profile) — e.g. hermes -p coder gateway stop\n    hermes -s hermes-agent-dev,github-auth\n    hermes -w                     Start in isolated git worktree\n    hermes sessions list          List past sessions\n    hermes sessions browse        Interactive session picker\n    hermes sessions rename ID T   Rename/title a session\n    hermes logs                   View agent.log (last 50 lines)\n    hermes logs -f                Follow agent.log in real time\n    hermes logs errors            View errors.log\n    hermes logs --since 1h        Lines from the last hour\n    hermes debug share             Upload debug report for support\n    hermes console                Open the safe Hermes command console\n    hermes update                 Update to latest version\n    hermes dashboard              Start web UI dashboard (port 9119)\n    hermes dashboard --stop       Stop running dashboard processes\n    hermes dashboard --status     List running dashboard processes\n\nFor more help on a command:\n    hermes <command> --help\n',
-      arguments=(
-        A('--version', '-V', action='store_true', help='Show version and exit'),
-        A('-z', '--oneshot', help='One-shot mode: send a single prompt and print ONLY the final response text to stdout. No banner, no spinner, no tool previews, no session_id line. Tools, memory, rules, and AGENTS.md in the CWD are loaded as normal; approvals are auto-bypassed. Intended for scripts / pipes.', metavar='PROMPT'),
-        A('--usage-file', help='One-shot mode only: after the run, write a JSON usage report (estimated cost, token counts, model, api_calls) to PATH. The report is written even when the run fails, so pipelines can always account for spend. No effect outside -z/--oneshot.', metavar='PATH'),
-        A('--cpu-profile', help="Profile this process with cProfile and write PATH (pstats) plus PATH.txt (top functions) on exit. A relative PATH goes under the profile's logs/profiles/. Adds overhead for as long as the process runs; under --tui it profiles the launcher, not the agent backend.", metavar='PATH'),
-        A('-m', '--model', help='Model override for this invocation (e.g. anthropic/claude-sonnet-4.6). Applies to -z/--oneshot and --tui. Also settable via HERMES_INFERENCE_MODEL env var.'),
-        A('--provider', help='Provider override for this invocation (e.g. openrouter, anthropic). Applies to -z/--oneshot and --tui. The persistent provider lives in config.yaml under model.provider — use `hermes setup` or edit the file to change it.'),
-        A('--reasoning', help='Reasoning effort for this invocation: none, minimal, low, medium, high, xhigh, max, or ultra. Overrides agent.reasoning_effort in config.yaml for this run only; the persistent level lives there (or per-model under agent.reasoning_overrides).', metavar='LEVEL'),
-        A('-t', '--toolsets', help='Comma-separated toolsets to enable for this invocation. Applies to -z/--oneshot and --tui.'),
-        A('--resume', '-r', help="Resume a previous session by ID or title, or pass 'latest' for the most recent session (workspace-scoped, like -c with no name)", metavar='SESSION'),
-        A('--no-restore-cwd', action='store_true', help="Don't cd into a resumed session's recorded working directory."),
-        A('--in', help="Change into DIR before starting or resuming. Combined with '--resume latest' or -c, the most recent session for DIR's workspace is picked, and the session stays in DIR (skips the recorded-cwd restore).", metavar='DIR', dest='in_dir'),
-        A('--continue', '-c', nargs='?', const=True, help='Resume a session by name, or the most recent if no name given', metavar='SESSION_NAME', dest='continue_last'),
-        A('--worktree', '-w', action='store_true', help='Run in an isolated git worktree (for parallel agents)'),
-        A('--accept-hooks', action='store_true', help="Auto-approve any unseen shell hooks declared in config.yaml without a TTY prompt.  Equivalent to HERMES_ACCEPT_HOOKS=1 or hooks_auto_accept: true in config.yaml.  Use on CI / headless runs that can't prompt."),
-        A('--skills', '-s', action='append', help='Preload one or more skills for the session (repeat flag or comma-separate)'),
-        A('--yolo', action='store_true', help='Bypass all dangerous command approval prompts (use at your own risk)'),
-        A('--pass-session-id', action='store_true', help="Include the session ID in the agent's system prompt"),
-        A('--checkpoints', action='store_true', help='Enable filesystem checkpoints before destructive file operations (use /rollback to restore)'),
-        A('--ignore-user-config', action='store_true', help=H('Ignore {home}/config.yaml and fall back to built-in defaults (credentials in .env are still loaded)')),
-        A('--ignore-rules', action='store_true', help='Skip auto-injection of AGENTS.md, SOUL.md, .cursorrules, memory, and preloaded skills'),
-        A('--safe-mode', action='store_true', help='Troubleshooting mode: disable ALL customizations — user config, AGENTS.md/memory injection, plugins, and MCP servers (implies --ignore-user-config and --ignore-rules)'),
-        A('--tui', action='store_true', help='Launch the modern TUI instead of the classic REPL'),
-        A('--native', '--tui-native', action='store_true', help='With --tui: use native terminal scrollback and disable mouse tracking', dest='tui_native'),
-        A('--cli', action='store_true', help='Force the classic prompt_toolkit REPL (overrides display.interface=tui)'),
-        A('--dev', action='store_true', help='With --tui: run TypeScript sources via tsx (skip dist build)', dest='tui_dev'),
-        S(dest='command', help='Command to run', metavar='<command>'),
-    ))
+      arguments=Root)
 
 # Top-level commands in registration order, which is the --help order.
 COMMANDS = (
@@ -123,6 +128,7 @@ COMMANDS = (
 __all__ = [
     "COMMANDS",
     "ROOT",
+    "Root",
     "acp",
     "approvals",
     "auth",

@@ -21,15 +21,17 @@ class ConfigUnset(Args):
     key: Annotated[str | None, A('key', nargs='?', help='Configuration key to remove')]
 
 
+class Config(Args):
+    config_command: Annotated[str | None, S(dest='config_command')]
+
+
 NODES = (
     C(('config',),
       config_free=True,
       handler='hermes.cli.commands.config:show',
       help='View and edit configuration',
       description='Manage Hermes Agent configuration',
-      arguments=(
-        S(dest='config_command'),
-    )),
+      arguments=Config),
     C(('config', 'show'),
       config_free=True,
       handler='hermes.cli.commands.config:show',

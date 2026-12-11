@@ -99,6 +99,8 @@ def _needs(declared: Arg | Sub) -> list[object]:
         values.append(None)
     if "choices" in o:
         values = [c for c in typing.cast(list, o["choices"])] + [v for v in values if v is None]
+    if nargs == "?" and "const" in o:
+        values.append(o["const"])   # the flag typed without its value
     return values
 
 

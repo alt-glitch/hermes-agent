@@ -9,6 +9,8 @@ import sys
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.table.mcp import McpList
+
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.redact import Redactor
@@ -16,7 +18,7 @@ if TYPE_CHECKING:
 CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\033[0m"
 
 
-def list_servers(ctx: Context) -> int:
+def list_servers(ctx: Context[McpList]) -> int:
     from hermes.cli.commands.config import effective
     from hermes.core.redact import Redactor
     from hermes.tools.mcp.config import Context as McpContext
@@ -29,10 +31,10 @@ def list_servers(ctx: Context) -> int:
     refused = parse(tree, McpContext(seen, ".", seen.get("HOME", ""), str(ctx.home.path))).rejected
     redactor = Redactor()
     paint = _painter(ctx.environ)
-    if getattr(ctx.args, "as_json", False):
-        rows = [{"name": name, "transport": "http" if "url" in cfg else "stdio",
-                 "target": _hide(redactor, str(cfg["url"] if "url" in cfg else cfg.get("command") or "")),
-                 "enabled": server_enabled(cfg) and name not in refused} for name, cfg in servers.items()]
+    if ctx.args.as_json:
+        rows = [{"name": name, "transport": "http" if "url" in server else "stdio",
+                 "target": _hide(redactor, str(server["url"] if "url" in server else server.get("command") or "")),
+                 "enabled": server_enabled(server) and name not in refused} for name, server in servers.items()]
         print(json.dumps(rows, indent=2))
         return 0
     if not servers:
@@ -46,14 +48,14 @@ def list_servers(ctx: Context) -> int:
     print()
     print(f"  {'Name':<16} {'Transport':<30} {'Tools':<12} {'Status':<10}")
     print(f"  {'─' * 16} {'─' * 30} {'─' * 12} {'─' * 10}")
-    for name, cfg in servers.items():
-        enabled = server_enabled(cfg) and name not in refused
+    for name, server in servers.items():
+        enabled = server_enabled(server) and name not in refused
         status = paint("✓ enabled", GREEN) if enabled else paint("✗ disabled", DIM)
-        if not enabled and name not in refused and server_enabled({k: v for k, v in cfg.items() if k != "disabled"}):
+        if not enabled and name not in refused and server_enabled({k: v for k, v in server.items() if k != "disabled"}):
             escaped = name.replace(".", "\\.")
             status += paint(f" (legacy `disabled` key; `hermes config set mcp_servers.{escaped}.enabled true` "
                             "clears it)", DIM)
-        print(f"  {name:<16} {_transport(redactor, cfg):<30} {_tools(cfg):<12} {status}")
+        print(f"  {name:<16} {_transport(redactor, server):<30} {_tools(server):<12} {status}")
     print()
     return 0
 
@@ -64,21 +66,21 @@ def _hide(redactor: Redactor, text: str) -> str:
     return str(redactor.redact(text, Mode(force=True, urls=True)))
 
 
-def _transport(redactor: Redactor, cfg: Mapping[str, Any]) -> str:
-    if "url" in cfg:
-        shown = _hide(redactor, str(cfg["url"]))
-    elif "command" in cfg:
-        args = cfg.get("args")
-        shown = " ".join(_hide(redactor, str(part)) for part in [cfg["command"], *(args[:2] if isinstance(args, list)
+def _transport(redactor: Redactor, server: Mapping[str, Any]) -> str:
+    if "url" in server:
+        shown = _hide(redactor, str(server["url"]))
+    elif "command" in server:
+        args = server.get("args")
+        shown = " ".join(_hide(redactor, str(part)) for part in [server["command"], *(args[:2] if isinstance(args, list)
                                                                                     else [])])
     else:
         shown = "?"
     return shown[:25] + "..." if len(shown) > 28 else shown
 
 
-def _tools(cfg: Mapping[str, Any]) -> str:
+def _tools(server: Mapping[str, Any]) -> str:
     """An explicit `include: []` is a real block-all list (main #12865), not "no filter"."""
-    tools = cfg.get("tools")
+    tools = server.get("tools")
     tools = tools if isinstance(tools, Mapping) else {}
     include, exclude = tools.get("include"), tools.get("exclude")
     if isinstance(include, list):

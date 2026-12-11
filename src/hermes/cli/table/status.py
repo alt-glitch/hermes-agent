@@ -1,6 +1,14 @@
 """`hermes status`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C
+
+
+class Status(Args):
+    full: Annotated[bool, A('--full', '--all', action='store_true', help='Show every section (keys redacted) instead of the one-screen summary')]
+    deep: Annotated[bool, A('--deep', action='store_true', help='Run deep checks (implies --full; may take longer)')]
+
 
 NODES = (
     C(('status',),
@@ -8,8 +16,5 @@ NODES = (
       handler='hermes.cli.commands.status:main',
       help='Show status of all components',
       description='Display status of Hermes Agent components',
-      arguments=(
-        A('--full', '--all', action='store_true', help='Show every section (keys redacted) instead of the one-screen summary'),
-        A('--deep', action='store_true', help='Run deep checks (implies --full; may take longer)'),
-    )),
+      arguments=Status),
 )

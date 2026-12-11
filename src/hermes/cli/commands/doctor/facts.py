@@ -51,7 +51,7 @@ class Facts:
         return str(self.env.get(name) or self.dotenv.get(name) or "").strip()
 
 
-def gather(ctx: Context) -> Facts:
+def gather(ctx: Context[object]) -> Facts:
     from hermes.cli.commands.config.read import load
     from hermes.cli.commands.status import turn_view
     from hermes.core.config.store import ConfigStore, Unreadable

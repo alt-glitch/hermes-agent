@@ -180,7 +180,7 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
     return True, found
 
 
-def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
+def _launch(ctx: Context[object], session: str | None, *, dev: bool) -> int:
     import tempfile
 
     env = _environment(ctx, session)
@@ -202,7 +202,7 @@ def _launch(ctx: Context, session: str | None, *, dev: bool) -> int:
     return code
 
 
-def _environment(ctx: Context, session: str | None) -> dict[str, str]:
+def _environment(ctx: Context[object], session: str | None) -> dict[str, str]:
     env = {key: value for key, value in ctx.environ.items() if key not in _HANDOFFS}
     env["HERMES_HOME"] = str(ctx.home.path)
     env = _runtime_env(ctx.home, env)

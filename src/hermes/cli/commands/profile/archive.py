@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from hermes.cli.commands.profile import names as names
+from hermes.cli.table.profile import ProfileExport, ProfileImport
 from hermes.core import fs, paths
 from hermes.core import home as homes
 
@@ -89,7 +90,7 @@ _IMPORT_AS_DEFAULT = ("Cannot import as 'default' — that is the built-in root 
 # --- export ------------------------------------------------------------------------------------
 
 
-def export_profile(ctx: Context) -> int:
+def export_profile(ctx: Context[ProfileExport]) -> int:
     raw = ctx.args.profile_name
     try:
         profile = names.parse(raw)
@@ -300,7 +301,7 @@ def _pack(archive: str, staged: Path, source: Path) -> str:
 # --- import ------------------------------------------------------------------------------------
 
 
-def import_profile(ctx: Context) -> int:
+def import_profile(ctx: Context[ProfileImport]) -> int:
     try:
         home = _import(ctx)
     except (ValueError, OSError, EOFError, tarfile.TarError) as error:
@@ -315,7 +316,7 @@ def import_profile(ctx: Context) -> int:
     return 0
 
 
-def _import(ctx: Context) -> homes.Home:
+def _import(ctx: Context[ProfileImport]) -> homes.Home:
     archive = Path(ctx.args.archive)
     if not archive.exists():
         raise FileNotFoundError(f"Archive not found: {archive}")
@@ -435,7 +436,7 @@ def _place_links(links: list[_Link]) -> None:
             moved.rename(top)
 
 
-def _settle(tree: Path, ctx: Context) -> None:
+def _settle(tree: Path, ctx: Context[object]) -> None:
     """Make the extracted tree this machine's: no foreign managed runtimes, no world access to
     config.yaml, and `.env` a real owner-only file."""
     for child in list(tree.iterdir()):
@@ -461,7 +462,7 @@ def _settle(tree: Path, ctx: Context) -> None:
         os.chmod(env, 0o600)
 
 
-def _keeps_modes(ctx: Context) -> bool:
+def _keeps_modes(ctx: Context[object]) -> bool:
     """Managed installs and containers keep their deliberate file modes."""
     from hermes.cli.install import managed_system
     from hermes.core import platform

@@ -72,7 +72,7 @@ _SANDBOX_IMAGE = "nousresearch/hermes-sandbox:desktop"
 _VERCEL_IMAGE = "vercel/sandbox/universal:latest"
 
 
-def show(ctx: Context) -> int:
+def show(ctx: Context[object]) -> int:
     p = load(ctx)
     c = p.config
     lines = [

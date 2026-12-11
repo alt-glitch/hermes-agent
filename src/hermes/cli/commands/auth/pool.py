@@ -8,11 +8,9 @@ file holds at that moment; nothing is written back from an earlier read.
 import math
 import sys
 import time
-from argparse import Namespace
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.home import account_home
@@ -24,7 +22,6 @@ from hermes.model.credentials.store import AuthStore, PoolRow, RowStatus, pool_r
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
-Args = Namespace | SimpleNamespace  # argparse's answer, or one a menu builds
 ADOPT_NOTICE = (
     "External CLI logins (Codex CLI, Claude Code) are not adopted: auth.adopt_external_logins is false. "
     "Hermes uses only its own logins; run `hermes auth add <provider>` to add one."
@@ -56,7 +53,7 @@ class Auth:
         return self.sources.config
 
 
-def open_auth(ctx: Context) -> Auth:
+def open_auth(ctx: Context[object]) -> Auth:
     from hermes.cli.commands.config import read
 
     profile = read.load(ctx)

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[object]) -> int:
     # The tree holding this package is the install: src/hermes/cli/commands/version.py.
     root = os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__)))))

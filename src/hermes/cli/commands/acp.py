@@ -9,16 +9,12 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
+from hermes.cli.table.acp import Acp
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
-# Launch flags the server reads from the environment it runs in (this process).
-_ENVIRONMENT_FLAGS = (("accept_hooks", "HERMES_ACCEPT_HOOKS", "1"), ("ignore_rules", "HERMES_IGNORE_RULES", "1"),
-                      ("model", "HERMES_MODEL", None), ("provider", "HERMES_INFERENCE_PROVIDER", None))
-
-
-def main(ctx: Context) -> int:
+def main(ctx: Context[Acp]) -> int:
     args = ctx.args
     if args.acp_version:
         from hermes.cli import install
@@ -35,10 +31,13 @@ def main(ctx: Context) -> int:
         raise NotBuilt("hermes acp --setup")
     if args.setup_browser:
         raise NotBuilt("hermes acp --setup-browser")
-    for dest, name, fixed in _ENVIRONMENT_FLAGS:
-        value = getattr(args, dest, None)
+    # Launch flags the server reads from the environment it runs in (this process).
+    launch = (("HERMES_ACCEPT_HOOKS", "1" if args.accept_hooks else None),
+              ("HERMES_IGNORE_RULES", "1" if ctx.root.ignore_rules else None),
+              ("HERMES_MODEL", ctx.root.model), ("HERMES_INFERENCE_PROVIDER", ctx.root.provider))
+    for name, value in launch:
         if value:
-            os.environ[name] = fixed or value
+            os.environ[name] = value
     from hermes.rpc import claim_stdout
     from hermes.rpc.acp import serve
 

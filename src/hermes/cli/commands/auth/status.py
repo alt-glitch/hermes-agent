@@ -10,15 +10,14 @@ import os
 import sys
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from hermes.cli.commands.auth import logins
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.cli.table.auth import AuthDisconnect, AuthLogout, AuthRefresh, AuthStatus, AuthUpgrade
 from hermes.model.credentials import providers as known
 from hermes.model.credentials.store import PoolRow
-
-if TYPE_CHECKING:
-    pass
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 NOT_SIGNED_IN = (
@@ -82,17 +81,15 @@ def moved_auth_hint(action: str, provider: str) -> str:
 # status ---------------------------------------------------------------------------------------
 
 
-def status(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth import logins as _auth_logins
-
-    provider = pool.typed(auth, getattr(args, "provider", "") or "")
+def status(auth: pool.Auth, args: AuthStatus) -> None:
+    provider = pool.typed(auth, args.provider or "")
     if not provider:
         raise Exit("Provider is required. Example: `hermes auth status nous`.")
     if moved := moved_auth_hint("status", provider):
         raise Exit(moved)
     if provider in SINGLE_USE:
         pool.load(auth, provider)
-    report = _auth_logins.status_of(auth, provider)
+    report = logins.status_of(auth, provider)
     if report.get("free_tier"):
         print(f"{provider}: {pool.FREE_TIER[0]}\n  {pool.FREE_TIER[1]}")
         return
@@ -113,30 +110,6 @@ def status(auth: pool.Auth, args: pool.Args) -> None:
             f"  grant expires: {report.get('grant_expires_at')} ({origin}) — "
             f"re-login soon with `hermes auth add {provider} --type oauth`"
         )
-
-
-def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
-    """Logged in when a usable key is set for the provider or held by its pool."""
-    from hermes.model.credentials.singletons import usable_secret
-
-    row = known.auth_row(provider)
-    if row is None or (row.auth != "api_key" and provider != "openrouter"):
-        return {"logged_in": False}
-    keys = ("OPENROUTER_API_KEY",) if provider == "openrouter" else row.keys
-    model = auth.config.get("model")
-    if isinstance(model, Mapping) and str(model.get("provider") or "").strip().lower() == provider:
-        pointer = str(model.get("key_env") or model.get("api_key_env") or "").strip()
-        keys = (pointer, *keys) if pointer else keys
-
-    def fits(value: str) -> bool:
-        return usable_secret(value) and (provider != "openrouter" or value.strip().startswith("sk-or-"))
-
-    if any(fits(auth.sources.env(k)) for k in keys):
-        return {"logged_in": True}
-    rows = pool.load(auth, provider)
-    first = pool.peek(rows, time.time())
-    ordered = ([first] if first else []) + [r for r in rows if r is not first]
-    return {"logged_in": any(fits(r.secret.reveal()) for r in ordered)}
 
 
 # logout ---------------------------------------------------------------------------------------
@@ -191,8 +164,6 @@ def clear_login(auth: pool.Auth, provider: str) -> bool:
 
 
 def logout(auth: pool.Auth, provider: str | None) -> None:
-    from hermes.cli.commands.auth import logins as _auth_logins
-
     if provider and not known.is_known(provider.strip().lower()):
         print(f"Unknown provider: {provider}")
         raise Exit(code=1)
@@ -215,7 +186,7 @@ def logout(auth: pool.Auth, provider: str | None) -> None:
         print(f"No auth state found for {name}.")
         return
     if target == "nous":
-        _auth_logins.forget_shared_nous(auth)
+        logins.forget_shared_nous(auth)
     if reset:
         _reset_config(auth)
     print(f"Logged out of {name}.")
@@ -227,11 +198,11 @@ def logout(auth: pool.Auth, provider: str | None) -> None:
         print("Run `hermes model` or configure an API key to use Hermes.")
 
 
-def auth_logout(auth: pool.Auth, args: pool.Args) -> None:
-    provider = pool.typed(auth, getattr(args, "provider", None) or "") or None
+def auth_logout(auth: pool.Auth, args: AuthLogout) -> None:
+    provider = pool.typed(auth, args.provider or "") or None
     if moved := moved_auth_hint("logout", provider or ""):
         raise Exit(moved)
-    if sub := str(getattr(args, "sub", None) or "").strip():
+    if sub := (args.sub or "").strip():
         raise Exit(
             f"Provider '{provider}' does not support targeted logout with --sub {sub!r}; nothing was changed. "
             f"Use `hermes auth remove {provider} <target>` to remove one credential, or run "
@@ -240,8 +211,8 @@ def auth_logout(auth: pool.Auth, args: pool.Args) -> None:
     logout(auth, provider)
 
 
-def disconnect(auth: pool.Auth, args: pool.Args) -> None:
-    raw = getattr(args, "provider", None)
+def disconnect(auth: pool.Auth, args: AuthDisconnect) -> None:
+    raw = args.provider
     provider = pool.typed(auth, raw or "")
     if moved := moved_auth_hint("disconnect", provider):
         raise Exit(moved)
@@ -252,11 +223,10 @@ def disconnect(auth: pool.Auth, args: pool.Args) -> None:
     )
 
 
-def upgrade(auth: pool.Auth, args: pool.Args) -> None:
+def upgrade(auth: pool.Auth, args: AuthUpgrade) -> None:
     """`hermes auth upgrade`: sign in with a Nous account (from the free tier, or from nothing), in `main`'s words
     (`hermes_cli/anon_sign_in_cli.py`); nothing is saved before the token is granted. Exit 0 signed in (or already),
     1 not, 130 interrupted."""
-    from hermes.cli.commands.auth.logins import console
     from hermes.core import units
     from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
     from hermes.model.credentials.signin import store_nous
@@ -264,11 +234,11 @@ def upgrade(auth: pool.Auth, args: pool.Args) -> None:
     if free_tier.signed_in_account(auth.store.read().provider_state("nous"), units.epoch_seconds(time.time())):
         print(free_tier.ALREADY_SIGNED_IN)
         return
-    terminal = console(auth)
-    timeout = units.seconds(float(getattr(args, "timeout", None) or 15.0))
+    terminal = logins.console(auth)
+    timeout = units.seconds(args.timeout or 15.0)
     try:
         done = free_tier.upgrade(terminal, transport(), timeout=timeout,
-                                 open_browser=not getattr(args, "no_browser", False) and not terminal.remote)
+                                 open_browser=not args.no_browser and not terminal.remote)
         store_nous(auth.store, auth.sources, done.state, terminal.now())
     except (KeyboardInterrupt, Cancelled):
         print(free_tier.CANCELLED)
@@ -418,11 +388,9 @@ def removal_step(provider: str, source: str) -> Step | None:
 # refresh --------------------------------------------------------------------------------------
 
 
-def refresh(auth: pool.Auth, args: pool.Args) -> None:
-    from hermes.cli.commands.auth import logins as _auth_logins
-
-    provider = pool.typed(auth, getattr(args, "provider", ""), listed=True)
-    target = getattr(args, "target", None)
+def refresh(auth: pool.Auth, args: AuthRefresh) -> None:
+    provider = pool.typed(auth, args.provider, listed=True)
+    target = args.target
     rows = pool.load(auth, provider)
     if not rows:
         raise Exit(f"No {provider} credentials in the pool.")
@@ -437,7 +405,7 @@ def refresh(auth: pool.Auth, args: pool.Args) -> None:
         index, row = pool.target_or_exit(rows, target, provider)
     label = row.raw.get("label") or row.source
     canonical = known.normalize(provider, auth.config)
-    refreshable = _auth_logins.REFRESHABLE
+    refreshable = logins.REFRESHABLE
     if canonical != provider and canonical in refreshable and row.auth_type == "oauth":
         raise Exit(
             f"{provider} credential #{index} ({label}) is stored under the alias pool {provider!r}, which only "
@@ -450,7 +418,7 @@ def refresh(auth: pool.Auth, args: pool.Args) -> None:
             f"nous credential #{index} ({label}) is not a refreshable OAuth credential: only the device_code "
             "singleton supports refresh. Reauthenticate with `hermes auth add nous --type oauth`."
         )
-    after = _auth_logins.refresh_row(auth, provider, row)
+    after = logins.refresh_row(auth, provider, row)
     if after is None:
         state = (
             "it was removed from the pool"
