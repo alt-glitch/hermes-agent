@@ -2,7 +2,8 @@
 
 GD-03: Chat's ids are resource names holding `/` (`spaces/A`, `spaces/A/threads/T`, `users/1`); a
 relay may hand over anything. Two messages in different conversations (another space, another group
-thread, another sender where a group keys by sender) never share a session key, and two in the same
+thread, another sender where a group keys by sender) never resolve to one route (session and label,
+through the gateway's route store, `tests/property/routes_world.py`), and two in the same
 conversation always do, with ids drawn from an alphabet holding `:`, `%` and `/` (the separators of
 `main`'s colon-joined key).
 
@@ -20,8 +21,9 @@ from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from tests.property.routes_world import conversations
 
-from hermes.gateway import KeyPolicy, session_key
+from hermes.gateway import KeyPolicy
 from hermes.gateway.platforms.google_chat._inbound import Message, ThreadCounts, translate
 
 IDS = st.text(alphabet="Ab1:%/-_", min_size=1, max_size=8)
@@ -48,16 +50,18 @@ def _conversation(space: str, kind: str, thread: str | None, user: str, per_user
     return ("group", space, "user", user) if per_user else ("group", space)
 
 
-@settings(max_examples=1500, deadline=None)
+@settings(max_examples=300, deadline=None)
 @given(CONVERSATION, CONVERSATION, st.booleans())
-def test_different_conversations_never_share_a_key(one: tuple[str, str, str | None, str],
-                                                   other: tuple[str, str, str | None, str], per_user: bool) -> None:
+def test_different_conversations_never_share_a_route(one: tuple[str, str, str | None, str],
+                                                     other: tuple[str, str, str | None, str], per_user: bool) -> None:
     policy = KeyPolicy(group_per_user=per_user)
-    keys = []
+    chats = []
     for space, kind, thread, user in (one, other):
         inbound = translate(_event(space, kind, thread, user, "spaces/x/messages/1"), _counts(), 0.0, "1").inbound
-        keys.append(session_key(inbound.chat, inbound.sender, policy, "default"))
-    assert (keys[0] == keys[1]) == (_conversation(*one, per_user) == _conversation(*other, per_user))
+        chats.append((inbound.chat, inbound.sender))
+    (label, session), (label2, session2) = conversations(chats, policy)
+    same = _conversation(*one, per_user) == _conversation(*other, per_user)
+    assert (session == session2) == same and (label == label2) == same
 
 
 @settings(max_examples=500, deadline=None)

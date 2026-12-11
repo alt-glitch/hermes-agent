@@ -133,7 +133,7 @@ def inbound(notification: Mapping[str, Any], template: str) -> Inbound:
     else:
         dumped = json.dumps(notification, indent=2, sort_keys=True)[:4000]
         text = f"Microsoft Graph change notification:\n\n```json\n{dumped}\n```"
-    chat = ChatRef("msgraph_webhook", f"msgraph:{notification.get('subscriptionId', 'unknown')}", ChatType.GROUP,
+    chat = ChatRef("msgraph_webhook", f"msgraph:{notification.get('subscriptionId', 'unknown')}", ChatType.WEBHOOK,
                    name="msgraph/webhook")
     return Inbound(chat=chat, sender=Sender("msgraph", "Microsoft Graph"), message_id=f"id:{given}" if given
                    else f"sha1:{digest}", text=text, at=0.0)

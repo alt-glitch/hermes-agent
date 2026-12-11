@@ -19,12 +19,16 @@ from hermes.core.text import utf16_len
 
 
 class ChatType(enum.StrEnum):
-    """The `chat_type` part of a session key and of `sessions.chat_type`, as `main` writes them."""
+    """The `chat_type` part of a session key and of `sessions.chat_type`, as `main` writes them.
+    `room`: a LINE multi-person room (not a group); `webhook`: one delivery of a generic or Graph
+    webhook. Neither is a DM, so both key like groups."""
 
     DM = "dm"
     GROUP = "group"
     CHANNEL = "channel"
     THREAD = "thread"
+    ROOM = "room"
+    WEBHOOK = "webhook"
 
 
 @dataclass(frozen=True, slots=True)

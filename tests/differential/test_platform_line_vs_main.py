@@ -7,9 +7,7 @@
    with and without a user id; the bot's own; under every allowlist shape) go through `main`'s
    `LineAdapter._dispatch_event` (its downloads replaced by a fixed path) and the rewrite's gate and
    `translate`: both take or drop the same events and give the same text, message id, file count and
-   session key under both `group_sessions_per_user` settings. One difference is expected and
-   compared as such: a room keys as `room` on `main`; the contract has no room chat type, so here it
-   keys as `group` (reported to the gateway lead).
+   session key under both `group_sessions_per_user` settings (a room keys as `room`, as on `main`).
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
@@ -144,7 +142,6 @@ def test_events_land_where_main_puts_them() -> None:
                                 for g in (True, False)], "text": inbound.text, "id": inbound.message_id,
                        "files": len(inbound.media)}
         if want is not None and event["source"]["type"] == "room":
-            want["keys"] = [k.replace(":line:room:", ":line:group:") for k in want["keys"]]
             rooms += 1
         assert got == want, case
         taken += got is not None

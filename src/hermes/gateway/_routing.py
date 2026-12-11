@@ -1,9 +1,18 @@
 """Which conversation a chat's message goes to.
 
-The route of a session key is the `gateway_routing` row `main` kept (scope = the profile's
-absolute `<home>/sessions` path), so an upgraded gateway keeps every chat in its conversation. One
-process serves a profile's chats (the token lock), so the in-memory map is the truth while it
-runs; the table is written through when a route is made or moved. A route to a session that has
+A route is the `gateway_routing` row `main` kept (scope = the profile's absolute `<home>/sessions`
+path): a label (`main`'s session key) naming the conversation's session id, and the origin (the chat
+that made it, `main`'s `SessionSource.to_dict()`). A chat's identity is its `keys.Address`; its
+label starts as `main`'s raw join, so an upgraded gateway keeps every chat in the conversation
+`main` stored for it, with the label unchanged. Because the join is lossy, `resolve` checks the
+origin stored under a label before taking it: the same address is the same conversation; another
+address that the stored origin provably is (it reproduces the label) is a collision, and the
+newcomer takes the next free label `<label>#2`, `#3`, ... (GD-03 by construction, not by format).
+A route with no origin, or one whose origin does not reproduce its own label (fields `main`
+rewrote), is read as `main` read it: the same conversation.
+
+One process serves a profile's chats (the token lock), so the in-memory maps are the truth while
+it runs; the table is written through when a route is made or moved. A route to a session that has
 ended (another surface closed it) is not followed: the chat starts a new one.
 
 Every route made or moved also rewrites `<home>/sessions/sessions.json`, the legacy mirror `main`
@@ -26,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.gateway.keys import KeyPolicy, session_key
+from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
 from hermes.gateway.types import ChatRef, Sender
 from hermes.store.routes import Peer, Routes
 
@@ -97,17 +106,36 @@ class Router:
         self.profile = profile
         self.policy = policy
         self.mirror = mirror
-        self._current: dict[str, str] = {}
-        self._fresh: set[str] = set()   # made here, row not yet stamped
+        self._labels: dict[Address, str] = {}   # resolved here: address -> its label
+        self._current: dict[str, str] = {}      # label -> session
+        self._fresh: set[str] = set()           # made here, row not yet stamped
         self._lock = threading.Lock()
 
-    def key(self, chat: ChatRef, sender: Sender) -> str:
-        return session_key(chat, sender, self.policy, self.profile)
+    def resolve(self, chat: ChatRef, sender: Sender) -> str:
+        """The label of the chat's conversation: `main`'s, unless another conversation holds it."""
+        with self._lock:
+            return self._resolve(address(chat, sender, self.policy), chat, sender)
+
+    def _resolve(self, here: Address, chat: ChatRef, sender: Sender) -> str:
+        known = self._labels.get(here)
+        if known is not None:
+            return known
+        base = label = here.label(self.profile)
+        n = 1
+        while (stored := self.routes.get(self.scope, label)) is not None and not _same(
+                stored.get("origin"), here, base, self.profile):
+            n += 1
+            label = f"{base}#{n}"
+            log.info("route %r belongs to another chat; this one is told apart as %r", base, label)
+        if stored is not None and not isinstance(stored.get("origin"), dict):
+            self._fill_origin(label, stored, chat, sender)
+        self._labels[here] = label
+        return label
 
     def route(self, chat: ChatRef, sender: Sender, message_id: str | None) -> Route:
         """The chat's conversation, made now if it has none."""
-        key = self.key(chat, sender)
         with self._lock:
+            key = self._resolve(address(chat, sender, self.policy), chat, sender)
             known = self._current.get(key)
             if known is not None:
                 return Route(key, known, known in self._fresh)
@@ -119,8 +147,8 @@ class Router:
 
     def reset(self, chat: ChatRef, sender: Sender, message_id: str | None, at: float) -> tuple[str | None, Route]:
         """`/new`: the chat's next message starts a new conversation; the old one is ended."""
-        key = self.key(chat, sender)
         with self._lock:
+            key = self._resolve(address(chat, sender, self.policy), chat, sender)
             old = self._current.pop(key, None)
             if old is None:
                 stored = self.routes.get(self.scope, key)
@@ -128,6 +156,12 @@ class Router:
             if old is not None:
                 self.routes.end(old, RESET_REASON, at)
             return old, self._make(key, chat, sender, message_id, fresh_reset=True)
+
+    def _fill_origin(self, key: str, stored: dict[str, Any], chat: ChatRef, sender: Sender) -> None:
+        """A route saved without its origin gets the first chat that uses it (`main` does the same,
+        gateway/session.py:1157), so a later collision under its label can be told apart."""
+        filled = {**stored, "origin": origin(chat, sender, None, self.profile)}
+        self.routes.put(self.scope, key, filled, datetime.datetime.now().timestamp())
 
     def _make(self, key: str, chat: ChatRef, sender: Sender, message_id: str | None, *, fresh_reset: bool) -> Route:
         session = new_session_id()
@@ -160,3 +194,16 @@ class Router:
         self.routes.stamp(session, Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
                                         chat_type=chat.chat_type.value, thread_id=chat.thread_id, user_id=sender.id,
                                         display_name=chat.name, origin_json=json.dumps(source)))
+
+
+def _same(stored: object, here: Address, label: str, profile: str) -> bool:
+    """Whether a route probed for *here* (whose `main` label is *label*) is *here*'s conversation.
+    It is not only when its origin is provably another chat: an address that reproduces *label*
+    under some key policy, none of them *here*. An origin that cannot reproduce its own label
+    proves nothing, so it counts as the same (the only reading `main` had)."""
+    if not isinstance(stored, dict):
+        return True
+    candidates = set(stored_addresses(stored))
+    if here in candidates:
+        return True
+    return not any(candidate.label(profile) == label for candidate in candidates)

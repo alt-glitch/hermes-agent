@@ -204,7 +204,7 @@ class WebhookAdapter:
         chat = chat_id(None, route.name, delivery)
         self._remember(chat, target)
         log.info("[webhook] POST event=%s route=%s prompt_len=%d delivery=%s", event, route.name, len(prompt), delivery)
-        inbound = Inbound(chat=ChatRef("webhook", chat, ChatType.GROUP, name=f"webhook/{route.name}"),
+        inbound = Inbound(chat=ChatRef("webhook", chat, ChatType.WEBHOOK, name=f"webhook/{route.name}"),
                           sender=Sender(f"webhook:{route.name}", route.name), message_id=delivery, text=prompt, at=0.0)
         try:
             await sink(inbound)
