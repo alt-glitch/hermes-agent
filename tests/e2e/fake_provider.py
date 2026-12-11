@@ -11,7 +11,8 @@ identical.
 
 A script is a JSON list of steps. A request that carries `tools` (a main agent turn)
 consumes the next step; when the script is exhausted the reply is the text "done".
-Requests without tools (titles, summaries) get `aux_text` and consume nothing.
+Requests without tools (titles, summaries) get `aux_text` and consume nothing (or, with
+`serve(..., aux_step=...)`, that one step every time: `{"status": 500, "error": "..."}` fails them all).
 
 Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measured`) reports a
 deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
@@ -45,12 +46,13 @@ from pathlib import Path
 
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
-                 prefix_tokens: int | None = None) -> None:
+                 prefix_tokens: int | None = None, aux_step: dict | None = None) -> None:
         self.steps = steps
         self.measured = measured
         self.prefix_tokens = prefix_tokens
         self.log = log
         self.aux_text = aux_text
+        self.aux_step = aux_step
         self.lock = threading.Lock()
         self.cursor = 0
         self.seq = 0
@@ -71,7 +73,7 @@ class Script:
         probes an implementation makes first.
         """
         if not body.get("tools"):
-            return {"text": self.aux_text}, 0
+            return self.aux_step or {"text": self.aux_text}, 0
         with self.lock:
             self.turns += 1
             if self.cursor >= len(self.steps):
@@ -241,10 +243,10 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
-          measured: bool = False, prefix_tokens: int | None = None) -> ThreadingHTTPServer:
+def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0, measured: bool = False,
+          prefix_tokens: int | None = None, aux_step: dict | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
-                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens)))
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_step)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
