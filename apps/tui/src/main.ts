@@ -35,6 +35,10 @@ function rgba(hex: string | null | undefined, fallback: RGBA): RGBA {
   return c
 }
 
+/** `NO_COLOR`: the terminal's own colours (SGR 39/49), never a colour of ours (O08). */
+const PLAIN_FG = RGBA.defaultForeground()
+const PLAIN_BG = RGBA.defaultBackground()
+
 /** One drawing surface: the screen's rows written into OpenTUI's buffer; no renderable per message. */
 class Surface extends Renderable {
   rows: readonly Line[] = []
@@ -42,6 +46,11 @@ class Surface extends Renderable {
   protected override renderSelf(buffer: OptimizedBuffer): void {
     const fg = RGBA.fromInts(215, 215, 215, 255)
     const bg = RGBA.fromInts(0, 0, 0, 0)
+    // OpenTUI clears a frame to white-on-default: without colour, every cell is the terminal's own.
+    if (this.plain) {
+      const blank = ' '.repeat(this.width)
+      for (let y = 0; y < this.height; y++) buffer.drawText(blank, 0, y, PLAIN_FG, PLAIN_BG)
+    }
     this.rows.forEach((row, y) => {
       let x = 0
       for (const s of row) {
@@ -56,14 +65,45 @@ class Surface extends Renderable {
           s.text,
           x,
           y,
-          this.plain ? fg : rgba(st.fg, fg),
-          this.plain ? bg : rgba(st.bg, bg),
+          this.plain ? PLAIN_FG : rgba(st.fg, fg),
+          this.plain ? PLAIN_BG : rgba(st.bg, bg),
           attrs,
         )
         x += textWidth(s.text)
       }
     })
   }
+}
+
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~'
+/** How long an open bracketed paste may stay silent before its end marker is taken as lost. */
+const PASTE_QUIET_MS = 500
+
+/**
+ * K04: a bracketed paste whose end marker never arrives (a dropped byte, a killed `cat`) would
+ * swallow every key after it, Enter and Ctrl+C included. This listens beside the renderer on stdin;
+ * when a paste has been open and silent for `PASTE_QUIET_MS`, it hands the renderer the end
+ * marker, so the paste lands in the draft and the next key is a key again.
+ */
+function closeLostPastes(stdin: NodeJS.ReadStream): void {
+  let open = false
+  let tail = ''
+  let timer: ReturnType<typeof setTimeout> | null = null
+  stdin.on('data', (chunk: Buffer | string) => {
+    const text = tail + (typeof chunk === 'string' ? chunk : chunk.toString('latin1'))
+    const start = text.lastIndexOf(PASTE_START)
+    const end = text.lastIndexOf(PASTE_END)
+    if (start !== end) open = start > end
+    tail = text.slice(-(PASTE_START.length - 1))
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    if (open)
+      timer = setTimeout(() => {
+        timer = null
+        if (open) stdin.emit('data', Buffer.from(PASTE_END, 'latin1'))
+      }, PASTE_QUIET_MS)
+  })
 }
 
 async function main(): Promise<void> {
@@ -103,6 +143,7 @@ async function main(): Promise<void> {
     debounceDelay: 1,
     synchronizedOutput: muxed ? 'never' : 'auto',
   })
+  closeLostPastes(process.stdin)
   const surface = new Surface(renderer.root.ctx, { width: '100%', height: '100%' })
   surface.plain = (process.env['NO_COLOR'] ?? '') !== ''
   renderer.root.add(surface)
