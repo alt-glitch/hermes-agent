@@ -98,10 +98,12 @@ TARGETS: dict[str, Target] = {
         argv=("{hermes}", "--tui"), open_args=("--resume", "{session}"), ready=rb"\x1b\[[0-9;]*mready",
         first_frame=rb"\x1b\[\?1049h[\s\S]*?\x1b\[\d+;\d+H", ui_comm="node", sessions="\x18", tick_bytes=64,
         unsupported={"search": "no search within a session"}),
-    # The new terminal UI (bare `hermes` once it lands; behind HERMES_TERMINAL=1 until then).
+    # The new terminal UI (bare `hermes` once it lands; behind HERMES_TERMINAL=1 until then); ready when the status
+    # line's dot turns solid, i.e. the backend answered.
     "terminal": Target(
-        argv=("{hermes}",), open_args=("--resume", "{session}"), ready=rb"\x1b\[[0-9;]*mready",
-        env={"HERMES_TERMINAL": "1"}, ui_comm="node", search="/find {text}\r", sessions="\x18", tick_bytes=64),
+        argv=("{hermes}",), open_args=("--resume", "{session}"), ready="\u25cf ".encode(),
+        env={"HERMES_TERMINAL": "1"}, ui_comm="node", sessions="\x18", tick_bytes=64,
+        unsupported={"search": "search within one session is not built (wire W1); the switcher searches across"}),
 }
 
 
