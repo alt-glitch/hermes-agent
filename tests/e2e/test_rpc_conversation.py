@@ -147,6 +147,7 @@ def test_a_tool_turn_streams_in_order_with_carried_ids_and_a_resend_runs_nothing
     tool = next(e for e in events if e["kind"] == "tool.started")
     done = next(e for e in events if e["kind"] == "tool.finished")
     assert tool["call"] == call["call"] == done["call"] and done["result"] == committed[1]["id"]
+    assert done["end"] == "succeeded" and done["is_error"] is False and done["duration_s"] >= 0  # §4's end, typed
     # how long a call ran: live from `started_at`, stored from the two rows' `created_at`
     assert committed[0]["created_at"] - 1 <= tool["started_at"] <= committed[1]["created_at"] + 1
     deltas = [e for e in events if e["kind"] == "text.delta" and e["message"] == committed[2]["id"]]

@@ -34,6 +34,7 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     ToolCallId,
+    ToolEnd,
     ToolLabel,
     TurnId,
     TurnPhase,
@@ -122,6 +123,10 @@ class ToolFinished:
     is_error: bool
     result: MessageId
     """The stored `tool` row holding the result (sent in `message.committed`)."""
+    end: ToolEnd = "succeeded"
+    """How it ended (`is_error` is true for every end but `succeeded`)."""
+    duration_s: float | None = None
+    """How long it ran (server clock), on every end; None when the server did not see it start."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

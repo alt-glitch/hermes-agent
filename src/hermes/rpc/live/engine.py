@@ -83,6 +83,7 @@ from hermes.rpc.types import (
     SessionId,
     SessionInfo,
     ToolCallId,
+    ToolEnd,
     ToolGroup,
     ToolLabel,
     TurnId,
@@ -315,6 +316,12 @@ class AgentEngine:
             opened.session.close()
 
 
+_END: dict[Status, ToolEnd] = {
+    Status.OK: "succeeded", Status.ERROR: "failed", Status.INVALID: "refused", Status.UNKNOWN_TOOL: "refused",
+    Status.NOT_RUN: "not_run", Status.OUTCOME_UNKNOWN: "interrupted"}
+"""The tools' `Status` as the wire says how a call ended: the one place the two meet."""
+
+
 def surface_of(source: str) -> str:
     """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
     their own (`main` tells the model which one it is in); any other client gets the CLI's."""
@@ -390,7 +397,7 @@ class _Relay:
             case ToolFinished(call, status, _content):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), status is not Status.OK, result)
+                    self.host.tool_finished(ToolCallId(call.id), _END[status], result)
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)

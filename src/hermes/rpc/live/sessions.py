@@ -50,6 +50,7 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     ToolCallId,
+    ToolEnd,
     ToolLabel,
     TurnId,
     TurnPhase,
@@ -121,7 +122,7 @@ class Host(Protocol):
     def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
                      labels: tuple[ToolLabel, ...] = ()) -> None: ...
     def tool_progress(self, call: ToolCallId, text: str) -> None: ...
-    def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None: ...
+    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId) -> None: ...
     def committed(self, message: Message) -> None: ...
     def phase(self, phase: TurnPhase) -> None: ...
     def usage(self, usage: Usage) -> None: ...
@@ -583,6 +584,7 @@ class TurnHost:
         self.live, self.key, self.session, self.claim, self.entry = live, key, session, claim, entry
         self.total = Usage()
         self._offsets: dict[tuple[MessageId, str], int] = {}
+        self._tool_clock: dict[ToolCallId, float] = {}   # a call's start (monotonic), for its duration
         self._steers: dict[RequestId, Entry] = {}
 
     def _emit(self, event: ev.Event) -> None:
@@ -624,6 +626,7 @@ class TurnHost:
 
     def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
                      labels: tuple[ToolLabel, ...] = ()) -> None:
+        self._tool_clock[call] = time.monotonic()
         self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments,
                                   preview=preview, labels=labels, started_at=round(time.time(), 3)))
 
@@ -631,8 +634,10 @@ class TurnHost:
         if not self.claim.job.cancel.is_set:
             self._emit(ev.ToolProgress(call=call, text=text))
 
-    def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None:
-        self._emit(ev.ToolFinished(call=call, is_error=is_error, result=result))
+    def tool_finished(self, call: ToolCallId, end: ToolEnd, result: MessageId) -> None:
+        began = self._tool_clock.pop(call, None)
+        took = None if began is None else round(time.monotonic() - began, 3)
+        self._emit(ev.ToolFinished(call=call, is_error=end != "succeeded", result=result, end=end, duration_s=took))
 
     def committed(self, message: Message) -> None:
         self._emit(ev.MessageCommitted(message=message, turn=self.claim.turn))

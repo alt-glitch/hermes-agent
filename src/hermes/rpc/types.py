@@ -282,6 +282,10 @@ type Answer = ApprovalAnswer | ClarifyAnswer | SecretAnswer
 
 
 type ToolStatus = Literal["running", "done", "error"]
+type ToolEnd = Literal["succeeded", "failed", "refused", "not_run", "interrupted"]
+"""How a tool call ended (the tools' `Status`, as the wire says it): it ran and returned; it ran and failed; it was
+refused before running (bad arguments, no such tool); it never started (the turn was stopped first); it was running
+when the turn was stopped, and its result is lost."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -294,6 +298,8 @@ class LiveTool:
     status: ToolStatus
     progress: str = ""
     """The latest progress line the tool reported."""
+    end: ToolEnd | None = None
+    """How it ended, once it has (`status` says done or error; this says which kind)."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
     started_at: float | None = None
