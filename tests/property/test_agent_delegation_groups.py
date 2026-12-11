@@ -6,7 +6,7 @@ two, never none, also when two hosts on the profile race to claim.
 Through a real parent `Session` (real `state.db`, the scripted provider over HTTP): Hypothesis
 draws each task's group (none, empty, or one of two names); the parent dispatches them in one call;
 once every unit has reported ready, claimer threads on the parent and on a second host
-(`Session.resume`, its own connection) race `completions()`. A blank group counts as none, as in
+(`Session.resume`, its own connection) race `deliver` over `notices()`. A blank group counts as none, as in
 `main`.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from tests.integration.test_agent_delegation import delegate, provider, tool_results
 
-from hermes.agent import CompletionReady, Session
+from hermes.agent import CompletionReady, Session, SessionBusy, render
 
 _CONFIG = "delegation:\n  independent_completions: true\n"
 _CLAIMERS = 4
@@ -39,7 +39,7 @@ def _expected_units(groups: list[str | None]) -> int:
 def test_each_unit_reaches_the_parent_exactly_once_with_its_own_tasks(groups: list[str | None]) -> None:
     tasks = [{"goal": f"TASK{i}-GOAL: report on item {i}", **({"group": g} if g is not None else {})}
              for i, g in enumerate(groups)]
-    queues = {"": [delegate(tasks=tasks), {"text": "Dispatched."}],
+    queues = {"": [delegate(tasks=tasks), {"text": "Dispatched."}, *[{"text": "Noted."}] * len(groups)],
               **{f"TASK{i}-GOAL": [{"text": f"result of task {i}"}] for i in range(len(groups))}}
     units = _expected_units(groups)
     with tempfile.TemporaryDirectory(prefix="ac14-groups-") as tmp, \
@@ -55,17 +55,19 @@ def test_each_unit_reaches_the_parent_exactly_once_with_its_own_tasks(groups: li
                 time.sleep(0.05)
             with Session.resume(home, first.id, environ=environ) as second:
                 frames = _race([first, second])
-                frames += first.completions() + second.completions()
+                frames += [render(n) for n in first.notices() if first.deliver(n) is not None]
+                assert first.notices() == [] and second.notices() == []
     unit_ids = [u["delegation_id"] for u in payload.get("units") or [{"delegation_id": payload["delegation_id"]}]]
     assert len(unit_ids) == units, json.dumps(payload)[:400]
     delivered = [f.splitlines()[0] for f in frames]
-    assert sorted(delivered) == sorted(f"[ASYNC DELEGATION BATCH COMPLETE — {u}]" for u in unit_ids), delivered
+    assert sorted(delivered) == sorted(f'<hermes-notice kind="delegation-complete" ref="{u}" intent="act">'
+                                       for u in unit_ids), delivered
     seen = [i for frame in frames for i in range(len(groups)) if f"TASK {i + 1}/{len(groups)}:" in frame]
     assert sorted(seen) == list(range(len(groups))), f"tasks delivered {seen} for groups {groups}"
     for i in range(len(groups)):
         assert sum(f"result of task {i}" in frame for frame in frames) == 1
     named = sorted(f"group '{g}'" for g in {g for g in groups if g})
-    assert sorted(m for f in frames for m in [f.split(" — ")[2].split(" (")[0]] if m.startswith("group")) == named
+    assert sorted(m for f in frames for m in [f.split(" — ")[1].split(" (")[0]] if m.startswith("group")) == named
 
 
 def _race(hosts: list[Session]) -> list[str]:
@@ -76,9 +78,14 @@ def _race(hosts: list[Session]) -> list[str]:
     def claim(host: Session) -> None:
         barrier.wait()
         for _ in range(2):
-            frames = host.completions()
-            with lock:
-                got.extend(frames)
+            for notice in host.notices():
+                try:
+                    delivered = host.deliver(notice)
+                except SessionBusy:   # the conversation's turn is another claimer's right now
+                    continue
+                if delivered is not None:
+                    with lock:
+                        got.append(render(notice))
 
     threads = [threading.Thread(target=claim, args=(hosts[i % len(hosts)],)) for i in range(_CLAIMERS)]
     for thread in threads:

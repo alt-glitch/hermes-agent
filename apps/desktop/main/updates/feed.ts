@@ -6,7 +6,7 @@
 
 import type { UpdateStatus } from '@hermes/desktop-ipc'
 import type { UpdateMechanism } from './updater.ts'
-import type { Logger } from './log.ts'
+import type { Logger } from '../log.ts'
 
 /** The part of electron-updater's `AppUpdater` this module drives. */
 export interface FeedClient {
