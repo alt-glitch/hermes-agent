@@ -406,6 +406,6 @@ def test_a_compaction_and_each_session_end_reach_the_provider_as_in_main(tmp_pat
     ours, our_hooks = chat("ours", tmp_path, 10, 300)
     summaries = [b for b in comparable(theirs) if "tools" not in b]
     assert len(summaries) == 1 and "MEMORY PROVIDER CONTEXT" in summaries[0]["messages"][-1]["content"]
-    assert comparable(ours) == comparable(theirs)
+    assert comparable(ours) == as_intended(comparable(theirs))   # main's recall fence is the notice here
     assert [h for h in our_hooks if h["hook"] != "initialize"] == [h for h in their_hooks if h["hook"] != "initialize"]
     assert [h["hook"] for h in our_hooks].count("on_pre_compress") == 1
