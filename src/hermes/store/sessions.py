@@ -17,7 +17,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
+from hermes.store._state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store._state_upgrade import PLAN
+from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
 TYPE_CHECKING = False
@@ -28,7 +30,10 @@ FTS_STORAGE_VERSION = 3
 
 
 def open_state(home_path: Path) -> Database:
-    return Database.open(home_path / "state.db", "state.sql", _init_state)
+    """The profile's `state.db` for writing, created when missing; a file an older Hermes wrote is
+    brought up to date first (`_state_upgrade`), with a copy kept in `<home>/backups/state/`."""
+    return Database.open(home_path / "state.db", "state.sql", _init_state, PLAN, SCHEMA_VERSION,
+                         backup_dir=home_path / "backups" / "state")
 
 
 def _init_state(conn: sqlite3.Connection) -> None:
@@ -369,6 +374,7 @@ def open_state_reader(home_path: Path) -> Database | None:
     path = (home_path / "state.db").absolute()
     if not path.exists():
         return None
+    _upgrade_in_place(path, home_path)
     conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None, check_same_thread=False)
     try:
         conn.execute("PRAGMA busy_timeout=5000")
@@ -380,6 +386,22 @@ def open_state_reader(home_path: Path) -> Database | None:
         conn.close()
         raise SchemaMismatch(f"{path} has schema {version and version[0]}, this reader reads {SCHEMA_VERSION}")
     return Database(path, conn)
+
+
+def _upgrade_in_place(path: Path, home_path: Path) -> None:
+    """A reader needs the current schema too: an existing file an older Hermes wrote is brought up
+    to date before it is read (never created)."""
+    if path.stat().st_size == 0:
+        return
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        upgrade_existing(path, conn, PLAN, home_path / "backups" / "state")
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            raise
+    finally:
+        conn.close()
 
 
 class SessionReader:
