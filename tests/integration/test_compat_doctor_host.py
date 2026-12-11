@@ -135,3 +135,17 @@ def test_whole_toolsets_disabled_add_no_partly_disabled_rows(tmp_path: Path) -> 
     lines, _ = _doctor(tmp_path, "agent:\n  disabled_toolsets: [todo, memory]\n")
     rows = _section(lines, "Tool Availability")
     assert rows and not [row for row in rows if "partly disabled" in row]
+
+
+def test_web_rows_name_the_vendor_the_web_tools_would_call(tmp_path: Path) -> None:
+    """The managed selection serves search from Perplexity and extract from Firecrawl (the web tools'
+    ladder); main's doctor named Firecrawl for both."""
+    lines, _ = _doctor(tmp_path, "web:\n  backend: firecrawl\n  use_gateway: true\n")
+    rows = _section(lines, "Tool Availability")
+    assert [r for r in rows if " web " in r] == ["  ✓ web search (perplexity)", "  ✓ web extract (firecrawl)"]
+
+
+def test_web_rows_follow_a_vendor_key(tmp_path: Path) -> None:
+    lines, _ = _doctor(tmp_path, "", TAVILY_API_KEY="invented")
+    rows = _section(lines, "Tool Availability")
+    assert [r for r in rows if " web " in r] == ["  ✓ web search (tavily)", "  ✓ web extract (tavily)"]
