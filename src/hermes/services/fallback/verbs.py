@@ -26,7 +26,7 @@ from hermes.services.fallback.chain import (
     say_empty,
     write,
 )
-from hermes.services.setup.changes import DropValue, SetTree
+from hermes.services.setup.changes import DropValue, SetTree, Stamp
 from hermes.services.setup.files import Files
 
 _ABSENT = object()
@@ -134,14 +134,15 @@ def _active_provider(home: Path) -> object:
 
 
 def _restore(home: Path, model_before: object, active_before: object) -> None:
-    """The primary route as it was: config `model` (written only if the picker changed it) and `auth.json`'s
-    `active_provider` (absent stays absent)."""
-    if ConfigStore(home).user().get("model", _ABSENT) != model_before:
-        files = Files(home)
-        if model_before is _ABSENT:
-            files.apply(DropValue(("model",)))
-        else:
-            files.apply(SetTree(("model",), plain(model_before)))
+    """The primary route as it was: config `model` (written only if the picker changed it; the file is saved
+    and stamped either way, as `main` saves it) and `auth.json`'s `active_provider` (absent stays absent)."""
+    changed = ConfigStore(home).user().get("model", _ABSENT) != model_before
+    if not changed:
+        Files(home).apply(Stamp())
+    elif model_before is _ABSENT:
+        Files(home).apply(DropValue(("model",)), Stamp())
+    else:
+        Files(home).apply(SetTree(("model",), plain(model_before)))
     if _active_provider(home) == active_before:
         return
 
