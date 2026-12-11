@@ -30,6 +30,7 @@ from hermes.gateway.types import SendResult, Wait
 
 API = "https://discord.com/api/v10"
 _GONE_CODES = frozenset({10003, 10004, 50001, 50007, 50083})   # unknown channel/guild, no access, DMs closed, archived
+_LONGEST_WAIT = 3600.0   # a 429 asking for longer is answered as a refusal, never slept on (GD-12)
 _FLAGS = {1: "guilds", 1 << 1: "members", 1 << 9: "guild_messages", 1 << 12: "dm_messages",
           1 << 15: "message_content"}
 
@@ -91,7 +92,8 @@ class Bot:
                 flags = {name: True for bit, name in _FLAGS.items() if self.intents & bit}
                 client = discord.Client(intents=discord.Intents(**flags), proxy=self.proxy, enable_debug_events=True,
                                         max_messages=None, chunk_guilds_at_startup=False,
-                                        member_cache_flags=discord.MemberCacheFlags.none())
+                                        member_cache_flags=discord.MemberCacheFlags.none(),
+                                        max_ratelimit_timeout=_LONGEST_WAIT)
                 await client.login(self.token.reveal())
                 if self.base != API:
                     # discord.py dials its built-in gateway address; a stand-in names its own, and the real
@@ -131,6 +133,9 @@ class Rest:
                 data = await client.http.request(Route(method, path), **options)
         except discord.HTTPException as error:
             return _reply(error)
+        except discord.RateLimited:   # a wait past `_LONGEST_WAIT`: the caller decides, capped
+            body = {"message": "You are being rate limited.", "retry_after": _LONGEST_WAIT}
+            return Reply(429, {}, json.dumps(body).encode())
         except aiohttp.ClientConnectorError as error:
             raise NotSent(str(error)) from error
         except (aiohttp.ClientError, OSError, TimeoutError) as error:

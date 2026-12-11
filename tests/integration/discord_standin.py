@@ -393,7 +393,9 @@ class StandIn:
         if self.channels[channel].get("guild_id"):
             message["guild_id"] = GUILD
         if body.get("message_reference"):
-            message["message_reference"] = body["message_reference"]
+            # Discord names the channel (and server) of the message replied to in what it sends back.
+            message["message_reference"] = {"type": 0, **body["message_reference"], "channel_id": channel,
+                                            **({"guild_id": GUILD} if self.channels[channel].get("guild_id") else {})}
             message["type"] = 19
         return message
 
