@@ -12,7 +12,6 @@ from pathlib import Path
 
 from rows import Row, Surface, run_in_main
 
-
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
 
 # Top-level command -> the lead whose plan owns it (services.md "The map", cli.md, the overall lead's queue).
@@ -65,8 +64,8 @@ def _arg_id(flags: tuple[str, ...], options: dict[str, object]) -> str:
 
 @functools.cache
 def _table() -> tuple[tuple[Row, ...], tuple[Row, ...]]:
-    from hermes.cli.spec import Arg  # noqa: PLC0415 - the rewrite is imported only when the ledger runs
-    from hermes.cli.table import COMMANDS, ROOT  # noqa: PLC0415
+    from hermes.cli.spec import Arg
+    from hermes.cli.table import COMMANDS, ROOT
 
     specs = [ROOT]
     for module in dict.fromkeys(top.module for top in COMMANDS):

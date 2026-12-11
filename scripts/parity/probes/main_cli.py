@@ -63,7 +63,7 @@ def walk(parser: argparse.ArgumentParser, path: tuple[str, ...], helps: dict[tup
 
 def main() -> None:
     root = Path.cwd().resolve()
-    import hermes_cli.main as cli_main  # noqa: PLC0415 - imported inside main's interpreter only
+    import hermes_cli.main as cli_main
 
     parser, _subparsers = cli_main._build_cli_parser()
     out: dict[str, list[dict[str, str]]] = {"cli": [], "cli-flags": []}
