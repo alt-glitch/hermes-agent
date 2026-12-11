@@ -24,7 +24,7 @@ class SlashCompleter(Completer):
     def _commands(self) -> list[tuple[str, str]]:
         """(name, description) for every terminal command and alias, in the registry's order."""
         if self._rows is None:
-            from hermes.cli.slash.registry import Surface, registry
+            from hermes.slash.registry import Surface, registry
 
             rows: list[tuple[str, str]] = []
             for command in registry().commands:

@@ -27,12 +27,15 @@ from hermes.core.scalars import parse_bool, parse_int
 from hermes.model import (
     AuthSnapshot,
     AuthStore,
+    Caller,
     ChatRequest,
+    RetryPolicy,
     Route,
     RouteRequest,
     Usage,
     auxiliary_request,
     complete,
+    fallback_chain,
     parse_reasoning,
     resolve,
 )
@@ -77,6 +80,7 @@ class Pinned:
     surface: ToolSurface
     prompt: str
     version: str                       # the code identity recorded with the tools[] pin
+    prefix: str | None = None          # the prompt's stable tier: its own cache breakpoint on the Messages wire
 
     @property
     def tools_document(self) -> str:
@@ -214,7 +218,7 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | N
                    skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
                    now=Instant(now) if now is not None else None,
                    plugin_sections=_plugin_sections(setup, session_id, cwd)))
-        return Pinned(tools, snapshot.text, version.result())
+        return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
 
 
 def scratch(home: Home) -> Path:
@@ -222,9 +226,12 @@ def scratch(home: Home) -> Path:
 
 
 def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
+    state = ConversationState()
+    state.approvals.yolo = setup.options.yolo
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=setup.options.platform,
-                       state=ConversationState(), packages=setup.packages, hooks=_tool_hooks(setup))
+                       state=state, packages=setup.packages, oneshot=setup.options.oneshot,
+                       hooks=_tool_hooks(setup))
 
 
 def _tool_hooks(setup: Setup) -> ToolHooks | None:
@@ -244,6 +251,17 @@ def _code_version() -> str:
         return metadata.version("hermes-agent")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def caller(setup: Setup, limits: Limits) -> Caller:
+    """The conversation's way to the model: its route, the fallback chain (a child's own scoped
+    chain is the delegation's business), the credential store, and the retry budget."""
+    config = setup.config.data
+    chain = () if setup.options.child else fallback_chain(config, setup.environ)
+    policy = RetryPolicy.from_config(config)
+    policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
+    return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
+                  config=config)
 
 
 def limits(config: Config, options: SessionOptions) -> Limits:

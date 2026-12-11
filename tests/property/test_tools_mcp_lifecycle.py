@@ -1,0 +1,143 @@
+"""TS15: the MCP connection lifecycle: park, revive, breaker and reconnect.
+
+A Hypothesis state machine drives a real `Connection` and the real call path (`_calls.call`)
+against an in-process server whose behaviour each step may change: up, refusing transiently,
+refusing credentials, or a missing executable; killed while live; dying after it ran a call but
+before answering. Invariants after every step:
+
+- at most one transport of the connection is open at any time (one attempt per server);
+- a write tool runs at most once per call, whatever died when (never replayed);
+- every state change the connection made is a row of `TABLE`;
+- a server parked for refused credentials or a broken command is not retried until it is rebuilt;
+- liveness: when the server is up, a caller's wake makes a connection that is not parked for
+  credentials or config live within the wait (a parked transient one included).
+
+Baseline counterexample (`main`, by its design rather than a run): a server parked after its
+retries is probed after 300 s, doubling to 3600 s, and a reload does not wake it, so a recovered
+server can stay parked for up to an hour. `test_a_recovered_parked_server_is_live_at_the_next_wake`
+is that sequence as a fixed example.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import tempfile
+import time
+from pathlib import Path
+
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+from tests.integration.mcp_servers.inprocess import World
+
+from hermes.core.config.store import Config
+from hermes.core.home import Home
+from hermes.tools.mcp import _calls
+from hermes.tools.mcp._connection import Connection, Hooks
+from hermes.tools.mcp._lifecycle import TABLE, Park, State
+from hermes.tools.mcp.config import ServerConfig, Transport
+from hermes.tools.types import ConversationState, ToolContext
+
+CONFIG = ServerConfig(name="s", transport=Transport.STDIO, command="standin", timeout=0.5, connect_timeout=0.5)
+
+
+def _connection(world: World) -> Connection:
+    return Connection(CONFIG, environ={}, cwd="/", stderr_log=None, transports=world.transport,
+                      hooks=Hooks(server_request=lambda _c, _m, _p: {}))
+
+
+class Lifecycle(RuleBasedStateMachine):
+    def __init__(self) -> None:
+        super().__init__()
+        self.world = World()
+        self.conn = _connection(self.world)
+        self.home = Path(tempfile.mkdtemp(prefix="mcp-ts15-"))
+        self.ctx = ToolContext(home=Home.at(self.home), cwd=self.home, environ={}, config=Config({}),
+                               session_id="s", platform="cli", state=ConversationState())
+        self.breaker = _calls.Breaker()
+        self.nonces = itertools.count(1)
+        self.parked_attempts: int | None = None
+
+    def _route(self) -> _calls.Route:
+        return _calls.Route(CONFIG, self.conn, self.breaker, self.home)
+
+    @rule(mode=st.sampled_from(["up", "up", "transient", "auth", "permanent"]))
+    def server_becomes(self, mode: str) -> None:
+        self.world.mode = mode
+
+    @rule()
+    def server_dies(self) -> None:
+        self.world.kill()
+
+    @rule()
+    def caller_wakes(self) -> None:
+        recoverable = self.conn.life.park in (None, Park.TRANSIENT)
+        ok = self.conn.ensure(1.0)
+        if self.world.mode == "up" and recoverable:
+            assert ok, (self.conn.state, self.conn.life.park, self.conn.error)
+
+    @rule(drop=st.booleans(), read_only=st.booleans())
+    def call(self, drop: bool, read_only: bool) -> None:
+        nonce = next(self.nonces)
+        self.world.drop_next_call = drop
+        target = _calls.Target("s", "read" if read_only else "write", read_only=read_only)
+        text = _calls.call(target, self._route(), {"nonce": nonce}, self.ctx)
+        self.world.drop_next_call = False
+        ran = self.world.executions[nonce]
+        assert ran <= 1, (nonce, ran, text)
+        if ran == 1 and drop:
+            assert json.loads(text).get("outcome_uncertain") is True, text
+
+    @rule()
+    def rebuild(self) -> None:
+        """What a reload with new credentials or config does: a fresh connection."""
+        self.conn.close()
+        self.conn = _connection(self.world)
+        self.breaker.reset()
+
+    @invariant()
+    def one_transport_at_a_time(self) -> None:
+        assert self.world.most_alive <= 1
+
+    @invariant()
+    def moves_follow_the_table(self) -> None:
+        for before, event, after in list(self.conn.life.history):
+            assert TABLE[(before, event)] is after
+
+    @invariant()
+    def no_retry_storm_while_parked_for_good(self) -> None:
+        parked = self.conn.state is State.PARKED and self.conn.life.park in (Park.AUTH, Park.PERMANENT)
+        if not parked:
+            self.parked_attempts = None
+            return
+        if self.parked_attempts is None:
+            self.parked_attempts = self.world.attempts
+        assert self.world.attempts == self.parked_attempts
+
+    def teardown(self) -> None:
+        self.conn.close()
+        deadline = time.monotonic() + 2
+        while self.world.alive and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not self.world.alive
+
+
+Lifecycle.TestCase.settings = settings(max_examples=40, stateful_step_count=25, deadline=None)
+TestLifecycle = Lifecycle.TestCase
+
+
+def test_a_recovered_parked_server_is_live_at_the_next_wake() -> None:
+    world = World()
+    world.mode = "transient"
+    conn = _connection(world)
+    try:
+        conn.start()
+        deadline = time.monotonic() + 10
+        while conn.state is not State.PARKED and time.monotonic() < deadline:
+            conn.wake()                    # callers keep asking while it fails: the budget runs out
+            time.sleep(0.05)
+        assert conn.state is State.PARKED and conn.life.park is Park.TRANSIENT
+        world.mode = "up"
+        assert conn.ensure(1.0), "a parked server that recovered must not wait for its probe timer"
+    finally:
+        conn.close()

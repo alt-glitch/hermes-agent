@@ -1,0 +1,1032 @@
+{
+ "commands": [
+  {
+   "name": "start",
+   "description": "Acknowledge platform start pings without a reply",
+   "category": "Session",
+   "surfaces": "gateway",
+   "busy": "dispatch",
+   "desktop": "messaging"
+  },
+  {
+   "name": "new",
+   "description": "Start a new session (fresh session ID + history)",
+   "category": "Session",
+   "aliases": [
+    "reset"
+   ],
+   "args": "[name]",
+   "surfaces": "all",
+   "busy": "interrupt_then_dispatch"
+  },
+  {
+   "name": "topic",
+   "description": "Enable or inspect Telegram DM topic sessions",
+   "category": "Session",
+   "args": "[off|help|session-id]",
+   "surfaces": "gateway",
+   "desktop": "messaging"
+  },
+  {
+   "name": "clear",
+   "description": "Clear screen and start a new session",
+   "category": "Session",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "redraw",
+   "description": "Force a full UI repaint (recovers from terminal drift)",
+   "category": "Session",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "history",
+   "description": "Show conversation history",
+   "category": "Session",
+   "surfaces": "cli"
+  },
+  {
+   "name": "save",
+   "description": "Export the current conversation (bare /save shows usage)",
+   "category": "Session",
+   "args": "<json|md|html> [filename] [redact]",
+   "surfaces": "all"
+  },
+  {
+   "name": "retry",
+   "description": "Retry the last message (resend to agent)",
+   "category": "Session",
+   "surfaces": "all"
+  },
+  {
+   "name": "prompt",
+   "description": "Compose your next prompt in $EDITOR (markdown), then send it",
+   "category": "Session",
+   "aliases": [
+    "compose"
+   ],
+   "args": "[initial text]",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "undo",
+   "description": "Back up N user turns and re-prompt (default 1)",
+   "category": "Session",
+   "args": "[N]",
+   "surfaces": "all"
+  },
+  {
+   "name": "rewind",
+   "description": "Rewind to an earlier prompt to edit & resend it, or fork from there (Esc Esc)",
+   "category": "Session",
+   "args": "[N | fork N]",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "title",
+   "description": "Set a title for the current session",
+   "category": "Session",
+   "args": "[name]",
+   "surfaces": "all"
+  },
+  {
+   "name": "handoff",
+   "description": "Hand off this session to a messaging platform (Telegram, Discord, etc.)",
+   "category": "Session",
+   "args": "<platform>",
+   "surfaces": "cli",
+   "argument_mode": "options"
+  },
+  {
+   "name": "branch",
+   "description": "Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here)",
+   "category": "Session",
+   "aliases": [
+    "fork"
+   ],
+   "args": "[--here] [name]",
+   "surfaces": "all"
+  },
+  {
+   "name": "worktree",
+   "description": "Show, list, create, or prune isolated git worktrees",
+   "category": "Session",
+   "args": "[new [name]|list|prune [--dry-run]]",
+   "subcommands": [
+    "new",
+    "list",
+    "prune"
+   ],
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "compress",
+   "description": "Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen)",
+   "category": "Session",
+   "aliases": [
+    "compact"
+   ],
+   "args": "[here [N] | focus topic | --preview|--dry-run]",
+   "surfaces": "all"
+  },
+  {
+   "name": "rollback",
+   "description": "List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides)",
+   "category": "Session",
+   "args": "[number] [--all]",
+   "surfaces": "all"
+  },
+  {
+   "name": "backup",
+   "description": "State snapshots and shareable profile archives (snapshot, export, import)",
+   "category": "Session",
+   "args": "[snapshot [list|create [label]|restore <id>|prune [N]] | export [profile] [-o out.tar.gz] | import <archive.tar.gz> [--name <name>]]",
+   "subcommands": [
+    "snapshot",
+    "export",
+    "import"
+   ],
+   "surfaces": "cli",
+   "argument_mode": "mixed",
+   "desktop_subcommands": [
+    "export",
+    "import"
+   ]
+  },
+  {
+   "name": "stop",
+   "description": "Interrupt the running turn and stop this session's background subagents and processes",
+   "category": "Session",
+   "surfaces": "all",
+   "busy": "interrupt_then_dispatch"
+  },
+  {
+   "name": "discard",
+   "description": "Drop a turn lost when Hermes restarted so this chat's queue runs again",
+   "category": "Session",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "terminal"
+  },
+  {
+   "name": "pause",
+   "description": "Pause new work globally (emergency stop); '/pause off' resumes",
+   "category": "Session",
+   "args": "[reason | off]",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "approve",
+   "description": "Approve a pending dangerous command",
+   "category": "Session",
+   "args": "[session|always]",
+   "surfaces": "gateway",
+   "busy": "dispatch"
+  },
+  {
+   "name": "deny",
+   "description": "Deny a pending dangerous command (optionally with a reason)",
+   "category": "Session",
+   "args": "[all] [reason]",
+   "surfaces": "gateway",
+   "busy": "dispatch"
+  },
+  {
+   "name": "bg",
+   "description": "Run a prompt in a separate background session",
+   "category": "Session",
+   "args": "<prompt>",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "btw",
+   "description": "Ask a side question about the current conversation without interrupting it",
+   "category": "Session",
+   "args": "<question>",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "agents",
+   "description": "Show active agents and running tasks",
+   "category": "Session",
+   "aliases": [
+    "tasks"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "journey",
+   "description": "Open the learning journey timeline",
+   "category": "Session",
+   "aliases": [
+    "learning",
+    "memory-graph"
+   ],
+   "args": "[list|delete <id>|edit <id>]",
+   "subcommands": [
+    "list",
+    "delete",
+    "edit"
+   ],
+   "surfaces": "cli"
+  },
+  {
+   "name": "queue",
+   "description": "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts",
+   "category": "Session",
+   "aliases": [
+    "q"
+   ],
+   "args": "[<prompt>|list|edit N <prompt>|rm N|move A B|clear]",
+   "subcommands": [
+    "list",
+    "edit",
+    "rm",
+    "move",
+    "clear",
+    "add"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "steer",
+   "description": "Inject a message after the next tool call without interrupting",
+   "category": "Session",
+   "aliases": [
+    "s"
+   ],
+   "args": "<prompt>",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "goal",
+   "description": "Set a standing goal Hermes works on across turns until achieved",
+   "category": "Session",
+   "args": "[text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> | subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait]",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "argument_mode": "mixed",
+   "folded_hints": [
+    [
+     "goal-add",
+     "add <criterion>"
+    ],
+    [
+     "goal-add",
+     "remove <N|all>"
+    ],
+    [
+     "goal-add",
+     "subgoals"
+    ]
+   ]
+  },
+  {
+   "name": "refine",
+   "description": "Review this conversation now and save lessons to memory/skills",
+   "category": "Session",
+   "args": "[focus instructions]",
+   "surfaces": "all"
+  },
+  {
+   "name": "review",
+   "description": "Spawn an independent subagent to review the work just discussed (PR, code, docs)",
+   "category": "Session",
+   "args": "[review instructions]",
+   "surfaces": "all"
+  },
+  {
+   "name": "loop",
+   "description": "Re-run a prompt on a recurring interval in this session",
+   "category": "Session",
+   "args": "[interval] <prompt> [--times N] [--forever] [--later] [--until <condition>] | status | pause | resume | stop",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "argument_mode": "mixed"
+  },
+  {
+   "name": "plan",
+   "description": "Write a markdown implementation plan to .hermes/plans/ without executing anything",
+   "category": "Session",
+   "args": "[task]",
+   "surfaces": "all"
+  },
+  {
+   "name": "moa",
+   "description": "Run one prompt through the default Mixture of Agents preset, then restore your model",
+   "category": "Session",
+   "args": "<prompt>",
+   "surfaces": "all"
+  },
+  {
+   "name": "status",
+   "description": "Show session, model, token, and context info",
+   "category": "Session",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "context",
+   "description": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput",
+   "category": "Session",
+   "aliases": [
+    "ctx"
+   ],
+   "args": "[all]",
+   "subcommands": [
+    "all"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "whoami",
+   "description": "Show your slash command access (admin / user)",
+   "category": "Info",
+   "surfaces": "all"
+  },
+  {
+   "name": "profile",
+   "description": "Show active profile name and home directory",
+   "category": "Info",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "sethome",
+   "description": "Set this chat as the home channel",
+   "category": "Session",
+   "surfaces": "gateway",
+   "desktop": "messaging"
+  },
+  {
+   "name": "resume",
+   "description": "Browse previous sessions or resume one",
+   "category": "Session",
+   "args": "[name|id|number | all | full | search <query>]",
+   "surfaces": "all",
+   "argument_mode": "mixed"
+  },
+  {
+   "name": "config",
+   "description": "Show current configuration",
+   "category": "Configuration",
+   "surfaces": "cli"
+  },
+  {
+   "name": "model",
+   "description": "Switch model (session-scoped; --global to persist)",
+   "category": "Configuration",
+   "args": "[model|reset] [--provider name] [--reasoning level] [--global|--session] [--refresh] | --runtime [auto|codex_app_server]",
+   "surfaces": "all",
+   "desktop": "hidden",
+   "folded_hints": [
+    [
+     "model-runtime",
+     "--runtime [auto|codex_app_server]"
+    ]
+   ]
+  },
+  {
+   "name": "personality",
+   "description": "Set a predefined personality",
+   "category": "Configuration",
+   "args": "[name]",
+   "surfaces": "all",
+   "argument_mode": "options"
+  },
+  {
+   "name": "statusbar",
+   "description": "Toggle the context/model status bar",
+   "category": "Configuration",
+   "aliases": [
+    "sb"
+   ],
+   "args": "[battery [on|off|status] | indicator [ascii|emoji|kaomoji|unicode]]",
+   "subcommands": [
+    "battery",
+    "indicator"
+   ],
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "timestamps",
+   "description": "Toggle [HH:MM] timestamps on messages and /history",
+   "category": "Configuration",
+   "aliases": [
+    "ts"
+   ],
+   "args": "[on|off|status]",
+   "subcommands": [
+    "on",
+    "off",
+    "status"
+   ],
+   "surfaces": "cli"
+  },
+  {
+   "name": "diff",
+   "description": "Show git changes in the working directory",
+   "category": "Info",
+   "args": "[staged|all|session] [--stat] [path...]",
+   "subcommands": [
+    "staged",
+    "all",
+    "session"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "verbose",
+   "description": "Cycle tool progress display: off -> new -> all -> verbose",
+   "category": "Configuration",
+   "args": "[off|new|all|verbose]",
+   "subcommands": [
+    "off",
+    "new",
+    "all",
+    "verbose",
+    "focus"
+   ],
+   "surfaces": "cli",
+   "gateway_gate": "display.tool_progress_command",
+   "busy": "dispatch",
+   "desktop": "terminal"
+  },
+  {
+   "name": "footer",
+   "description": "Toggle gateway runtime-metadata footer on final replies",
+   "category": "Configuration",
+   "args": "[on|off|status]",
+   "subcommands": [
+    "on",
+    "off",
+    "status"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "terminal"
+  },
+  {
+   "name": "mute",
+   "description": "Silence this chat (no replies) until you send /mute again",
+   "category": "Session",
+   "args": "[duration]",
+   "surfaces": "gateway",
+   "busy": "dispatch",
+   "desktop": "messaging"
+  },
+  {
+   "name": "yolo",
+   "description": "Toggle YOLO mode (skip all dangerous command approvals)",
+   "category": "Configuration",
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "approvals",
+   "description": "Show or set the persistent dangerous-command approval mode",
+   "category": "Configuration",
+   "args": "[manual|smart|off]",
+   "subcommands": [
+    "manual",
+    "smart",
+    "off"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "reasoning",
+   "description": "Manage reasoning effort and display",
+   "category": "Configuration",
+   "args": "[level|show|hide|full|clamp] [--global]",
+   "subcommands": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "show",
+    "hide",
+    "on",
+    "off",
+    "full",
+    "clamp",
+    "--global"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "fast",
+   "description": "Fast mode — OpenAI Priority Processing / Anthropic Fast Mode (normal/fast/auto/cold/ultrafast)",
+   "category": "Configuration",
+   "args": "[normal|fast|auto|cold|ultrafast|status] [--global]",
+   "subcommands": [
+    "normal",
+    "fast",
+    "auto",
+    "cold",
+    "ultrafast",
+    "ultra",
+    "status",
+    "on",
+    "off",
+    "--global"
+   ],
+   "surfaces": "all",
+   "desktop": "advanced"
+  },
+  {
+   "name": "skin",
+   "description": "Show or change the display skin/theme",
+   "category": "Configuration",
+   "args": "[name]",
+   "surfaces": "cli",
+   "argument_mode": "options"
+  },
+  {
+   "name": "voice",
+   "description": "Toggle voice mode",
+   "category": "Configuration",
+   "args": "[on|off|tts|status]",
+   "subcommands": [
+    "on",
+    "off",
+    "tts",
+    "status"
+   ],
+   "surfaces": "all",
+   "desktop": "composer-voice"
+  },
+  {
+   "name": "wake",
+   "description": "Toggle the 'Hey Hermes' wake word listener",
+   "category": "Configuration",
+   "args": "[on|off|status]",
+   "subcommands": [
+    "on",
+    "off",
+    "status"
+   ],
+   "surfaces": "cli"
+  },
+  {
+   "name": "busy",
+   "description": "Control how messages behave while Hermes is working",
+   "category": "Configuration",
+   "args": "[queue|steer|interrupt|status]",
+   "subcommands": [
+    "queue",
+    "steer",
+    "interrupt",
+    "status"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "terminal"
+  },
+  {
+   "name": "autoprune",
+   "description": "Turn automatic pruning of old sessions on or off",
+   "category": "Configuration",
+   "args": "[on|off|later|status]",
+   "subcommands": [
+    "on",
+    "off",
+    "later",
+    "status"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch",
+   "argument_mode": "options"
+  },
+  {
+   "name": "tools",
+   "description": "Manage tools: /tools [list|disable|enable] [name...]",
+   "category": "Tools & Skills",
+   "args": "[list|disable|enable] [name...]",
+   "surfaces": "cli",
+   "desktop": "terminal",
+   "argument_mode": "options"
+  },
+  {
+   "name": "mcp",
+   "description": "Manage MCP servers and tools interactively",
+   "category": "Tools & Skills",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "toolsets",
+   "description": "List available toolsets",
+   "category": "Tools & Skills",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "skills",
+   "description": "Search, install, inspect, or manage skills",
+   "category": "Tools & Skills",
+   "subcommands": [
+    "search",
+    "browse",
+    "inspect",
+    "install",
+    "audit",
+    "pending",
+    "approve",
+    "reject",
+    "diff",
+    "approval"
+   ],
+   "surfaces": "cli",
+   "gateway_gate": "skills.write_approval",
+   "desktop_subcommands": [
+    "pending",
+    "approve",
+    "reject",
+    "diff",
+    "approval"
+   ]
+  },
+  {
+   "name": "memory",
+   "description": "Review pending memory writes / toggle the approval gate",
+   "category": "Tools & Skills",
+   "args": "[pending|approve|reject|approval] [id|on|off]",
+   "subcommands": [
+    "pending",
+    "approve",
+    "reject",
+    "approval"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "bundles",
+   "description": "List skill bundles (aliases /<name> for multiple skills)",
+   "category": "Tools & Skills",
+   "surfaces": "all"
+  },
+  {
+   "name": "pet",
+   "description": "Toggle or adopt a petdex mascot (/pet, /pet list, /pet <slug>)",
+   "category": "Tools & Skills",
+   "args": "[toggle|list|scale <n>|hatch <description>|<slug>]",
+   "subcommands": [
+    "toggle",
+    "list",
+    "scale",
+    "off",
+    "hatch"
+   ],
+   "surfaces": "cli"
+  },
+  {
+   "name": "learn",
+   "description": "Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes)",
+   "category": "Tools & Skills",
+   "args": "<what to learn from>",
+   "surfaces": "all"
+  },
+  {
+   "name": "init",
+   "description": "Generate or update AGENTS.md project instructions from a repo scan",
+   "category": "Tools & Skills",
+   "args": "[notes]",
+   "surfaces": "all"
+  },
+  {
+   "name": "cron",
+   "description": "Manage scheduled tasks",
+   "category": "Tools & Skills",
+   "args": "[subcommand]",
+   "subcommands": [
+    "list",
+    "add",
+    "create",
+    "edit",
+    "pause",
+    "resume",
+    "run",
+    "remove"
+   ],
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "suggestions",
+   "description": "Review suggested automations (accept/dismiss)",
+   "category": "Tools & Skills",
+   "aliases": [
+    "suggest"
+   ],
+   "args": "[accept|dismiss N | catalog]",
+   "subcommands": [
+    "accept",
+    "dismiss",
+    "catalog",
+    "clear"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "blueprint",
+   "description": "Set up an automation from a blueprint template",
+   "category": "Tools & Skills",
+   "aliases": [
+    "bp"
+   ],
+   "args": "[name] [slot=value ...]",
+   "surfaces": "all"
+  },
+  {
+   "name": "curator",
+   "description": "Background skill maintenance (status, run, pin, archive, list-archived)",
+   "category": "Tools & Skills",
+   "args": "[subcommand]",
+   "subcommands": [
+    "status",
+    "run",
+    "pause",
+    "resume",
+    "pin",
+    "unpin",
+    "restore",
+    "list-archived"
+   ],
+   "surfaces": "all",
+   "desktop": "advanced"
+  },
+  {
+   "name": "kanban",
+   "description": "Multi-profile collaboration board (tasks, links, comments)",
+   "category": "Tools & Skills",
+   "args": "[subcommand]",
+   "subcommands": [
+    "init",
+    "boards",
+    "create",
+    "list",
+    "ls",
+    "show",
+    "assign",
+    "reclaim",
+    "reassign",
+    "diagnostics",
+    "diag",
+    "link",
+    "unlink",
+    "claim",
+    "comment",
+    "complete",
+    "edit",
+    "block",
+    "unblock",
+    "archive",
+    "tail",
+    "dispatch",
+    "stats",
+    "notify-subscribe",
+    "notify-list",
+    "notify-unsubscribe",
+    "log",
+    "runs",
+    "heartbeat",
+    "assignees",
+    "context",
+    "specify",
+    "gc"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "advanced"
+  },
+  {
+   "name": "reload",
+   "description": "Reload .env (terminal), MCP servers (mcp) or the skills list (skills)",
+   "category": "Tools & Skills",
+   "args": "[mcp|skills]",
+   "subcommands": [
+    "mcp",
+    "skills"
+   ],
+   "surfaces": "all",
+   "desktop": "advanced"
+  },
+  {
+   "name": "browser",
+   "description": "Connect browser tools to your live Chromium-family browser via CDP",
+   "category": "Tools & Skills",
+   "args": "[connect|disconnect|status]",
+   "subcommands": [
+    "connect",
+    "disconnect",
+    "status"
+   ],
+   "surfaces": "cli"
+  },
+  {
+   "name": "plugins",
+   "description": "List installed plugins and their status",
+   "category": "Tools & Skills",
+   "args": "[update|auto-update [on|off]]",
+   "subcommands": [
+    "update",
+    "auto-update"
+   ],
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "help",
+   "description": "Show available commands (/help skills lists skill commands, /help <text> filters)",
+   "category": "Info",
+   "args": "[<page>|skills|<filter>]",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "folded_hints": [
+    [
+     "help-pages",
+     "<page>"
+    ]
+   ]
+  },
+  {
+   "name": "palette",
+   "description": "Open the fuzzy command palette (also Ctrl+P)",
+   "category": "Info",
+   "surfaces": "cli",
+   "busy": "dispatch"
+  },
+  {
+   "name": "restart",
+   "description": "Gracefully restart the gateway after draining active runs",
+   "category": "Session",
+   "surfaces": "gateway",
+   "busy": "dispatch",
+   "desktop": "messaging"
+  },
+  {
+   "name": "usage",
+   "description": "Show token usage and rate limits; `reset` redeems a banked Codex limit reset",
+   "category": "Info",
+   "args": "[reset [--force]]",
+   "surfaces": "all"
+  },
+  {
+   "name": "login",
+   "description": "Sign in with a Nous account (keeps your connectors)",
+   "category": "Info",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "settings"
+  },
+  {
+   "name": "billing",
+   "description": "Your Nous balance and plan; `topup` adds credits, `upgrade` changes your plan",
+   "category": "Info",
+   "args": "[topup|upgrade]",
+   "subcommands": [
+    "topup",
+    "upgrade"
+   ],
+   "surfaces": "all"
+  },
+  {
+   "name": "insights",
+   "description": "Show usage insights and analytics",
+   "category": "Info",
+   "args": "[days]",
+   "surfaces": "all",
+   "desktop": "advanced"
+  },
+  {
+   "name": "platforms",
+   "description": "Show messaging platform status; pause or resume a failing platform's reconnects",
+   "category": "Info",
+   "args": "[list|pause <name>|resume <name>]",
+   "subcommands": [
+    "list",
+    "pause",
+    "resume"
+   ],
+   "surfaces": "all",
+   "desktop": "terminal"
+  },
+  {
+   "name": "copy",
+   "description": "Copy the last assistant response to clipboard",
+   "category": "Info",
+   "args": "[number]",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "paste",
+   "description": "Attach clipboard image from your clipboard",
+   "category": "Info",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "image",
+   "description": "Attach a local image file for your next prompt",
+   "category": "Info",
+   "args": "<path>",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  },
+  {
+   "name": "update",
+   "description": "Update Hermes Agent to the latest version",
+   "category": "Info",
+   "surfaces": "all",
+   "busy": "dispatch",
+   "desktop": "terminal"
+  },
+  {
+   "name": "version",
+   "description": "Show Hermes Agent version",
+   "category": "Info",
+   "aliases": [
+    "v"
+   ],
+   "surfaces": "all",
+   "busy": "dispatch"
+  },
+  {
+   "name": "debug",
+   "description": "Debug report (versions, config keys, error counts; no log text): shows the privacy notice; /debug upload shares links",
+   "category": "Info",
+   "args": "[upload|nous upload|local]",
+   "surfaces": "all"
+  },
+  {
+   "name": "quit",
+   "description": "Exit the CLI (use --delete to also remove session history)",
+   "category": "Exit",
+   "aliases": [
+    "exit"
+   ],
+   "args": "[--delete]",
+   "surfaces": "cli",
+   "desktop": "terminal"
+  }
+ ],
+ "retired": {
+  "set-home": "sethome",
+  "platform": "platforms",
+  "gateway": "platforms",
+  "snapshot": "backup snapshot",
+  "snap": "backup snapshot",
+  "export": "backup export",
+  "import": "backup import",
+  "sessions": "resume",
+  "session": "resume",
+  "switch": "resume",
+  "reload-mcp": "reload mcp",
+  "reload-skills": "reload skills",
+  "focus": "verbose focus",
+  "battery": "statusbar battery",
+  "indicator": "statusbar indicator",
+  "egress": "status",
+  "codex-runtime": "model --runtime",
+  "hatch": "pet hatch",
+  "generate-pet": "pet hatch",
+  "subgoal": "goal add",
+  "commands": "help",
+  "topup": "billing topup",
+  "subscription": "billing upgrade",
+  "upgrade": "billing upgrade",
+  "heartbeat": "loop … --later --forever",
+  "hb": "loop … --later --forever",
+  "proactive": "loop"
+ },
+ "terminal_ui_hidden": [
+  "reset",
+  "handoff",
+  "worktree",
+  "compact",
+  "backup",
+  "discard",
+  "mcp",
+  "pet",
+  "palette"
+ ]
+}

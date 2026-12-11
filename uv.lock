@@ -204,6 +204,7 @@ default-groups = []
 dependencies = [
     { name = "browser-harness" },
     { name = "certifi" },
+    { name = "cryptography" },
     { name = "hermes-plugin-sdk" },
     { name = "jsonschema" },
     { name = "prompt-toolkit" },
@@ -236,6 +237,7 @@ dev = [
 requires-dist = [
     { name = "browser-harness", specifier = "==0.1.13" },
     { name = "certifi", specifier = "==2026.10.19" },
+    { name = "cryptography", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'google-chat'", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'teams'", specifier = "==50.0.2" },
     { name = "hermes-plugin-sdk", editable = "sdk/python" },

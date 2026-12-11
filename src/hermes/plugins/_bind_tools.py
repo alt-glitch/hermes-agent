@@ -74,3 +74,14 @@ def _available(plugins: Plugins, plugin_id: str, tool: Tool, ctx: Any) -> bool:
     assert tool.available is not None
     result = plugins.call(plugin_id, tool.available, plugins.activation(plugin_id).handle, deadline=2.0)
     return result is True
+
+
+def plugin_toolsets(plugins: Plugins) -> tuple[Any, ...]:
+    """Enabled plugins' toolsets as rows of the toolset table (`hermes.tools.toolsets.PluginToolset`), for
+    `hermes tools` and `/tools` to list and switch them as `main` lists plugin toolsets."""
+    from hermes.tools.toolsets import PluginToolset
+
+    keys: dict[str, list[str]] = {}
+    for _entry, tool in plugins.each_enabled(lambda m: m.tools):
+        keys.setdefault(tool.toolset, []).append(tool.name)
+    return tuple(PluginToolset(key, key, tuple(names)) for key, names in keys.items())

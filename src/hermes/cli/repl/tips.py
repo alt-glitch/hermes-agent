@@ -9,11 +9,11 @@ import random
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.cli.i18n import Strings
+    from hermes.core.i18n import Strings
 
 
 def _keys(strings: Strings, prefix: str, width: int) -> list[str]:
-    from hermes.cli.i18n import Strings as Catalog
+    from hermes.core.i18n import Strings as Catalog
 
     english = strings if strings.language == "en" else Catalog("en")  # one parse of the catalog, not two
     keys = []

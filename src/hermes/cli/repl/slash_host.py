@@ -1,4 +1,4 @@
-"""The REPL as a slash-command host (`hermes.cli.slash.reply.Host`)."""
+"""The REPL as a slash-command host (`hermes.slash.Host`)."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.slash.registry import Surface
+from hermes.slash.registry import Surface
 
 if TYPE_CHECKING:
     from hermes.cli.repl.app import Repl
+    from hermes.slash.reports import Facts
 
 
 class SlashHost:
@@ -35,6 +36,60 @@ class SlashHost:
     @property
     def session_id(self) -> str | None:
         return self._repl.host.session.id if self._repl.host else None
+
+    def expand(self, text: str) -> str:
+        from hermes.cli.repl.paste import expand
+
+        return expand(text)
+
+    def rewind(self, turns: int) -> tuple[int, str, int] | None:
+        """`Session.undo` for at most *turns* turns: the most there are, when there are fewer."""
+        host = self._repl.host
+        if host is None:
+            return None
+        for count in range(turns, 0, -1):
+            undone = host.session.undo(count)
+            if undone is not None:
+                # The reply that anchored the context reading is gone: the meter falls back to the last
+                # request's own prompt count, as main's does.
+                meter = self._repl._meter
+                meter.context, meter.estimated = meter.prompt, False
+                return count, undone[0], undone[1]
+        return None
+
+    def facts(self) -> Facts:
+        """The running conversation for `/status`, `/config`, `/usage`."""
+        import time
+
+        from hermes.slash.reports import Facts
+
+        repl, conversation = self._repl, self._repl.conversation
+        snap = repl._snapshot()
+        route = repl.host.session.route if repl.host else None
+        agent = self.config.get("agent")
+        turns = agent.get("max_turns") if isinstance(agent, Mapping) else None
+        return Facts(
+            model=route.model if route else conversation.model, provider=route.provider if route else "",
+            base_url=route.endpoint.url if route else "", api_key=route.api_key.value if route else "",
+            toolsets=self._toolsets(), started=time.time() - conversation.elapsed(),
+            context_tokens=snap.context_tokens, context_length=snap.context_length, estimated=snap.estimated,
+            prompt_tokens=repl._meter.prompt or 0,
+            max_turns=turns if isinstance(turns, int) and turns > 0 else None,
+            verbose=self.setting("tool_progress") == "verbose",
+            messages=sum(1 for row in self.messages() if row.get("role") != "system"),
+            compressions=int(getattr(repl, "compressions", 0) or 0))
+
+    def _toolsets(self) -> tuple[str, ...]:
+        """The toolsets this chat enables: `-t`, else `platform_toolsets.cli`, else the platform's default."""
+        from hermes.tools import toolsets
+
+        chosen = self._repl.conversation.launch.options.toolsets
+        if chosen:
+            return tuple(chosen)
+        saved = (self.config.get("platform_toolsets") or {}).get("cli")
+        if isinstance(saved, list):
+            return tuple(str(name) for name in saved)
+        return tuple(sorted(toolsets.platform_toolsets(toolsets.Table.load(), self.config, "cli")))
 
     def messages(self) -> Sequence[Mapping[str, Any]]:
         return self._repl.host.session.transcript.messages if self._repl.host else ()

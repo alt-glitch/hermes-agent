@@ -396,7 +396,8 @@ auth = "aws_sdk"
 
 # Claude on Bedrock speaks Messages (Anthropic's Bedrock surface), unless a bearer token is set.
 [[bedrock.rule]]
-model = "anthropic\\.claude|^claude"
+# A model id that is an ARN (inference profile, foundation model) stays on Converse, as in main.
+model = "^(?:(?:global|us|eu|apac|ap|au|jp|ca|sa|me|af)\\.)?anthropic\\.claude|^claude"
 wire = "anthropic"
 
 [vertex]

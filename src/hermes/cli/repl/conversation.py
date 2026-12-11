@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.i18n import Strings
 from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.cli.repl.view import View
+from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:
-    from hermes.agent import Session
+    from hermes.agent import Ask, Session
     from hermes.core.home import Home
 
 
@@ -64,6 +64,10 @@ class Conversation:
     def elapsed(self) -> float:
         return self._clock() - self._started
 
+    def restart_clock(self) -> None:
+        """A new conversation (`/new`, `/clear`) starts the session clock again, as main's does."""
+        self._started = self._clock()
+
     @property
     def model(self) -> str:
         """The model the session will run (`--model`, else `model.default`), known before it opens."""
@@ -81,9 +85,10 @@ class Conversation:
 
         sync_bundled_skills(self.home, config=Config(dict(self.config)), environ=self.environ)
 
-    def open(self, session_id: str | None = None) -> Session:
+    def open(self, session_id: str | None = None, *, ask: Ask | None = None) -> Session:
         """The session this launch names, opened (the home's layout made first); a new one takes
-        *session_id* when given (the REPL shows it before the session opens)."""
+        *session_id* when given (the REPL shows it before the session opens). *ask* is who answers
+        the questions its tools put to the user (None: nobody can)."""
         from hermes.agent import Session
         from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
         from hermes.core.home import initialize
@@ -91,10 +96,10 @@ class Conversation:
         initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
         if self.target.target is Target.FOUND and self.target.session_id:
             self.session = Session.resume(self.home, self.target.session_id, environ=self.environ,
-                                          options=self.launch.options.session())
+                                          options=self.launch.options.session(), ask=ask)
         else:
             self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(),
-                                        options=self.launch.options.session(), session_id=session_id)
+                                        options=self.launch.options.session(), session_id=session_id, ask=ask)
         return self.session
 
     def resumed_line(self) -> Styled | None:

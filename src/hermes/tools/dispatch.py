@@ -16,6 +16,7 @@ import logging
 import re
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -262,6 +263,11 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
             return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
                                Status.ERROR)
         args = dict(rewritten) if rewritten is not None else args
+    if spec.guard is not None:  # after the hooks, as in main: the gate judges the arguments that will run
+        cleared = _guard(spec, args, ctx)
+        if isinstance(cleared, ToolOutcome):
+            return cleared
+        ctx = cleared
     started = time.monotonic()
     outcome = _handler_result(spec, args, ctx)
     if ctx.hooks is not None:
@@ -269,6 +275,27 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
                                    outcome.status.value, int((time.monotonic() - started) * 1000))
         outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)
     return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
+
+
+def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContext | ToolOutcome:
+    """The approval gate: a refusal is the call's result; an allowed call runs with the gate's note."""
+    from hermes.tools import approval
+
+    assert spec.guard is not None
+    request = resolve_ref(spec.guard)(args, ctx)
+    if request is None:
+        return ctx
+    verdict = approval.check(request, ctx)
+    if isinstance(verdict, approval.Allow):
+        return replace(ctx, approval_note=verdict.note) if verdict.note else ctx
+    summary = approval.blocked_summary(verdict, request.kind, approval.Policy.read(
+        ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
+    extra = {"user_summary": summary} if summary else {}
+    if request.kind is approval.Kind.CODE:
+        body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+    body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:

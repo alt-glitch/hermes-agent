@@ -385,187 +385,181 @@
    "task": "moa_reference"
   },
   "base_url": null,
-  "high": {
-   "max_completion_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "my-model",
-   "reasoning_effort": "high",
-   "temperature": 0.3,
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
   "model": "my-model",
-  "off": {
-   "max_completion_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
+  "network": {
+   "high": {
+    "body": {
+     "input": [
       {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
+       "content": "list files",
+       "role": "user",
+       "type": "message"
+      },
+      {
+       "arguments": "{\"command\": \"ls\"}",
+       "call_id": "call_1",
+       "name": "terminal",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call_1",
+       "output": "a.txt\nb.txt",
+       "type": "function_call_output"
+      },
+      {
+       "content": "thanks, now summarize",
+       "role": "user",
+       "type": "message"
+      }
+     ],
+     "instructions": "You are a test agent.",
+     "model": "my-model",
+     "prompt_cache_key": "pck_73e610aeaf11233c173ee637",
+     "store": false,
+     "stream": true,
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
        },
-       "id": "call_1",
+       "strict": false,
        "type": "function"
       }
      ]
     },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
+    "headers": {
+     "content-type": "application/json"
     },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "my-model",
-   "reasoning_effort": "none",
-   "temperature": 0.3,
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.openai.com/v1/responses"
+   },
+   "off": {
+    "body": {
+     "input": [
+      {
+       "content": "list files",
+       "role": "user",
+       "type": "message"
+      },
+      {
+       "arguments": "{\"command\": \"ls\"}",
+       "call_id": "call_1",
+       "name": "terminal",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call_1",
+       "output": "a.txt\nb.txt",
+       "type": "function_call_output"
+      },
+      {
+       "content": "thanks, now summarize",
+       "role": "user",
+       "type": "message"
       }
-     },
-     "type": "function"
-    }
-   ]
+     ],
+     "instructions": "You are a test agent.",
+     "model": "my-model",
+     "prompt_cache_key": "pck_73e610aeaf11233c173ee637",
+     "store": false,
+     "stream": true,
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      }
+     ]
+    },
+    "headers": {
+     "content-type": "application/json"
+    },
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.openai.com/v1/responses"
+   },
+   "unset": {
+    "body": {
+     "input": [
+      {
+       "content": "list files",
+       "role": "user",
+       "type": "message"
+      },
+      {
+       "arguments": "{\"command\": \"ls\"}",
+       "call_id": "call_1",
+       "name": "terminal",
+       "type": "function_call"
+      },
+      {
+       "call_id": "call_1",
+       "output": "a.txt\nb.txt",
+       "type": "function_call_output"
+      },
+      {
+       "content": "thanks, now summarize",
+       "role": "user",
+       "type": "message"
+      }
+     ],
+     "instructions": "You are a test agent.",
+     "model": "my-model",
+     "prompt_cache_key": "pck_73e610aeaf11233c173ee637",
+     "store": false,
+     "stream": true,
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      }
+     ]
+    },
+    "headers": {
+     "content-type": "application/json"
+    },
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.openai.com/v1/responses"
+   }
   },
-  "provider": "custom",
-  "unset": {
-   "max_completion_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "my-model",
-   "temperature": 0.3,
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  }
+  "provider": "custom"
  },
  "aux:custom-task-reasoning": {
   "aux_options": {
@@ -952,198 +946,240 @@
  "aux:kimi-coding": {
   "aux_options": {},
   "base_url": "https://api.kimi.com/coding/v1",
-  "high": {
-   "_reasoning_config": {
-    "effort": "high",
-    "enabled": true
-   },
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "kimi-k2-turbo-preview",
-   "reasoning_effort": "high",
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
   "model": "kimi-k2-turbo-preview",
-  "off": {
-   "_reasoning_config": {
-    "enabled": false
-   },
-   "extra_body": {
-    "thinking": {
-     "type": "disabled"
-    }
-   },
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
+  "network": {
+   "high": {
+    "body": {
+     "max_tokens": 128000,
+     "messages": [
       {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
+       "content": "list files",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "call_1",
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "a.txt\nb.txt",
+         "tool_use_id": "call_1",
+         "type": "tool_result"
+        },
+        {
+         "text": "thanks, now summarize",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "kimi-k2-turbo-preview",
+     "output_config": {
+      "effort": "high"
+     },
+     "stream": true,
+     "system": "You are a test agent.",
+     "thinking": {
+      "display": "summarized",
+      "type": "adaptive"
+     },
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "input_schema": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
        },
-       "id": "call_1",
-       "type": "function"
+       "name": "terminal"
       }
      ]
     },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
+    "headers": {
+     "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "http-referer": "https://hermes-agent.nousresearch.com",
+     "user-agent": "HermesAgent/unknown",
+     "x-title": "Hermes Agent"
     },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "kimi-k2-turbo-preview",
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.kimi.com/coding/v1/messages"
+   },
+   "off": {
+    "body": {
+     "max_tokens": 128000,
+     "messages": [
+      {
+       "content": "list files",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "call_1",
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "type": "tool_use"
         }
-       },
-       "required": [
-        "command"
        ],
-       "type": "object"
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "a.txt\nb.txt",
+         "tool_use_id": "call_1",
+         "type": "tool_result"
+        },
+        {
+         "text": "thanks, now summarize",
+         "type": "text"
+        }
+       ],
+       "role": "user"
       }
+     ],
+     "model": "kimi-k2-turbo-preview",
+     "stream": true,
+     "system": "You are a test agent.",
+     "thinking": {
+      "type": "disabled"
      },
-     "type": "function"
-    }
-   ]
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "input_schema": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       },
+       "name": "terminal"
+      }
+     ]
+    },
+    "headers": {
+     "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "http-referer": "https://hermes-agent.nousresearch.com",
+     "user-agent": "HermesAgent/unknown",
+     "x-title": "Hermes Agent"
+    },
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.kimi.com/coding/v1/messages"
+   },
+   "unset": {
+    "body": {
+     "max_tokens": 128000,
+     "messages": [
+      {
+       "content": "list files",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "call_1",
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "a.txt\nb.txt",
+         "tool_use_id": "call_1",
+         "type": "tool_result"
+        },
+        {
+         "text": "thanks, now summarize",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "model": "kimi-k2-turbo-preview",
+     "stream": true,
+     "system": "You are a test agent.",
+     "thinking": {
+      "keep": "all",
+      "type": "enabled"
+     },
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "description": "Run a shell command.",
+       "input_schema": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       },
+       "name": "terminal"
+      }
+     ]
+    },
+    "headers": {
+     "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+     "anthropic-version": "2023-06-01",
+     "content-type": "application/json",
+     "http-referer": "https://hermes-agent.nousresearch.com",
+     "user-agent": "HermesAgent/unknown",
+     "x-title": "Hermes Agent"
+    },
+    "method": "POST",
+    "timeout": 30.0,
+    "url": "https://api.kimi.com/coding/v1/messages"
+   }
   },
-  "provider": "kimi-coding",
-  "unset": {
-   "extra_body": {
-    "thinking": {
-     "keep": "all",
-     "type": "enabled"
-    }
-   },
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "kimi-k2-turbo-preview",
-   "timeout": 30.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  }
+  "provider": "kimi-coding"
  },
  "aux:no-profile": {
   "aux_options": {},

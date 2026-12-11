@@ -31,6 +31,7 @@ def render_execute_code(fn: dict[str, Any], rctx: RenderContext) -> dict[str, An
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("execute_code", "code_execution", s["execute_code"], available=f"{_M}:sandbox_available",
+        ToolSpec("execute_code", "code_execution", s["execute_code"], handler="hermes.tools.code.execute:execute_code",
+                 guard="hermes.tools.code.execute:guard", available=f"{_M}:sandbox_available",
                  render=f"{_M}:render_execute_code", max_result_chars=100_000),
     )

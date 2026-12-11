@@ -99,12 +99,7 @@ def _want(surface: str, name: str) -> dict:
     return json.loads((variant if variant.exists() else FIXTURES / "tools" / f"{name}.json").read_text())
 
 
-_DESKTOP_TOOLS = pytest.mark.xfail(strict=True, reason="the desktop's client-surface tool react_to_message is "
-                                   "not in this build (desktop leads)")
-TOOL_SURFACES = [pytest.param(*row, id=row[0], marks=_DESKTOP_TOOLS if row[1] == "desktop" else ()) for row in SURFACES]
-
-
-@pytest.mark.parametrize(("surface", "platform", "family", "code"), TOOL_SURFACES)
+@pytest.mark.parametrize(("surface", "platform", "family", "code"), SURFACES, ids=[s[0] for s in SURFACES])
 def test_surface_tools_equal_main(tmp_path: Path, surface: str, platform: str, family: str, code: bool) -> None:
     """Every schema but `tool_search`'s, whose catalog summarizes the deferred tools (below)."""
     got = surface_tools(tmp_path, platform, family)
@@ -114,8 +109,5 @@ def test_surface_tools_equal_main(tmp_path: Path, surface: str, platform: str, f
             assert schema == _want(surface, name), name
 
 
-@pytest.mark.xfail(strict=True, reason="image_generate's description is rendered from the image model's "
-                   "capabilities in main ('Generate or edit images (with reference images) ...'); the media "
-                   "tools are not rebuilt yet, so the catalog line tool_search lists for it differs")
 def test_tool_search_catalog_equals_main(tmp_path: Path) -> None:
     assert surface_tools(tmp_path, "cli", "claude")["tool_search"] == _want("cli.claude", "tool_search")

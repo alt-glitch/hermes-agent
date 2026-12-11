@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
-    "tool_specs": "_bind_tools", "prompt_sections": "_bind_prompt",
+    "tool_specs": "_bind_tools", "plugin_toolsets": "_bind_tools", "prompt_sections": "_bind_prompt",
     "Failed": "_call", "CatalogEntry": "_catalog", "Origin": "_discover",
     "has_any": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host", "Lists": "_host",
     "Plugins": "_host", "State": "_host", "Phase": "_load", "Unavailable": "_load", "PluginOpError": "_ops",
@@ -49,6 +49,7 @@ __all__ = [
     "enable",
     "has_any",
     "install",
+    "plugin_toolsets",
     "prompt_sections",
     "remove",
     "repair",
@@ -67,7 +68,7 @@ def __getattr__(name: str) -> Any:
 
 if TYPE_CHECKING:
     from hermes.plugins._bind_prompt import prompt_sections
-    from hermes.plugins._bind_tools import tool_specs
+    from hermes.plugins._bind_tools import plugin_toolsets, tool_specs
     from hermes.plugins._call import Failed
     from hermes.plugins._catalog import CatalogEntry
     from hermes.plugins._discover import Origin, has_any

@@ -42,6 +42,7 @@ BINARY_EXTENSIONS = frozenset({
 _SQLITE_SIDECAR = re.compile(r"\.(db|sqlite|sqlite3)-(wal|shm|journal)$")
 _SPECIAL_KINDS = ((stat.S_ISFIFO, "a FIFO (named pipe)"), (stat.S_ISSOCK, "a socket"),
                   (stat.S_ISCHR, "a character device"), (stat.S_ISBLK, "a block device"))
+_GUTTER = re.compile(r"^\d+\|", re.MULTILINE)
 _CONFLICT_OPEN = re.compile(r"^\s*\d+\|<<<<<<< ", re.MULTILINE)
 _CONFLICT_CLOSE = re.compile(r"^\s*\d+\|>>>>>>> ", re.MULTILINE)
 _LARGE_FILE_BYTES = 512_000
@@ -195,7 +196,7 @@ def _read(raw: str, args: Mapping[str, Any], ctx: ToolContext) -> str:
     key = (resolved, offset, limit)
     before = ledger.meta(resolved)
     table = ledger.dedup(ctx)
-    if before is not None and table.served.get(key) == before:
+    if not ctx.programmatic and before is not None and table.served.get(key) == before:
         return _stub_or_block(ctx, key, raw)
     out = page.read_page(resolved, offset, limit, max_len)
     if tail is not None and not out.get("error"):
@@ -212,12 +213,16 @@ def _finish(out: dict[str, Any], raw: str, resolved: str, offset: int, limit: in
             before: ledger.Meta | None, ctx: ToolContext) -> dict[str, Any]:
     """Budget, redaction, advisory hints and the ledger entry for a served page."""
     max_chars = _max_chars(ctx)
-    if len(out["content"]) > max_chars:
+    if len(out["content"]) > max_chars and not ctx.programmatic:
         _apply_budget(out, offset, max_chars)
     redacted = False
     if out["content"]:
         shown = redact_file_text(out["content"], resolved, ctx)
         redacted, out["content"] = shown != out["content"], shown
+    if ctx.programmatic:
+        out["text"] = _GUTTER.sub("", out["content"])
+    if out["content"]:
+        shown = out["content"]
         opens = len(_CONFLICT_OPEN.findall(shown))
         if conflicts := (min(opens, len(_CONFLICT_CLOSE.findall(shown))) if opens else 0):
             out["conflict_blocks"] = conflicts
@@ -232,5 +237,6 @@ def _finish(out: dict[str, Any], raw: str, resolved: str, offset: int, limit: in
     end = out["next_offset"] - 1 if out.get("truncated_by") == "bytes" else \
         min(offset + limit - 1, total) if total > 0 else offset + limit - 1
     ledger.note_read(ctx, resolved, before, limit=limit, partial=offset > 1 or bool(out.get("truncated")),
-                     redacted=redacted or bool(out.get("truncated_lines")), start=offset, end=end, total=total)
+                     redacted=redacted or bool(out.get("truncated_lines")), start=offset, end=end, total=total,
+                     served=not ctx.programmatic)
     return out

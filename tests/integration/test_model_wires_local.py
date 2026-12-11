@@ -40,7 +40,7 @@ class StandIn:
                     self.wfile.write(raw[start:start + 7])
                     self.wfile.flush()
 
-            def log_message(self, *args: Any) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -101,7 +101,8 @@ def test_chat_completions_round_trip(chat_server: StandIn) -> None:
     assert sent["headers"]["Authorization"] == "Bearer sk-1"
     assert sent["body"]["stream"] is True and sent["body"]["reasoning_effort"] == "medium"
     assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "think é"
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command": "ls"}')]  # the provider's own text; requests send the canonical form
+    # The provider's argument text is kept as written; requests send it back in canonical form.
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.total_tokens == 17
 
 
@@ -118,7 +119,8 @@ def test_anthropic_messages_round_trip(anthropic_server: StandIn) -> None:
     assert sent["body"]["thinking"] == {"type": "adaptive", "display": "summarized"}
     assert turn.finish is Finish.TOOL_CALLS and turn.reasoning == "plan é"
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig=="},)
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command":"ls"}')]
+    # Stored as main stores it, json.dumps(block.input); requests send the canonical form.
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
 
 
@@ -171,7 +173,7 @@ class RawStandIn(StandIn):
                     self.wfile.write(payload[start:start + 7])
                     self.wfile.flush()
 
-            def log_message(self, *args: Any) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
         self.server.RequestHandlerClass = Handler
@@ -228,10 +230,30 @@ def test_bedrock_converse_round_trip() -> None:
     assert body["toolConfig"]["tools"][0]["toolSpec"]["name"] == "terminal"  # Nova: no cachePoint on tools
     assert body["additionalModelRequestFields"] == {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
     assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command":"ls"}')]
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
                                       {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})
+
+
+def test_a_non_streamed_converse_reply_folds_like_its_stream() -> None:
+    """`/converse` (what `main`'s side tasks send on Bedrock): one JSON reply, the same turn the
+    stream of the same blocks gives."""
+    reply = {"output": {"message": {"role": "assistant", "content": [
+        {"reasoningContent": {"reasoningText": {"text": "plan é", "signature": "sig"}}},
+        {"text": "Looking"},
+        {"toolUse": {"toolUseId": "t1", "name": "terminal", "input": {"command": "ls"}}}]}},
+        "stopReason": "tool_use", "usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4}}
+    with RawStandIn(json.dumps(reply).encode(), "application/json") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.amazon.nova-2-lite-v1:0", base_url=BEDROCK), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url}, stream=False)
+    sent = server.requests[0]
+    assert sent["path"] == f"{BEDROCK}/model/us.amazon.nova-2-lite-v1%3A0/converse"
+    assert_signed_as_sent(sent)
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command": "ls"}')]
+    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.completion_tokens == 5
+    assert turn.reasoning_details[0] == {"type": "thinking", "thinking": "plan é", "signature": "sig"}
 
 
 def test_bedrock_claude_streams_messages_events_inside_aws_frames() -> None:
@@ -311,3 +333,95 @@ def test_gemini_native_round_trip_and_signature_replay() -> None:
         "functionCall": {"name": "terminal", "args": {"command": "ls"}, "id": "fc1"}, "thoughtSignature": "c2ln"}]}
     assert replay[2]["parts"][0]["functionResponse"] == {"name": "terminal", "response": {"output": "a.txt"},
                                                          "id": "fc1"}
+
+
+def test_a_cancel_cuts_a_stream_the_server_will_close() -> None:
+    """Ctrl+C mid-stream: an HTTP/1.0 server (the response closes the connection, so http.client lets go
+    of `connection.sock` while the body is read) keeps streaming; the cancel still cuts the read at once."""
+    import time
+
+    from hermes.model import Cancel, Cancelled
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            chunk = {"choices": [{"index": 0, "delta": {"content": "x"}}]}
+            for _ in range(200):  # 20 s of output unless cut
+                try:
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.flush()
+                except OSError:
+                    return
+                time.sleep(0.1)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=url, api_key="sk-1"), {})
+        cancel, seen = Cancel(), []
+
+        def on_delta(delta: Any) -> None:
+            seen.append(delta)
+            if len(seen) == 3:
+                threading.Timer(0.2, cancel.set).start()
+
+        started = time.monotonic()
+        with pytest.raises(Cancelled):
+            complete(route, ChatRequest(MESSAGES, ()), {}, on_delta=on_delta, cancel=cancel)
+        assert time.monotonic() - started < 3.0
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_tls_trusts_a_root_the_machine_trusts(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A root in the machine's store (here `SSL_CERT_FILE`, which OpenSSL's store honours; a corporate
+    proxy's root in `/etc/ssl` is the same path) verifies, as through `main`'s platform verifier."""
+    import datetime
+    import ssl
+
+    pytest.importorskip("cryptography")
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    def name(text: str) -> x509.Name:
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text)])
+
+    now = datetime.datetime.now(datetime.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca = (x509.CertificateBuilder().subject_name(name("corp root")).issuer_name(name("corp root"))
+          .public_key(ca_key.public_key()).serial_number(1).not_valid_before(now - datetime.timedelta(days=1))
+          .not_valid_after(now + datetime.timedelta(days=1))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+          .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+          .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+          .sign(ca_key, hashes.SHA256()))
+    leaf = (x509.CertificateBuilder().subject_name(name("localhost")).issuer_name(ca.subject)
+            .public_key(key.public_key()).serial_number(2).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    (tmp_path / "ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "leaf.pem").write_bytes(leaf.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "ca.pem"))
+    events = [{"choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}]}]
+    with StandIn(events, done=True) as server:
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(tmp_path / "leaf.pem")
+        server.server.socket = served.wrap_socket(server.server.socket, server_side=True)
+        port = server.server.server_address[1]
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=f"https://localhost:{port}/v1",
+                                     api_key="sk-1"), {})
+        turn = complete(route, ChatRequest(MESSAGES, ()), {})
+    assert turn.text == "ok"

@@ -1,31 +1,84 @@
-"""terminal: run one foreground shell command on this host in the conversation's directory.
+"""terminal: run one shell command in the conversation's environment, in the foreground or as a
+tracked background process.
 
-The session's `cd` and exported variables carry to the next command (the directory in
-`ctx.state.extra`, the exports in an owner-only snapshot file the next command sources). Output is
-shaped by `output` (redaction before the cut: a cut through a secret leaves a fragment no rule
-recognises). Background processes and PTYs are not in this build."""
+The conversation's `cd` and exported variables carry to the next command on every backend (the
+shared wrapper in `_shell`). Output is shaped by `_output` (redaction before the cut). A trailing `&`
+runs the command in the background; a foreground timeout over the cap starts it in the background
+with notify on; a command that detaches itself or starts a server is refused with the call to make.
+Results keep `main`'s keys, order and wording."""
 from __future__ import annotations
 
 import os
-import re
-import shlex
-import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from hermes.core import platform
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.tools.exec import _environment, _guards, _shell
 from hermes.tools.exec import _hints as hints
 from hermes.tools.exec import _output as output
-from hermes.tools.exec.local import run_shell
+from hermes.tools.exec._processes import Launch
+from hermes.tools.exec.backends._base import BackendDegraded, BackendError, BackendMissing
+from hermes.tools.exec.policy import PolicyError, TerminalPolicy, policy
 from hermes.tools.files.paths import dumps, error
 from hermes.tools.types import ToolContext
 
-FOREGROUND_MAX_TIMEOUT = 600
-_CWD_KEY, _SNAP_KEY = "terminal.cwd", "terminal.snapshot"
-_TRAILING_AMP = re.compile(r"\s&\s*(?:#.*)?$")
 _WORKDIR_SAFE = frozenset("/\\:_-.~ +@=,")
+SILENT_HINT = (
+    "background=true without notify_on_complete=true means this process runs SILENTLY — you will not be told when "
+    "it exits. If this is a bounded task (test suite, build, CI poller, deploy, anything with a defined end), you "
+    "almost certainly wanted notify_on_complete=true so the system pings you on exit. Re-launch with "
+    "notify_on_complete=true, or call process_manage(action='poll') / process_manage(action='wait') yourself to learn "
+    "the outcome. Only ignore this hint for genuine long-lived processes that never exit (servers, watchers, daemons).")
+CI_POLLER_HINT = (
+    "This looks like a homebrewed CI poller built from `gh pr view --json statusCheckRollup` and/or `gh pr checks | "
+    "jq`. That shape has burned us repeatedly in hermes-agent dev work (PRs #31329, #31448, #31695, #31709, #31745, "
+    "#32264, #33131) — stdout buffering kills output capture, jq null-key edge cases silently exit the loop, "
+    "conclusion-vs-status field confusion exits early with bogus all-green verdicts, TTY-only summary banners never "
+    "appear when piped. Use the canonical snippets in the green-ci-policy skill instead: the exit-code-driven `gh pr "
+    "checks $PR >/dev/null` (rc 0 = green, 8 = pending, else fail) for exit-on-first-fail behavior, or the column-2 "
+    "awk-on-tabs poller (`awk -F\"\\t\" \"$2==\\\"pending\\\"\"`) for sharded matrices. Load "
+    "skill_view(name='github/hermes-agent-dev', file_path='references/green-ci-policy.md') for the verbatim "
+    "snippets. If you must roll a custom loop with rich structured output, write each tick to a known file (`tee -a "
+    "$TMPDIR/ci.log`) and rely on `process_manage(action='log')` to read THAT file — do not rely on "
+    "background-process stdout capture for line-buffered shell loops.")
+AUTO_BACKGROUND_NOTE = (
+    "Ran in the background (the trailing & was converted to background=true; Hermes tracks the process). Do NOT "
+    "re-run it. Use process_manage (poll/log/wait/kill, session_id above) to check it.")
+ASYNC_UNSUPPORTED_NOTE = (
+    "notify_on_complete / watch_patterns are not available in this session — it cannot receive an async completion "
+    "after the turn ends (a one-shot runner such as `hermes -z`, a /bg background task, a cron job, a Kanban worker, "
+    "a hosted agent, or a stateless HTTP endpoint). The process is running in the background; retrieve its result "
+    "with process_manage(action='poll') or process_manage(action='wait').")
+PTY_DISABLED_NOTE = (
+    "PTY disabled for this command because it expects piped stdin/EOF (for example gh auth login --with-token). For "
+    "local background processes, call process_manage(action='close') after writing so it receives EOF.")
+PROMOTED_NOTE = (
+    "Requested foreground timeout {requested}s exceeds the {cap}s cap, so this command was started as a tracked "
+    "background process with notify_on_complete=true instead of being refused. Do NOT re-run it. Its completion "
+    "(exit code + output tail) arrives as a notification; poll with process_manage(action=\"poll\", session_id=...) "
+    "if you need it sooner.")
+PROMOTED_NOTE_POLL_ONLY = (
+    "Requested foreground timeout {requested}s exceeds the {cap}s cap, so this command was started as a tracked "
+    "background process instead of being refused. Do NOT re-run it. This session cannot receive completion "
+    "notifications, so poll it with process_manage(action=\"poll\", session_id=...) until it exits.")
+WATCH_CONFLICT = ("watch_patterns ignored because notify_on_complete=True; these two flags produce duplicate "
+                  "notifications when combined")
+HEARTBEAT_IGNORED = "heartbeat needs notify=true delivery, which this session cannot receive"
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    command: str
+    background: bool
+    timeout: int | None
+    workdir: str | None
+    pty: bool
+    notify: bool
+    watch: tuple[str, ...]
+    heartbeat: int
+    persist: bool
 
 
 def _error_json(message: str, *, exit_code: int = -1, status: str | None = None, **extra: Any) -> str:
@@ -35,96 +88,47 @@ def _error_json(message: str, *, exit_code: int = -1, status: str | None = None,
     return dumps({**body, **extra})
 
 
-def _unavailable(what: str) -> str:
-    return _error_json(f"{what} is not available in this build: only foreground commands run. Re-run the command "
-                       "in the foreground (background=false), or split it into steps that finish.", status="error")
-
-
-def _usable(path: str) -> bool:
-    return os.path.isdir(path) and os.access(path, os.X_OK)
-
-
-def _start_dir(ctx: ToolContext, workdir: str | None) -> tuple[str, dict[str, str] | None]:
-    """Where the command starts, and the fallback note when the session's directory is gone (only an
-    inherited directory falls back; a named `workdir` is refused by the caller)."""
-    wanted = ctx.state.extra.get(_CWD_KEY) or str(ctx.cwd)
-    if workdir:
-        return os.path.join(wanted, expand_user(workdir, ctx.environ)), None
-    used = wanted
-    while used and not _usable(used):
-        parent = os.path.dirname(used)
-        used = "" if parent == used else parent
-    used = used or str(ctx.cwd)
-    return used, None if used == wanted else {"requested": wanted, "used": used}
-
-
-def _snapshot(ctx: ToolContext) -> str:
-    """This conversation's export snapshot path (the file appears after its first command)."""
-    if _SNAP_KEY not in ctx.state.extra:
-        base = ctx.environ.get("TMPDIR") or str(ctx.home.mkdir("cache", "terminal"))
-        ctx.state.extra[_SNAP_KEY] = os.path.join(base, f"hermes-snap-{uuid.uuid4().hex}.sh")
-    return ctx.state.extra[_SNAP_KEY]
-
-
-def _script(command: str, cwd: str, marker: str, snap: str) -> str:
-    """Restore the exports, advertise the harness, keep pagers from waiting, run in *cwd*, save the
-    exports (owner-only: they may hold secrets) and report where the command ended."""
-    q = shlex.quote(snap)
-    return "\n".join((
-        f"if [ -f {q} ]; then source {q} >/dev/null 2>&1 || true; fi",
-        'export AI_AGENT="${AI_AGENT:-hermes-agent}" HERMES_AGENT="${HERMES_AGENT:-true}"',
-        'export GIT_PAGER="${GIT_PAGER:-cat}" PAGER="${PAGER:-cat}"',
-        f"builtin cd -- {shlex.quote(cwd)} || exit 126",
-        "eval '" + command.replace("'", "'\\''") + "'",
-        "__hermes_ec=$?",
-        "umask 077",
-        f"export -p > {q}.tmp 2>/dev/null && mv -f {q}.tmp {q} 2>/dev/null || rm -f {q}.tmp 2>/dev/null",
-        f"printf '\\n{marker}%s{marker}\\n' \"$(pwd -P)\"",
-        "exit $__hermes_ec"))
-
-
-def _split_marker(output: str, marker: str) -> tuple[str | None, str]:
-    last = output.rfind(marker)
-    first = output.rfind(marker, max(0, last - 4096), last) if last != -1 else -1
-    if first == -1 or first == last:
-        return None, output
-    start = output.rfind("\n", 0, first)
-    end = output.find("\n", last + len(marker))
-    return output[first + len(marker):last] or None, \
-        output[:first if start == -1 else start] + output[len(output) if end == -1 else end + 1:]
-
-
-def _refusal(args: Mapping[str, Any]) -> str | None:
-    """Calls the foreground terminal refuses, and what this build cannot run."""
+def _parse(args: Mapping[str, Any]) -> Request | str:
+    """The call as a `Request`, or the refusal `main` gives for it (in `main`'s order)."""
     if "command" not in args and "code" in args:
         return error("terminal received a 'code' parameter, but it requires a shell command in 'command'. Use "
                      "execute_code(code=...) for Python; for shell, retry as terminal(command=...).")
-    heartbeat = args.get("heartbeat") or 0
+    notify, notify_on_complete = args.get("notify"), args.get("notify_on_complete", False)
+    watch, heartbeat, background = args.get("watch_patterns"), args.get("heartbeat") or 0, bool(args.get("background"))
     if not isinstance(heartbeat, int) or isinstance(heartbeat, bool) or heartbeat < 0:
         return error("heartbeat must be a whole number of seconds (0 disables; positive values are clamped to min 60).")
-    if args.get("background"):
-        return _unavailable("background=true")
-    if args.get("notify") or args.get("watch_patterns") or args.get("notify_on_complete"):
-        return error("notify only applies to background commands (foreground results return directly). Either drop "
-                     "it, or run as terminal(command=..., background=true, notify=...).")
-    if args.get("pty"):
-        return _unavailable("pty=true")
-    if args.get("persist_on_release"):
-        return error("persist_on_release only applies to background commands (a foreground process is awaited "
-                     "inline and has nothing to persist). Retry as terminal(command=..., background=true, "
-                     "persist_on_release=true).")
-    command = args.get("command")
+    if not background:
+        if notify or watch or notify_on_complete:
+            return error("notify only applies to background commands (foreground results return directly). Either "
+                         "drop it, or run as terminal(command=..., background=true, notify=...).")
+        heartbeat = 0
+        if args.get("pty"):
+            return error("pty requires background=true (a PTY session is interacted with via "
+                         "process_manage(action='write'/'submit'), which needs a tracked background process). Retry "
+                         "as terminal(command=..., background=true, pty=true).")
+        if args.get("persist_on_release"):
+            return error("persist_on_release only applies to background commands (a foreground process is awaited "
+                         "inline and has nothing to persist). Retry as terminal(command=..., background=true, "
+                         "persist_on_release=true).")
+    if notify is not None:
+        if isinstance(notify, bool):
+            notify_on_complete, watch = notify, None
+        elif isinstance(notify, list):
+            notify_on_complete, watch = False, notify
+        else:
+            return error("notify must be true/false (notify on exit) or a list of strings (notify on output pattern "
+                         "match).")
+    command, timeout = args.get("command"), args.get("timeout")
     if not isinstance(command, str):
         return _error_json(f"Invalid command: expected string, got {type(command).__name__}", status="error")
-    timeout = args.get("timeout")
     if timeout is not None and timeout <= 0:
         return error(f"timeout must be a positive number of seconds (got {timeout}).")
-    if (timeout and timeout > FOREGROUND_MAX_TIMEOUT) or _TRAILING_AMP.search(command):
-        return _unavailable("A background process (a trailing `&` or a timeout over 600s)")
-    return _workdir_refusal(args.get("workdir"))
+    return Request(command, background, timeout, args.get("workdir") or None, bool(args.get("pty")),
+                   bool(notify_on_complete or heartbeat), tuple(str(w) for w in watch or ()), heartbeat,
+                   bool(args.get("persist_on_release")))
 
 
-def _workdir_refusal(workdir: Any) -> str | None:
+def _workdir_refusal(workdir: str | None) -> str | None:
     for ch in workdir or "":
         if not (ch.isalnum() or ch in _WORKDIR_SAFE) or ord(ch) < 32 or ord(ch) == 127:
             return _error_json(f"Blocked: workdir contains disallowed character {ch!r}. Use a simple filesystem path "
@@ -133,40 +137,111 @@ def _workdir_refusal(workdir: Any) -> str | None:
 
 
 def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
-    if refused := _refusal(args):
+    request = _parse(args)
+    if isinstance(request, str):
+        return request
+    try:
+        pol = policy(ctx.config, ctx.environ)
+    except PolicyError as exc:
+        return _error_json(f"Failed to execute command: {exc}", status="error")
+    promoted, auto = None, False
+    if not request.background:
+        if (stripped := _guards.trailing_amp(request.command)) is not None:
+            request = Request(stripped, True, request.timeout, request.workdir, False, False, (), 0, False)
+            auto = True
+        elif guidance := _guards.foreground_guidance(request.command):
+            return _error_json(guidance, status="error")
+        elif request.timeout and request.timeout > pol.max_foreground_timeout:
+            promoted = request.timeout
+            request = Request(request.command, True, request.timeout, request.workdir, False, True, (), 0, False)
+    try:
+        env = _environment.environment(ctx, pol)
+    except (ImportError, BackendMissing) as exc:
+        return _error_json(f"Terminal tool disabled: environment creation failed ({exc})", status="disabled")
+    except BackendDegraded as exc:
+        return _degraded(exc, pol)
+    except BackendError as exc:
+        return _error_json(f"Failed to execute command: {exc}", status="error")
+    if refused := _workdir_refusal(request.workdir):
         return refused
-    command, workdir = args["command"], args.get("workdir") or None
-    cwd, fallback = _start_dir(ctx, workdir)
-    if workdir and not _usable(cwd):
-        return _error_json(f"workdir {workdir} does not exist or is not accessible; the command did not run. "
+    cwd, fallback = _start_dir(env, request.workdir, ctx)
+    if request.workdir and env.backend.caps.host_files and not _usable(cwd):
+        return _error_json(f"workdir {request.workdir} does not exist or is not accessible; the command did not run. "
                            "Create it first or pass an existing directory.", exit_code=126, status="error")
-    timeout = args.get("timeout") or parse_int(ctx.config.get("terminal.timeout"), 180)
-    bash = platform.which("bash", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=cwd) or "/bin/bash"
-    marker = f"__HERMES_CWD_{uuid.uuid4().hex[:12]}__"
-    done = run_shell(_script(command, cwd, marker, _snapshot(ctx)), bash=bash, cwd=cwd, env=ctx.environ,
-                     timeout=timeout, stop=lambda: ctx.cancel.is_set)
-    ended, raw = _split_marker(done.output, marker)
-    if ended and not workdir:
-        ctx.state.extra[_CWD_KEY] = ended
+    try:
+        if request.background:
+            return _background(ctx, env, request, cwd, fallback, auto=auto, promoted=promoted)
+        return _foreground(ctx, env, request, cwd, fallback)
+    except BackendDegraded as exc:
+        return _degraded(exc, pol)
+    except BackendError as exc:
+        return _error_json(f"Failed to execute command: {exc}", status="error")
+
+
+def _degraded(exc: BackendDegraded, pol: TerminalPolicy) -> str:
+    if pol.degraded_mode.strip().lower() == "fail":
+        return _error_json(f"Failed to execute command: {exc.reason}", status="error")
+    return dumps({"output": "", "exit_code": -1, "status": "degraded", "reason": exc.reason,
+                  "retry_hint": exc.retry_hint, "error": f"Terminal backend degraded: {exc.reason}"})
+
+
+def _usable(path: str) -> bool:
+    return os.path.isdir(path) and os.access(path, os.X_OK)
+
+
+def _start_dir(env: _environment.Environment, workdir: str | None, ctx: ToolContext
+               ) -> tuple[str, dict[str, str] | None]:
+    """Where the command starts, and the fallback note when the session's directory is gone (only an
+    inherited directory on the host falls back; a named `workdir` is refused by the caller)."""
+    wanted = env.cwd or env.default_cwd
+    if workdir:
+        named = expand_user(workdir, ctx.environ) if env.backend.caps.host_files else workdir
+        return os.path.join(wanted, named) if not named.startswith(("/", "~")) else named, None
+    if not env.backend.caps.host_files:
+        return wanted, None
+    used = wanted
+    while used and not _usable(used):
+        parent = os.path.dirname(used)
+        used = "" if parent == used else parent
+    used = used or str(ctx.cwd)
+    return used, None if used == wanted else {"requested": wanted, "used": used}
+
+
+def _fallback_note(fallback: dict[str, str]) -> str:
+    return (f"Working directory {fallback['requested']} no longer exists or is not accessible; this command ran in "
+            f"{fallback['used']} instead, so relative paths resolved there. Check where you are before anything "
+            "destructive and `cd` to the intended directory explicitly.")
+
+
+def _foreground(ctx: ToolContext, env: _environment.Environment, request: Request, cwd: str,
+                fallback: dict[str, str] | None) -> str:
+    timeout = request.timeout or env.policy.timeout
+    marker = _shell.new_marker()
+    script = _shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env)
+    with env.lock:
+        done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
+        ended, raw = _shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
+        if ended and not request.workdir:
+            env.cwd = ended
     limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
     note = ("\n[Command interrupted]" if done.interrupted
             else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
-    seen = output.shown(raw, command, note, ctx,
+    seen = output.shown(raw, request.command, note, ctx,
                         limit=limit, enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
-    return dumps(_result(command, cwd, done.returncode, seen, ended, fallback))
+    approval = ctx.approval_note
+    if approval and done.interrupted:
+        approval = approval.rstrip(".") + ", then interrupted."
+    return dumps(_result(request.command, cwd, done.returncode, seen, ended, fallback, approval))
 
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,
-            fallback: dict[str, str] | None) -> dict[str, Any]:
+            fallback: dict[str, str] | None, approval: str | None) -> dict[str, Any]:
     """output, exit_code, error, then the optional fields, in the order the model has always seen."""
     result: dict[str, Any] = {"output": seen.text, "exit_code": code, "error": None}
     if ended and os.path.realpath(ended) != os.path.realpath(cwd):
         result["cwd"] = ended
     if fallback:
-        result["cwd_fallback"] = (
-            f"Working directory {fallback['requested']} no longer exists or is not accessible; this command ran in "
-            f"{fallback['used']} instead, so relative paths resolved there. Check where you are before anything "
-            "destructive and `cd` to the intended directory explicitly.")
+        result["cwd_fallback"] = _fallback_note(fallback)
     if seen.spill_path:
         result["output_total_chars"] = seen.total_chars
         result["full_output_path"] = seen.spill_path
@@ -174,9 +249,70 @@ def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | 
             f"Output exceeded the capture window (head+tail shown). Full output ({seen.total_chars:,} chars) saved "
             f"to {seen.spill_path} — search it with search_files or page it with read_file instead of re-running "
             "the command.")
+    if approval:
+        result["approval"] = approval
     meaning = output.exit_meaning(command, code)
     if meaning:
         result["exit_code_meaning"] = meaning
     if code and not meaning and (hint := hints.failure(code, seen.text)):
         result["hint"] = hint
     return result
+
+
+def _ci_poller(command: str) -> bool:
+    has_gh = "gh pr view" in command or "gh pr checks" in command
+    has_jq = " jq " in command or "| jq" in command or "$(jq" in command
+    return "statusCheckRollup" in command or (has_gh and has_jq)
+
+
+def _background(ctx: ToolContext, env: _environment.Environment, request: Request, cwd: str,
+                fallback: dict[str, str] | None, *, auto: bool, promoted: int | None) -> str:
+    """Start the process, then report it with `main`'s keys in `main`'s order."""
+    normalized = " ".join(request.command.lower().split())
+    pty_off = request.pty and normalized.startswith("gh auth login") and "--with-token" in normalized
+    pty = request.pty and not pty_off and env.backend.caps.pty
+    can_deliver = ctx.async_delivery and not (ctx.environ.get("HERMES_KANBAN_TASK") or "").strip()
+    notify, watch = request.notify, request.watch
+    flags: dict[str, Any] = {}
+    if (notify or watch) and not can_deliver:
+        flags = {"notify_on_complete": False, "notify_unsupported": ASYNC_UNSUPPORTED_NOTE}
+        notify, watch = False, ()
+    if notify and watch:
+        flags["watch_patterns_ignored"] = WATCH_CONFLICT
+        watch = ()
+    procs = _environment.processes(ctx, env.policy.daemon_term_grace_seconds)
+    launch = Launch(request.command, cwd, notify, watch, request.heartbeat if notify else 0, request.persist, pty)
+    try:
+        proc = procs.start(env.backend, _shell.background(request.command, cwd, env.snapshot), launch)
+    except (OSError, BackendError) as exc:
+        return dumps({"output": "", "exit_code": -1,
+                      "error": procs.redact_command(f"Failed to start background process: {exc}")})
+    result: dict[str, Any] = {"output": "Background process started", "session_id": proc.id, "pid": proc.job.pid,
+                              "exit_code": 0, "error": None}
+    if request.persist:
+        result["persist_on_release"] = True
+    if fallback:
+        result["cwd_fallback"] = _fallback_note(fallback)
+    if ctx.approval_note:
+        result["approval"] = ctx.approval_note
+    if pty_off:
+        result["pty_note"] = PTY_DISABLED_NOTE
+    if auto:
+        result["auto_backgrounded"] = AUTO_BACKGROUND_NOTE
+    elif not request.notify and not request.watch:
+        result["hint"] = SILENT_HINT
+    if _ci_poller(request.command):
+        result["hint"] = result["hint"] + "\n\n" + CI_POLLER_HINT if result.get("hint") else CI_POLLER_HINT
+    result.update(flags)
+    if notify:
+        result["notify_on_complete"] = True
+        if request.heartbeat:
+            result["heartbeat_seconds"] = max(request.heartbeat, 60)
+    elif request.heartbeat:
+        result["heartbeat_ignored"] = HEARTBEAT_IGNORED
+    if watch:
+        result["watch_patterns"] = list(watch)
+    if promoted is not None:
+        note = PROMOTED_NOTE if notify else PROMOTED_NOTE_POLL_ONLY
+        result["promoted_from_foreground"] = note.format(requested=promoted, cap=env.policy.max_foreground_timeout)
+    return dumps(result)

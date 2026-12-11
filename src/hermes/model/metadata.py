@@ -1,8 +1,8 @@
 """What Hermes knows about a model without asking anyone: its context window (`models.toml`).
 
 `context_window` answers from the configured value, then what the provider enforces, then the table,
-then 256K. No network: a live probe of an endpoint's catalog, where one exists, is the caller's to
-run after the first request and to pass back in as `configured`.
+then 256K. No network: a live probe of an endpoint's catalog (`context_probe`) runs after the first
+reply, and what it learned comes back in through `cache`.
 """
 from __future__ import annotations
 
@@ -83,10 +83,14 @@ def _lookup(table: Mapping[str, int], model: str) -> int | None:
     return None
 
 
-def context_window(model: str, provider: str = "", configured: int | None = None) -> int:
-    """Tokens the model can see at once (input and output together)."""
+def context_window(model: str, provider: str = "", configured: int | None = None, *, base_url: str = "",
+                   cache: Mapping[str, int] | None = None) -> int:
+    """Tokens the model can see at once (input and output together). *cache*: windows an endpoint stated
+    (`context_probe.cached_windows(home)`), keyed `<model>@<base_url>`; they outrank the tables."""
     if isinstance(configured, int) and not isinstance(configured, bool) and configured > 0:
         return configured
+    if cache and base_url and (probed := cache.get(f"{model}@{base_url.rstrip('/')}")):
+        return probed
     tables = _tables()
     scoped = tables.by_provider.get(provider.strip().lower())
     if scoped is not None and (found := _lookup(scoped, model)) is not None:

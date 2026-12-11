@@ -180,27 +180,17 @@ def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
 
 
 def enabled_toolsets(config: Config) -> set[str]:
-    """The toolsets new sessions of this platform get: the saved list (or the default), composites
-    expanded, the globally disabled ones subtracted."""
-    from hermes.tools.registry import PLATFORM_TOOLSETS, TOOLSETS, disabled_toolsets, platform_toolsets
-    from hermes.tools.types import SurfaceContext
+    """The toolsets new sessions of this platform get, as `hermes tools` reads them (no MCP defaults)."""
+    from hermes.tools.toolsets import Table, platform_toolsets
 
-    context = SurfaceContext(platform=_PLATFORM, model="", provider="", oneshot=False, config=config, environ={})
-    names: set[str] = set()
-    for name in platform_toolsets(context):
-        if name in ("all", "*"):
-            names |= set(TOOLSETS)
-        elif name.startswith("hermes-"):
-            names |= set(PLATFORM_TOOLSETS.get(name.removeprefix("hermes-"), ()))
-        else:
-            names.add(name)
-    return names - set(disabled_toolsets(context))
+    return set(platform_toolsets(Table.load(), config.data, _PLATFORM, include_default_mcp=False))
 
 
 def _toolset(name: str, enabled: bool) -> Toolset:
-    from hermes.tools.registry import TOOLSETS
+    from hermes.tools.toolsets import Table
 
-    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=TOOLSETS.get(name, ()))
+    row = Table.load().toolsets.get(name)
+    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=row.tools if row else ())
 
 
 # Memory.
@@ -317,55 +307,62 @@ def skill_commands(home: Home) -> list[tuple[str, Any]]:
             if entry.status == "unique" and not entry.is_disabled(disabled) and skill_slug(entry.name)]
 
 
-# Slash commands. A small table of the ones this server runs or a client draws; the `cli` lead's
-# shared slash registry (plans/cli.md, R5) replaces it once it lands.
+# Slash commands: the shared registry (`hermes.slash`), bound in `_slash`. Three run here because
+# they change what this server publishes: /title and /branch (sessions.changed), /model.
 
-COMMANDS = (
-    Command(name="new", description="Start a new session (fresh session ID + history)", aliases=("reset",),
-            args="[name]", category="Session", runs="client"),
-    Command(name="clear", description="Clear screen and start a new session", category="Session", runs="client"),
-    Command(name="title", description="Set a title for the current session", args="[name]", category="Session"),
-    Command(name="branch", description="Branch the current session", aliases=("fork",), args="[name]",
-            category="Session"),
-    Command(name="model", description="Switch model (session-scoped; --global to persist)",
-            args="[model] [--provider name] [--global]", category="Configuration"),
-    Command(name="help", description="Show available commands", category="Info"),
-)
-_BY_NAME = {name: command for command in COMMANDS for name in (command.name, *command.aliases)}
+_OWN = frozenset({"title", "branch", "model"})
 
 
 def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
+    from hermes.rpc.handlers import _slash
+
+    listed = _slash.listed(_strings(call.services.home)[0])
+    known = {name for command in listed for name in (command.name, *command.aliases)}
     skills: dict[str, Command] = {}
     for slug, entry in skill_commands(call.services.home):
-        if slug not in _BY_NAME:  # "git_helper" and "git-helper" share a slug: the first keeps it
+        if slug not in known:  # "git_helper" and "git-helper" share a slug: the first keeps it
             skills.setdefault(slug, Command(name=slug, description=entry.record.index_description(),
                                             category="Skills"))
-    return m.Commands(commands=(*COMMANDS, *sorted(skills.values(), key=lambda command: command.name)))
+    return m.Commands(commands=(*listed, *sorted(skills.values(), key=lambda command: command.name)))
 
 
 def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
+    from hermes.rpc.handlers import _slash
+    from hermes.slash import registry, split
+
     line = params.line.strip()
     if not line.startswith("/") or len(line) < 2:
         raise Fail("invalid_params", "a command starts with /", path="$.line")
-    word, _, rest = line[1:].partition(" ")
-    name, rest = word.lower(), rest.strip()
-    command = _BY_NAME.get(name)
-    if command is None:
-        if any(slug == name for slug, _entry in skill_commands(call.services.home)):
-            raise Fail("unsupported", f"/{name} loads a skill into a turn, which this build cannot do yet; ask the "
-                       "agent to use the skill instead")
-        raise Fail("not_found", f"no command /{name}; /help lists them", path="$.line")
-    if command.runs == "client":
+    word, rest = split(line)
+    command = registry().resolve(word)
+    if command is not None and command.name in _slash.CLIENT:
         raise Fail("invalid_params", f"/{command.name} is drawn by the client, not run on the server", path="$.line")
-    match command.name:
-        case "title":
-            return _title(call, params.session, rest)
-        case "branch":
-            return _branch(call, params.session, params.request, rest)
-        case "model":
-            return _model(call, params.session, rest)
-        case _:
-            return m.CommandResult(output=_help())
+    if command is not None and command.name in _OWN:
+        match command.name:
+            case "title":
+                return _title(call, params.session, rest)
+            case "branch":
+                return _branch(call, params.session, params.request, rest)
+            case _:
+                return _model(call, params.session, rest)
+    if command is None and any(slug == word.lower() for slug, _entry in skill_commands(call.services.home)):
+        raise Fail("unsupported", f"/{word.lower()} loads a skill into a turn, which this build cannot do yet; ask "
+                   "the agent to use the skill instead")
+    strings, environ, config = _strings(call.services.home)
+    return _slash.run(call, params, environ, config, strings)
+
+
+def _strings(home: Home) -> tuple[Any, dict[str, str], dict[str, Any]]:
+    """(strings in the profile's language, the environment a turn sees, the effective config)."""
+    from hermes.core.config.store import ConfigStore, Unreadable
+    from hermes.core.i18n import Strings
+
+    environ = _config.environ(home)
+    try:
+        config = ConfigStore(home.path).load(lookup=environ.get).to_dict()
+    except Unreadable:
+        config = {}
+    return Strings.for_profile(home.path, config, environ), environ, config
 
 
 def _session(session: SessionId | None, command: str) -> SessionId:
@@ -419,9 +416,3 @@ def _model(call: Call[Services], session: SessionId | None, rest: str) -> m.Comm
         sessions.update(call, m.UpdateSession(session=session, model=choice))
     scope = "the default for new sessions" if persist or session is None else "this session's model"
     return m.CommandResult(output=f"**{choice.model}** ({choice.provider}) is now {scope}.")
-
-
-def _help() -> str:
-    lines = ["| Command | What it does |", "|---|---|"]
-    lines += [f"| `/{c.name}{' ' + c.args if c.args else ''}` | {c.description} |" for c in COMMANDS]
-    return "\n".join(lines)

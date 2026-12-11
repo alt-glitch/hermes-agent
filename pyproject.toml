@@ -16,6 +16,9 @@ dependencies = [
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
+  # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
+  # standard library has no AES.
+  "cryptography==50.0.2",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.0.0",
   "jsonschema==4.26.0",
@@ -62,7 +65,9 @@ where = ["src"]
 [tool.setuptools.package-data]
 hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
           # the Photon sidecar the gateway starts
-          "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc"]
+          "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc",
+          # the brand marks on the page a browser sign-in lands on
+          "model/credentials/login/assets/*.png"]
 pm = ["lock.json", "artifact-mirror.json"]
 
 [tool.uv]

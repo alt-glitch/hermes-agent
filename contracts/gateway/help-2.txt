@@ -1,0 +1,24 @@
+📚 **Commands** (104 total, page 2/6)
+
+`/goal [text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> | subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait]` -- Set a standing goal Hermes works on across turns until achieved
+`/refine [focus instructions]` -- Review this conversation now and save lessons to memory/skills
+`/review [review instructions]` -- Spawn an independent subagent to review the work just discussed (PR, code, docs)
+`/loop [interval] <prompt> [--times N] [--forever] [--later] [--until <condition>] | status | pause | resume | stop` -- Re-run a prompt on a recurring interval in this session
+`/plan [task]` -- Write a markdown implementation plan to .hermes/plans/ without executing anything
+`/moa <prompt>` -- Run one prompt through the default Mixture of Agents preset, then restore your model
+`/status` -- Show session, model, token, and context info
+`/context [all]` -- Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput (alias: `/ctx`)
+`/whoami` -- Show your slash command access (admin / user)
+`/profile` -- Show active profile name and home directory
+`/sethome` -- Set this chat as the home channel
+`/resume [name|id|number | all | full | search <query>]` -- Resume a previously-named session
+`/model [model|reset] [--provider name] [--reasoning level] [--global|--session] [--refresh] | --runtime [auto|codex_app_server]` -- Switch model (session-scoped; --global to persist)
+`/personality [name]` -- Set a predefined personality
+`/diff [staged|all|session] [--stat] [path...]` -- Show git changes in the working directory
+`/footer [on|off|status]` -- Toggle gateway runtime-metadata footer on final replies
+`/mute [duration]` -- Silence this chat (no replies) until you send /mute again
+`/yolo` -- Toggle YOLO mode (skip all dangerous command approvals)
+`/approvals [manual|smart|off]` -- Show or set the persistent dangerous-command approval mode
+`/reasoning [level|show|hide|full|clamp] [--global]` -- Manage reasoning effort and display
+
+`/help 1` ← prev | next → `/help 3`

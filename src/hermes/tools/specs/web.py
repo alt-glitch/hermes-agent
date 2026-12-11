@@ -48,8 +48,10 @@ def web_available(ctx: SurfaceContext) -> bool:
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("web_search", "web", s["web_search"], available=f"{_M}:web_available", parallel_safe=True,
+        ToolSpec("web_search", "web", s["web_search"], handler="hermes.tools.web:web_search",
+                 available=f"{_M}:web_available", parallel_safe=True,
                  max_result_chars=100_000),
-        ToolSpec("web_extract", "web", s["web_extract"], available=f"{_M}:web_available", parallel_safe=True,
+        ToolSpec("web_extract", "web", s["web_extract"], handler="hermes.tools.web:web_extract",
+                 available=f"{_M}:web_available", parallel_safe=True,
                  max_result_chars=100_000),
     )

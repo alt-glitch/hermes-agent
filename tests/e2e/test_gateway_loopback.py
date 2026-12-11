@@ -331,3 +331,19 @@ def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> Non
     while not marker.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"
+
+
+def test_help_is_mains_command_list_from_the_shared_registry(gateway) -> None:
+    """`/help` and `/help <page>` answer from the slash registry every surface shares, in `main`'s
+    words: `contracts/gateway/help*.txt` were captured from `main` with its bundled skills synced, as
+    its gateway does at start (`contracts/gateway/capture.py`). A page past the end shows the last."""
+    chat, _log = gateway([], "  max_len: 100000\n")  # one message, not split into parts
+    golden = REPO / "contracts" / "gateway"
+    for typed, name in (("/help", "help"), ("/help 2", "help-2"), ("/help 9", "help-9")):
+        expected = (golden / f"{name}.txt").read_text(encoding="utf-8").rstrip("\n")
+        first = expected.splitlines()[0]
+        before = len(chat.said())
+        chat.send(typed)
+        chat.until(lambda f, first=first: f["op"] == "send" and f["text"].startswith(first))
+        chat.drain(0.5)
+        assert "\n".join(chat.said()[before:]) == expected

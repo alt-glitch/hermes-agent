@@ -8,6 +8,7 @@ from hermes.tools.specs import RenderContext, _host, fragments
 from hermes.tools.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.browser"
+_H = "hermes.tools.browser"
 
 
 def browser_exec_available(ctx: SurfaceContext) -> bool:
@@ -86,11 +87,12 @@ def render_browser_vault(fn: dict[str, Any], rctx: RenderContext) -> dict[str, A
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("browser_cdp", "browser-cdp", s["browser_cdp"], available=f"{_M}:browser_cdp_available",
-                 render=f"{_M}:render_browser_cdp"),
-        ToolSpec("browser_dialog", "browser-cdp", s["browser_dialog"], available=f"{_M}:browser_cdp_available"),
-        ToolSpec("browser_exec", "browser-use", s["browser_exec"], available=f"{_M}:browser_exec_available",
-                 render=f"{_M}:render_browser_exec"),
-        ToolSpec("browser_vault", "browser", s["browser_vault"], available=f"{_M}:browser_vault_available",
-                 render=f"{_M}:render_browser_vault"),
+        ToolSpec("browser_cdp", "browser-cdp", s["browser_cdp"], handler=f"{_H}:browser_cdp",
+                 available=f"{_M}:browser_cdp_available", render=f"{_M}:render_browser_cdp"),
+        ToolSpec("browser_dialog", "browser-cdp", s["browser_dialog"], handler=f"{_H}:browser_dialog",
+                 available=f"{_M}:browser_cdp_available"),
+        ToolSpec("browser_exec", "browser-use", s["browser_exec"], handler=f"{_H}:browser_exec",
+                 available=f"{_M}:browser_exec_available", render=f"{_M}:render_browser_exec"),
+        ToolSpec("browser_vault", "browser", s["browser_vault"], handler=f"{_H}:browser_vault",
+                 available=f"{_M}:browser_vault_available", render=f"{_M}:render_browser_vault"),
     )

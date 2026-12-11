@@ -234,6 +234,20 @@ def catalog(body: dict) -> str:
 def test_the_model_calls_the_tools_and_an_expired_token_is_refreshed(home: Path, standin: SpotifyStandIn,
                                                                      tmp_path: Path) -> None:
     first = logged_in(home, standin)
+    # main's toolset table has `spotify` off by default: the user turns it on, as with main's plugin
+    # (`hermes tools enable spotify`, whose command is not wired in this build: its function is).
+    import dataclasses
+
+    from hermes.core.config.store import ConfigStore
+    from hermes.core.home import Home
+    from hermes.plugins import Plugins
+    from hermes.plugins._bind_tools import plugin_toolsets
+    from hermes.tools import toolsets
+
+    table = toolsets.Table.load()
+    table = dataclasses.replace(table, plugins=(*table.plugins, *plugin_toolsets(Plugins.open(Home.at(home), {}))))
+    said = toolsets.change(ConfigStore(home), table, "cli", ["spotify"], enable=True)
+    assert "Unknown" not in said and "spotify" in (home / "config.yaml").read_text().split("platform_toolsets")[-1]
     standin.revoke(first["access_token"])  # Spotify now answers 401 to it: one refresh, then the retry
     steps = [
         {"tool_calls": [{"name": "spotify_devices", "arguments": {"action": "list"}},
