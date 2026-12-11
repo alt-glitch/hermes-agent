@@ -18,7 +18,6 @@
 so delivery and replies are judged by `test_platform_google_chat.py` against `main`'s recorded behavior.
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import random
 import tempfile
@@ -28,8 +27,8 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.google_chat._format import render
-from hermes.gateway.platforms.google_chat._inbound import Message, ThreadCounts, event_of, translate
+from hermes.gateway.platforms.google_chat.inbound import Message, ThreadCounts, event_of, translate
+from hermes.gateway.platforms.google_chat.markup import render
 
 CORPUS = [
     "Sure! I've set a reminder for 5 p.m. tomorrow.",

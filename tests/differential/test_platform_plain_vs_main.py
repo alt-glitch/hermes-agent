@@ -4,13 +4,12 @@ generated Markdown soups (emphasis runs, underscores inside words, fences with i
 code, headings, links with web and other targets, blank-line runs), with link targets dropped and
 kept. Equal for every case: the text a phone shows is the text `main` sent.
 """
-from __future__ import annotations
 
 import random
 
 from baseline import requires_baseline, run_baseline
 
-from hermes.gateway.platforms._plain import strip_markdown
+from hermes.gateway.platforms.plain_text import strip_markdown
 
 pytestmark = requires_baseline
 

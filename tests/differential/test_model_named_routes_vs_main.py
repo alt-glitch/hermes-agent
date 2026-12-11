@@ -8,7 +8,6 @@ switched-off entry, a pool `custom:<key>` row beside the entry's own `api_key`).
 route probes the real-home judge uses (`scripts/model/_route_probe_*.py`), offline, and the records are
 compared field by field.
 """
-from __future__ import annotations
 
 import json
 import os

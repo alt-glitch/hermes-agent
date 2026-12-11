@@ -5,7 +5,6 @@ The smallest plugin of the author guide (one tool) is installed into a fresh hom
 `tool_search`'s catalog rather than in `tools[]` (the prompt stays small and cache-stable); the model calls
 it by name and gets the plugin's answer back. A disabled plugin offers nothing.
 """
-from __future__ import annotations
 
 import json
 import os

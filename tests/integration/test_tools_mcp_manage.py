@@ -4,7 +4,6 @@ The user is the only stand-in: a question channel that answers what a person wou
 type a key). Config writes land in the profile's `config.yaml` and `.env`; servers are real
 processes; the authorization server is a local HTTP server speaking OAuth 2.1 with PKCE.
 """
-from __future__ import annotations
 
 import base64
 import hashlib
@@ -27,12 +26,12 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import dispatch
-from hermes.tools.ask import Approval, ApprovalReply, Question, Reply, Secret, SecretReply
 from hermes.tools.mcp import Hub, commands
-from hermes.tools.mcp._oauth import Tokens, authorize
-from hermes.tools.surface import ToolSurface, build
-from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
+from hermes.tools.mcp.client.oauth import Tokens, authorize
+from hermes.tools.questions.types import Approval, ApprovalReply, Question, Reply, Secret, SecretReply
+from hermes.tools.registry import dispatch
+from hermes.tools.registry.surface import ToolSurface, build
+from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 

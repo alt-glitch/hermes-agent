@@ -15,10 +15,16 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import { App, freePort, Page, RENDERER_URL, stopStandins, TMP } from '../tests/e2e/harness.ts'
 
 const [mainLauncher = '', runsArg = '5', outPath = join(TMP, 'bench', 'launch.json')] = process.argv.slice(2)
 const runs = Number(runsArg)
+
+/** The DevTools target list (`/json/list`). */
+const TARGETS = s.array(
+  s.looseObject({ type: s.string(), url: s.string(), webSocketDebuggerUrl: s.string() }),
+)
 
 async function firstShownPage(port: number, deadlineMs: number): Promise<number> {
   const start = performance.now()
@@ -26,14 +32,13 @@ async function firstShownPage(port: number, deadlineMs: number): Promise<number>
   while (performance.now() - start < deadlineMs) {
     try {
       if (page === null) {
-        const list = (await (
-          await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })
-        ).json()) as {
-          type: string
-          url: string
-          webSocketDebuggerUrl: string
-        }[]
-        const target = list.find(t => t.type === 'page' && t.url.startsWith(RENDERER_URL))
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+          signal: AbortSignal.timeout(2000),
+        })
+        const list = s.parseJsonText(TARGETS, await response.text())
+        const target = (list.ok ? list.value : []).find(
+          t => t.type === 'page' && t.url.startsWith(RENDERER_URL),
+        )
         if (target !== undefined) page = await Page.open(target.webSocketDebuggerUrl, target.url)
       }
       if (

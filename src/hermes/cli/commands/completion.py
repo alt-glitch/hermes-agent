@@ -1,7 +1,5 @@
 """`hermes completion [bash|zsh|fish]`: the shell completion script for the command table."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from hermes.cli import completion

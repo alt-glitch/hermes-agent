@@ -6,8 +6,6 @@ The checkout's `pm` is a stand-in (another package, outside this one): its `inst
 goes, as a real tree's `pm install` does.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 import time
@@ -32,7 +30,7 @@ def main(argv):
     code = 1 if mode == "fail-verify" else 0
     calls = root / ".hermes" / "calls"
     launcher.write_text(
-        f"#!/bin/sh\\n# pm._boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\necho {mode}\\nexit {code}\\n"
+        f"#!/bin/sh\\n# pm.environments.boot\\necho \\"$HERMES_HOME $*\\" >> {calls}\\necho {mode}\\nexit {code}\\n"
     )
     launcher.chmod(0o755)
     print("✓ venv")

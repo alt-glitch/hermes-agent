@@ -17,7 +17,6 @@ Out: `/_send @<contact>|#<group> json [...]`. Text is written without waiting fo
 always answer chat commands); files wait for its answer. SimpleX renders its own Markdown, so text goes
 as the model wrote it, 8,000 characters per message.
 """
-from __future__ import annotations
 
 import asyncio
 import base64

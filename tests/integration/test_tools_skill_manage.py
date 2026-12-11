@@ -1,7 +1,6 @@
 """skill_manage on real homes: staged writes replay, the audit ledger restores what it recorded, a
 rolled-back batch repairs a symlinked skill in place, concurrent batches never lose a write, and
 skills in external directories are edited where they live."""
-from __future__ import annotations
 
 import json
 import os
@@ -13,8 +12,8 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.manage import replay, skill_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.skills.manage import replay, skill_manage
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 

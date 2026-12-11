@@ -3,7 +3,6 @@
 `POST /<topic>` publishes the body (its `X-Tags` kept), records it and answers with the event.
 With a token set, a request without `Authorization: Bearer <token>` gets 401.
 """
-from __future__ import annotations
 
 import itertools
 import json

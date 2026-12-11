@@ -7,8 +7,6 @@ PM-07: a malformed sha256 or URL never gets past `Lock.parse`, so nothing off-sh
 store path.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -18,10 +16,10 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from pm import Target
-from pm._layout import PACKAGE_DIR
-from pm._lockfile import Lock, LockError
-from pm._packages import PACKAGES, Unpack, lookup
-from pm._store import unpackable
+from pm.artifacts.lockfile import Lock, LockError
+from pm.artifacts.packages import PACKAGES, Unpack, lookup
+from pm.disk.store import unpackable
+from pm.layout import PACKAGE_DIR
 
 LOCK = Lock.load(PACKAGE_DIR / "lock.json")
 _OS_TOKENS = {"win32": ("win", "windows", "msvc"), "linux": ("linux", "android", "musl", "gnu"),

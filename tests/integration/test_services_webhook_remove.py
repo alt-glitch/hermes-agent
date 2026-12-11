@@ -2,8 +2,6 @@
 `main`'s words for a name that is not there; with the webhook platform off, the setup hint and exit 1.
 (Compared with `main` by hand on the same home: same output and the same bytes, `_refs/tmp/services/r2b/`.)"""
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

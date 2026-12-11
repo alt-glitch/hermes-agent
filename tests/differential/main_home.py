@@ -23,7 +23,6 @@ Every conversation is written by `main`'s real `hermes gateway run` process, its
 Nothing here writes a row: the dump only reads what `main` wrote, and recomputes each stored key with
 `main`'s own `build_session_key` from the stored origin.
 """
-from __future__ import annotations
 
 import base64
 import contextlib

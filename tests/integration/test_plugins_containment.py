@@ -4,7 +4,6 @@ Real plugin directories in a real profile, loaded through `Plugins`: the failing
 the stage and reason a person needs, within the configured deadline, once; the good plugin beside them
 answers as if they were not there; a stuck plugin is not called again.
 """
-from __future__ import annotations
 
 import time
 from pathlib import Path

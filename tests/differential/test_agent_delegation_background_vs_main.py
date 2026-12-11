@@ -1,6 +1,6 @@
 """delegate_task's background path against `main`: the same scripted conversation through `main`'s
 `AIAgent` (driven as a CLI session by `main_background.py`, which plays the CLI's between-turn
-drain, claim and acknowledge) and through `Session` (`completions()` between turns).
+drain, claim and acknowledge) and through `Session` (`notices()` and `deliver` between turns).
 
 Compared: the `delegate_task` definition the model is sent, every chat message after the system
 message (the parent's, with the dispatch payload and each completion message, and each child's),
@@ -15,7 +15,6 @@ Cases:
   one has no group: three units, one message each, as each finishes.
 - `one_unit`: the default; the same call with groups returns as one message.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -27,8 +26,9 @@ from typing import Any
 
 import pytest
 from tests.differential import oneshot, routed_provider
+from tests.differential.intended import as_intended
 
-from hermes.agent import Session, SessionOptions
+from hermes.agent import Session, SessionOptions, render
 from hermes.core.home import Home
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
@@ -108,11 +108,11 @@ def _our_side(root: Path, units: int) -> list[str]:
         session.run_turn(PROMPT)
         deadline = time.monotonic() + 60
         while len(frames) < units and time.monotonic() < deadline:
-            for frame in session.completions():
-                frames.append(frame)
-                session.run_turn(frame)
+            for notice in session.notices():
+                frames.append(render(notice))
+                session.deliver(notice)
             time.sleep(0.2)
-        assert session.completions() == [], "a completion was delivered twice"
+        assert session.notices() == [], "a completion was offered again after its delivery"
     return frames
 
 
@@ -155,10 +155,11 @@ def _by_conversation(requests: list[dict], markers: list[str]) -> dict[str, list
 def test_background_delegation_matches_main(case: str, tmp_path: Path) -> None:
     main_frames, main_requests = converse("main", tmp_path, case)
     ours_frames, ours_requests = converse("ours", tmp_path, case)
-    assert ours_frames == main_frames
+    assert ours_frames == as_intended(main_frames)
     assert _delegate_tool(ours_requests[0]) == _delegate_tool(main_requests[0])
     markers = list(CASES[case][0])
-    main_groups, ours_groups = _by_conversation(main_requests, markers), _by_conversation(ours_requests, markers)
+    main_groups = as_intended(_by_conversation(main_requests, markers))
+    ours_groups = _by_conversation(ours_requests, markers)
     assert sorted(ours_groups) == sorted(main_groups)
     for key, theirs in main_groups.items():
         assert ours_groups[key] == theirs, f"{key or 'parent'} messages differ"

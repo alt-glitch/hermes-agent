@@ -17,8 +17,6 @@ the next default change. Steps copy a top-level section before changing it (``_o
 document before a step stays intact for that comparison and the caller's input is never mutated.
 """
 
-from __future__ import annotations
-
 import ast
 import copy
 import json
@@ -30,12 +28,38 @@ from typing import Any, Final
 from urllib.parse import urlparse
 
 from hermes.core.config.migration_table import (
-    AGENT_BROWSER_ENV_KEYS, API_MODE_ALIASES, BROWSER_BACKEND_OFF_NOTE, BROWSER_BACKEND_REASONS,
-    BUILTIN_PERSONALITIES, CAMEL_ALIASES, CLEAR_LEGACY_MODEL_ENV, CODEX_PROVIDER_NAMES, CURATOR_LOGS, DROP,
-    LEGACY_RELAY_PLUGINS, LOCAL_WHISPER_MODELS, MCP_TRUE_WORDS, MISSING, MOA_CODEX_REPLACEMENT,
-    NEUTRAL_PERSONALITIES, PRESENT, RETIRED_MOA_CODEX_MODEL, ROWS, SET, SOUL_PROTOCOL, SUPPORT_FLOOR,
-    TEMPLATE_CACHE_TTL_LINE, TOP_LEVEL_KEY, VERCEL_RUNTIME_ENV, ClearEnv, Effect, MakeDir, RemoveEnvIfEquals, Row,
-    StripSoulProtocol, Word,
+    AGENT_BROWSER_ENV_KEYS,
+    API_MODE_ALIASES,
+    BROWSER_BACKEND_OFF_NOTE,
+    BROWSER_BACKEND_REASONS,
+    BUILTIN_PERSONALITIES,
+    CAMEL_ALIASES,
+    CLEAR_LEGACY_MODEL_ENV,
+    CODEX_PROVIDER_NAMES,
+    CURATOR_LOGS,
+    DROP,
+    LEGACY_RELAY_PLUGINS,
+    LOCAL_WHISPER_MODELS,
+    MCP_TRUE_WORDS,
+    MISSING,
+    MOA_CODEX_REPLACEMENT,
+    NEUTRAL_PERSONALITIES,
+    PRESENT,
+    RETIRED_MOA_CODEX_MODEL,
+    ROWS,
+    SET,
+    SOUL_PROTOCOL,
+    SUPPORT_FLOOR,
+    TEMPLATE_CACHE_TTL_LINE,
+    TOP_LEVEL_KEY,
+    VERCEL_RUNTIME_ENV,
+    ClearEnv,
+    Effect,
+    MakeDir,
+    RemoveEnvIfEquals,
+    Row,
+    StripSoulProtocol,
+    Word,
 )
 
 __all__ = [

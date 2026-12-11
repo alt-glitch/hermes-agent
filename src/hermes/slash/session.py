@@ -4,8 +4,6 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
@@ -38,7 +36,7 @@ def _split_skip(args: str) -> tuple[str, bool]:
 
 def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
     """The question to ask before *command* runs, or None when it may run now."""
-    from hermes.slash._config import current
+    from hermes.slash.config import current
 
     if _split_skip(call.args)[1] or current(call.host, ("approvals", "destructive_slash_confirm"), True) is False:
         return None

@@ -2,8 +2,6 @@
 user types for a project (an id-or-slug reference, a slug, a folder path) become their own types here.
 """
 
-from __future__ import annotations
-
 import os
 import re
 from collections.abc import Mapping

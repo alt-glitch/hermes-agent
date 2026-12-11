@@ -31,7 +31,6 @@ says same or different and keeps each difference under --scratch/diff. Reports g
 (outside the repository): homes are private, so the printed summary names commands and first error
 lines only.
 """
-from __future__ import annotations
 
 import argparse
 import concurrent.futures

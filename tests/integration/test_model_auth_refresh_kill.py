@@ -16,8 +16,6 @@ times from outside, and makes others kill themselves right after the endpoint an
 commit. Then one more refresh runs in this process.
 """
 
-from __future__ import annotations
-
 import base64
 import json
 import os

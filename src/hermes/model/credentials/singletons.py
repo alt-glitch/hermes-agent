@@ -8,8 +8,6 @@
 - `qwen-oauth`: the Qwen CLI's login (`~/.qwen/oauth_creds.json`, row `qwen-cli`).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path

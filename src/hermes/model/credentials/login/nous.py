@@ -11,8 +11,6 @@ the login for other profiles to import; it is written at sign-in and after each 
 that imports it never holds a spent refresh token, and removed when the login dies or is logged out.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -21,7 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from hermes.core.fs import write_secret
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
     DevicePoll,

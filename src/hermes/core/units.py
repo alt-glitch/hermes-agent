@@ -7,8 +7,6 @@ Arithmetic on two values of a unit gives a plain number back; brand the result a
 unit's function (`seconds(a + b)`). For calendar work (zones, wall clocks) use `clock.Instant`.
 """
 
-from __future__ import annotations
-
 import math
 from typing import Final, NewType
 

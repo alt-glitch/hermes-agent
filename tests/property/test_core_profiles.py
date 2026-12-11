@@ -7,8 +7,6 @@ After every step a profile directory exists only if the model says the name is a
 delete is unfinished.
 """
 
-from __future__ import annotations
-
 import errno
 import os
 import shutil
@@ -20,8 +18,17 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, RuleBasedStateMachine, invariant, rule
 
-from hermes.core.home import (Home, ProfileExists, ProfileId, ProfileMissing, ProfileRetired, ProfileState,
-                              ProfileStore, make_dir, refuses_mkdir)
+from hermes.core.home import (
+    Home,
+    ProfileExists,
+    ProfileId,
+    ProfileMissing,
+    ProfileRetired,
+    ProfileState,
+    ProfileStore,
+    make_dir,
+    refuses_mkdir,
+)
 
 NAMES = ["a", "b", "c"]
 names = st.sampled_from(NAMES)

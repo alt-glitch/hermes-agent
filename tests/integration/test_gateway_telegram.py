@@ -7,7 +7,6 @@ is waited out and the message still arrives once; a message Telegram cannot pars
 plain text; a second gateway with the same bot token (another profile) leaves Telegram alone
 instead of fighting over `getUpdates`; a rejected token keeps the platform down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

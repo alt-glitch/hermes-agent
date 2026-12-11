@@ -6,13 +6,12 @@ one new user message, so the provider's prompt cache serves it. Tools stay adver
 must not change) but every call is denied; at most three requests. Nothing is stored. When the fork
 fails or answers nothing, one tool-less request over a rendered transcript answers instead.
 """
-from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.model import Cancel, ChatRequest, ModelError, Route, canonical_arguments, complete
 from hermes.tools import ToolSurface
 

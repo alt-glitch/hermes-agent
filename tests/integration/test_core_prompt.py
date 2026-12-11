@@ -1,7 +1,6 @@
 """The system prompt on the new tree, built in a real temp home and judged against the golden
 captured from the old code (`contracts/turns/text/system-prompt.txt`) and against the rules the
 old builder applied: which sections appear, where, and what never reaches the prompt."""
-from __future__ import annotations
 
 import json
 import os
@@ -10,10 +9,10 @@ from pathlib import Path
 
 from hermes.agent.prompt.build import Extras, build
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
-from hermes.tools.skills.sync import ensure_bundled
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.tools.knowledge.skills.sync import ensure_bundled
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))
@@ -104,8 +103,8 @@ def test_model_gates_and_tool_aware_lines(tmp_path: Path) -> None:
     assert "# Tool-use enforcement" in gpt and "# Execution discipline" in gpt
     assert "use terminal (e.g. date)" not in gpt and "use read_file, search_files, or terminal" in gpt
     plain = _build(home, work).text
-    assert "# Tool-use enforcement" not in plain and "## Mid-turn user steering" not in plain
-    assert "## Mid-turn user steering" in _build(home, work, oneshot=False).text
+    assert "# Tool-use enforcement" not in plain and "## Hermes notices" not in plain
+    assert "## Hermes notices" in _build(home, work, oneshot=False).text
     bare = _build(home, work, names=frozenset()).text
     assert "# Finishing the job" not in bare and "## Skills" not in bare and "Point the user there" in bare
 

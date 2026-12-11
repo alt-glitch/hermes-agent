@@ -11,7 +11,6 @@ from another issuer or another service account is refused 401 with `main`'s code
 JSON object 400, all in `main`'s error envelope; Google's certificates are fetched once for all of it;
 a named profile's app is reached at `/p/<profile>/api/platforms/google_chat/events` with its own audience.
 """
-from __future__ import annotations
 
 import json
 import os

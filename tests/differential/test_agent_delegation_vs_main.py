@@ -7,7 +7,6 @@ replies on both sides whatever order their requests arrive in. Random ids (deleg
 spill-file stamp) and durations are normalized; everything else, the result JSON's keys and order
 included, must be equal. Skipped where `main`'s tree is not on this machine.
 """
-from __future__ import annotations
 
 import contextlib
 import difflib
@@ -19,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -132,7 +132,7 @@ def _by_conversation(requests: list[dict], markers: list[str]) -> dict[str, list
     turn loop's, not delegation's, difference: the bytes the model reads are the same)."""
     grouped: dict[str, list[object]] = {}
     for body in requests:
-        if str(body["messages"][-1].get("content") or "").startswith(_CAP_REQUEST):
+        if _CAP_REQUEST in str(body["messages"][-1].get("content") or ""):
             body = {k: v for k, v in body.items() if k not in ("stream", "stream_options")}
         first = next((str(m.get("content")) for m in body["messages"] if m.get("role") == "user"), "")
         key = next((m for m in markers if m and m in first), "")
@@ -188,7 +188,8 @@ def test_delegation_matches_main(case: str, tmp_path: Path) -> None:
     ours_out, ours_requests = oneshot.run("ours", tmp_path, prompt, script, config, _prepare)
     assert ours_out == main_out
     markers = list(script)
-    main_groups, ours_groups = _by_conversation(main_requests, markers), _by_conversation(ours_requests, markers)
+    main_groups = as_intended(_by_conversation(main_requests, markers))
+    ours_groups = _by_conversation(ours_requests, markers)
     assert sorted(ours_groups) == sorted(main_groups)
     for key in main_groups:
         assert len(ours_groups[key]) == len(main_groups[key]), f"{key or 'parent'}: request count"

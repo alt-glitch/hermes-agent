@@ -36,7 +36,6 @@ HERMES_GATEWAY_LOCK_DIR under BENCH_HOME, GIT_OPTIONAL_LOCKS=0 (the pause's read
 of the baseline tree must not refresh its index) and no HERMES_ACTION_ID (CLI update, no
 dashboard cancel gate).
 """
-from __future__ import annotations
 
 import json
 import os
@@ -71,9 +70,9 @@ def role_gateway(home: Path) -> None:
 
 
 def role_updater(home: Path, gpid: int, budget: float, idle_early: bool) -> None:
+    import hermes_cli.gateway as hgw
     from gateway import control_socket
     from gateway.status import get_process_start_time
-    import hermes_cli.gateway as hgw
     from hermes_cli import update_cmd_commit as commit
     from hermes_cli import update_cmd_posix_pause as pp
     from hermes_cli import update_pause_record as pr

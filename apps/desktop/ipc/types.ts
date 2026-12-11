@@ -16,6 +16,13 @@ export const isProfileId = (value: string): value is ProfileId => PROFILE_ID_PAT
 /** `value` as a profile id, or null when it does not follow the grammar. */
 export const parseProfileId = (value: string): ProfileId | null => (isProfileId(value) ? value : null)
 
+/** The profile every install has, the one used when none is chosen. */
+export const DEFAULT_PROFILE: ProfileId = (() => {
+  const name = 'default'
+  if (!isProfileId(name)) throw new Error('the default profile name breaks the profile grammar')
+  return name
+})()
+
 export type Platform = 'darwin' | 'linux' | 'win32'
 
 /** Facts the renderer needs before its first paint, handed over with the window, never fetched. */

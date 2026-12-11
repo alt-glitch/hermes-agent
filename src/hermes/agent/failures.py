@@ -4,9 +4,9 @@ The text says what happened and what to do; the provider's own words follow on a
 line, and the turn's boundary notice closes it: "not processed" when nothing ran, the partial
 notice when a tool call may already have had effects.
 """
-from __future__ import annotations
 
 import functools
+import time
 import tomllib
 from collections.abc import Mapping
 from importlib import resources
@@ -31,23 +31,70 @@ def label(route: Route) -> str:
 def model_error(classified: Classified, route: Route, *, attempts: int, partial: bool, home: str) -> str:
     """A model call that failed for good: rejected, or retried *attempts* times in vain."""
     copy, fields = _copy(), {"label": label(route), "model": route.model, "home": home, "attempts": attempts,
-                             "relogin": f"hermes auth add {route.provider} --type oauth"}
+                             "relogin": _relogin(route.provider)}
     reason = classified.reason
     summary = f"HTTP {classified.status}: {classified.message[:300]}" if classified.status else classified.message
     if reason is Reason.billing:
-        return closed(f"Billing or credits exhausted: {summary}\n\n{billing_guidance(route)}", partial)
+        return closed(f"Billing or credits exhausted: {summary}\n\n{billing_guidance(route)}"
+                      f"{_limit_reset(classified)}", partial)
     if reason in (Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier):
         return closed(_format(copy["site"]["context_overflow"], fields), partial)
     if classified.action is Action.RETRY:
         exhausted = copy["exhausted"]
         first = attempts == 1 and reason in (Reason.rate_limit, Reason.upstream_rate_limit)
         lead = exhausted["first_rate_limit"] if first else exhausted.get(reason.value, exhausted["default"])
-        body = f"{_format(lead, fields)} — {exhausted['situation']}{exhausted['closing']}"
+        window = classified.window_at - time.time() if classified.window_at is not None else None
+        # A usage window the refusal named is not "wait a minute" (`main` #89401).
+        named = window is not None and (window >= 120 or (first and window > 0))
+        situation = _format(exhausted["window"], {"window": _reset_window(window)}) if named and window \
+            else exhausted["situation"]
+        body = f"{_format(lead, fields)} — {situation}{exhausted['closing']}"
     else:
         rejected = copy["rejected"]
-        key = ("auth_oauth" if route.quirks.auth == "oauth" else "auth_api_key") if reason in _AUTH else reason.value
+        key = ("auth_oauth" if _signed_in(route) else "auth_api_key") if reason in _AUTH else reason.value
         body = _format(rejected.get(key, rejected["default"]), fields)
-    return closed(f"{body}\n\nProvider said: {summary}" if summary else body, partial)
+    text = f"{body}\n\nProvider said: {summary}" if summary else body
+    return closed(text + _limit_reset(classified), partial)
+
+
+_LIMITS = frozenset({Reason.rate_limit, Reason.upstream_rate_limit, Reason.billing})
+
+
+def _limit_reset(classified: Classified, now: float | None = None) -> str:
+    """When the provider says a limit lifts, as `main` adds it to the failure (#98852): local wall time
+    and the wait, "" for any other failure or a time already past."""
+    if classified.reason not in _LIMITS or classified.resets_at is None:
+        return ""
+    remaining = int(classified.resets_at - (time.time() if now is None else now))
+    if remaining <= 0:
+        return ""
+    hours, minutes = divmod((remaining + 59) // 60, 60)
+    wait = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+    try:
+        at = time.strftime("%H:%M", time.localtime(classified.resets_at))
+    except (OverflowError, OSError, ValueError):  # an instant past what the clock can show
+        return ""
+    return _format(_copy()["site"]["limit_resets"], {"at": at, "wait": wait})
+
+
+def _reset_window(seconds: float) -> str:
+    """`~9h`, `~45 min`: a usage window rounded up."""
+    whole = int(seconds)
+    return f"~{-(-whole // 3600)}h" if whole >= 3600 else f"~{-(-whole // 60)} min"
+
+
+def _signed_in(route: Route) -> bool:
+    """The refused credential is a sign-in (`main`'s `auth_kind`): the live credential is an OAuth
+    grant, or the provider is one a user signs in to."""
+    grant = route.credential is not None and route.credential.grant is not None
+    return grant or route.quirks.auth.startswith("oauth")
+
+
+def _relogin(provider: str) -> str:
+    """The command that signs in again (`main`'s `oauth_relogin_command`): Nous through `hermes portal`;
+    Qwen OAuth is discontinued, so `hermes model` picks a replacement."""
+    named = {"nous": "hermes portal", "qwen-oauth": "hermes model"}
+    return named.get(provider, f"hermes auth add {provider} --type oauth")
 
 
 def billing_guidance(route: Route) -> str:

@@ -14,8 +14,6 @@ fixed order, and a row whose source is borrowed is written without its secret, o
 the sources hold now.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import secrets
@@ -160,7 +158,7 @@ class Sources:
     home where other programs keep their logins (`None`: read none of them)."""
 
     environ: Mapping[str, str]
-    config: Mapping[str, Any] = field(default_factory=dict)
+    config: Mapping[str, object] = field(default_factory=dict)
     home: Path | None = None
     user_home: Path | None = None
     keychain: Keychain | None = None   # on macOS (Claude Code keeps its login there)
@@ -181,7 +179,7 @@ class Seed:
     """One live source's payload for its row: the fields `main` stores, secrets included."""
 
     source: str
-    fields: Mapping[str, Any]
+    fields: Mapping[str, object]
 
 
 def _secret_key(key: str) -> bool:
@@ -194,7 +192,7 @@ def borrowed(provider: str, source: str) -> bool:
     return bool(source) and source != "manual" and not source.startswith("manual:") and (provider, source) not in OWNED
 
 
-def disk_row(provider: str, row: Mapping[str, Any]) -> dict[str, Any]:
+def disk_row(provider: str, row: Mapping[str, object]) -> dict[str, Any]:
     """The row as it is written: a borrowed source's secrets become one fingerprint."""
     out = dict(row)
     if not borrowed(provider, str(out.get("source") or "")):
@@ -208,12 +206,12 @@ def disk_row(provider: str, row: Mapping[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def ordered(row: Mapping[str, Any]) -> dict[str, Any]:
+def ordered(row: Mapping[str, object]) -> dict[str, Any]:
     head = {k: row[k] for k in ROW_ORDER if k in row}
     return head | {k: v for k, v in row.items() if k not in head}
 
 
-def new_row(source: str, fields: Mapping[str, Any], rows: list[Any]) -> dict[str, Any]:
+def new_row(source: str, fields: Mapping[str, object], rows: list[Any]) -> dict[str, Any]:
     priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
     row = {
         "id": secrets.token_hex(3),
@@ -302,7 +300,7 @@ def anthropic_order(rows: list[Any]) -> bool:
 # Where each provider's rows come from ---------------------------------------------------------
 
 
-SingletonReader = Callable[[Mapping[str, Any], Sources], tuple[list[Seed], set[str]]]
+SingletonReader = Callable[[Mapping[str, object], Sources], tuple[list[Seed], set[str]]]
 """(document, sources) -> (live seeds, sources to drop outright)."""
 
 
@@ -370,7 +368,7 @@ def _custom_seeds(provider: str, sources: Sources) -> list[Seed]:
     ]
 
 
-def suppressed(document: Mapping[str, Any], provider: str) -> set[str]:
+def suppressed(document: Mapping[str, object], provider: str) -> set[str]:
     section = document.get("suppressed_sources")
     listed = section.get(provider) if isinstance(section, Mapping) else None
     return {str(s) for s in listed} if isinstance(listed, list) else set()
@@ -448,5 +446,5 @@ def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> Poo
     return row
 
 
-def dumps(document: Mapping[str, Any]) -> str:
+def dumps(document: Mapping[str, object]) -> str:
     return json.dumps(document, indent=2)

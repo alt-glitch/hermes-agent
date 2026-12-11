@@ -11,7 +11,6 @@ are never admitted.
 Broken variant evidence: `_refs/tmp/platforms/broken/bluebubbles-GD-04.txt` (a guid-less record's id
 taken from the arrival time).
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -21,8 +20,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.bluebubbles._inbound import Gate, translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.bluebubbles.inbound import Gate, translate
 
 RECORD = st.fixed_dictionaries({
     "guid": st.one_of(st.none(), st.from_regex(r"[A-F0-9]{8}-[A-F0-9]{4}", fullmatch=True)),

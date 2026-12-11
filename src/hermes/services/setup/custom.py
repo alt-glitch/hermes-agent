@@ -7,8 +7,6 @@ a context length and a display name. Written: the key to `.env` under the endpoi
 `api_key: ${VAR}`, and a `custom_providers` row (one per base URL) so the endpoint is offered again.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -22,8 +20,8 @@ from hermes.core.ids import model_id
 from hermes.core.secret import Secret
 from hermes.core.units import Seconds, seconds
 from hermes.services.setup import current
-from hermes.services.setup._files import Files
 from hermes.services.setup.changes import SaveEndpoint, SetKey, SetRoute
+from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Keyed, Masked, Text, Typed, env_name
 

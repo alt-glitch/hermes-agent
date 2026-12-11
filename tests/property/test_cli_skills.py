@@ -8,8 +8,6 @@ resolves to that same SKILL.md; a shadowed or ambiguous copy is never listed und
 loads something else.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import io
@@ -23,8 +21,8 @@ from hermes.cli.commands import skills as cmd
 from hermes.cli.context import Context
 from hermes.core import home as homes
 from hermes.core.config.store import ConfigStore
-from hermes.tools.skills._catalog import SkillEntry, load_catalog
-from hermes.tools.skills._settings import SkillSettings
+from hermes.tools.knowledge.skills.catalog import SkillEntry, load_catalog
+from hermes.tools.knowledge.skills.settings import SkillSettings
 
 ROOTS = ["skills", "skills", "ext", "made"]
 skill = st.tuples(st.sampled_from(ROOTS), st.sampled_from(["", "dev/", "dev/deep/", "ops/"]),

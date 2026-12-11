@@ -5,8 +5,6 @@ tools) comes from `baseline.env` beside the checkout, as `b.sh` uses it. Tests t
 carry `requires_main` and skip without it.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 

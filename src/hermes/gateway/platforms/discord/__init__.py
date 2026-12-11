@@ -10,7 +10,7 @@ Configured by `DISCORD_BOT_TOKEN` (or `discord.token`). Read from the `discord:`
 
 In: `connect` asks REST for the Gateway URL (a rejected token is `Fatal`) and identifies, or
 resumes the last session so Discord replays what the bot missed with the same message ids.
-MESSAGE_CREATE passes `main`'s gates (`_policy`) and becomes an `Inbound`: a DM, a guild channel
+MESSAGE_CREATE passes `main`'s gates (`policy`) and becomes an `Inbound`: a DM, a guild channel
 (`group`), or a thread whose chat id is the thread's. A top-level message that would open an
 auto-thread is keyed by the thread it opens: Discord gives a thread started from a message that
 message's id, so the chat is known before the thread exists, and the thread is opened at the first
@@ -23,7 +23,6 @@ Out: `POST /channels/{id}/messages` with the rendered text (tables as bullets), 
 write whose answer was lost is settled by sending it again (`resolve`). Lengths are characters,
 2,000 per message. Edits, deletes, typing, reactions, and files (voice as native voice messages).
 """
-from __future__ import annotations
 
 import asyncio
 import datetime
@@ -34,13 +33,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.discord import _commands, _files
-from hermes.gateway.platforms.discord._chats import Channel, Chats, Joined
-from hermes.gateway.platforms.discord._format import render, strip_mention, thread_name
-from hermes.gateway.platforms.discord._policy import Policy, Route, Seen
-from hermes.gateway.platforms.discord._rest import API, Rest, refusal
-from hermes.gateway.platforms.discord._socket import (
+from hermes.gateway.platforms.discord import commands as _commands
+from hermes.gateway.platforms.discord import uploads
+from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
+from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
+from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
     GUILD_MESSAGES,
@@ -49,6 +46,9 @@ from hermes.gateway.platforms.discord._socket import (
     TOKEN_REJECTED,
     Socket,
 )
+from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
+from hermes.gateway.platforms.discord.rest import API, Rest, refusal
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -287,9 +287,9 @@ class DiscordAdapter:
         known = self.chats.channels.get(channel_id)
         forum = known is not None and known.forum
         if out.file is not None:
-            limit = max(_files.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
+            limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
                         if known is not None else 0)
-            result = await _files.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
+            result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
         else:
@@ -304,7 +304,7 @@ class DiscordAdapter:
             body["nonce"] = hashlib.blake2b(out.key.encode(), digest_size=8).hexdigest()
             body["enforce_nonce"] = True
         if out.silent:
-            body["flags"] = _files.SILENT_FLAG
+            body["flags"] = uploads.SILENT_FLAG
         reply_to = out.target.reply_to
         if reply_to and reply_to.isdigit() and reply_to != channel_id:   # an auto-thread's starter is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
@@ -322,7 +322,7 @@ class DiscordAdapter:
 
     async def _forum_post(self, forum_id: str, base: dict[str, Any], text: str) -> SendResult:
         """A forum takes no plain messages: the text starts a new post, titled by its first line."""
-        from hermes.gateway.platforms.discord._format import forum_title
+        from hermes.gateway.platforms.discord.format import forum_title
 
         message = {k: v for k, v in base.items() if k not in ("nonce", "enforce_nonce", "message_reference")}
         answer = await write(self.rest.call("POST", f"/channels/{forum_id}/threads", body={

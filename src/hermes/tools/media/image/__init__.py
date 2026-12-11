@@ -2,12 +2,12 @@
 image APIs, with the tool's schema rendered from the configured model's capabilities.
 
 - `catalog.json`: the model table (FAL catalog, per-provider capabilities, render text), read by
-  `hermes.tools.specs._image` (which backend and model are in effect, what they can do, the render).
-- `_tool`: the handler and the FAL flow (payload, edit endpoint, upscale).
-- `_fal`: the FAL queue API (submit, poll, result) and payload building.
-- `_providers`: the other providers' HTTP calls and `main`'s uniform result shape.
+  `hermes.tools.specs.image_capabilities` (which backend and model are in effect, what they can do, the render).
+- `handler`: the handler and the FAL flow (payload, edit endpoint, upscale).
+- `fal`: the FAL queue API (submit, poll, result) and payload building.
+- `providers`: the other providers' HTTP calls and `main`'s uniform result shape.
 """
 
-from hermes.tools.media.image._tool import image_generate
+from hermes.tools.media.image.handler import image_generate
 
 __all__ = ["image_generate"]

@@ -12,8 +12,6 @@ Reproduced counterexample class: the target home and the process home confused, 
 `b` and creates `a`).
 """
 
-from __future__ import annotations
-
 import contextlib
 import io
 import os

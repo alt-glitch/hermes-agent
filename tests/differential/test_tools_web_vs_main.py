@@ -10,8 +10,6 @@ Vendor SDKs `main` installs on first use (exa-py, parallel-web, firecrawl-py) ar
 `HERMES_WEB_SDKS` (a `uv pip install --target` directory), appended after `main`'s own packages.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -25,7 +23,7 @@ from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 from hermes.tools.web import ORIGINS, Endpoints, extract_with, search_with
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]

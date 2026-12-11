@@ -26,8 +26,6 @@ query (this emulator answers only cursor-position and device-attribute queries);
 than C.UTF-8; and anything a scenario does not type.
 """
 
-from __future__ import annotations
-
 import contextlib
 import difflib
 import json
@@ -47,6 +45,7 @@ from typing import Any
 
 import pytest
 from main_tree import hermes, launcher, requires_main
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
 
@@ -199,7 +198,7 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
 XFAIL = {
     "approval": "no tool on this tree asks for approval: hermes.tools has no dangerous-command gate yet "
                 "(the execution lead decides which commands ask; plans/agent.md)",
-    "secret": "hermes.tools.skills.view.readiness never asks for a missing required_environment_variables "
+    "secret": "hermes.tools.knowledge.skills.view.readiness never asks for a missing required_environment_variables "
               "value (no Secret question); main prompts through its secret-capture callback",
 }
 
@@ -435,8 +434,9 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
                 for body in side.requests()[-1:] for m in body.get("messages", []) if m.get("role") == "tool"]
         side.frames.append("=== tool results in the last request\n" + clean("\n".join(rows)) + "\n")
     elif verb == "sent":
-        rows = [f"request {n}: {json.dumps(user_texts(body), ensure_ascii=False)}"
-                for n, body in enumerate(side.requests(), start=1)]
+        # `main`'s notices in the intended envelope (`contracts/intended/REASONS.md`, notices)
+        texts = [as_intended(user_texts(body)) if side.main else user_texts(body) for body in side.requests()]
+        rows = [f"request {n}: {json.dumps(sent, ensure_ascii=False)}" for n, sent in enumerate(texts, start=1)]
         side.frames.append("=== user messages the model received\n" + clean("\n".join(rows)) + "\n")
     else:
         raise ValueError(verb)

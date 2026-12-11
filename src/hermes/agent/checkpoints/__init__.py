@@ -7,7 +7,7 @@ lists, diffs and restores, and that `hermes checkpoints` maintains.
 - `policy`: `CheckpointPolicy` (the `checkpoints:` config) and `Snapshots`, the `hermes.tools`
   `Mutations` watch that snapshots before a tool changes files.
 - `maintenance`: `status`, `prune`, `auto_prune`, `clear`, `clear_legacy`, `footprint_notice`.
-- `_git`: git against the store, and the store's on-disk names; `_prune`: history rewrites.
+- `shadow_git`: git against the store, and the store's on-disk names; `retention`: history rewrites.
 """
 
 from hermes.agent.checkpoints.maintenance import (
@@ -63,3 +63,6 @@ __all__ = [
     "resolve_ref",
     "status",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["maintenance", "policy", "store"]

@@ -8,17 +8,15 @@ server call `start` and answer the same steps. Every write goes through `Files.a
 - `flow`: the engine (`Wizard`, a run as a generator; Left-arrow navigation across sections).
 - `wizard`: the flows of `hermes setup`: the first-run chooser and its branches, full, Blank Slate, quick,
   portal, the sections by name, the summary and the shared-metrics offer.
-- `_model`: the `hermes model` flow (provider menu, key, base URL, model menu, effort).
-- `changes`: what an answer writes, as values; `_files`: the one writer of `config.yaml`, `.env`, `auth.json`.
+- `model_setup`: the `hermes model` flow (provider menu, key, base URL, model menu, effort).
+- `changes`: what an answer writes, as values; `files`: the one writer of `config.yaml`, `.env`, `auth.json`.
 - `current`: the home read once per step into a frozen `Current`.
 - `first_run`: whether a home has a provider (`provider_configured`) and the chat entry's offer.
-- `terminal`: draws a step on a terminal and reads the answer; `_menu`: the curses menu.
+- `terminal`: draws a step on a terminal and reads the answer; `menu`: the curses menu.
 - `commands`: the `setup` and `model` rows' handlers.
 - `picker.json`, `config_tail.txt`: `main`'s provider menu and key facts, and the commented tail of a new
   config file (data dumped from `main`).
 """
-
-from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
@@ -55,3 +53,6 @@ def model(ctx: Invocation) -> int:
 
 
 __all__ = ["model", "setup", "start"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["changes", "commands", "current", "first_run", "flow", "steps", "terminal", "wizard"]

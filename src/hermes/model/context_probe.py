@@ -8,7 +8,6 @@ request path: the caller runs it after the first reply, off the turn, and passes
 to `context_window`. Providers whose `/models` reports a provider cap rather than the window (every
 named provider but OpenRouter) are not asked.
 """
-from __future__ import annotations
 
 import json
 import urllib.parse
@@ -81,14 +80,14 @@ def _catalog_url(route: Route) -> str | None:
 
 def _known_host(host: str) -> bool:
     """A named provider's host reached by URL alone: its `/models` states its cap, not the window."""
-    from hermes.model._catalog import catalog
+    from hermes.model.provider_table import catalog
 
     table = catalog()
     return table.endpoint_for(host) is not None or any(row.serves_host(host) for row in table.providers.values())
 
 
 def _auth(route: Route) -> dict[str, str]:
-    return {"Authorization": f"Bearer {route.api_key.value}"} if route.api_key else {}
+    return {"Authorization": f"Bearer {route.api_key.reveal()}"} if route.api_key else {}
 
 
 def _window_of(payload: Any, model: str) -> int | None:

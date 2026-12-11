@@ -9,13 +9,12 @@ variables win, then `project_id`/`project_secret` in the platform's block, then 
 `mention_patterns`/`PHOTON_MENTION_PATTERNS` (group wake words), and the sidecar's own
 `PHOTON_READ_RECEIPTS`, `PHOTON_TELEMETRY`, `PHOTON_MAX_INLINE_ATTACHMENT_BYTES`.
 
-`connect` starts the sidecar (`_sidecar`) and waits for it; `listen` reads its `GET /inbound`
-stream, one JSON event per line (`_inbound` turns each into a message). Out: `POST /send` (Markdown,
+`connect` starts the sidecar (`sidecar_process`) and waits for it; `listen` reads its `GET /inbound`
+stream, one JSON event per line (`inbound` turns each into a message). Out: `POST /send` (Markdown,
 which iMessage renders, unless the text holds a URL or `PHOTON_MARKDOWN` is off: then plain text),
 `/send-richlink` for a reply that is only a URL (a preview card), `/send-attachment`, `/typing`,
 `/react`. 8,000 characters per message; no edits.
 """
-from __future__ import annotations
 
 import contextlib
 import json
@@ -31,10 +30,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._plain import strip_markdown
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, url_only, wake_words
-from hermes.gateway.platforms.photon._sidecar import Launch, Sidecar, folder_for
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, url_only, wake_words
+from hermes.gateway.platforms.photon.sidecar_process import Launch, Sidecar, folder_for
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

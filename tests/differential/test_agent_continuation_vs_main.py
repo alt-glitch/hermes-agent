@@ -6,7 +6,6 @@ nudge). Each side must send the same requests (the last two messages of each) an
 with the same exit code. The stand-in is `tests/e2e/failing_provider.py`; waits are the model layer's
 and are judged in `test_model_recovery_vs_main.py`.
 """
-from __future__ import annotations
 
 import json
 from pathlib import Path
@@ -14,8 +13,9 @@ from typing import Any
 
 import pytest
 from main_tree import requires_main
-from test_model_recovery_vs_main import ONE_KEY, PRIMARY, run
+from test_model_recovery_vs_main import ONE_KEY, PRIMARY, Case, run
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -42,11 +42,12 @@ def tails(root: Path, side: str) -> list[Any]:
                                   for name in SCENARIOS])
 def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -> None:
     steps = SCENARIOS[name]
-    main = run("main", tmp_path, PRIMARY, ONE_KEY, steps)
-    ours = run("ours", tmp_path, PRIMARY, ONE_KEY, steps)
+    scenario = Case(PRIMARY, ONE_KEY, steps)
+    main = run("main", tmp_path, scenario)
+    ours = run("ours", tmp_path, scenario)
     assert (ours["stdout"], ours["exit"]) == (main["stdout"], main["exit"])
-    assert ours["sent"] == main["sent"]
-    assert tails(tmp_path, "ours") == tails(tmp_path, "main")
+    assert ours["sent"] == as_intended(main["sent"])
+    assert tails(tmp_path, "ours") == as_intended(tails(tmp_path, "main"))
 
 
 CAPPED = {
@@ -70,4 +71,4 @@ def test_an_output_cap_is_continued_as_on_main(tmp_path: Path, name: str) -> Non
     def typed(bodies: list[dict]) -> list[list[dict]]:
         return [[m for m in b["messages"] if m["role"] != "system"] for b in bodies if b.get("tools")]
 
-    assert typed(sent_ours) == typed(sent_main)
+    assert typed(sent_ours) == as_intended(typed(sent_main))

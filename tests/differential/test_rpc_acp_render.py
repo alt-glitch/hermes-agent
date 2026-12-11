@@ -5,7 +5,6 @@ the baseline interpreter and serialized the way its ACP SDK puts them on the wir
 The functions compared are private to `hermes.rpc.acp`: the whole-process e2e test cannot make the
 engine on this branch ask an approval or run every tool, so the rendering is judged here, case by
 case. Known differences are listed in `KNOWN` with the reason."""
-from __future__ import annotations
 
 import json
 from typing import Any
@@ -13,7 +12,7 @@ from typing import Any
 import pytest
 from baseline import requires_baseline, run_baseline
 
-from hermes.rpc.acp import _ask, _session, _tools
+from hermes.rpc.acp import questions, sessions, tool_calls
 from hermes.rpc.types import (
     ApprovalPrompt,
     ClarifyPrompt,
@@ -139,7 +138,7 @@ def test_a_running_tool_card_matches_main(main: dict[str, Any], index: int) -> N
     name, args = STARTS[index]
     if f"start:{name}" in KNOWN:
         pytest.skip(KNOWN[f"start:{name}"])
-    assert _tools.started(f"c{index}", name, args) == main["starts"][index]
+    assert tool_calls.started(f"c{index}", name, args) == main["starts"][index]
 
 
 @requires_baseline
@@ -148,19 +147,19 @@ def test_a_finished_tool_card_matches_main(main: dict[str, Any], index: int) -> 
     name, result, args, is_error = FINISHES[index]
     if f"finish:{name}:{index - next(i for i, f in enumerate(FINISHES) if f[0] == name)}" in KNOWN:
         pytest.skip("known difference")
-    assert _tools.finished(f"c{index}", name, result, args, is_error=is_error) == main["finishes"][index]
+    assert tool_calls.finished(f"c{index}", name, result, args, is_error=is_error) == main["finishes"][index]
 
 
 @requires_baseline
 def test_the_plan_panel_matches_main(main: dict[str, Any]) -> None:
-    assert _tools.plan(main["todo"]) == main["plan"]
+    assert tool_calls.plan(main["todo"]) == main["plan"]
 
 
 @requires_baseline
 def test_an_approval_card_matches_main(main: dict[str, Any]) -> None:
     prompt = ApprovalPrompt(id=PromptId("p1"), turn=TurnId("t"), call=None, title="recursive delete",
                             detail="rm -rf /tmp/x")
-    question = _ask.approval("S", prompt)
+    question = questions.approval("S", prompt)
     expected = main["approval"]
     card = question.params["toolCall"]["toolCallId"]
     assert card.startswith("perm-check-")
@@ -171,8 +170,8 @@ def test_an_approval_card_matches_main(main: dict[str, Any]) -> None:
 def test_a_clarifying_question_matches_main_as_a_form_and_as_a_card(main: dict[str, Any]) -> None:
     prompt = ClarifyPrompt(id=PromptId("p1"), turn=TurnId("t"),
                            questions=(ClarifyQuestion(id="q0", question="Which?", choices=("a", "b")),))
-    (form,) = _ask.clarify("S", prompt, form=True)
-    (card,) = _ask.clarify("S", prompt, form=False)
+    (form,) = questions.clarify("S", prompt, form=True)
+    (card,) = questions.clarify("S", prompt, form=False)
     assert form.params == main["form"]
     assert card.params == main["card"]
 
@@ -188,4 +187,4 @@ def test_a_replayed_transcript_matches_main(main: dict[str, Any]) -> None:
             ToolResultPart(call=ToolCallId("call_1"), name="terminal", content=TERMINAL_OK),)),
         Message(id=MessageId("b"), role="assistant", parts=(TextPart(text="The tool printed hi."),), created_at=0),
     ]
-    assert list(_session.updates_of(messages)) == main["replay"]
+    assert list(sessions.updates_of(messages)) == main["replay"]

@@ -12,7 +12,6 @@ the home (the gateway's), so with none running `cron.run` answers `unsupported`.
 through `hermes.store.kanban`. Moving a card runs the board's workflow rules, which no package offers
 yet: `kanban.move` answers `unsupported` instead of editing the file halfway.
 """
-from __future__ import annotations
 
 import datetime as dt
 import json
@@ -24,12 +23,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers._gateway import read as read_gateway
+from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import CronJob, CronJobId, KanbanTask, PlatformStatus
 
 if TYPE_CHECKING:
-    from hermes.rpc._app import Services
+    from hermes.rpc.assembly import Services
 
 # The board's columns in the dashboard's order (`main`'s default workflow).
 COLUMNS = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done")
@@ -120,7 +119,7 @@ def _manage(call: Call[Services], **args: Any) -> dict[str, Any]:
     refusal becomes the wire's error (no scheduler: `unsupported`)."""
     from hermes.core.config.store import ConfigStore
     from hermes.cron.tool.manage import NO_SCHEDULER, cronjob_manage
-    from hermes.tools.types import ConversationState, ToolContext
+    from hermes.tools.registry.types import ConversationState, ToolContext
 
     home, environ = call.services.home, dict(os.environ)
     config = ConfigStore(home.path).load(lookup=environ.get)

@@ -10,8 +10,6 @@ the code that was installed, and `hermes` still runs. Temp homes live under
 HERMES_PACKAGING_TMP (default: pytest's tmp_path).
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

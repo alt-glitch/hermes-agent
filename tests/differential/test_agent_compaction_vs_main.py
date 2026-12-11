@@ -22,7 +22,6 @@ Rows `main` reaches only through long or unusual conversations go through `main`
 through `compaction.compact`, on the same rows: the summarizer's request and the rows returned
 must be equal.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -35,6 +34,7 @@ from typing import cast
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
@@ -78,7 +78,10 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
                                           f"  context_length: {window}\n"
-                                          + ("  supports_vision: true\n" if picture_at else ""))
+                                          + ("  supports_vision: true\n" if picture_at else "")
+                                          # each turn is its own process (`main`) or session: a review the
+                                          # turn made due races the close; not what these cases are about
+                                          + "auxiliary:\n  background_review:\n    enabled: false\n")
         picture = root / "red.png"
         if picture_at and not picture.exists():
             from PIL import Image
@@ -161,7 +164,7 @@ def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: st
     assert sum(1 for b in theirs if "tools" not in b) == summarizer_calls
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):
-        assert mine == main, f"request {n} differs"
+        assert mine == as_intended(main), f"request {n} differs"
     if shape.get("rounds"):  # the case is about the summarizer's input: it must have been sampled
         assert any("chars elided — recover via session_search" in str(b["messages"]) for b in theirs
                    if "tools" not in b)
@@ -287,8 +290,8 @@ def previous_over_cap() -> list[dict]:
     rng = random.Random(2)
     body = "## Goal\n" + "\n".join(f"- step {n}: " + " ".join(rng.choice(WORDS) for _ in range(12))
                                     for n in range(3_000))
-    frame = texts()["frame"]  # the rows' own words; `main` must recognise them as its summary row
-    carrier = {"role": "user", "content": f"{frame['prefix']}\n{body}\n\n{frame['end']}"}
+    frame = texts()["frame"]  # `main`'s own carrier (a row stored before the envelope): both must recognise it
+    carrier = {"role": "user", "content": f"{frame['historical_prefixes'][0]}\n{body}\n\n{frame['legacy']['end']}"}
     return [carrier, *(row for i in range(12) for row in terminal_turn(i, rng, 60))]
 
 
@@ -351,9 +354,9 @@ def skills_stale_tail() -> list[dict]:
 def skills_stranded() -> list[dict]:
     """An earlier summary merged into `lint`'s `skill_view` call row: compacting again summarizes that
     row away, and `lint`'s result leaves with it (its call is gone)."""
-    frame = texts()["frame"]
-    carrier = (f"{frame['prior_header']}\n\n\n{frame['delimiter']}\n\n{frame['prefix']}\n## Goal\nKeep working."
-               f"\n\n{frame['end']}")
+    frame, old = texts()["frame"], texts()["frame"]["legacy"]   # `main`'s merged carrier, stored before the envelope
+    carrier = (f"{old['prior_header']}\n\n\n{old['delimiter']}\n\n{frame['historical_prefixes'][0]}\n## Goal\n"
+               f"Keep working.\n\n{old['end']}")
     lint = skill_round("s3", "lint", 1)
     return [*terminal_turn(0, random.Random(6), 200),
             {"role": "user", "content": "turn 1: go on"}, {**lint[0], "content": carrier}, lint[1],
@@ -370,13 +373,13 @@ def test_a_stranded_skill_keeps_its_marker(tmp_path: Path) -> None:
     (mine,) = compressed_by_us(tmp_path, cases, 64_000, SUMMARY, trigger=6_000)
     lint = "[SKILL_PRUNED: content lost in compression; reload with skill_view(name='lint')]"
     assert lint not in json.dumps(main, ensure_ascii=False)
-    assert mine["requests"] == main["requests"]
+    assert mine["requests"] == as_intended(main["requests"])
     summary = mine["rows"][0]["content"]
     added = (f"\n\n## Pruned Skills\n{lint}", f"\n\n{texts()['skills']['rule']}")
     assert all(text in summary for text in added)
     for text in added:
         summary = summary.replace(text, "")
-    assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == main["rows"]
+    assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == as_intended(main["rows"])
 
 
 def picture(seed: int, size: int) -> dict:
@@ -430,5 +433,5 @@ def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign
     for mine, main in zip(ours, theirs, strict=True):
         assert len(mine["requests"]) == len(main["requests"]) == 1
         assert sign in json.dumps(main, ensure_ascii=False)
-        assert mine["requests"] == main["requests"]
-        assert mine["rows"] == main["rows"]
+        assert mine["requests"] == as_intended(main["requests"])
+        assert mine["rows"] == as_intended(main["rows"])

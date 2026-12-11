@@ -9,7 +9,6 @@ Driven through the adapter's HTTP handler with the gateway's ledger as the sink.
 Broken variant evidence: `_refs/tmp/platforms/broken/msgraph_webhook-GD-04.txt` (a notification without
 an id keyed by its place in the batch).
 """
-from __future__ import annotations
 
 import asyncio
 import json
@@ -21,8 +20,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._http import Request
-from hermes.gateway._ledger import Ledger
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.listener.server import Request
 from hermes.gateway.platforms.msgraph_webhook import MSGraphWebhookAdapter
 from hermes.gateway.types import Inbound
 

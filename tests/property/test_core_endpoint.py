@@ -1,7 +1,5 @@
 """One notion of "same endpoint" (URL-IDENTITY) and of "same provider" (PROVIDER-ALIAS)."""
 
-from __future__ import annotations
-
 import string
 from dataclasses import dataclass, replace
 from typing import Any

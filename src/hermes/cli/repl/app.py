@@ -6,8 +6,6 @@ into host calls and host events into printed lines. Key bindings are one table (
 what a key does depends only on the host's state and the composer's text.
 """
 
-from __future__ import annotations
-
 import asyncio
 import threading
 import time
@@ -16,14 +14,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hermes.cli.repl import chrome, markdown
+from hermes.cli.repl.display import chrome, markdown
+from hermes.cli.repl.display.toolrows import Tally, rows
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.launch import new_session_id
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
-from hermes.cli.repl.toolrows import Tally, rows
 from hermes.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:
@@ -74,7 +72,7 @@ class _Meter:
 
 class Repl:
     def __init__(self, conversation: Conversation, launch: Launch, *, clock: Callable[[], float] = time.monotonic):
-        from hermes.cli.repl.tips import random_placeholder
+        from hermes.cli.repl.display.tips import random_placeholder
 
         self.conversation = conversation
         self.launch = launch
@@ -109,7 +107,7 @@ class Repl:
         from prompt_toolkit.patch_stdout import patch_stdout
 
         from hermes.cli.repl.consent import offer_before_chat
-        from hermes.cli.repl.tips import random_tip
+        from hermes.cli.repl.display.tips import random_tip
 
         offer_before_chat(self.conversation, query=self.launch.query)
         session = self.conversation.open(ask=_on_screen) if self.conversation.resumed else None
@@ -809,7 +807,7 @@ def _formatted(fragments: list[tuple[str, str]]) -> StyleAndTextTuples:
 
 
 def _failed(name: str, content: str) -> bool:
-    from hermes.cli.repl.toolrows import failure
+    from hermes.cli.repl.display.toolrows import failure
 
     return failure(name, content, False, lambda key, **_: key) is not None
 

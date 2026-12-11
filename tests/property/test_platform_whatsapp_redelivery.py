@@ -10,7 +10,6 @@ Baseline counterexample: none recorded for WhatsApp in `main` (its adapter had n
 the `@example` is the alias flip that would answer twice if the chat were the raw JID (broken
 variant evidence: `_refs/tmp/platforms/broken/whatsapp-GD04.txt`).
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -20,8 +19,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.gateway import ReplyTarget
-from hermes.gateway._ledger import Ledger
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where, translate
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
 from hermes.gateway.types import Inbound
 
 GATE = Gate(dm_policy="pairing", group_policy="open")

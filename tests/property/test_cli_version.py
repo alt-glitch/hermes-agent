@@ -9,8 +9,6 @@ previous answer; `test_a_key_blind_to_packed_and_remote_refs_is_caught` shows su
 failing this property.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import subprocess

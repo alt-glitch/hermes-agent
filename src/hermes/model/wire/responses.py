@@ -7,7 +7,6 @@ prompt becomes `instructions`, messages and tool calls become `input` items, too
 tools. Encrypted reasoning a previous reply minted is replayed only to the endpoint and model that
 can open it (blobs are sealed to both; a foreign one is a 400).
 """
-from __future__ import annotations
 
 import hashlib
 import json
@@ -19,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model import _reasoning as rules
+from hermes.model import reasoning as rules
 from hermes.model.types import (
     ChatRequest,
     HttpRequest,
@@ -146,7 +145,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
             body["max_output_tokens"] = request.max_tokens
     _apply_contracts(body, route, backend, model)
     headers = [("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("Authorization", f"Bearer {route.api_key.value}"), *route.headers]
+               ("Authorization", f"Bearer {route.api_key.reveal()}"), *route.headers]
     if backend.xai and request.session_id and not side_task:
         headers.append(("x-grok-conv-id", scope))
         body.setdefault("prompt_cache_key", key)  # xAI reads the key only beside a conversation id
@@ -242,7 +241,7 @@ def _codex_identity(route: Route) -> list[tuple[str, str]]:
         headers = [("User-Agent", f"HermesAgent/{route.client_version}"), ("originator", "hermes-agent")]
     else:
         headers = [("User-Agent", "codex_cli_rs/0.0.0 (Hermes Agent)"), ("originator", "codex_cli_rs")]
-    claims = _jwt_claims(route.api_key.value).get("https://api.openai.com/auth")
+    claims = _jwt_claims(route.api_key.reveal()).get("https://api.openai.com/auth")
     if isinstance(claims, Mapping):
         if isinstance(account := claims.get("chatgpt_account_id"), str) and account:
             headers.append(("ChatGPT-Account-ID", account))

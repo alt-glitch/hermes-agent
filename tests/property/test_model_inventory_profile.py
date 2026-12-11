@@ -10,7 +10,6 @@ the profile's login when it has one, else the root's. For each provider the prof
 plain home's must agree (state, source, cooling-until), a turn in the profile must carry the same key
 from the same source, and both stores' bytes must be what they were.
 """
-from __future__ import annotations
 
 import json
 import tempfile

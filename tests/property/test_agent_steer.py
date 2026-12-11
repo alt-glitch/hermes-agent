@@ -6,7 +6,6 @@ provider) through generated turns of zero to three tool rounds ending in text, w
 from the host's event sink at generated moments: when a tool starts, when one finishes, while
 the final reply streams, and after the turn ended (refused: nothing to steer).
 """
-from __future__ import annotations
 
 import json
 import os
@@ -68,5 +67,5 @@ def test_each_steer_is_delivered_once_or_handed_back(tmp_path_factory, rounds: i
         assert len(carriers) + unsent.count(text) == 1, f"{text}: delivered {len(carriers)}, returned {unsent}"
         for i in carriers:
             assert rows[i - 1]["role"] in ("tool", "user"), f"{text} not right after a tool run"
-            assert rows[i]["content"].startswith("[OUT-OF-BAND USER MESSAGE")
+            assert rows[i]["content"].startswith('<hermes-notice kind="steer"')
     assert json.dumps(rows)  # the transcript stayed JSON (a valid request was sent each time)

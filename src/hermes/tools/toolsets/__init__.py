@@ -2,22 +2,13 @@
 
 - `table.json`: the toolset rows (`main`'s, as data), the configurable checklist, default-off and
   platform-scoped toolsets, the platforms and their composites, the bundled plugin toolsets.
-- `_table`: `Table` (load it once per use) and the set algebra: `resolve`, `known`, `grants`, `select`.
-- `_platform`: `platform_toolsets` (what config.yaml gives a platform) and `Facts` (xAI credentials,
+- `table`: `Table` (load it once per use) and the set algebra: `resolve`, `known`, `grants`, `select`.
+- `platforms`: `platform_toolsets` (what config.yaml gives a platform) and `Facts` (xAI credentials,
   plugin MCP servers).
-- `_session`: `selection` (one session's enabled and disabled lists) and the client-surface fold-in.
+- `session_selection`: `selection` (one session's enabled and disabled lists) and the client-surface fold-in.
 - `commands`: `hermes tools list | enable | disable | --summary`, text out, one locked config write;
   `saved_warnings`, what `hermes config check` says about a saved `platform_toolsets`.
 """
-from hermes.tools.toolsets._platform import Facts, platform_toolsets, string_list
-from hermes.tools.toolsets._session import (
-    CLIENT_SURFACE_TOOLSETS,
-    GUI_TOOLSETS,
-    ONESHOT_DISABLED,
-    Selection,
-    selection,
-)
-from hermes.tools.toolsets._table import CORE_TOOLS, Platform, PluginToolset, Table, Toolset
 from hermes.tools.toolsets.commands import (
     Stripped,
     change,
@@ -29,6 +20,15 @@ from hermes.tools.toolsets.commands import (
     stripped,
     summary_text,
 )
+from hermes.tools.toolsets.platforms import Facts, platform_toolsets, string_list
+from hermes.tools.toolsets.session_selection import (
+    CLIENT_SURFACE_TOOLSETS,
+    GUI_TOOLSETS,
+    ONESHOT_DISABLED,
+    Selection,
+    selection,
+)
+from hermes.tools.toolsets.table import CORE_TOOLS, Platform, PluginToolset, Table, Toolset
 
 __all__ = [
     "CLIENT_SURFACE_TOOLSETS",
@@ -54,3 +54,6 @@ __all__ = [
     "stripped",
     "summary_text",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["commands"]

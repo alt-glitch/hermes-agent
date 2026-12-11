@@ -6,13 +6,14 @@ never over a higher one (`hermes.store.catalog.Catalog.auto_title`); the store d
 module only words. The prompt, the response format and the guards are `main`'s
 (`agent/title_generator.py`), so a model sees the same request and a reply is judged the same way.
 """
-from __future__ import annotations
 
 import json
 import re
 import unicodedata
 from collections.abc import Mapping
 from typing import Any, Literal
+
+from hermes.agent.notices import user_typed
 
 type Source = Literal["derived", "llm"]
 
@@ -52,7 +53,7 @@ RESPONSE_FORMAT: Mapping[str, Any] = {
         "type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"],
         "additionalProperties": False}},
 }
-# Hermes' own machine-written openers: never a title.
+# Hermes' own machine-written openers: never a title (nor any notice `notices.recognise` knows).
 _MACHINE = ("[CONTEXT COMPACTION", "[CONTEXT SUMMARY]:", "[Runtime note:", "[System note:", "[SYSTEM]",
             "[System: The active model for this chat has changed to ")
 _WRAPPERS = tuple((f"<{tag}>", f"</{tag}>") for tag in (
@@ -67,7 +68,8 @@ _SENTENCE = re.compile("[\u3002!?,]|\\.(?:\\s|$)")
 
 def titleable(text: str) -> bool:
     """False for Hermes' own openers and for a message that is only file references."""
-    return bool(text.strip()) and not text.lstrip().startswith(_MACHINE) and bool(_unwrapped(text).strip()) \
+    return bool(text.strip()) and not text.lstrip().startswith(_MACHINE) and user_typed(text) \
+        and bool(_unwrapped(text).strip()) \
         and bool(_REFERENCE.sub("", _FOOTER.sub("", text)).strip())
 
 

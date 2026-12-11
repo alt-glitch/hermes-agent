@@ -43,3 +43,6 @@ __all__ = [
     "Redacted", "Redactor", "Source", "StreamRedactor", "canonical_url_param_name", "cap", "is_secret_field_name",
     "key_has_secret_keyword", "mask_secret", "strip_shadow",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["engine", "fields", "shapes", "views", "vocab"]

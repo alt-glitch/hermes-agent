@@ -7,7 +7,6 @@ user turn, roles alternate, and replayed thinking follows the endpoint's signatu
 (`thinking_route`). Reasoning settings become adaptive thinking (Claude 4.6+, Kimi) or a token
 budget (older Claude, MiniMax, other compatible endpoints).
 """
-from __future__ import annotations
 
 import json
 import re
@@ -16,8 +15,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import _cache
-from hermes.model import _reasoning as reasoning_rules
+from hermes.model import cache_markers
+from hermes.model import reasoning as reasoning_rules
 from hermes.model.types import (
     AssistantTurn,
     ChatRequest,
@@ -190,7 +189,7 @@ def thinking_route(route: Route) -> str:
 
 def oauth(route: Route) -> bool:
     """A Claude subscription token (not a Console API key) on Anthropic's own API: Claude Code identity."""
-    key = route.api_key.value
+    key = route.api_key.reveal()
     if not (route.provider == "anthropic" or route.endpoint.host == "api.anthropic.com"):
         return False
     if not key or key.startswith(("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")):
@@ -212,7 +211,7 @@ def headers(route: Route) -> list[tuple[str, str]]:
     if host in MINIMAX_HOSTS:
         betas = [b for b in betas if b not in (BETAS[1], CONTEXT_1M_BETA)]
     out = [("anthropic-version", VERSION)]
-    key = route.api_key.value
+    key = route.api_key.reveal()
     if oauth(route):
         betas += OAUTH_BETAS
         out += [("Authorization", f"Bearer {key}"),
@@ -258,7 +257,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         body["system"] = system
     if tools:
         if cache_layout(route) == "tools" and route.purpose is Purpose.MAIN:
-            tools[-1]["cache_control"] = _cache.marker(request.cache_ttl)
+            tools[-1]["cache_control"] = cache_markers.marker(request.cache_ttl)
         body["tools"] = tools
         body["tool_choice"] = {"type": "auto"}
     reasoning = route.reasoning
@@ -324,7 +323,7 @@ def _shaped(route: Route, request: ChatRequest) -> list[dict[str, Any]]:
     layout = cache_layout(route)
     if layout and route.purpose is Purpose.MAIN:
         tool_layout = layout == "tools" and bool(request.tools)
-        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
+        messages = cache_markers.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
                                       ttl=request.cache_ttl)
     return messages
 

@@ -7,13 +7,12 @@ builds MCP children from an allowlist too and the counterexample (`ANTHROPIC_AUT
 only terminal children there; it stays the first `@example` so the MCP allowlist can never widen
 into the same hole. The integration test `test_stdio_child_env_is_an_allowlist` runs a real server.
 """
-from __future__ import annotations
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from tests.property.test_tools_exec_child_env import BENIGN, _is_credential, credential_names
 
-from hermes.tools.mcp._env import stdio_env
+from hermes.tools.mcp.client.environment import stdio_env
 
 VALUES = st.text("abcxyz0129", min_size=1, max_size=12)
 

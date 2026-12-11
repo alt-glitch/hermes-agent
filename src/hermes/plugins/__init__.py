@@ -2,21 +2,19 @@
 turns what they declare into rows of Hermes' own registries. Plugins are written against `hermes_plugin`
 (the SDK, `sdk/python`); nothing here is imported by a plugin.
 
-- `_discover`: plugin directories and their manifests, read without importing anything; `unloaded`, the
+- `runtime.discover`: plugin directories and their manifests, read without importing anything; `unloaded`, the
   note for an id that names a plugin written for the previous API.
-- `_records`: `plugins/.install-metadata.json`, the installer's provenance rows (`main`'s format).
-- `_host`: `Plugins` (one profile's plugins in this process), `Entry`, `State`, `Lists`.
-- `_load`: `Activation`, importing one plugin under `hermes_plugins.*` the first time it is needed.
-- `_handle`: `PluginHandle`, the `hermes_plugin.Plugin` a plugin's code is handed.
-- `_call`: the one boundary every call into plugin code goes through (deadline, every exception).
-- `_sessions`: read-only session facts for plugins.
-- `_bind_tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
+- `installation.records`: `plugins/.install-metadata.json`, the installer's provenance rows (`main`'s format).
+- `runtime.host`: `Plugins` (one profile's plugins in this process), `Entry`, `State`, `Lists`.
+- `runtime.load`: `Activation`, importing one plugin under `hermes_plugins.*` the first time it is needed.
+- `runtime.handle`: `PluginHandle`, the `hermes_plugin.Plugin` a plugin's code is handed.
+- `runtime.call`: the one boundary every call into plugin code goes through (deadline, every exception).
+- `runtime.sessions`: read-only session facts for plugins.
+- `bindings.tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
 - `providers`: plugin model providers as rows of the model layer's table (`catalog`), and their transports.
-- `_fetch`, `_catalog`, `_ops`: sources, the catalog, and the install/update/remove/enable/disable
+- `installation.fetch`, `installation.catalog`, `installation.ops`: sources, the catalog, and the install/update/remove/enable/disable
   transactions with `repair`.
 """
-
-from __future__ import annotations
 
 import importlib
 from typing import TYPE_CHECKING, Any
@@ -24,14 +22,14 @@ from typing import TYPE_CHECKING, Any
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
-    "tool_specs": "_bind_tools", "plugin_toolsets": "_bind_tools", "prompt_sections": "_bind_prompt",
-    "Failed": "_call", "CatalogEntry": "_catalog", "catalog_entry": "_catalog", "Origin": "_discover",
-    "has_any": "_discover", "unloaded": "_discover", "previous_api": "_discover",
-    "previous_api_notice": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host",
-    "Lists": "_host",
-    "Plugins": "_host", "State": "_host", "Phase": "_load", "Unavailable": "_load", "PluginOpError": "_ops",
-    "disable": "_ops", "enable": "_ops", "install": "_ops", "remove": "_ops", "repair": "_ops", "update": "_ops",
-    "CatalogPin": "_records", "Record": "_records",
+    "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
+    "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog", "Origin": "runtime.discover",
+    "has_any": "runtime.discover", "unloaded": "runtime.discover", "previous_api": "runtime.discover",
+    "previous_api_notice": "runtime.discover", "FetchError": "installation.fetch", "Source": "installation.fetch", "Entry": "runtime.host",
+    "Lists": "runtime.host",
+    "Plugins": "runtime.host", "State": "runtime.host", "Phase": "runtime.load", "Unavailable": "runtime.load", "PluginOpError": "installation.ops",
+    "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops", "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
+    "CatalogPin": "installation.records", "Record": "installation.records",
 }
 
 __all__ = [
@@ -75,13 +73,16 @@ def __getattr__(name: str) -> Any:
 
 
 if TYPE_CHECKING:
-    from hermes.plugins._bind_prompt import prompt_sections
-    from hermes.plugins._bind_tools import plugin_toolsets, tool_specs
-    from hermes.plugins._call import Failed
-    from hermes.plugins._catalog import CatalogEntry, catalog_entry
-    from hermes.plugins._discover import Origin, has_any, previous_api, previous_api_notice, unloaded
-    from hermes.plugins._fetch import FetchError, Source
-    from hermes.plugins._host import Entry, Lists, Plugins, State
-    from hermes.plugins._load import Phase, Unavailable
-    from hermes.plugins._ops import PluginOpError, disable, enable, install, remove, repair, update
-    from hermes.plugins._records import CatalogPin, Record
+    from hermes.plugins.bindings.prompt import prompt_sections
+    from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
+    from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
+    from hermes.plugins.installation.fetch import FetchError, Source
+    from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
+    from hermes.plugins.installation.records import CatalogPin, Record
+    from hermes.plugins.runtime.call import Failed
+    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
+    from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
+    from hermes.plugins.runtime.load import Phase, Unavailable
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["commands", "providers", "signin"]

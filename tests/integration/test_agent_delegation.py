@@ -5,7 +5,6 @@ Covers what the `-z` differential cannot: the background path (the dispatch payl
 re-entering between turns as `main`'s frame, exactly once), stopping a child, closing the parent,
 recovering a unit whose owner process died, and interrupting a parent that joins its children.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -20,8 +19,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tests.differential import routed_provider
+from tests.differential.intended import translate
 
-from hermes.agent import CompletionReady, EndReason, Session, SessionOptions
+from hermes.agent import CompletionReady, EndReason, Session, SessionOptions, render
 from hermes.core.home import Home
 
 ONE_SHOT = SessionOptions(source="oneshot", oneshot=True)
@@ -97,9 +97,11 @@ def test_a_background_result_reenters_as_mains_frame_exactly_once(tmp_path: Path
             first = session.run_turn("Please delegate.")
             (payload,) = tool_results(session)
             wait_for(ready)
-            frames = session.completions()
-            again = session.completions()
-            second = session.run_turn(frames[0])
+            frames = [render(n) for n in session.notices()]
+            (offered,) = session.notices()   # an offer claims nothing
+            second = session.deliver(offered)
+            again = session.notices()
+            assert second is not None and session.deliver(offered) is None   # already in the conversation
             last_request = [json.loads(line)["body"] for line in log.read_text().splitlines()][-1]
     assert first.reason is EndReason.ANSWER and second.text == "The subagent says 3 lines."
     assert list(payload) == ["status", "mode", "count", "delegation_id", "goals", "note", "subagent_ids",
@@ -113,8 +115,9 @@ def test_a_background_result_reenters_as_mains_frame_exactly_once(tmp_path: Path
     total = re.search(r"Total duration: ([0-9.]+)s", frame)
     duration = re.search(r"api_calls=2, ([0-9.]+)s\)", frame)
     assert stamp and total and duration
-    assert frame == MAIN_FRAME.format(id=payload["delegation_id"], stamp=stamp[1], age=stamp[2], total=total[1],
-                                      duration=duration[1], transcript=payload["live_transcripts"][0])
+    assert frame == translate(MAIN_FRAME.format(id=payload["delegation_id"], stamp=stamp[1], age=stamp[2],
+                                                total=total[1], duration=duration[1],
+                                                transcript=payload["live_transcripts"][0]))
     assert last_request["messages"][-1] == {"role": "user", "content": frame}
 
 
@@ -132,7 +135,7 @@ def test_stopping_a_child_still_delivers_its_partial_result(tmp_path: Path) -> N
             session.run_turn("Please delegate, then stop it.")
             dispatched, stopped = tool_results(session)
             wait_for(ready)
-            (frame,) = session.completions()
+            (frame,) = map(render, session.notices())
     assert stopped == {
         "action": "stop", "subagent_id": dispatched["subagent_ids"][0], "status": "interrupt_requested",
         "note": "The subagent stops at its next iteration boundary (in-flight tool calls are asked to cancel). Its "
@@ -164,8 +167,8 @@ def test_closing_the_parent_interrupts_its_children_and_records_their_result(tmp
         session.close()
         closed_in = time.monotonic() - started
         with Session.resume(home, session.id, environ=environ) as again:
-            (frame,) = again.completions()
-            assert again.completions() == []
+            (notice,) = again.notices()
+            frame = render(notice)
     assert closed_in < 15
     assert "(status=interrupted" in frame and "Partial output:\nStarted the slow part." in frame
 
@@ -199,7 +202,7 @@ def test_a_unit_whose_owner_died_is_recovered_as_unknown_on_the_next_open(tmp_pa
         session_id = proc.stdout.strip()
         state = sqlite3.connect(home.path / "state.db").execute("SELECT state FROM async_delegations").fetchone()
         with Session.resume(home, session_id, environ=environ) as session:
-            (frame,) = session.completions()
+            (frame,) = map(render, session.notices())
     assert proc.returncode == 9 and state == ("running",)
     assert "Last persisted unit status: running (before owner exit; not current liveness)." in frame
     assert ("--- ERROR ---\nThe batch did not complete successfully: Delegation owner exited before recording a "

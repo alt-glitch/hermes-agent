@@ -8,7 +8,6 @@ Two oracles, each independent of `hermes.cron.schedule`'s search:
   transitions in zones with gaps, folds, half-hour and negative DST and a skipped day;
 - croniter 6.2.4 (what `main` scheduled with) for the expression grammar, in UTC.
 """
-from __future__ import annotations
 
 import functools
 from datetime import UTC, date, datetime, timedelta

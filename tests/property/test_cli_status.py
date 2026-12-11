@@ -11,8 +11,6 @@ The route comparison calls `status.turn_view` directly, so homes whose other lin
 cannot state (exit 69) still check the route.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import subprocess
@@ -24,8 +22,8 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent._open import setup
 from hermes.agent.session import SessionOptions
+from hermes.agent.setup import setup
 from hermes.cli.commands import status
 from hermes.cli.context import NotBuilt
 from hermes.core.home import Home

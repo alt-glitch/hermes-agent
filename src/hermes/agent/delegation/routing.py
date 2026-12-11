@@ -7,13 +7,12 @@ own route (its endpoint, its key); neither inherits the parent's route, `delegat
 only the model. A child pinned by any of the three never borrows the parent's fallback chain unless
 `delegation.fallback_providers` declares its own; an unpinned child inherits it.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.model import (
     AuthStore,
     Reasoning,
@@ -61,7 +60,7 @@ def child_route(section: Mapping[str, Any], parent: Route, config: Mapping[str, 
     auth = AuthStore.at(home.path).read()
     if base_url and (provider.lower() in _UNNAMED or api_key):
         request = RouteRequest(provider="custom", model=wanted, base_url=base_url,
-                               api_key=api_key or parent.api_key.value, reasoning=level)
+                               api_key=api_key or parent.api_key.reveal(), reasoning=level)
         return ChildRoute(_resolved(request, environ, auth, provider), model or None, reasoning, chain)
     request = RouteRequest(provider=provider, model=wanted, base_url=base_url, reasoning=level)
     route = _resolved(request, environ, auth, provider)

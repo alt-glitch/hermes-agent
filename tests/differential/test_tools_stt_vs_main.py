@@ -8,7 +8,6 @@ the multipart fields (the file by name and bytes), and the result dict.
 Not reachable this way: Mistral (`main` has no `mistralai` and resolves `none`; ours is checked against the
 stand-in in tests/integration) and faster-whisper (installed on neither side).
 """
-from __future__ import annotations
 
 import json
 import os
