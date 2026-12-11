@@ -118,7 +118,8 @@ def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
 
     labels = []
     for spec in sorted(SPECS, key=lambda spec: spec.name):
-        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix)
+        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix,
+                                  requires=spec.requires)
         if found is not None and _connected(found, spec.name, environ):
             labels.append(spec.label)
     served = {spec.name for spec in SPECS}

@@ -60,7 +60,8 @@ def list_routes(ctx: Context) -> int:
     seen = _effective.secrets(ctx)
     config = _effective.config(ctx, "hermes webhook list", seen)
     spec = BY_NAME["webhook"]
-    settings = platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix)
+    settings = platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix,
+                                 requires=spec.requires)
     if settings is None:
         print(SETUP_HINT.format(home=placeholders(ctx.home, ctx.environ)["home"]))
         return 1
