@@ -10,6 +10,7 @@ import { AppearancePage } from './appearance'
 import { KeybindsPage } from './keybinds'
 import { KeysPage } from './keys'
 import { AdvancedPage } from './advanced'
+import { GatewayPage, ProvidersPage } from './connections'
 import { ModelPage } from './model'
 import { SafetyPage } from './safety'
 import { NotificationsPage } from './notifications'
@@ -33,6 +34,8 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
   'config:appearance': AppearancePage,
   'config:advanced': AdvancedPage,
   keys: KeysPage,
+  providers: ProvidersPage,
+  gateway: GatewayPage,
   keybinds: KeybindsPage,
   notifications: NotificationsPage,
   about: AboutPage,

@@ -1,0 +1,254 @@
+/**
+ * Providers (the accounts the agent signs in to) and Machines/Gateways (which backend this app
+ * dials, `connections.*` over IPC).
+ *
+ * The wire has no method that lists sign-in providers and their status, so the Accounts page
+ * shows the recommended sign-in and "connect another" with no connected accounts; the API-key
+ * sub-page lists the keys `secrets.list` knows.
+ */
+
+import type { ResultOf } from '@hermes/desktop-ipc'
+import {
+  IconChevronRight,
+  IconCloud,
+  IconDeviceDesktop,
+  IconFileText,
+  IconServer,
+  IconTerminal2,
+  IconUser,
+  IconWorld,
+} from '@tabler/icons-react'
+import { useEffect, useState, type ReactNode } from 'react'
+
+import { useServices } from '../../app/services'
+import { Button } from '../blocks'
+import { subpageOf, tabDef } from '../catalog'
+import { PortalTabs } from '../portal/portal-tabs'
+import { SettingRow } from '../row'
+import { AppliesTo } from '../scope'
+import type { PageViewProps } from './views'
+
+/** Main's own copy for the recommended sign-in (not in the catalog). */
+const NOUS = {
+  name: 'Nous Portal',
+  pitch: 'One subscription, 300+ frontier models — the recommended way to run Hermes',
+} as const
+
+const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+  const { t } = useServices()
+  return (
+    <div className="s-stack">
+      <div className="s-section-head">
+        {shell === 'portal' ? (
+          <h3>{t.t('settings.providers.connectAccount')}</h3>
+        ) : (
+          <span className="s-block-title">
+            <IconUser size={14} /> {t.t('settings.providers.connectAccount')}
+          </span>
+        )}
+        <div className="s-section-aside">
+          <button className="s-text-button" type="button">
+            {t.t('settings.providers.haveApiKey')}
+          </button>
+        </div>
+        <p>{t.t('settings.providers.intro')}</p>
+      </div>
+      <button className="s-provider-card" type="button">
+        <span className="s-block-title">
+          {NOUS.name} <span className="s-pill">{t.t('settings.localModels.recommended')}</span>
+        </span>
+        <p>{NOUS.pitch}</p>
+        {shell === 'classic' && <IconChevronRight size={14} />}
+      </button>
+      <button className="s-provider-more" type="button">
+        <span>{t.t('settings.providers.connectAnother')}</span>
+        {shell === 'classic' && <IconChevronRight size={14} />}
+      </button>
+    </div>
+  )
+}
+
+export const ProvidersPage = ({ shell, page }: PageViewProps) => {
+  const { t } = useServices()
+  const def = tabDef('providers')
+  const current = subpageOf(def, page)?.id
+  const body = current === 'accounts' ? <Accounts shell={shell} /> : null
+  return shell === 'portal' ? (
+    <>
+      <PortalTabs def={def} page={page} title={t.t('settings.nav.providers')} />
+      <AppliesTo />
+      {body}
+    </>
+  ) : (
+    <>
+      <AppliesTo />
+      {body}
+    </>
+  )
+}
+
+type Connections = ResultOf<'connections.list'>
+type Kind = 'local' | 'remote' | 'cloud' | 'ssh'
+
+const useConnections = (): Connections | null => {
+  const { bridge } = useServices()
+  const [view, setView] = useState<Connections | null>(null)
+  useEffect(() => {
+    let live = true
+    bridge.invoke('connections.list').then(
+      next => live && setView(next),
+      () => undefined,
+    )
+    const off = bridge.on('connections.changed', setView)
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge])
+  return view
+}
+
+const ModeCard = ({
+  title,
+  description,
+  icon,
+  pressed,
+  onPick,
+  shell,
+  more,
+}: {
+  readonly title: string
+  readonly description: string
+  readonly icon: ReactNode
+  readonly pressed: boolean
+  readonly onPick: () => void
+  readonly shell: 'portal' | 'classic'
+  readonly more: boolean
+}) => (
+  <button
+    aria-pressed={shell === 'portal' ? pressed : undefined}
+    className="s-mode-card"
+    onClick={onPick}
+    type="button"
+  >
+    {shell === 'classic' && icon}
+    <span className="s-block-title">{title}</span>
+    {shell === 'classic' && more && <IconChevronRight size={14} />}
+    {shell === 'portal' ? <span className="s-mode-desc">{description}</span> : <p>{description}</p>}
+  </button>
+)
+
+export const GatewayPage = ({ shell, page }: PageViewProps) => {
+  const { t, bridge } = useServices()
+  const view = useConnections()
+  const primary = view?.connections.find(connection => connection.id === view.primary)
+  const [picked, setPicked] = useState<Kind | null>(null)
+  const mode: Kind = picked ?? primary?.kind ?? 'local'
+  if (shell === 'classic' && page !== null && page !== 'connection') return null
+  const save = (reconnect: boolean) => {
+    const target = view?.connections.find(connection => connection.kind === mode)
+    if (target !== undefined && reconnect) void bridge.invoke('connections.setPrimary', { id: target.id })
+  }
+  const portal = shell === 'portal'
+  const cards: readonly {
+    readonly kind: Kind
+    readonly title: string
+    readonly description: string
+    readonly icon: ReactNode
+  }[] = portal
+    ? [
+        {
+          kind: 'cloud',
+          title: t.t('settings.gateway.cloudTitle'),
+          description: t.t('settings.gateway.cloudDesc'),
+          icon: <IconCloud size={16} />,
+        },
+        {
+          kind: 'remote',
+          title: t.t('settings.gateway.remoteTitle'),
+          description: t.t('settings.gateway.remoteDesc'),
+          icon: <IconWorld size={16} />,
+        },
+        {
+          kind: 'ssh',
+          title: t.t('settings.gateway.sshTitle'),
+          description: t.t('settings.gateway.sshDesc'),
+          icon: <IconTerminal2 size={16} />,
+        },
+        {
+          kind: 'local',
+          title: t.t('settings.gateway.localTitle'),
+          description: t.t('settings.gateway.localDesc'),
+          icon: <IconDeviceDesktop size={16} />,
+        },
+      ]
+    : [
+        {
+          kind: 'local',
+          title: t.t('settings.gateway.localTitle'),
+          description: t.t('settings.gateway.localDesc'),
+          icon: <IconDeviceDesktop size={16} />,
+        },
+        {
+          kind: 'cloud',
+          title: t.t('settings.gateway.cloudTitle'),
+          description: t.t('settings.gateway.cloudDesc'),
+          icon: <IconCloud size={16} />,
+        },
+        {
+          kind: 'remote',
+          title: t.t('settings.gateway.remoteTitle'),
+          description: t.t('settings.gateway.remoteDesc'),
+          icon: <IconServer size={16} />,
+        },
+        {
+          kind: 'ssh',
+          title: t.t('settings.gateway.sshTitle'),
+          description: t.t('settings.gateway.sshDesc'),
+          icon: <IconTerminal2 size={16} />,
+        },
+      ]
+  return (
+    <div className="s-stack">
+      {portal ? (
+        <div className="s-section-head">
+          <h3>{t.t('settings.gateway.modeTitle')}</h3>
+        </div>
+      ) : (
+        <span className="s-block-title">{t.t('settings.gateway.modeTitle')}</span>
+      )}
+      <div className="s-mode-cards">
+        {cards.map(card => (
+          <ModeCard
+            description={card.description}
+            icon={card.icon}
+            key={card.kind}
+            more={card.kind !== 'cloud'}
+            onPick={() => setPicked(card.kind)}
+            pressed={mode === card.kind}
+            shell={shell}
+            title={card.title}
+          />
+        ))}
+      </div>
+      <div className="s-toolbar">
+        <Button onClick={() => save(false)}>{t.t('settings.gateway.saveForRestart')}</Button>
+        <Button onClick={() => save(true)} tone="primary">
+          {t.t('settings.gateway.saveAndReconnect')}
+        </Button>
+      </div>
+      {!portal && (
+        <SettingRow
+          control={
+            <button className="s-button" onClick={() => bridge.send('log.reveal')} type="button">
+              <IconFileText size={14} />
+              {t.t('settings.gateway.openLogs')}
+            </button>
+          }
+          description={t.t('settings.gateway.diagnosticsDesc')}
+          label={t.t('settings.gateway.diagnostics')}
+        />
+      )}
+    </div>
+  )
+}

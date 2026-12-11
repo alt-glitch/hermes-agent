@@ -859,3 +859,41 @@
   font-size: 12px;
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
+
+/* Providers and machines */
+
+.s-provider-card,
+.s-provider-more,
+.s-mode-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+.s-provider-more {
+  display: flex;
+  justify-content: space-between;
+}
+
+.s-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.s-mode-card[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.s-mode-card p,
+.s-mode-desc,
+.s-provider-card p {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
