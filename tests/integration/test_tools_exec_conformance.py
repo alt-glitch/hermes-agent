@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import threading
 import time
@@ -22,7 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from tests.integration.backends import broken, rigs
+from tests.integration.backends import broken, hosted, rigs
 from tests.integration.backends.rigs import Rig, backend_of, processes, settle
 
 from hermes.tools.exec.backends import FileFetchError
@@ -33,7 +34,8 @@ from hermes.tools.types import ToolContext
 pytestmark = pytest.mark.platforms("linux")
 
 LOCAL, DOCKER, SSH, SINGULARITY = "local", "docker", "ssh", "singularity"
-REAL = (LOCAL, DOCKER, SSH, SINGULARITY)
+REAL = (LOCAL, DOCKER, SSH, SINGULARITY)        # run for real here
+HOSTED = hosted.HOSTED                          # the rewrite's own backends over the SDK stand-ins
 
 
 @pytest.fixture(scope="module")
@@ -57,17 +59,33 @@ def sandbox(image: None, tmp_path_factory: pytest.TempPathFactory) -> tuple[str,
     return cli, rigs.apptainer_sandbox(cli, tmp_path_factory.mktemp("apptainer"))
 
 
-@pytest.fixture(params=REAL)
-def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
+@pytest.fixture(params=(*REAL, *HOSTED))
+def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
     broken.apply(monkeypatch)
     if request.param == LOCAL:
-        return rigs.local(tmp_path)
+        yield rigs.local(tmp_path)
+        return
+    if request.param in HOSTED and os.environ.get("HERMES_CONFORMANCE_LIVE"):
+        live = hosted.live(request.param, tmp_path)
+        if not live.secrets:
+            pytest.skip(f"no {request.param} credentials in the environment")
+        yield live
+        return
     request.getfixturevalue("image")
+    if request.param in HOSTED:
+        made, wire = hosted.rig(request.param, tmp_path, monkeypatch)
+        yield made
+        getattr(made, "teardown", lambda: None)()
+        for box in wire.boxes:
+            if box.alive:
+                box.remove()
+        return
     if request.param == DOCKER:
-        return rigs.docker(tmp_path)
-    if request.param == SINGULARITY:
-        return rigs.singularity(tmp_path, *request.getfixturevalue("sandbox"))
-    return rigs.ssh(tmp_path, request.getfixturevalue("sshd"))
+        yield rigs.docker(tmp_path)
+    elif request.param == SINGULARITY:
+        yield rigs.singularity(tmp_path, *request.getfixturevalue("sandbox"))
+    else:
+        yield rigs.ssh(tmp_path, request.getfixturevalue("sshd"))
 
 
 @pytest.fixture

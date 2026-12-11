@@ -32,9 +32,6 @@ DIFFERENT = {
     ("modal", "interrupt"): "main terminates the whole sandbox on a stop; the rewrite ends the command in it",
     ("daytona", "interrupt"): "main stops the whole sandbox on a stop; the rewrite ends the command in it",
     ("vercel_sandbox", "interrupt"): "main stops the whole sandbox on a stop; the rewrite ends the command in it",
-    ("modal_managed", "interrupt"): "main cancels the exec; the rewrite also ends the command through a second exec",
-    ("daytona", "run"): "main refreshes the sandbox state before every command; the rewrite does not",
-    ("daytona", "run_with_stdin"): "main refreshes the sandbox state before every command; the rewrite does not",
     ("daytona", "create_persistent"): "main also looks for a legacy sandbox by label; the rewrite only by name",
 }
 
@@ -59,14 +56,10 @@ def _matches(recorded: list[list[Any]], calls: list[tuple[str, dict[str, Any]]])
 
 
 def _agree(want: dict[str, Any], got: dict[str, Any]) -> bool:
-    for key, value in want.items():
-        if isinstance(value, str) and value.startswith("<"):
-            continue
-        if isinstance(value, dict) and any(isinstance(v, str) and v.startswith("<") for v in value.values()):
-            continue
-        if key in got and got[key] != value:
-            return False
-    return True
+    """Every concrete value the recording names is the rewrite's; `<...>` marks a value that varies."""
+    def varies(value: Any) -> bool:
+        return "<" in value if isinstance(value, str) else isinstance(value, dict) and any(map(varies, value.values()))
+    return all(varies(value) or key not in got or got[key] == value for key, value in want.items())
 
 
 class Driver:

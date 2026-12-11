@@ -95,6 +95,11 @@ def stop_recorded(pidfile: str) -> str:
             'kill -KILL -- "-$g" 2>/dev/null; exit 0')
 
 
+def both(script: str) -> str:
+    """*script* with its stderr folded into stdout, for clients that return the two apart."""
+    return "{ " + script + "\n} 2>&1"
+
+
 def merged(script: str, timeout: float) -> str:
     """`under_deadline` with stderr folded into stdout, for clients that return the two apart."""
     return "{ " + under_deadline(script, timeout) + "\n} 2>&1"

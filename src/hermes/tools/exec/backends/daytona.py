@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import shlex
+import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from hermes.tools.exec.backends._base import (
     FileJob,
     blocking,
     fetch_through,
+    run_recorded,
     scratch_dir,
     sdk,
 )
@@ -29,16 +31,26 @@ class Daytona:
     name = "daytona"
     caps = CAPS
 
-    def __init__(self, sandbox: Any, persistent: bool, home: str) -> None:
+    def __init__(self, client: Any, sandbox: Any, persistent: bool, home: str, stopped: tuple[Any, ...] = ()) -> None:
+        self._client_api, self._stopped = client, stopped
         self._sandbox, self._persistent, self.home, self.scratch = sandbox, persistent, home, scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
-        if stdin is not None:
-            raise BackendError(f"the {self.name} backend takes no standard input")
+        return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
         def call() -> tuple[bytes, int]:
-            done = self._sandbox.process.exec("bash -c " + shlex.quote(_shell.merged(script, timeout)),
+            self._sandbox.refresh_data()
+            if self._sandbox.state in self._stopped:
+                self._sandbox.start()
+            command = wrapped
+            if stdin is not None:           # the SDK's exec takes no input: staged as an owner-only file
+                staged = f"{self.scratch}/stdin-{uuid.uuid4().hex[:12]}"
+                self._sandbox.fs.upload_file(stdin, staged)
+                self._sandbox.fs.set_file_permissions(staged, mode="600")
+                command = f"exec 0< {shlex.quote(staged)}; rm -f {shlex.quote(staged)}\n{wrapped}"
+            done = self._sandbox.process.exec("bash -c " + shlex.quote(_shell.both(command)),
                                               timeout=int(timeout) + 10)
             return str(done.result or "").encode(), int(done.exit_code)
         return blocking(call, timeout + 15, stop)
@@ -58,7 +70,7 @@ class Daytona:
         if self._persistent:
             self._sandbox.stop()
         else:
-            self._sandbox.delete()
+            self._client_api.delete(self._sandbox)
 
 
 def create(policy: TerminalPolicy, setup: Setup) -> Daytona:
@@ -83,4 +95,5 @@ def create(policy: TerminalPolicy, setup: Setup) -> Daytona:
             image=policy.daytona_image, name=name, labels={"hermes_task_id": task}, auto_stop_interval=0,
             resources=resources))
     home = str(sandbox.process.exec("echo $HOME").result or "").strip()
-    return Daytona(sandbox, policy.container_persistent, home if home.startswith("/") else "/root")
+    return Daytona(client, sandbox, policy.container_persistent, home if home.startswith("/") else "/root",
+                   (daytona.SandboxState.STOPPED, daytona.SandboxState.ARCHIVED))

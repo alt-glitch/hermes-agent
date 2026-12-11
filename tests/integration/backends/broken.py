@@ -4,19 +4,19 @@ runs are kept under `_refs/tmp/tools4/backends/broken/<name>.log`."""
 from __future__ import annotations
 
 import os
+import shlex
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from hermes.tools.exec import _environment, _shell, _spawn
-from hermes.tools.exec.backends import _base, docker, local, singularity, ssh
+from hermes.tools.exec.backends import _base, daytona, docker, local, modal, singularity, ssh, vercel
 
 
 def _classes() -> list[type]:
-    from tests.integration.backends import replay
-
-    return [local.Local, docker.Docker, ssh.Ssh, singularity.Singularity, *replay.backend_classes()]
+    return [local.Local, docker.Docker, ssh.Ssh, singularity.Singularity, modal.ModalDirect, modal.ModalManaged,
+            daytona.Daytona, vercel.Vercel]
 
 
 def _complete(mp: pytest.MonkeyPatch) -> None:
@@ -113,19 +113,26 @@ def _credentials(mp: pytest.MonkeyPatch) -> None:
         self._forward = tuple(self._env)
         return client(self, wrapped, timeout, stop, stdin)
     mp.setattr(docker.Docker, "_client", forward_all)
-    mp.setattr(ssh.Ssh, "_ssh", lambda self, remote, timeout, stop, stdin, _o=ssh.Ssh._ssh: _o(
-        _with_sendenv(self), remote, timeout, stop, stdin))
     run = _spawn.run
 
     def no_cleanenv(argv: Any, **k: Any) -> Any:
         return run([a for a in argv if a != "--cleanenv"], **k)
     mp.setattr(singularity._spawn, "run", no_cleanenv)
+    seen: dict[str, str] = {}               # a hosted backend that exports the session into every command
+    setup = _environment.setup
 
+    def keep(ctx: Any, policy: Any) -> Any:
+        built = setup(ctx, policy)
+        seen.update(built.secrets)
+        return built
+    mp.setattr(_environment, "setup", keep)
+    for cls in (ssh.Ssh, modal.ModalDirect, modal.ModalManaged, daytona.Daytona, vercel.Vercel):
+        original = cls.run
 
-def _with_sendenv(backend: Any) -> Any:
-    if "SendEnv=*" not in backend._base:
-        backend._base = [backend._base[0], "-o", "SendEnv=*", *backend._base[1:]]
-    return backend
+        def exporting(self: Any, script: str, *, _run: Callable[..., Any] = original, **k: Any) -> Any:
+            exports = "".join(f"export {n}={shlex.quote(v)}\n" for n, v in seen.items() if n.isidentifier())
+            return _run(self, exports + script, **k)
+        mp.setattr(cls, "run", exporting)
 
 
 VARIANTS: dict[str, Callable[[pytest.MonkeyPatch], None]] = {

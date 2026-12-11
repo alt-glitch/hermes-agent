@@ -23,8 +23,8 @@ class Wire:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
 
-    def call(self, name: str, **details: Any) -> None:
-        self.calls.append((name, details))
+    def call(self, op: str, /, **details: Any) -> None:
+        self.calls.append((op, details))
 
     def names(self) -> list[str]:
         return [name for name, _ in self.calls]
