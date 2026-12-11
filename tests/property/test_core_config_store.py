@@ -145,24 +145,28 @@ def test_a_read_writes_nothing_and_the_good_copy_is_kept_once_per_content(tmp_pa
     on reads). `keep_good` keeps a file that parses, once per content, and never a file that does not parse:
     a later process falls back to the newest copy (`main` de2d6a1b93)."""
     for text in texts:
-        root = Path(tempfile.mkdtemp(dir=tmp_path))
-        (root / "config.yaml").write_text(text, encoding="utf-8")
-        before = _files(root)
-        store = ConfigStore(root)
-        try:
-            store.user()
-            store.load(lookup=lambda _name: None)
-            store.document()
-        except Unreadable:
-            pass
-        store.env()
-        assert _files(root) == before
-        store.keep_good()
-        once = _files(root)
-        store.keep_good()
-        assert _files(root) == once
-        copies = [v.decode() for k, v in once.items() if k.startswith("backups/config/config.yaml.good.")]
-        assert copies == ([text] if text.strip() and "[unclosed" not in text else [])
+        with tempfile.TemporaryDirectory(dir=tmp_path) as scratch:
+            _one_read(Path(scratch), text)
+
+
+def _one_read(root: Path, text: str) -> None:
+    (root / "config.yaml").write_text(text, encoding="utf-8")
+    before = _files(root)
+    store = ConfigStore(root)
+    try:
+        store.user()
+        store.load(lookup=lambda _name: None)
+        store.document()
+    except Unreadable:
+        pass
+    store.env()
+    assert _files(root) == before
+    store.keep_good()
+    once = _files(root)
+    store.keep_good()
+    assert _files(root) == once
+    copies = [v.decode() for k, v in once.items() if k.startswith("backups/config/config.yaml.good.")]
+    assert copies == ([text] if text.strip() and "[unclosed" not in text else [])
 
 
 SAVES = [
