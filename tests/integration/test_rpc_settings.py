@@ -301,7 +301,28 @@ def test_an_uploaded_attachment_can_be_named_by_a_send(client: Client, home: Pat
                                         "attachments": ["0" * 32], "create": {"source": "desktop"}})
     assert missing["error"]["data"]["kind"] == "not_found"
     assert client.fails("attachments.put", {"name": "a", "mime": "x", "data": "@@@"}) == "invalid_params"
-    assert client.fails("voice.transcribe", {"audio": data, "mime": "audio/wav"}) == "unsupported"
+
+
+def test_a_recording_becomes_text_through_the_profiles_stt_settings(home: Path) -> None:
+    """`voice.transcribe` runs the profile's `stt.*` choice as the gateway's voice notes do (here a
+    command provider that prints the recording); nothing is left behind in the home."""
+    (home / "config.yaml").write_text("stt:\n  provider: echoer\n  providers:\n    echoer:\n"
+                                      "      command: cat {input_path}\n")
+    client = Client(home)
+    try:
+        audio = base64.b64encode(b"  hello from the microphone \n").decode()
+        assert client.ok("voice.transcribe", {"audio": audio, "mime": "audio/webm;codecs=opus"}) == {
+            "text": "hello from the microphone"}
+        assert list((home / "cache" / "voice").iterdir()) == []
+        assert client.fails("voice.transcribe", {"audio": audio, "mime": "text/plain"}) == "invalid_params"
+        assert client.fails("voice.transcribe", {"audio": "@@@", "mime": "audio/wav"}) == "invalid_params"
+        assert client.fails("voice.transcribe", {"audio": "", "mime": "audio/wav"}) == "invalid_params"
+        (home / "config.yaml").write_text("stt:\n  provider: bad\n  providers:\n    bad:\n"
+                                          "      command: echo oops >&2; exit 3\n")
+        failed = client.call("voice.transcribe", {"audio": audio, "mime": "audio/wav"})
+        assert failed["error"]["data"]["kind"] == "internal" and failed["error"]["message"]
+    finally:
+        client.close()
 
 
 def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:
