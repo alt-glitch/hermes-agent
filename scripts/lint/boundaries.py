@@ -239,8 +239,10 @@ def violations(root: Path = ROOT, config: Config | None = None) -> list[Violatio
             # a name taken from a package is shown with the package; from a module, the module is enough
             by_name = edge.attr and modules[edge.target].is_package and f"{edge.target}.{edge.attr}" not in modules
             shown = f"{edge.target}:{edge.attr}" if by_name else edge.target
-            if source in config.standalone or config.layers[owner] > config.layers[source] or (
-                config.layers[owner] == config.layers[source] and (source, owner) not in config.sideways
+            if (
+                source in config.standalone
+                or config.layers[owner] > config.layers[source]
+                or (config.layers[owner] == config.layers[source] and (source, owner) not in config.sideways)
             ):
                 v = Violation("layer", module.name, shown, module.path, edge.line)
                 found.setdefault(v.key, v)

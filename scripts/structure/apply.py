@@ -41,8 +41,26 @@ HERE = Path(__file__).resolve().parent
 TABLE = HERE / "layout.toml"
 SOURCE_ROOTS = ("src", "sdk/python/src")
 SDK = "sdk/python/src/hermes_plugin"
-TEXT_SUFFIXES = {".py", ".toml", ".md", ".txt", ".sh", ".yaml", ".yml", ".json", ".ts", ".tsx", ".mjs", ".js",
-                 ".cfg", ".ini", ".nix", ".ps1", ".cmd", ""}
+TEXT_SUFFIXES = {
+    ".py",
+    ".toml",
+    ".md",
+    ".txt",
+    ".sh",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".js",
+    ".cfg",
+    ".ini",
+    ".nix",
+    ".ps1",
+    ".cmd",
+    "",
+}
 # Logs record what was true when they were written; golden files are never edited; the table names old paths.
 SKIP = ("contracts/", "DECISIONS.md", "decisions.tsv", "scripts/structure/layout.toml", "uv.lock", "pnpm-lock.yaml")
 PUBLIC_MARK = "# The submodules other packages may import (scripts/lint/boundaries.py checks it)."
@@ -120,8 +138,11 @@ def plan_moves(tree: Tree, table: Table, report: Report) -> tuple[dict[str, str]
     rows = dict(table.moves)
     named = set(rows) | set(rows.values())
     # a package that moves takes along every file the table does not name (data files, a branch's new modules)
-    packages = {o.rpartition("/")[0]: n.rpartition("/")[0] for o, n in rows.items()
-                if o.endswith("/__init__.py") and n.endswith("/__init__.py") and o != n}
+    packages = {
+        o.rpartition("/")[0]: n.rpartition("/")[0]
+        for o, n in rows.items()
+        if o.endswith("/__init__.py") and n.endswith("/__init__.py") and o != n
+    }
     for old_dir, new_dir in packages.items():
         if not (tree.root / old_dir).is_dir():
             continue
@@ -158,8 +179,8 @@ def plan_moves(tree: Tree, table: Table, report: Report) -> tuple[dict[str, str]
     doubled = {n for n in present if present.count(n) > 1}
     if doubled:
         raise SystemExit(f"layout table: two present files move to the same path: {sorted(doubled)[:5]}")
-    old_names = {dotted(o) for o in olds} - {None}
-    new_names = {dotted(n) for n in news} - {None}
+    old_names = {d for o in olds if (d := dotted(o))}
+    new_names = {d for n in news if (d := dotted(n))}
     for old, new in rows.items():
         if dotted(old) and dotted(old) == dotted(new):
             old_names.discard(dotted(old))
@@ -466,8 +487,11 @@ def _declared(module: ast.Module) -> set[str] | None:
     literals: dict[str, set[str]] = {}
     names: set[str] | None = None
     for node in module.body:
-        target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else getattr(
-            node, "target", None)
+        target = (
+            node.targets[0]
+            if isinstance(node, ast.Assign) and len(node.targets) == 1
+            else getattr(node, "target", None)
+        )
         value = getattr(node, "value", None)
         if not isinstance(target, ast.Name) or value is None:
             continue
@@ -475,8 +499,12 @@ def _declared(module: ast.Module) -> set[str] | None:
             literals[target.id] = _strings(value)
             continue
         found = _strings(value)
-        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.args and isinstance(
-                value.args[0], ast.Name):
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.args
+            and isinstance(value.args[0], ast.Name)
+        ):
             found = literals.get(value.args[0].id, set())
         names = (names or set()) | found
     return names
@@ -497,6 +525,38 @@ def _defined(module: ast.Module) -> set[str]:
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names.add(node.target.id)
     return {n for n in names if not n.startswith("_")}
+
+
+def check_old_names(tree: Tree, todo: dict[str, str], report: Report) -> None:
+    """A plain-named module to move whose name its package also hands out as something else (`def resolve`, or
+    `"resolve": "routing"` in a lazy table): `from package import resolve` may mean either, and the rewrite would
+    turn every such import into the module. Runs before the moves; such a row needs a person."""
+    for old in sorted(todo):
+        directory, _, base = old.rpartition("/")
+        stem = base[:-3]
+        init = tree.root / directory / "__init__.py"
+        if base.startswith("_") or not base.endswith(".py") or base == "__init__.py" or not init.exists():
+            continue
+        module = ast.parse(init.read_text(encoding="utf-8"))
+        lazy = [
+            n
+            for n in module.body
+            if isinstance(n, ast.Assign | ast.AnnAssign)
+            and isinstance(n.value, ast.Dict)
+            and any(isinstance(k, ast.Constant) and k.value == stem for k in n.value.keys)
+        ]
+        package = dotted(f"{directory}/__init__.py")
+        imported = {
+            a.asname or a.name
+            for n in module.body
+            if isinstance(n, ast.ImportFrom) and n.module != package
+            for a in n.names
+        }
+        if stem in _defined(module) or stem in imported or lazy:
+            report.conflicts.append(
+                f"{old}: {directory}/__init__.py also hands out a `{stem}` that is not the "
+                f"module, so `from package import {stem}` is ambiguous: rename by hand or drop the row"
+            )
 
 
 def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
@@ -528,14 +588,18 @@ def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
             elif isinstance(node, ast.ImportFrom) and node.module != package:
                 bound = {a.asname or a.name for a in node.names}
             if stem in bound:
-                report.conflicts.append(f"{directory}/{stem}: {directory}/__init__.py also binds `{stem}` "
-                                        f"(line {node.lineno}); give the module another name with --map")
+                report.conflicts.append(
+                    f"{directory}/{stem}: {directory}/__init__.py also binds `{stem}` "
+                    f"(line {node.lineno}); give the module another name with --map"
+                )
                 break
         else:
             lazy = any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__" for n in module.body)
             if lazy and stem in exported and not _is_declared_submodule(init, stem):
-                report.conflicts.append(f"{directory}/{stem}: `{stem}` is a name {directory}/__init__.py exports "
-                                        f"lazily; give the module another name with --map")
+                report.conflicts.append(
+                    f"{directory}/{stem}: `{stem}` is a name {directory}/__init__.py exports "
+                    f"lazily; give the module another name with --map"
+                )
 
 
 def _is_declared_submodule(init: Path, stem: str) -> bool:
@@ -569,6 +633,9 @@ def run(root: Path, extra: dict[str, str], dry: bool, table_path: Path = TABLE) 
     report = Report()
     rows, todo = plan_moves(tree, table, report)
     names = Names.build(rows)
+    check_old_names(tree, todo, report)
+    if report.conflicts and not dry:
+        return report
     for old, new in sorted(todo.items()):
         tree.move(old, new)
         report.moved.append((old, new))
@@ -594,8 +661,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     extra = dict(item.split("=", 1) for item in args.map)
     report = run(args.root.resolve(), extra, args.check, args.table)
-    print(f"moved {len(report.moved)} files, rewrote {len(report.rewritten)}, created {len(report.created)} "
-          f"packages, declared submodules in {len(report.declared)}")
+    print(
+        f"moved {len(report.moved)} files, rewrote {len(report.rewritten)}, created {len(report.created)} "
+        f"packages, declared submodules in {len(report.declared)}"
+    )
     for old, new in report.by_rule:
         if (old, new) in report.moved or args.check:
             print(f"by rule (no row in layout.toml): {old} -> {new}")

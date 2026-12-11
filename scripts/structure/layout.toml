@@ -89,8 +89,6 @@
 "src/hermes/cli/repl/tips.py" = "src/hermes/cli/repl/display/tips.py"
 "src/hermes/cli/repl/toolrows.py" = "src/hermes/cli/repl/display/toolrows.py"
 "src/hermes/cli/repl/view.py" = "src/hermes/cli/repl/display/view.py"
-"src/hermes/core/json.py" = "src/hermes/core/json_value.py"
-"src/hermes/core/platform.py" = "src/hermes/core/host.py"
 "src/hermes/cron/_cronexpr.py" = "src/hermes/cron/expression.py"
 "src/hermes/cron/tool/_call.py" = "src/hermes/cron/tool/context.py"
 "src/hermes/cron/tool/_checks.py" = "src/hermes/cron/tool/arguments.py"
@@ -264,7 +262,7 @@
 "src/hermes/services/update/_tree.py" = "src/hermes/services/update/checkout.py"
 "src/hermes/slash/_config.py" = "src/hermes/slash/config.py"
 "src/hermes/slash/_skills.py" = "src/hermes/slash/skills.py"
-"src/hermes/store/_lineage.py" = "src/hermes/store/lineage.py"
+"src/hermes/store/_lineage.py" = "src/hermes/store/lineage_overlay.py"
 "src/hermes/store/_skill_turns.py" = "src/hermes/store/skill_turns.py"
 "src/hermes/store/_state_main.py" = "src/hermes/store/state_upgrade_steps.py"
 "src/hermes/store/_state_upgrade.py" = "src/hermes/store/state_upgrade.py"
@@ -458,7 +456,7 @@
 
 # New subpackages: the docstring their __init__.py gets.
 [packages]
-"sdk/python/src/hermes_plugin/_internal" = "The plugin API's internals. Plugins import `hermes_plugin` and its public modules (`hooks`, `platform`, `testing`), never this package."
+"sdk/python/src/hermes_plugin/_internal" = "The plugin API's internals. Plugins import `hermes_plugin` and its public modules (`hooks`, `platform`, `provider`, `testing`), never this package."
 "src/hermes/cli/repl/display" = "How the chat looks: the banner, the chrome, markdown, skins, tips, tool rows and the view."
 "src/hermes/gateway/api" = "The OpenAI-compatible API server and its routes: `/v1/chat/completions`, `/v1/responses`, `/v1/runs`, sessions."
 "src/hermes/gateway/delivery" = "A turn's events to what the chat sees: the event feed, the write lanes and the reply write log, progress and display."
@@ -490,15 +488,15 @@
 "hermes.agent.prompt" = ["build", "environment", "facts", "personality", "types"]
 "hermes.agent.review" = ["background", "cadence", "fork", "notices", "runner"]
 "hermes.cli" = ["argv", "commands", "completion", "container", "context", "entry", "install", "parser", "repl", "slash", "spec", "stdio", "table", "types"]
-"hermes.cli.commands" = ["acp", "auth", "chat", "completion", "config", "cron", "doctor", "dump", "group_help", "logs", "mcp", "memory", "oneshot", "profile", "sessions", "skills", "skin", "status", "tools", "tui", "update", "version", "webhook"]
+"hermes.cli.commands" = ["acp", "auth", "chat", "completion", "config", "cron", "dashboard", "doctor", "dump", "group_help", "logs", "mcp", "memory", "oneshot", "profile", "sessions", "skills", "skin", "status", "tools", "tui", "update", "version", "webhook"]
 "hermes.cli.commands.config" = ["check", "locations", "write"]
 "hermes.cli.commands.skills" = ["check"]
 "hermes.cli.repl" = ["app", "completion", "consent", "conversation", "display", "host", "launch", "modals", "paste", "prompts", "settings", "single", "slash_host", "titling"]
 "hermes.cli.repl.display" = ["banner", "chrome", "markdown", "skins", "tips", "toolrows", "view"]
 "hermes.cli.slash" = ["terminal"]
 "hermes.cli.table" = ["acp", "approvals", "auth", "backup", "browser", "bundles", "chat", "checkpoints", "clipboard", "cloud", "codex_runtime", "completion", "computer_use", "config", "connectors", "console", "cron", "curator", "dashboard", "debug", "desktop", "doctor", "dump", "egress", "fallback", "gateway", "hooks", "import_", "insights", "journey", "kanban", "login", "logout", "logs", "lsp", "mcp", "memory", "migrate", "moa", "model", "monitoring", "pairing", "pause", "peer", "pets", "plugins", "portal", "profile", "project", "prompt_size", "proxy", "resume", "secrets", "security", "send", "serve", "sessions", "setup", "skills", "skin", "slack", "status", "tools", "uninstall", "update", "usage", "vault", "verify", "webapp", "webhook", "whatsapp", "whatsapp_cloud", "worktree"]
-"hermes.core" = ["clock", "config", "endpoint", "environ", "estop", "fs", "home", "host", "i18n", "ids", "json_value", "layout", "log", "paths", "proc", "redact", "scalars", "scope", "secret", "text", "units"]
-"hermes.core.config" = ["backups", "env", "layers", "migration_table", "migrations", "schema", "store", "table", "upgrade", "yaml"]
+"hermes.core" = ["clock", "config", "endpoint", "environ", "estop", "fs", "home", "i18n", "ids", "json", "layout", "log", "paths", "platform", "proc", "redact", "scalars", "scope", "secret", "text", "units"]
+"hermes.core.config" = ["backups", "env", "layers", "migration_table", "migrations", "schema", "section", "store", "table", "upgrade", "views", "yaml"]
 "hermes.core.redact" = ["engine", "fields", "shapes", "views", "vocab"]
 "hermes.cron" = ["deliver", "host", "jobs", "ledger", "notepad", "policy", "record", "run", "schedule", "scheduler", "tool", "trigger"]
 "hermes.cron.tool" = ["manage"]
@@ -506,7 +504,7 @@
 "hermes.gateway.api" = ["sessions"]
 "hermes.gateway.inbound" = ["profile_routes"]
 "hermes.gateway.platforms" = ["a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "loopback", "matrix", "mattermost", "msgraph_webhook", "ntfy", "photon", "raft", "signal", "simplex", "slack", "sms", "teams", "telegram", "webhook", "whatsapp", "whatsapp_cloud"]
-"hermes.model" = ["cache_tier", "cancel", "client", "context_probe", "credentials", "errors", "fallback", "inventory", "metadata", "recovery", "resolve", "types", "vision", "wire"]
+"hermes.model" = ["cache_tier", "cancel", "client", "context_probe", "credentials", "errors", "fallback", "inventory", "metadata", "recovery", "resolve", "routing", "types", "views", "vision", "wire"]
 "hermes.model.credentials" = ["keychain", "lending", "login", "oauth", "pool", "providers", "query", "seed", "signin", "singletons", "specs", "store"]
 "hermes.model.credentials.login" = ["anthropic", "codex", "minimax", "nous", "openrouter", "qwen", "xai"]
 "hermes.model.wire" = ["anthropic", "bedrock", "chat", "gemini", "responses", "responses_stream"]
@@ -517,8 +515,9 @@
 "hermes.services.insights" = ["command", "history", "pricing", "render", "report"]
 "hermes.services.kanban" = ["dispatcher"]
 "hermes.services.projects" = ["request", "verbs"]
+"hermes.services.setup" = ["changes", "commands", "current", "first_run", "flow", "steps", "terminal", "wizard"]
 "hermes.slash" = ["dispatch", "info", "queue", "registry", "reply", "reports", "session", "settings"]
-"hermes.store" = ["admissions", "catalog", "cron", "db", "delegations", "identity", "kanban", "kanban_workflow", "kanban_writes", "migrate", "projects", "records", "routes", "session_dump", "session_rows", "sessions"]
+"hermes.store" = ["admissions", "catalog", "cron", "db", "ddl", "delegations", "identity", "kanban", "kanban_workflow", "kanban_writes", "lineage", "migrate", "projects", "records", "routes", "session_dump", "session_rows", "sessions"]
 "hermes.tools" = ["approval", "browser", "delegation", "desktop", "exec", "files", "knowledge", "mcp", "media", "net", "preview", "questions", "registry", "specs", "toolsets", "web"]
 "hermes.tools.approval" = ["decide", "detect", "display", "gate", "grants", "policy"]
 "hermes.tools.browser" = ["handlers"]
@@ -532,7 +531,7 @@
 "hermes.tools.knowledge" = ["memory", "session_search", "skills", "threats", "todo"]
 "hermes.tools.knowledge.memory" = ["handler"]
 "hermes.tools.knowledge.session_search" = ["search"]
-"hermes.tools.knowledge.skills" = ["index", "manage", "sync", "tools", "view"]
+"hermes.tools.knowledge.skills" = ["index", "manage", "plugin_skills", "sync", "tools", "view"]
 "hermes.tools.knowledge.todo" = ["handler"]
 "hermes.tools.mcp" = ["commands", "config", "hub", "manage"]
 "hermes.tools.media" = ["image", "stt", "tts", "vision"]

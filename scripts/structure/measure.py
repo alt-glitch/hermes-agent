@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lint"))
 
-import boundaries  # noqa: E402
+import boundaries  # noqa: E402  # ty: ignore[import-not-found]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,9 +40,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"underscore modules: {len(under)} of {len(files)}")
     for name, count in sorted(total.items(), key=lambda kv: -by_package[kv[0]] / kv[1]):
         print(f"  {name:18} {by_package[name]:4} of {count:4}  {100 * by_package[name] // count:3}%")
-    dirs = sorted({p.parent for m in modules.values() for p in [m.path]
-                   if any(part.startswith("_") and not part.startswith("__") for part in
-                          p.parent.relative_to(root).parts[2:])})
+    dirs = sorted(
+        {
+            p.parent
+            for m in modules.values()
+            for p in [m.path]
+            if any(part.startswith("_") and not part.startswith("__") for part in p.parent.relative_to(root).parts[2:])
+        }
+    )
     print(f"underscore directories: {len(dirs)}" + "".join(f"\n  {d.relative_to(root)}" for d in dirs))
     sizes = Counter(m.path.parent for m in files)
     print("largest directories (modules, not counting __init__ and __main__):")
@@ -62,8 +67,10 @@ def main(argv: list[str] | None = None) -> int:
     found = boundaries.violations(root, config)
     kinds = Counter(v.kind for v in found)
     baseline = boundaries.read_baseline(root / "scripts/lint/boundaries-baseline.txt")
-    print(f"boundary violations (module pairs): {len(found)} ({kinds['private']} past __all__, "
-          f"{kinds['layer']} upward); baseline lines: {len(baseline)}")
+    print(
+        f"boundary violations (module pairs): {len(found)} ({kinds['private']} past __all__, "
+        f"{kinds['layer']} upward); baseline lines: {len(baseline)}"
+    )
     return 0
 
 
