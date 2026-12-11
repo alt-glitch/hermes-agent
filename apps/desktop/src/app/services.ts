@@ -57,18 +57,41 @@ export interface Services {
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const THEME_KEY = 'hermes-desktop-mode-v1'
 
-/** The browser window keeps the classic look and wording whichever shell the user chose. */
-const lookFrom = (values: Readonly<Record<string, string>>, kind: string): Look => ({
-  shell: kind === 'browser' || values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
-  theme: values[THEME_KEY] === 'dark' ? 'dark' : 'light',
-})
+/**
+ * The browser window keeps the classic look and wording whichever shell the user chose. The theme
+ * is main's rule (`themes/context.tsx`): a saved `light` or `dark` wins; anything else, or nothing
+ * saved, is `system` and follows the operating system's appearance.
+ */
+const lookFrom = (values: Readonly<Record<string, string>>, kind: string, systemDark: boolean): Look => {
+  const saved = values[THEME_KEY]
+  return {
+    shell: kind === 'browser' || values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
+    theme: saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light',
+  }
+}
+
+/** The operating system's appearance as the window sees it (`prefers-color-scheme`). */
+const systemAppearance = (): { dark(): boolean; subscribe(listener: () => void): void } => {
+  const query = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
+  return {
+    dark: () => query?.matches ?? false,
+    subscribe: listener => query?.addEventListener('change', listener),
+  }
+}
 
 export const createServices = async (deps: AppDeps): Promise<Services> => {
   const { bridge } = deps
   const prefs = await bridge.invoke('prefs.read')
   const kind = bridge.boot.window.kind
-  const look = createStore(lookFrom(prefs.values, kind))
-  bridge.on('prefs.changed', snapshot => look.set(lookFrom(snapshot.values, kind)))
+  const system = systemAppearance()
+  let values = prefs.values
+  const look = createStore(lookFrom(values, kind, system.dark()))
+  const repaint = (): void => look.set(lookFrom(values, kind, system.dark()))
+  bridge.on('prefs.changed', snapshot => {
+    values = snapshot.values
+    repaint()
+  })
+  system.subscribe(repaint)
   const [backends, t] = await Promise.all([
     createBackends(deps.dial, bridge.boot.version),
     loadTranslator(bridge.boot.locale, look.get().shell),
