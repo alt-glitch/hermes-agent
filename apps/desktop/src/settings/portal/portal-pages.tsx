@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { subpageOf, type TabDef } from '../catalog'
 import { Rows } from '../fields'
 import { CONFIG_ROWS } from '../pages/config-rows'
-import { PAGE_VIEWS } from '../pages/views'
+import { PAGE_VIEWS, PORTAL_VIEWS } from '../pages/views'
 import { AppliesTo } from '../scope'
 import { PortalTabs } from './portal-tabs'
 
@@ -22,7 +22,7 @@ export const PortalPageBody = ({
   readonly page: string | null
   readonly title: string
 }) => {
-  const View = PAGE_VIEWS[def.tab]
+  const View = PORTAL_VIEWS[def.tab] ?? PAGE_VIEWS[def.tab]
   if (View !== undefined) return <View page={page} shell="portal" />
   const rows = CONFIG_ROWS[def.tab]
   if (rows === undefined) return null

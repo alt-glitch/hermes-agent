@@ -9,7 +9,9 @@ import type { SettingsTab } from '../tabs'
 import { AppearancePage } from './appearance'
 import { KeybindsPage } from './keybinds'
 import { KeysPage } from './keys'
+import { AdvancedPage } from './advanced'
 import { ModelPage } from './model'
+import { SafetyPage } from './safety'
 import { NotificationsPage } from './notifications'
 import {
   AboutPage,
@@ -29,6 +31,7 @@ export interface PageViewProps {
 export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
   'config:model': ModelPage,
   'config:appearance': AppearancePage,
+  'config:advanced': AdvancedPage,
   keys: KeysPage,
   keybinds: KeybindsPage,
   notifications: NotificationsPage,
@@ -39,4 +42,9 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
   vault: VaultPage,
   'web-access': WebAccessPage,
   sessions: SessionsPage,
+}
+
+/** Pages only the portal draws its own way; the classic shell draws them from config rows. */
+export const PORTAL_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
+  'config:safety': SafetyPage,
 }
