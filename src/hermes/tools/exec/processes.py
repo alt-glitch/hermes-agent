@@ -48,6 +48,8 @@ from hermes.core.background import (
     proc_id,
     termination_source,
 )
+from hermes.core.owner import Background, Stop
+from hermes.core.owner import Job as Owned
 from hermes.core.proc import ProcessId
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
@@ -62,6 +64,7 @@ _WATCH_SPACING_S = 15.0
 _WATCH_STRIKES = 3
 _WATCH_LIFETIME = 8
 _HEARTBEAT_MIN = 60
+_IDLE = units.seconds(0.25)
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +149,8 @@ class Processes:
         self._lock = threading.Lock()
         self._inbox: collections.deque[Notice] = collections.deque()
         self._arrived = threading.Condition()
-        self._monitor: threading.Thread | None = None
+        self._jobs = Background(f"processes:{owner[:8]}")
+        self._monitor: Owned | None = None
         self._flags = _Flags()
 
     # --- starting and finding -------------------------------------------------------------
@@ -158,10 +162,8 @@ class Processes:
         proc.completion.subscribe(lambda outcome: self._finished(proc, outcome))
         with self._lock:
             self._procs[proc.id] = proc
-            if self._monitor is None or not self._monitor.is_alive():
-                self._monitor = threading.Thread(target=self._watch, name=f"hermes-processes-{self.owner[:8]}",
-                                                 daemon=True)
-                self._monitor.start()
+            if self._monitor is None or self._monitor.done():
+                self._monitor = self._jobs.thread("monitor", self._watch)
         self._checkpoint()
         self._tell(proc)
         return proc
@@ -355,15 +357,17 @@ class Processes:
 
     # --- the monitor ----------------------------------------------------------------------
 
-    def _watch(self) -> None:
-        while running := [p for p in self.all() if p.running]:
+    def _watch(self, stop: Stop) -> None:
+        """Until nothing runs: read each process as it prints, settle each end, beat each heartbeat. Not stopped
+        when the conversation closes: a process asked to persist still reaches its one end and receipt."""
+        while (running := [p for p in self.all() if p.running]) and not stop.stopped:
             fds = {fd: p for p in running if (fd := p.job.fileno()) is not None and not p.eof}
             try:
                 ready = select.select(list(fds), [], [], 0.25)[0] if fds else []
             except (OSError, ValueError):
                 ready = []
             if not fds:
-                time.sleep(0.25)
+                stop.wait(_IDLE)
             now = time.monotonic()
             for proc in running:
                 due = proc.job.fileno() is None and now - proc.last_read >= proc.job.interval

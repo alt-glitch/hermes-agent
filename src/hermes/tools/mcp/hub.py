@@ -31,6 +31,8 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.config.views import PluginsSection
 from hermes.core.fs import update_json
 from hermes.core.json import JsonMapping, JsonObject, as_object
+from hermes.core.owner import Background
+from hermes.core.units import seconds
 from hermes.tools import toolsets
 from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.attempt import Opener
@@ -102,6 +104,7 @@ class Hub:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
         self._transports = transports
         self._runtime = Runtime(f"mcp-{home.profile}")
+        self._jobs = Background(f"mcp-hub:{home.profile}")   # retired connections close off the caller's thread
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
@@ -144,7 +147,7 @@ class Hub:
                     if not cfg.lazy:
                         self._conns[name].start()
         for conn in stale:
-            threading.Thread(target=conn.close, daemon=True, name=f"mcp-close-{conn.name}").start()
+            self._jobs.thread(f"close:{conn.name}", lambda _stop, gone=conn: gone.close())
         return settings
 
     def _with_plugin_servers(self, native: object, extra: Mapping[str, JsonMapping],
@@ -206,6 +209,7 @@ class Hub:
         for conn in conns:
             conn.close()
         self._runtime.close()
+        self._jobs.close(seconds(10))
 
     # --- what servers ask of us -----------------------------------------------------------------
 

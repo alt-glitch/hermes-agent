@@ -180,7 +180,7 @@
   "type_checking_false": 1
  },
  "hermes.tools": {
-  "background": 14,
+  "background": 4,
   "broad_except": 90,
   "config_read": 44,
   "environ": 0,

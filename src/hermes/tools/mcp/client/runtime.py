@@ -15,6 +15,9 @@ import threading
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from hermes.core.owner import Background
+from hermes.core.units import seconds
+
 logger = logging.getLogger(__name__)
 
 UNWIND_S = 8.0
@@ -25,13 +28,15 @@ class Runtime:
         self._name = name
         self._lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._jobs: Background | None = None   # one owner per loop: a closed runtime starts a fresh one
 
     def _running(self) -> asyncio.AbstractEventLoop:
         with self._lock:
             if self._loop is None:
                 loop = asyncio.new_event_loop()
                 loop.set_exception_handler(_quiet)
-                threading.Thread(target=_run, args=(loop,), daemon=True, name=f"{self._name}-loop").start()
+                self._jobs = Background(self._name)
+                self._jobs.thread("loop", lambda _stop: _run(loop))
                 self._loop = loop
             return self._loop
 
@@ -48,6 +53,7 @@ class Runtime:
     def close(self, wait: float = UNWIND_S) -> None:
         with self._lock:
             loop, self._loop = self._loop, None
+            jobs, self._jobs = self._jobs, None
         if loop is None or loop.is_closed():
             return
         try:
@@ -55,6 +61,8 @@ class Runtime:
         except Exception:
             logger.debug("MCP runtime: tasks still unwinding at close", exc_info=True)
         loop.call_soon_threadsafe(loop.stop)
+        if jobs is not None:
+            jobs.close(seconds(wait))
 
 
 def _run(loop: asyncio.AbstractEventLoop) -> None:

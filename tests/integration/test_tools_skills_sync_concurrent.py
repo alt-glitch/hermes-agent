@@ -22,7 +22,7 @@ CHILD = r"""
 import logging, sys, time
 from pathlib import Path
 from hermes.core.home import Home
-from hermes.tools import sync_bundled_skills
+from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 home, bundle, start = Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3])
 while time.time() < start:

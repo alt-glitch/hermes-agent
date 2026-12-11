@@ -18,6 +18,7 @@ from types import MappingProxyType
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
+from hermes.core.owner import Background, Job
 from hermes.core.scalars import parse_bool
 from hermes.tools.media.stt.resample import Resampler
 from hermes.tools.media.stt.settings import Settings, Speech, Transcript, provider, xai_model
@@ -87,12 +88,12 @@ class LiveTranscription:
         if not wire.waits_for_open:
             self._open.set()
         self._partial = ""
-        self._runner = threading.Thread(target=self._run, name=f"stt-live-{self.provider}", daemon=True)
+        self._jobs = Background(f"stt-live-{self.provider}")
 
     # The caller's side.
 
     def start(self) -> LiveTranscription:
-        self._runner.start()
+        self._jobs.thread("run", lambda _stop: self._run())
         return self
 
     @property
@@ -122,8 +123,7 @@ class LiveTranscription:
     def close(self) -> None:
         """Cancel unless finished, then wait for both threads (each blocking step is bounded)."""
         self.cancel()
-        if self._runner.is_alive() and self._runner is not threading.current_thread():
-            self._runner.join()
+        self._jobs.close(None)            # each blocking step is bounded; a thread never waits for itself
 
     def __enter__(self) -> LiveTranscription:
         return self
@@ -184,20 +184,19 @@ class LiveTranscription:
         except (OSError, WebSocketException) as error:
             self._settle(self._failed(f"live transcription failed: {error}"))
             return
-        writer = threading.Thread(target=self._write, args=(socket,), name=f"stt-live-{self.provider}-send",
-                                  daemon=True)
+        writer: Job | None = None
         try:
             if self._move(Phase.LISTENING):
                 self._send(socket, self.wire.opening())
-                writer.start()
+                writer = self._jobs.thread("send", lambda _stop: self._write(socket))
                 self._read(socket)
         except (OSError, WebSocketException) as error:
             self._settle(self._failed(f"live transcription failed: {error}"))
         finally:
             self._settle(self._failed("live transcription stopped"))
             socket.close()   # first: a send stuck on a full buffer fails instead of blocking the join
-            if writer.is_alive():
-                writer.join()
+            if writer is not None:
+                writer.wait()
 
     def _read(self, socket: ClientConnection) -> None:
         while not self._done.is_set():

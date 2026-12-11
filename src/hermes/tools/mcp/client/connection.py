@@ -17,7 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.owner import Background, Job
 from hermes.core.platform import Search, which
+from hermes.core.units import seconds
 from hermes.model import Cancel
 from hermes.tools.mcp.client.attempt import (
     Closed,
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
 
 logger = logging.getLogger(__name__)
+_CLOSE = seconds(5)
 
 MAX_PAGES = 50
 
@@ -98,7 +101,8 @@ class Connection:
         self._in_flight = 0
         self._live_since = 0.0
         self._last_used = time.monotonic()
-        self._thread: threading.Thread | None = None   # the supervisor: every connect, ping, re-list and close
+        self._jobs = Background(f"mcp:{config.name}")
+        self._thread: Job | None = None   # the supervisor: every connect, ping, re-list and close
         self._chores: set[Chore] = set()     # work the supervisor does next, outside the lock
         self._retired: Live | None = None    # a recycled session the supervisor closes next
 
@@ -116,8 +120,7 @@ class Connection:
         """Begin connecting (no wait). Idempotent."""
         with self._cond:
             if self._thread is None and self.life.state is not State.CLOSED:
-                self._thread = threading.Thread(target=self._supervise, daemon=True, name=f"mcp-{self.name}")
-                self._thread.start()
+                self._thread = self._jobs.thread("supervisor", lambda _stop: self._supervise())
             self._wake_locked()
 
     def wake(self) -> None:
@@ -189,6 +192,7 @@ class Connection:
                     self._cond.wait(max(0.0, deadline - time.monotonic()))
         if self._own_runtime:
             self._runtime.close()
+        self._jobs.close(_CLOSE)          # the supervisor returns once it sees CLOSED
 
     def reconnect(self) -> None:
         """Drop the live session (a stale HTTP session, fresh credentials); the supervisor rebuilds it."""

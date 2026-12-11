@@ -15,9 +15,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from hermes.core.owner import Background
 from hermes.core.redact import cdp_url
+from hermes.core.units import seconds
 
 logger = logging.getLogger(__name__)
+_CLOSE = seconds(5)
 
 Event = Callable[[str, dict[str, Any], str | None], None]
 
@@ -104,8 +107,8 @@ class Connection:
         self._lock = threading.Lock()
         self._on_event = on_event
         self.closed = threading.Event()
-        self._reader = threading.Thread(target=self._read, name="cdp-reader", daemon=True)
-        self._reader.start()
+        self._jobs = Background("cdp")
+        self._jobs.thread("reader", lambda _stop: self._read())
 
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, session: str | None = None,
              timeout: float = 10.0) -> dict[str, Any]:
@@ -164,5 +167,5 @@ class Connection:
             self._ws.close()
         except Exception:
             logger.debug("closing the CDP socket failed", exc_info=True)
-        self._reader.join(timeout=5)
+        self._jobs.close(_CLOSE)
         self.closed.set()

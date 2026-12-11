@@ -14,6 +14,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core.owner import Background
+from hermes.core.units import seconds
 from hermes.tools.exec.spawn import Child, Stdin, read_some, spawn
 
 PROTOCOL = "2025-06-18"
@@ -39,8 +41,8 @@ class McpClient:
         self._write = threading.Lock()
         self.stderr = ""
         self.tools: dict[str, dict[str, Any]] = {}
-        self._reader = threading.Thread(target=self._read, name="mcp-stdio", daemon=True)
-        self._reader.start()
+        self._jobs = Background("cua-driver")
+        self._jobs.thread("reader", lambda _stop: self._read())
 
     def start(self, timeout: float = 30.0) -> None:
         self.request("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
@@ -132,5 +134,5 @@ class McpClient:
     def close(self) -> None:
         self.child.close_stdin()
         self.child.kill(grace=1.0)
-        self._reader.join(timeout=2)
+        self._jobs.close(seconds(2))
         self.child.close()

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from hermes.core.owner import Background
+from hermes.core.units import seconds
 from hermes.tools.browser.cdp import Connection
 from hermes.tools.browser.settings import DialogPolicy
 
@@ -83,8 +85,8 @@ class Supervisor:
         self._seq = 0
         self.driven_target: str | None = None
         self._work: queue.Queue[Callable[[], None] | None] = queue.Queue()
-        self._worker = threading.Thread(target=self._serve, name="cdp-supervisor", daemon=True)
-        self._worker.start()
+        self._jobs = Background("cdp-supervisor")
+        self._jobs.thread("worker", lambda _stop: self._serve())
         self.conn = Connection(url, environ, self._event)
         self.conn.call("Target.setDiscoverTargets", {"discover": True})
         for info in self.conn.call("Target.getTargets").get("targetInfos") or []:
@@ -103,7 +105,7 @@ class Supervisor:
             timer.cancel()
         self.conn.close()
         self._work.put(None)
-        self._worker.join(timeout=5)
+        self._jobs.close(seconds(5))
 
     def _serve(self) -> None:
         while (job := self._work.get()) is not None:
