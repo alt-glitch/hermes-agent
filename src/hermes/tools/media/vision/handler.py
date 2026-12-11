@@ -56,17 +56,20 @@ def _aux_model(ctx: ToolContext) -> str | None:
     return availability.env(ctx, "AUXILIARY_VISION_MODEL") or None
 
 
-def side_model(ctx: ToolContext) -> Ask:
-    """One call to the `vision` side task's model, reading its answer (else its reasoning)."""
+def side_model(ctx: ToolContext, pick: Callable[[ToolContext], str | None] = _aux_model, *,
+               default_timeout: float = 120.0, min_timeout: float = 0.0) -> Ask:
+    """One call to the `vision` side task's model, reading its answer (else its reasoning). *pick* names
+    the model (None: the side task's own); `auxiliary.vision.timeout`, else *default_timeout*, never under
+    *min_timeout* (a video takes the model longer than a picture)."""
     config = ctx.config.data if isinstance(ctx.config.data, Mapping) else {}
     agent = config.get("agent") if isinstance(config.get("agent"), Mapping) else None
     main = RouteRequest.from_section(config.get("model"), agent, config=config)
     request = auxiliary_request(config, "vision", main)
-    if (model := _aux_model(ctx)) is not None:
+    if (model := pick(ctx)) is not None:
         request = dataclasses.replace(request, model=model)
     aux = availability.section(ctx, "auxiliary").get("vision")
     aux = aux if isinstance(aux, dict) else {}
-    timeout = parse_float(aux.get("timeout"), 120.0)
+    timeout = max(parse_float(aux.get("timeout"), default_timeout), min_timeout)
     temperature = parse_float(aux.get("temperature"), 0.1)
 
     def ask(messages: list[dict[str, Any]]) -> str:

@@ -120,7 +120,8 @@ def _retryable(error: Exception) -> bool:
         isinstance(error, OSError) and not isinstance(error, Blocked))
 
 
-def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
+def download(url: str, ctx: ToolContext, *, attempts: int = 3, accept: str = _ACCEPT, max_bytes: int = MAX_INGEST,
+             timeout: float | None = None, label: str = "Image") -> bytes:
     policy = UrlPolicy.from_settings(ctx.config, ctx.environ)
     website = WebsitePolicy.load(ctx.config.user, ctx.home.path)
     if policy.refusal(url) is not None:
@@ -132,12 +133,12 @@ def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
         if (hop_block := website.check(hop)) is not None:
             raise SourceError(hop_block.message)
 
-    http = Http(ctx.environ, policy=policy, cancel=ctx.cancel, timeout=_download_timeout(ctx))
+    http = Http(ctx.environ, policy=policy, cancel=ctx.cancel, timeout=timeout or _download_timeout(ctx))
     for attempt in range(attempts):
         try:
-            return http.get(url, headers={"Accept": _ACCEPT}, max_bytes=MAX_INGEST, gate=gate).body
+            return http.get(url, headers={"Accept": accept}, max_bytes=max_bytes, gate=gate).body
         except TooLarge as error:
-            raise SourceError(f"Image too large (max {error.limit} bytes)") from error
+            raise SourceError(f"{label} too large (max {error.limit} bytes)") from error
         except SourceError:
             raise
         except Exception as error:
@@ -145,19 +146,19 @@ def download(url: str, ctx: ToolContext, *, attempts: int = 3) -> bytes:
                 if isinstance(error, HttpError):
                     raise ValueError(error.described()) from error
                 raise
-            logger.warning("Image download failed (attempt %s/%s): %s", attempt + 1, attempts, str(error)[:50])
+            logger.warning("%s download failed (attempt %s/%s): %s", label, attempt + 1, attempts, str(error)[:50])
             time.sleep(2 ** (attempt + 1))
-    raise SourceError("image download did not run")
+    raise SourceError(f"{label.lower()} download did not run")
 
 
-def _media_roots(ctx: ToolContext) -> list[Path]:
+def media_roots(ctx: ToolContext) -> list[Path]:
     return [(ctx.home.path / sub).resolve() for sub in _MEDIA_DIRS]
 
 
 def _read_file(raw: str, src: str, ctx: ToolContext) -> bytes:
     path, resolved = Path(expand(raw, ctx)), resolve_path(raw, ctx)
     local = availability.terminal_backend(ctx).lower() in ("local", "")
-    if not local and not any(resolved.is_relative_to(root) for root in _media_roots(ctx)):
+    if not local and not any(resolved.is_relative_to(root) for root in media_roots(ctx)):
         raise SourceError(f"'{path}' is not reachable inside the sandbox and no active sandbox session is available "
                           "to read it")
     if not resolved.is_file():
