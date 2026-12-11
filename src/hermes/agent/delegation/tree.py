@@ -1,0 +1,85 @@
+"""One delegate_task call's children as the value every surface draws (`hermes.core.delegation.Delegation`).
+
+`Delegations.spawn` makes a `Tree` for the call and tells it when each child starts, what tool it runs, and how it
+ended (its result entry); the tree publishes the whole value to the conversation's tool state each time
+(`ConversationState.observe_delegation`, set by the host that shows the conversation, and `.delegations`, the
+newest value of each, which `delegations.list` reads). Nothing here decides how a child ends: the entry does.
+"""
+
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from hermes.agent.events import Event, ToolFinished, ToolStarted
+from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildState, Delegation, Mode, finished
+from hermes.core.ids import SessionId
+from hermes.core.units import EpochSeconds
+from hermes.tools.registry.types import ConversationState
+
+
+class Tree:
+    def __init__(self, delegation_id: str, parent: str, mode: Mode, children: Sequence[Child],
+                 state: ConversationState | None) -> None:
+        self._lock = threading.Lock()
+        self._state = state
+        self._value = Delegation(id=delegation_id, parent=SessionId(parent), mode=mode,
+                                 started_at=EpochSeconds(time.time()), children=tuple(children))
+        self._publish()
+
+    @property
+    def value(self) -> Delegation:
+        return self._value
+
+    def started(self, index: int) -> None:
+        self._set(index, lambda _: ChildRunning(since=EpochSeconds(time.time())))
+
+    def observe(self, index: int) -> Callable[[Event], None]:
+        """The child's events as its activity: the tool it runs now (a change publishes; deltas do not)."""
+        def on_event(event: Event) -> None:
+            match event:
+                case ToolStarted(call):
+                    self._set(index, lambda s: replace(s, activity=call.name, tools=s.tools + 1)
+                              if isinstance(s, ChildRunning) else s)
+                case ToolFinished():
+                    self._set(index, lambda s: replace(s, activity=None) if isinstance(s, ChildRunning) else s)
+        return on_event
+
+    def finished(self, index: int, entry: Mapping[str, Any]) -> None:
+        def end(state: ChildState) -> ChildState:
+            since = state.since if isinstance(state, ChildRunning) else time.time()
+            now = time.time()
+            duration = entry.get("duration_seconds")
+            took = float(duration) if isinstance(duration, int | float) and duration else round(now - since, 2)
+            return finished(entry.get("status"), entry.get("summary"), entry.get("error"), EpochSeconds(now), took)
+        self._set(index, end)
+
+    def _set(self, index: int, change: Callable[[Any], ChildState]) -> None:
+        with self._lock:
+            children = list(self._value.children)
+            for at, child in enumerate(children):
+                if child.index == index:
+                    before = child.state
+                    if not isinstance(before, ChildQueued | ChildRunning):
+                        return  # a finished child stays as it ended
+                    after = change(before)
+                    if after == before:
+                        return
+                    children[at] = replace(child, state=after)
+            self._value = replace(self._value, children=tuple(children))
+        self._publish()
+
+    def _publish(self) -> None:
+        state = self._state
+        if state is None:
+            return
+        value = self._value
+        state.delegations[value.id] = value
+        if (observe := state.observe_delegation) is not None:
+            observe(value)
+
+
+def queued(index: int, goal: str, subagent: str, session: str | None, model: str | None) -> Child:
+    return Child(index=index, goal=goal, subagent=subagent, session=None if session is None else SessionId(session),
+                 model=model, state=ChildQueued())

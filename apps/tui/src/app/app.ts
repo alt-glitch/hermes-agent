@@ -484,6 +484,8 @@ export class App {
       case 'prompt.opened':
       case 'reasoning.delta':
       case 'sessions.changed':
+      case 'delegation.changed':
+      case 'process.changed':
       case 'text.delta':
       case 'tool.finished':
       case 'tool.progress':

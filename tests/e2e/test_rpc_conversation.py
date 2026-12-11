@@ -147,6 +147,7 @@ def test_a_tool_turn_streams_in_order_with_carried_ids_and_a_resend_runs_nothing
     tool = next(e for e in events if e["kind"] == "tool.started")
     done = next(e for e in events if e["kind"] == "tool.finished")
     assert tool["call"] == call["call"] == done["call"] and done["result"] == committed[1]["id"]
+    assert done["end"] == "succeeded" and done["is_error"] is False and done["duration_s"] >= 0  # §4's end, typed
     # how long a call ran: live from `started_at`, stored from the two rows' `created_at`
     assert committed[0]["created_at"] - 1 <= tool["started_at"] <= committed[1]["created_at"] + 1
     deltas = [e for e in events if e["kind"] == "text.delta" and e["message"] == committed[2]["id"]]
@@ -273,7 +274,7 @@ def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: A
     assert again == {"accepted": False}
     assert peer.until("turn.finished")["event"]["outcome"] == "answered"
     closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
-    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered"}]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered", "reason": None}]
 
     result = json.loads(_requests(log)[1]["messages"][-1]["content"])
     assert [(r["status"], r["user_response"]) for r in result["responses"]] == [("answered", "red"), ("skipped", None)]
@@ -287,7 +288,8 @@ def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_canc
     peer.call("turn.interrupt", {"session": "chat-w"})
     assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
     closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
-    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn"}]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn",
+                       "reason": "turn_ended"}]  # why it went away, typed (§7)
     late = peer.call("turn.respond", {"session": "chat-w", "prompt": prompt["id"],
                                       "answer": {"kind": "clarify", "answers": {"q0": "red"}}})
     assert late == {"accepted": False}
@@ -455,3 +457,37 @@ def test_a_background_process_reaches_the_stream_as_one_value_from_start_to_its_
     gone = peer.request("processes.stop", {"session": "chat-1", "process": "proc_000000000000"})
     peer.pump(lambda: gone in peer.replies)
     assert peer.replies[gone]["error"]["data"]["kind"] == "not_found"
+
+
+DELEGATION_TURN = [  # the call runs in the background: the parent's next request and the child's race for 2 and 3
+    {"tool_calls": [{"name": "delegate_task", "arguments": {"goal": "Count the files in the project"}}]},
+    {"text": "There are 3 files."},
+    {"text": "There are 3 files."}]
+
+
+def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_one_end(stdio: Any) -> None:
+    """`plans/product.md` §6 on the wire: `delegation.changed` carries the whole tree each time; the child goes
+    queued, running, then exactly one end with its summary; `delegations.list` agrees. (The tool a running child
+    shows: `tests/integration/test_agent_delegation_tree.py`.)"""
+    peer, _log = stdio(DELEGATION_TURN)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Delegate the count.",
+                            "create": {"source": "tui"}})
+
+    def trees() -> list[dict[str, Any]]:
+        return [e["event"]["delegation"] for e in peer.events if e["event"]["kind"] == "delegation.changed"]
+    peer.pump(lambda: any(t["children"][0]["state"]["kind"] not in ("queued", "running") for t in trees()))
+    states = [t["children"][0]["state"] for t in trees()]
+    kinds = [s["kind"] for s in states]
+    assert kinds[0] == "queued" and "running" in kinds and kinds.count("succeeded") == 1 and kinds[-1] == "succeeded"
+    assert kinds.index("running") < kinds.index("succeeded")
+    tree = trees()[-1]
+    child = tree["children"][0]
+    assert tree["parent"] == "chat-1" and tree["id"].startswith("deleg_") and len(tree["children"]) == 1
+    assert tree["mode"] == "background"
+    assert child["goal"] == "Count the files in the project" and child["index"] == 0
+    assert child["subagent"].startswith("sa-") and child["session"] and child["session"] != "chat-1"
+    assert child["state"]["summary"] == "There are 3 files." and child["state"]["duration_s"] >= 0
+    assert {t["id"] for t in trees()} == {tree["id"]}
+    peer.until("turn.finished", since=0)
+    assert peer.call("delegations.list", {"session": "chat-1"})["delegations"] == [trees()[-1]]

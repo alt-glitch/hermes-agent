@@ -67,6 +67,8 @@ def test_an_acknowledged_poll_consumes_the_completion_it_reported(ctx: ToolConte
     _manage(ctx, action="poll", session_id=acked, acknowledge=True)
     told = {n.session_id for n in completions(ctx.state) if n.kind == "completion"}
     assert acked not in told and plain in told
+    read = {ident: procs.value(proc).output.read for ident in (acked, plain) if (proc := procs.find(ident))}
+    assert read == {acked: True, plain: False}  # what a chat platform reads before announcing (gateway's ask)
 
 
 def test_another_conversations_result_is_not_found(tmp_path: Path) -> None:

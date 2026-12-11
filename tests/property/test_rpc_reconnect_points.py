@@ -79,7 +79,7 @@ class SteppedAgent:
                                                         tool_call_id=f"c{self.n}", tool_name="terminal"))
             host.committed(_message(uid, "assistant" if step == "reply" else "tool", "done"))
             if step == "tool":
-                host.tool_finished(ToolCallId(f"c{self.n}"), False, uid)
+                host.tool_finished(ToolCallId(f"c{self.n}"), "succeeded", uid)
             self.done.set()
 
 

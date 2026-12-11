@@ -12,6 +12,7 @@ from pathlib import Path
 
 from hermes.core.ids import InvalidId, SessionId, stored_session_id
 from hermes.store import lineage
+from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
 from hermes.store.sessions import resolve_id
 
 
@@ -67,14 +68,14 @@ class Peek:
         return self._ask(lambda conn: _resolve(conn, text), None)
 
     def latest(self, sources: Sequence[str] = ()) -> SessionId | None:
-        """The tip of the most recently active conversation (of *sources*, when given)."""
-        where = f" AND source IN ({','.join('?' * len(sources))})" if sources else ""
+        """The most recently active conversation of *sources* (every one, hidden and archived too, when none is
+        named), by the session query (`hermes.store.queries`), resolved to its live tip."""
+        q = SessionQuery(filters=(Sources(tuple(sources), exclude=not sources), Hidden(None), Archived(None)),
+                         limit=1)
 
         def read(conn: sqlite3.Connection) -> SessionId | None:
-            row = conn.execute(f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY} SELECT id FROM sessions"
-                               f" JOIN lineage_activity ON root = id WHERE 1{where}"
-                               " ORDER BY at DESC, started_at DESC LIMIT 1", tuple(sources)).fetchone()
-            return None if row is None else _resolve(conn, row[0])
+            found = select(conn, q).ids
+            return _resolve(conn, found[0]) if found else None
 
         return self._ask(read, None)
 

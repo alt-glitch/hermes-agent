@@ -124,7 +124,7 @@
   "broad_except": 6,
   "config_read": 2,
   "environ": 11,
-  "late_import": 116,
+  "late_import": 115,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 10,

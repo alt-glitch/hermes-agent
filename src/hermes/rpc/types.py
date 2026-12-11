@@ -15,6 +15,7 @@ from typing import Literal, NewType
 
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
+from hermes.store.queries import SearchRole as SearchRole  # declared once, in the store
 from hermes.store.queries import Span
 
 SessionId = NewType("SessionId", str)
@@ -282,6 +283,10 @@ type Answer = ApprovalAnswer | ClarifyAnswer | SecretAnswer
 
 
 type ToolStatus = Literal["running", "done", "error"]
+type ToolEnd = Literal["succeeded", "failed", "refused", "not_run", "interrupted"]
+"""How a tool call ended (the tools' `Status`, as the wire says it): it ran and returned; it ran and failed; it was
+refused before running (bad arguments, no such tool); it never started (the turn was stopped first); it was running
+when the turn was stopped, and its result is lost."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -294,6 +299,8 @@ class LiveTool:
     status: ToolStatus
     progress: str = ""
     """The latest progress line the tool reported."""
+    end: ToolEnd | None = None
+    """How it ended, once it has (`status` says done or error; this says which kind)."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
     started_at: float | None = None
@@ -360,6 +367,22 @@ class ModelEntry:
     context_length: int | None = None
 
 
+type CredentialState = Literal["ready", "refresh_due", "cooling", "sign_in_again", "missing"]
+"""The model layer's `hermes.model.views.CredentialState` as the wire says it (the values are held equal by
+`tests/property/test_rpc_contract.py`; the wire does not import the model layer, 60 ms): a turn would send it as it
+is; an OAuth login the next turn refreshes first; every key is benched until `until`; the login is spent or revoked
+(sign in again); nothing set."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Credential:
+    state: CredentialState
+    until: float | None = None
+    """`cooling`: when the first key is usable again (Unix seconds)."""
+    source: str = ""
+    """Where it comes from: `env:<VAR>`, `pool:<row id>`, `providers.<id>`; "" when missing or unknown."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderEntry:
     id: str
@@ -367,6 +390,8 @@ class ProviderEntry:
     configured: bool
     """Credentials for it are present."""
     models: tuple[ModelEntry, ...] = ()
+    credential: Credential | None = None
+    """Its credential's state (a provider of the model layer's catalogue); None for a named endpoint of the user's."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -472,7 +497,6 @@ class Command:
     palette lists the shared ones first when browsing, as `main` does)."""
 
 
-type SearchRole = Literal["user", "assistant", "tool"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

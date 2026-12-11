@@ -113,3 +113,14 @@ def test_generated_typescript_typechecks() -> None:
     proc = subprocess.run(["node", str(TSC), "--noEmit", "-p", str(REPO / "packages" / "wire")],
                           capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_the_wires_projections_say_what_their_owners_declare() -> None:
+    """A value the wire cannot import (its owner's package is too costly to load before `hello`) is projected as a
+    Literal; the projection holds exactly the owner's values, so it is one declaration in effect."""
+    from typing import get_args
+
+    from hermes.model.views import CredentialState
+    from hermes.rpc.types import CredentialState as WireCredentialState
+
+    assert set(get_args(WireCredentialState.__value__)) == {state.value for state in CredentialState}

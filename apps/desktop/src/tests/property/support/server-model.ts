@@ -241,6 +241,7 @@ export const project = (state: LiveState, event: Event): LiveState => {
             arguments: event.arguments,
             status: 'running',
             progress: '',
+            end: null,
             preview: event.preview,
             labels: event.labels,
             started_at: event.started_at,
@@ -477,7 +478,8 @@ class TurnRun {
       )
     }
     if (outcome === 'interrupted') server.emit({ kind: 'turn.stopping', turn: this.id })
-    if (open !== null) server.emit({ kind: 'prompt.closed', prompt: open, outcome: 'withdrawn' })
+    if (open !== null)
+      server.emit({ kind: 'prompt.closed', prompt: open, outcome: 'withdrawn', reason: 'turn_ended' })
     const error = outcome === 'failed' ? 'The model call failed (boom).' : null
     server.emit({ kind: 'turn.finished', turn: this.id, outcome, error, usage })
     if (outcome !== 'answered')
@@ -577,7 +579,7 @@ class TurnRun {
       const prompt = promptFor(t.ask, ids.prompt(this.i, k, j), this.id, call)
       server.emit({ kind: 'prompt.opened', prompt })
       if (this.checkpoints.hit()) return this.broken(prompt.id)
-      server.emit({ kind: 'prompt.closed', prompt: prompt.id, outcome: 'answered' })
+      server.emit({ kind: 'prompt.closed', prompt: prompt.id, outcome: 'answered', reason: null })
     }
     for (let p = 0; p < t.progress; p++) server.emit({ kind: 'tool.progress', call, text: `step ${p}` })
     const result = ids.result(this.i, k, j)
@@ -594,7 +596,14 @@ class TurnRun {
       draft.status = t.isError ? 'error' : 'done'
       draft.result = t.result
     }
-    server.emit({ kind: 'tool.finished', call, is_error: t.isError, result })
+    server.emit({
+      kind: 'tool.finished',
+      call,
+      is_error: t.isError,
+      result,
+      end: t.isError ? 'failed' : 'succeeded',
+      duration_s: null,
+    })
     return true
   }
 

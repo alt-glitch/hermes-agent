@@ -76,6 +76,20 @@ export class History {
     return next === this.entries.length ? this.draft : (this.entries[next] ?? '')
   }
 
+  /** Entries containing *query* (any case), newest first, each once. */
+  search(query: string, limit = 200): string[] {
+    const q = query.toLowerCase()
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (let i = this.entries.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.entries[i] ?? ''
+      if (seen.has(e) || !e.toLowerCase().includes(q)) continue
+      seen.add(e)
+      out.push(e)
+    }
+    return out
+  }
+
   reset(): void {
     this.at = this.entries.length
   }
