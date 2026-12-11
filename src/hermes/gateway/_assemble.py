@@ -111,7 +111,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     from hermes.gateway._ledger import Ledger
     from hermes.gateway._routing import Router
     from hermes.gateway._runtime import Forward, Runtime
-    from hermes.gateway.config import GatewaySettings, platform_settings
+    from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.keys import KeyPolicy
     from hermes.rpc.host import start
     from hermes.store.routes import Routes
@@ -130,8 +130,12 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     forward.bind(runtime)
     for spec in (*platforms.SPECS, *_plugin_platforms(home, environ, runtime)):
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
-                                       home_env=spec.home_env, home_default=spec.home_default)
+                                       home_env=spec.home_env, home_default=spec.home_default,
+                                       requires=spec.requires)
         if configured is None:
+            continue
+        if (entry := plugin_disabled(tree, spec.name)) is not None:
+            log.warning("%s stays off: plugins.disabled lists %s", spec.label, entry)
             continue
         configured = dataclasses.replace(configured, listener=listener, jobs=jobs)
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
