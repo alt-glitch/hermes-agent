@@ -13,7 +13,13 @@ import type { Doc } from '../shared-file.ts'
 import { isObject } from '../shared-file.ts'
 
 export type ConnectionId = string & { readonly __brand: 'ConnectionId' }
-export const LOCAL_ID = 'local' as ConnectionId
+/** A guard that checks: any non-empty string can name a connection (the Python writer's ids included). */
+export const isConnectionId = (value: string): value is ConnectionId => value !== ''
+function connectionId(value: string): ConnectionId {
+  if (isConnectionId(value)) return value
+  throw new Error(`not a connection id: ${JSON.stringify(value)}`)
+}
+export const LOCAL_ID = connectionId('local')
 const DEFAULT_LOCAL_LABEL = 'This device'
 const LABEL_MAX = 64
 const QUARANTINE_CAP = 20
@@ -78,6 +84,7 @@ const MODELED_ENTRY = new Set([
 const MODELED_DOC = new Set(['version', 'primary', 'lastUsed', 'connections', 'quarantined'])
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 const omit = (doc: Doc, keys: ReadonlySet<string>): Doc =>
   Object.fromEntries(Object.entries(doc).filter(([key]) => !keys.has(key)))
 
@@ -104,8 +111,8 @@ export function idForLabel(label: string, taken: Iterable<string>): ConnectionId
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 48) || 'connection'
-  if (!used.has(slug)) return slug as ConnectionId
-  for (let n = 2; ; n += 1) if (!used.has(`${slug}-${n}`)) return `${slug}-${n}` as ConnectionId
+  if (!used.has(slug)) return connectionId(slug)
+  for (let n = 2; ; n += 1) if (!used.has(`${slug}-${n}`)) return connectionId(`${slug}-${n}`)
 }
 
 // ── addresses ───────────────────────────────────────────────────────────────
@@ -215,13 +222,13 @@ export function parseRegistry(raw: unknown): Registry {
   const quarantine = (reason: string, entry: unknown): void => {
     if (quarantined.length < QUARANTINE_CAP) quarantined.push({ reason, entry })
   }
-  for (const item of Array.isArray(doc['quarantined']) ? (doc['quarantined'] as unknown[]) : []) {
+  for (const item of listOf(doc['quarantined'])) {
     if (isObject(item) && 'entry' in item) quarantine(str(item['reason']) || 'unknown', item['entry'])
   }
   const connections: Entry[] = []
   const labels: string[] = []
   const ids = new Set<string>()
-  for (const item of Array.isArray(doc['connections']) ? (doc['connections'] as unknown[]) : []) {
+  for (const item of listOf(doc['connections'])) {
     if (item === null || item === undefined || item === false || item === '') continue
     if (!isObject(item)) {
       quarantine('entry-malformed', item)
@@ -237,8 +244,13 @@ export function parseRegistry(raw: unknown): Registry {
       str(item['label']) ||
       (kind === 'ssh' ? str(item['host']) || 'ssh' : (hostLabel(str(item['url'])) ?? kind))
     const label = uniqueLabel(derived, labels)
-    let id = kind === 'local' ? LOCAL_ID : (str(item['id']) as ConnectionId)
-    if (kind !== 'local' && (id === '' || id === LOCAL_ID || ids.has(id))) id = idForLabel(label, ids)
+    const stored = str(item['id'])
+    const id =
+      kind === 'local'
+        ? LOCAL_ID
+        : isConnectionId(stored) && stored !== LOCAL_ID && !ids.has(stored)
+          ? stored
+          : idForLabel(label, ids)
     const entry = parseEntry(item, kind, id, label)
     if (typeof entry === 'string') {
       quarantine(entry, item)
@@ -256,8 +268,10 @@ export function parseRegistry(raw: unknown): Registry {
       rest: {},
     })
   }
-  const known = (value: unknown): ConnectionId | null =>
-    typeof value === 'string' && ids.has(value.trim()) ? (value.trim() as ConnectionId) : null
+  const known = (value: unknown): ConnectionId | null => {
+    const trimmed = str(value)
+    return isConnectionId(trimmed) && ids.has(trimmed) ? trimmed : null
+  }
   const primary = known(doc['primary']) ?? LOCAL_ID
   return {
     primary,
@@ -332,15 +346,15 @@ export function saveEntry(registry: Registry, input: SaveInput): { registry: Reg
   if (label.length > LABEL_MAX) throw new Refusal(`Connection names are at most ${LABEL_MAX} characters.`)
   if (input.kind !== 'local' && input.id === LOCAL_ID)
     throw new Refusal('The id "local" is reserved for this device.')
-  const id = (
+  const id =
     input.kind === 'local'
       ? LOCAL_ID
-      : (input.id ??
-        idForLabel(
-          label,
-          registry.connections.map(c => c.id),
-        ))
-  ) as ConnectionId
+      : input.id !== undefined && isConnectionId(input.id)
+        ? input.id
+        : idForLabel(
+            label,
+            registry.connections.map(c => c.id),
+          )
   const clash = registry.connections.find(c => c.id !== id && labelKey(c.label) === labelKey(label))
   if (clash !== undefined)
     throw new Refusal(`A connection named "${clash.label}" already exists. Names must be unique.`)

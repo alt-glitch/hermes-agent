@@ -45,9 +45,10 @@ export class SignInAgain extends Error {}
 
 const section = (doc: Doc | null, key: string): Record<string, Doc> => {
   const value = doc?.[key]
-  return isObject(value)
-    ? (Object.fromEntries(Object.entries(value).filter(([, v]) => isObject(v))) as Record<string, Doc>)
-    : {}
+  const docs = new Map<string, Doc>()
+  if (isObject(value))
+    for (const [name, item] of Object.entries(value)) if (isObject(item)) docs.set(name, item)
+  return Object.fromEntries(docs)
 }
 
 const parseDoc = (doc: Doc | null): TokensDoc => ({

@@ -14,6 +14,7 @@
  */
 
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import type { Doc } from '../shared-file.ts'
 import { isObject, readLoose } from '../shared-file.ts'
 import type { ConnectionId, Entry, Registry } from './registry.ts'
@@ -147,16 +148,20 @@ const sameUrl = (a: string, b: string): boolean => {
 /** Every sealed token or header opened with `decrypt`; one that will not open stays sealed. */
 export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: Registry; notices: Notice[] } {
   const notices: Notice[] = []
-  const open = (secret: unknown, id: string, field: string): unknown => {
-    if (!isObject(secret) || secret['encoding'] === 'plain') return secret
+  const openDoc = (secret: Doc, id: string, field: string): Doc => {
+    if (secret['encoding'] === 'plain') return secret
     const value = decrypt(secret)
     if (value !== '') return { encoding: 'plain', value }
     notices.push({ connectionId: id, field, reason: 'undecryptable' })
     return secret
   }
+  const open = (secret: unknown, id: string, field: string): unknown =>
+    isObject(secret) ? openDoc(secret, id, field) : secret
   const openMap = (map: unknown, id: string, field: string): unknown =>
     isObject(map)
-      ? Object.fromEntries(Object.entries(map).map(([name, s]) => [name, open(s, id, `${field}.${name}`)]))
+      ? Object.fromEntries(
+          Object.entries(map).map(([name, secret]) => [name, open(secret, id, `${field}.${name}`)]),
+        )
       : map
   const connections = registry.connections.map((entry): Entry => {
     const rest: Record<string, unknown> = { ...entry.rest }
@@ -166,7 +171,7 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
     if (entry.kind === 'ssh' && rest['token'] !== undefined)
       rest['token'] = open(rest['token'], entry.id, 'token')
     if (entry.kind === 'remote' || entry.kind === 'cloud') {
-      const token = entry.token === null ? null : (open(entry.token, entry.id, 'token') as Doc)
+      const token = entry.token === null ? null : openDoc(entry.token, entry.id, 'token')
       return { ...entry, rest, token }
     }
     return { ...entry, rest }
@@ -202,11 +207,8 @@ export function readLegacyTokens(userData: string, decrypt: Decrypt): LegacyToke
 }
 
 const safeJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
+  const parsed = s.parseJsonText(s.unknown, text)
+  return parsed.ok ? parsed.value : null
 }
 
 /** A stored token set (camelCase), or null when it has no access token. */
