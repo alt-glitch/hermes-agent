@@ -1,9 +1,9 @@
-"""AWS event-stream framing (`application/vnd.amazon.eventstream`): bytes in, messages out.
+"""AWS event-stream framing (`application/vnd.amazon.eventstream`): bytes in, messages out, through
+botocore's `EventStreamBuffer` (boto3's own decoder, as `main` read Bedrock's streams).
 
-A message is a 12-byte prelude (total length, headers length, CRC32 of those 8 bytes), typed headers,
-the payload, and a CRC32 of everything before it. Pure and incremental like `sse.Decoder`: `feed`
-takes any slice of the stream. A checksum that does not match, or lengths that cannot be a message,
-raise a classified `ModelError`: a corrupt frame is never read as an event.
+`Decoder.feed` takes any slice of the stream. A checksum that does not match, or lengths that cannot be a
+message, raise a classified `ModelError`: a corrupt frame is never read as an event. `encode` writes one frame
+with string headers, for local stand-ins.
 
 `bedrock_event` turns one message into the event a wire's accumulator reads: Converse events as
 `{"<eventType>": payload}`, an InvokeModel `chunk` as the Anthropic event its base64 bytes carry, an
@@ -14,16 +14,16 @@ import base64
 import binascii
 import json
 import struct
-import uuid
 import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from botocore.eventstream import EventStreamBuffer, ParserError
+
 from hermes.model.errors import ModelError, classify
 
 PRELUDE = 12
-MAX_MESSAGE = 16 * 1024 * 1024  # AWS's own limit; a larger length means the stream is not framed
 
 HeaderValue = bool | int | bytes | str
 
@@ -36,68 +36,30 @@ class Message:
 
 @dataclass(slots=True)
 class Decoder:
-    buffer: bytearray = field(default_factory=bytearray)
+    buffer: EventStreamBuffer = field(default_factory=EventStreamBuffer)
+    pending: int = 0  # bytes fed and not yet part of a whole message
 
     def feed(self, chunk: bytes) -> Iterator[Message]:
-        self.buffer += chunk
-        while len(self.buffer) >= PRELUDE:
-            total, headers_length, prelude_crc = struct.unpack_from(">III", self.buffer)
-            if zlib.crc32(self.buffer[:8]) != prelude_crc:
-                raise _corrupt("prelude checksum mismatch")
-            if total < PRELUDE + 4 + headers_length or total > MAX_MESSAGE:
-                raise _corrupt(f"impossible message length {total}")
-            if len(self.buffer) < total:
+        self.buffer.add_data(chunk)
+        self.pending += len(chunk)
+        while True:
+            try:
+                message = self.buffer.next()
+            except StopIteration:
                 return
-            frame = bytes(self.buffer[:total])
-            del self.buffer[:total]
-            (message_crc,) = struct.unpack_from(">I", frame, total - 4)
-            if zlib.crc32(frame[:-4]) != message_crc:
-                raise _corrupt("message checksum mismatch")
-            yield Message(_headers(frame[PRELUDE:PRELUDE + headers_length]), frame[PRELUDE + headers_length:-4])
+            except (ParserError, KeyError, IndexError, ValueError, struct.error) as error:
+                raise _corrupt(f"{type(error).__name__}: {error}") from error
+            self.pending -= message.prelude.total_length
+            yield Message(dict(message.headers), bytes(message.payload))
 
     def close(self) -> None:
         """The stream ended: a partial message left over means it was cut."""
-        if self.buffer:
-            raise ModelError(classify(None, f"event stream cut mid-message ({len(self.buffer)} bytes left)"))
+        if self.pending:
+            raise ModelError(classify(None, f"event stream cut mid-message ({self.pending} bytes left)"))
 
 
 def _corrupt(detail: str) -> ModelError:
     return ModelError(classify(None, f"corrupt AWS event stream: {detail}"))
-
-
-_FIXED = {2: ">b", 3: ">h", 4: ">i", 5: ">q", 8: ">q"}
-
-
-def _headers(raw: bytes) -> dict[str, HeaderValue]:
-    out: dict[str, HeaderValue] = {}
-    at = 0
-    try:
-        while at < len(raw):
-            size = raw[at]
-            name = raw[at + 1:at + 1 + size].decode()
-            kind = raw[at + 1 + size]
-            at += 2 + size
-            value: HeaderValue
-            if kind in (0, 1):
-                value = kind == 0
-            elif kind in _FIXED:
-                fmt = _FIXED[kind]
-                (value,) = struct.unpack_from(fmt, raw, at)
-                at += struct.calcsize(fmt)
-            elif kind in (6, 7):
-                (length,) = struct.unpack_from(">H", raw, at)
-                data = raw[at + 2:at + 2 + length]
-                value = data.decode() if kind == 7 else data
-                at += 2 + length
-            elif kind == 9:
-                value = str(uuid.UUID(bytes=raw[at:at + 16]))
-                at += 16
-            else:
-                raise _corrupt(f"unknown header type {kind}")
-            out[name] = value
-    except (IndexError, struct.error, UnicodeDecodeError) as error:
-        raise _corrupt(f"bad header block: {error}") from error
-    return out
 
 
 def encode(headers: Mapping[str, str], payload: bytes) -> bytes:

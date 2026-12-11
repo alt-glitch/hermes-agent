@@ -5,8 +5,8 @@ events however the network cuts the bytes, and a frame whose checksum does not m
 classified error, never read as an event: a flipped byte inside a tool call's JSON must not reach dispatch
 as different arguments.
 
-SigV4: the signature is a function of the request, not of how its headers are spelled or ordered;
-`sign` reproduces AWS's published test vectors and botocore's output byte for byte (captured with
+SigV4 (botocore's, under `sign`): the signature is a function of the request, not of how its headers are
+spelled or ordered; `sign` reproduces AWS's published test vectors and botocore's output byte for byte (captured with
 `main`'s botocore 1.43.115 under a fixed clock: `_refs/tmp/model/m4/aws_capture.py`).
 """
 
@@ -116,7 +116,7 @@ BOTOCORE_CASES = [
 def test_sign_matches_the_aws_test_suite(name, method, url, headers, body, signature) -> None:
     out = sign(method, url, headers, body, VECTOR_KEY, "us-east-1", "service", VECTOR_TIME)
     assert out["Authorization"].endswith(f"Signature={signature}"), name
-    assert out["X-Amz-Date"] == "20150830T123600Z" and out["Host"] == "example.amazonaws.com"
+    assert out["X-Amz-Date"] == "20150830T123600Z" and ";host;" in out["Authorization"].replace("=", ";")
 
 
 @pytest.mark.parametrize(("method", "url", "headers", "body", "token", "region", "authorization"), BOTOCORE_CASES)

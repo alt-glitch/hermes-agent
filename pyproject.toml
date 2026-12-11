@@ -24,6 +24,11 @@ dependencies = [
   "cryptography==50.0.2",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.1.0",
+  # Every HTTP client call to a model provider: pooling, proxies (and SOCKS), timeouts, as main makes them
+  # (main's pin; its openai/anthropic SDKs were httpx underneath).
+  "httpx[socks]==0.28.1",
+  # Server-sent events off an httpx stream (in main's lock at this pin, under fal-client and mcp).
+  "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
@@ -56,6 +61,11 @@ discord = [
 # Slack: the Web API client and the Socket Mode client (main's [slack] pins; aiohttp is in the base).
 slack = [
   "slack-sdk==3.45.0",
+]
+# Amazon Bedrock: SigV4 signing, the AWS credential chain and the event-stream decoder, through botocore
+# (main's [bedrock] pin).
+bedrock = [
+  "boto3==1.43.115",
 ]
 # Google Chat, as main drives it: Pub/Sub pull (main's [google-chat]; grpcio has no win_arm64 wheel), the Chat
 # REST client, google-auth (service account / ADC credentials, the ID-token check on HTTP pushes, users' tokens)
