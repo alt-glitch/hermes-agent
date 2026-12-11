@@ -138,6 +138,12 @@ class Plugin(Protocol):
         an undeclared name raises PluginError."""
         ...
 
+    def set_setting(self, key: str, value: Any) -> None:
+        """Save one of the plugin's declared settings (what `hermes plugins config` would save): a `secret`
+        setting goes to the profile's `.env`, the others to `config.yaml`. An undeclared key, or a value not of
+        the declared type, raises PluginError."""
+        ...
+
     def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
         """Send event *event* (declared in `events`) to every client showing *session_id*. True when one
         was; False when none is (or no client is attached in this process)."""

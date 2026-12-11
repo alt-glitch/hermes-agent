@@ -119,6 +119,22 @@ class PluginHandle:
             raise PluginError(f"plugin {self.id} asked for the secret {name}, which its plugin.toml does not declare")
         return self._lookup(name)
 
+    def set_setting(self, key: str, value: Any) -> None:
+        from hermes.core.config.store import ConfigStore
+
+        setting = next((s for s in self._manifest.settings if s.key == key), None)
+        if setting is None:
+            raise PluginError(f"plugin {self.id} has no setting {key!r} in its plugin.toml")
+        store = ConfigStore(self._home.path)
+        if setting.type == "secret":
+            if not isinstance(value, str):
+                raise PluginError(f"setting {key} is a secret: a string")
+            store.set_secret(secret_setting_env(self.id, setting), value)
+            return
+        if not _fits(setting.type, value):
+            raise PluginError(f"setting {key} takes a {setting.type}, not {value!r}")
+        store.set((*settings_path(self.id), key), value)
+
     def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
         if event not in self._manifest.events:
             raise PluginError(f"plugin {self.id} emitted {event!r}, which its plugin.toml does not declare in events")

@@ -86,6 +86,9 @@ class FakePlugin:
     def secret(self, name: str) -> str | None:
         return self.secrets.get(name)
 
+    def set_setting(self, key: str, value: Any) -> None:
+        self.settings = {**self.settings, key: value}
+
     def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
         if self.events and event not in self.events:
             raise PluginError(f"{event!r} is not declared in events")

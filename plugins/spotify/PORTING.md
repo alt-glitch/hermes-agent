@@ -59,8 +59,7 @@ New settings: `default_device_name` (was `spotify.default_device_name` in `confi
 ## Gaps in API 1 this port worked around
 
 - (fixed in the host since: `available(plugin)` now gets the handle, so no `setup` keeps it in a global.)
-- No way to save a setting: the wizard runs `hermes config set` as a child. Smallest fix:
-  `plugin.set_setting(key, value)` for non-secret settings.
+- (added to API 1 since: `plugin.set_setting(key, value)`; the setup wizard saves the client id with it.)
 - No URL fetch under Hermes' URL policy: `cover.py` checks hosts itself (resolve then connect, so not
   rebinding-proof). Smallest fix: `plugin.fetch(url, *, max_bytes) -> bytes`.
 - (fixed in the host since: a `[[cli]]` handler's `SystemExit("message")` prints the message, as Python does.)

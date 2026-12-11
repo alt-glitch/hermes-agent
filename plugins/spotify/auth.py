@@ -13,7 +13,6 @@ import base64
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -308,13 +307,12 @@ def _authorize_url(*, client: str, redirect: str, scope: str, state: str, code_c
 
 
 def _save_setting(ctx: CliContext, key: str, value: str) -> bool:
-    """Store a setting the way a user would (`hermes config set`): the plugin API has no setter."""
+    """Store one of the plugin's settings (what `hermes plugins config` saves)."""
     try:
-        done = subprocess.run([*ctx.hermes, "config", "set", f"plugins.entries.{ctx.plugin.id}.settings.{key}", value],
-                              env=dict(ctx.environ), capture_output=True, text=True, timeout=60, check=False)
-    except (OSError, subprocess.SubprocessError):
+        ctx.plugin.set_setting(key, value)
+    except Exception:
         return False
-    return done.returncode == 0
+    return True
 
 
 def _interactive_setup(ctx: CliContext, redirect_uri_hint: str, *, open_browser: bool) -> str:
