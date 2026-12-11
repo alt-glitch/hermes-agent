@@ -52,6 +52,7 @@ import type { Page, Route } from '../app/routes'
 import type { Services } from '../app/services'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
+import { callOwed } from '../settings/owed-verbs'
 import { settingsRoute } from '../settings/tabs'
 
 /**
@@ -114,7 +115,40 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
   'composer.focus': ctx => ctx.focusComposer(),
+  'cc.update': go(settingsRoute('about')),
+  'cc.restart': ctx => void restartGateway(ctx),
 }
+
+/** Restart the messaging gateway (`gateway.restart`, owed by the gateway lead) and say how it went. */
+const restartGateway = async ({ services }: CommandContext): Promise<void> => {
+  const { t, toasts } = services
+  const done = await callOwed(services.backends, { verb: 'gateway.restart', profile: null, params: {} })
+  switch (done.kind) {
+    case 'answered':
+      toasts.show({ kind: 'success', message: t.t('commandCenter.gatewayRunning') })
+      return
+    case 'loading':
+      return
+    case 'waiting':
+      toasts.show({
+        kind: 'warning',
+        title: t.t('commandCenter.gatewayRestartFailed'),
+        message: t.t('plugins.hermesBots.screen.portalUnsupported'),
+      })
+      return
+    case 'failed':
+      toasts.show({ kind: 'error', title: t.t('commandCenter.gatewayRestartFailed'), message: done.message })
+      return
+    default: {
+      const unknown: never = done
+      return unknown
+    }
+  }
+}
+
+/** A row does something: its own run, or a `RUNS` entry. Others are drawn disabled. */
+export const runnable = (row: PaletteRow): boolean =>
+  row.run !== undefined || RUNS[row.runs ?? row.id] !== undefined
 
 /** One palette row. */
 export interface PaletteRow {

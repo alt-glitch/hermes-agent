@@ -27,6 +27,7 @@ import {
   chatRow,
   paletteGroups,
   RUNS,
+  runnable,
   settingsGroup,
   type CommandContext,
   type PaletteGroup,
@@ -110,6 +111,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     context,
     run,
     runRow: row => {
+      if (!runnable(row)) return
       if (row.keepOpen !== true) closePalette()
       if (row.run !== undefined) row.run(context)
       else run(row.runs ?? row.id)
