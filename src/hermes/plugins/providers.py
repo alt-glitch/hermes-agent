@@ -24,7 +24,7 @@ from hermes.plugins._call import describe
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
-    from hermes_plugin.provider import ProviderCall
+    from hermes_plugin.provider import Credential, ProviderCall
 
     from hermes.model import Cancel, Catalog, ChatRequest, Route
     from hermes.plugins._host import Plugins
@@ -93,8 +93,8 @@ class PluginTransport:
         handle = self.plugins.activation(self.plugin_id).handle
         credential = None
         if route.credential is not None:
-            credential = Credential(kind=str(route.credential.kind), secret=route.credential.secret.value,
-                                    label=getattr(route.credential, "label", "") or "")
+            credential = self._stored(route.credential.row_id) or Credential(
+                kind=str(route.credential.kind), secret=route.credential.secret.value)
         reasoning = Reasoning(route.reasoning.enabled, route.reasoning.effort or "") if route.reasoning else None
         model = self.declared.aliases.get(route.model, route.model)
         return ProviderCall(
@@ -104,12 +104,82 @@ class PluginTransport:
             response_format=request.response_format, cache_ttl=request.cache_ttl, timeout=float(timeout),
             credential=credential, environ=self.environ(), cancelled=lambda: cancel.is_set)
 
+    def _stored(self, row_id: str | None) -> Credential | None:
+        """The pool row the route chose, as the plugin stored it; refreshed first (once, under the store's lock,
+        so several processes refresh it once) when it is within `REFRESH_MARGIN` of its `expires_at`."""
+        from hermes.model.credentials import AuthStore
+
+        if row_id is None:
+            return None
+        store = AuthStore.at(self.plugins.home.path)
+        stored = _credential(store.read().rows(self.declared.id), row_id)
+        if stored is None or self.declared.refresh is None or not _due(stored):
+            return stored
+        return self._refresh(store, row_id) or stored
+
+    def _refresh(self, store: Any, row_id: str) -> Credential | None:
+        from hermes.plugins import signin
+
+        found = signin.Found(self.plugins, self.plugin_id, self.declared)
+        fresh: list[Credential] = []
+
+        def change(document: dict[str, Any]) -> None:
+            rows = document.get("credential_pool", {}).get(self.declared.id, [])
+            row = next((r for r in rows if isinstance(r, dict) and r.get("id") == row_id), None)
+            current = _credential_of(row) if row is not None else None
+            if current is None or not _due(current):
+                fresh.extend([current] if current else [])
+                return
+            try:
+                renewed = signin.refreshed(found, current)
+            except signin.SignInError as error:
+                self.plugins.activation(self.plugin_id).handle.log.warning("%s", error)
+                return
+            assert row is not None
+            row.update(signin.row_fields(found, renewed, str(row.get("label") or "")))
+            fresh.append(renewed)
+
+        store.transact(change)
+        return fresh[0] if fresh else None
+
     def environ(self) -> dict[str, str]:
         """The child allowlist over the profile's environment, plus the names the provider declares."""
         from hermes.tools.exec import child_environ
 
         base = {**self.plugins.environ, **self.plugins.store.env().raw}
         return child_environ(base, self.declared.env)
+
+
+REFRESH_MARGIN = 120.0  # seconds before `expires_at` a stored plugin credential is refreshed
+
+
+def _credential(rows: Iterable[Any], row_id: str) -> Credential | None:
+    row = next((r for r in rows if r.id == row_id), None)
+    return _credential_of(dict(row.raw)) if row is not None else None
+
+
+def _credential_of(row: Mapping[str, Any]) -> Credential | None:
+    """A pool row as the plugin stored it (`signin.row_fields`), or None without a secret."""
+    from datetime import datetime
+
+    from hermes_plugin.provider import Credential
+
+    secret = row.get("access_token")
+    if not isinstance(secret, str) or not secret:
+        return None
+    expires = row.get("expires_at")
+    try:
+        when = datetime.fromisoformat(expires).timestamp() if isinstance(expires, str) else None
+    except ValueError:
+        when = None
+    extra = row.get("plugin_extra")
+    return Credential(kind=str(row.get("auth_type") or "oauth"), secret=secret, label=str(row.get("label") or ""),
+                      expires_at=when, extra={**(extra if isinstance(extra, Mapping) else {}),
+                                              "source": str(row.get("source") or "")})
+
+
+def _due(credential: Credential) -> bool:
+    return credential.expires_at is not None and credential.expires_at - time.time() < REFRESH_MARGIN
 
 
 def _pump(fn: Any, call: ProviderCall, cancel: Cancel, timeout: float, stuck: Any, name: str

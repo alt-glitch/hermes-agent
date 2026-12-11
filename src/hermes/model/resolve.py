@@ -122,7 +122,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = _is_local(endpoint)
     named = row.id not in ("", "custom")
-    found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
+    found = credential_for(auth, row.id, endpoint, environ, table=table) if auth is not None and named else None
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
                  api_key=Secret(request.api_key or (found.secret.value if found else _env_key(row, endpoint, environ)
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),

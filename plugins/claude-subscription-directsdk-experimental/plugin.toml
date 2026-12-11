@@ -17,6 +17,7 @@ secrets = [
 id = "claude-subscription-directsdk-experimental"
 label = "Claude Code (subscription)"
 transport = "provider:stream"
+sign_in = "signin:sign_in"
 default_model = "sonnet"
 aux_model = "claude-sonnet-5[1m]"
 context_window = 200000
