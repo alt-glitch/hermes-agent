@@ -223,3 +223,18 @@ def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: 
     finally:
         os.kill(record["process"]["pid"], signal.SIGTERM)
         time.sleep(0.2)
+
+
+def test_ensure_refuses_a_profile_renamed_away_and_makes_nothing(home: Path) -> None:
+    """A window still asking for a profile that was renamed away gets a refusal, and the old name's
+    folder is not brought back (the desktop's rename race, `plans/desktop.md`)."""
+    from hermes.core.home import Home, ProfileId
+    from hermes.rpc.transport import daemon
+
+    hermes = str(Path(sys.executable).with_name("hermes"))
+    for argv in (["profile", "create", "scout"], ["profile", "rename", "scout", "ranger"]):
+        subprocess.run([hermes, *argv], env=environ(home), capture_output=True, text=True, timeout=60, check=True)
+    verdict = daemon.attach(Home.of(home, ProfileId.parse("scout")), start=True, timeout=5)
+    assert verdict["state"] == "inaccessible" and verdict["reason_code"] == "absent", verdict
+    assert not (home / "profiles" / "scout").exists()
+    assert (home / "profiles" / "ranger").is_dir()

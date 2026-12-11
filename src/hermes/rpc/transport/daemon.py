@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import MISSING, FileLock, read_json, write_secret
-from hermes.core.home import Home
+from hermes.core.home import Home, ProfileRetired
 from hermes.core.proc import ProcessId, Verdict, verdict
 
 START_TIMEOUT = 30.0
@@ -70,9 +70,14 @@ def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[s
 
 
 def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
-    """The live record (with its token), or a failed verdict."""
+    """The live record (with its token), or a failed verdict. The endpoint's folder is made through
+    the home's own guard: a named profile deleted or renamed away while a window still asks for it is
+    refused, and the ask cannot bring its folder back."""
     path = endpoint_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        home.mkdir("rpc")
+    except ProfileRetired:
+        return _failed("inaccessible", "absent", f"profile {home.profile.name!r} no longer exists at {home.path}")
     with FileLock.beside(path, timeout=timeout + 5):
         current = _live(path)
         if current is not None:
