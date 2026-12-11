@@ -1,0 +1,78 @@
+# The top-level packages, their layer (ARCHITECTURE.md "Layers"), and the lead who owns each.
+# A package imports from lower layers freely; from its own layer only along a `sideways` edge below;
+# never from a higher layer. `standalone` packages import nothing from the others at all.
+#
+# ARCHITECTURE.md: 0 kernel (hermes.core); 1 stores (store, pm); 2 capability (model, tools; plugins "beside
+# layer 2 to 4"); 3 agent; 4 surfaces (cli, rpc, gateway, cron; services sits with them in "Where the code
+# lives"). FRESH.md's table gives the order inside a layer (model before tools; rpc, gateway, cron,
+# services, cli), and the sideways edges below follow it where the code imports along it.
+
+[package."hermes"]
+layer = 0
+owner = "overall"
+
+[package."hermes.core"]
+layer = 0
+owner = "core"
+
+[package."hermes_plugin"]
+layer = 0
+owner = "plugins"
+standalone = true
+
+[package."hermes.store"]
+layer = 1
+owner = "core"
+
+[package."pm"]
+layer = 1
+owner = "pm"
+standalone = true
+
+[package."hermes.model"]
+layer = 2
+owner = "model"
+
+[package."hermes.tools"]
+layer = 2
+owner = "tools"
+
+[package."hermes.plugins"]
+layer = 2
+owner = "plugins"
+
+[package."hermes.agent"]
+layer = 3
+owner = "agent"
+
+[package."hermes.slash"]
+layer = 4
+owner = "cli"
+
+[package."hermes.rpc"]
+layer = 4
+owner = "rpc"
+
+[package."hermes.cron"]
+layer = 4
+owner = "cron"
+
+[package."hermes.gateway"]
+layer = 4
+owner = "gateway"
+
+[package."hermes.services"]
+layer = 4
+owner = "services"
+
+[package."hermes.cli"]
+layer = 4
+owner = "cli"
+
+[sideways]
+"hermes.tools" = ["hermes.model"]
+"hermes.plugins" = ["hermes.model", "hermes.tools"]
+"hermes.rpc" = ["hermes.slash"]
+"hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron"]
+"hermes.services" = ["hermes.cron", "hermes.gateway"]
+"hermes.cli" = ["hermes.slash", "hermes.rpc", "hermes.gateway", "hermes.cron", "hermes.services"]
