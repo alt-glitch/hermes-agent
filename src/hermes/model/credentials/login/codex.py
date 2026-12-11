@@ -14,11 +14,13 @@ import secrets
 from collections.abc import Mapping
 from typing import Any
 
+from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.login._flow import (
     Console,
+    DeviceCode,
     LoginFailed,
     Loopback,
-    Prompt,
+    Redirect,
     Unreachable,
     callback_page,
     form,
@@ -70,7 +72,7 @@ def _post(console: Console, post: Post, request: TokenRequest, what: str, code: 
         except (NotSent, Unreachable, OSError) as error:
             if attempt == 3:
                 raise failed(f"{what}: {error}", code) from error
-            console.sleep(attempt)
+            console.sleep(seconds(attempt))
     raise AssertionError("unreachable")
 
 
@@ -85,7 +87,7 @@ def _throttled(reply: TokenReply, during: str = "") -> LoginFailed:
 
 
 def _user_code(console: Console, post: Post) -> dict[str, Any]:
-    request = json_body(f"{ISSUER}/api/accounts/deviceauth/usercode", {"client_id": CLIENT_ID}, 15.0)
+    request = json_body(f"{ISSUER}/api/accounts/deviceauth/usercode", {"client_id": CLIENT_ID}, seconds(15.0))
     reply = _post(console, post, request, "Failed to request device code", "device_code_request_failed")
     for attempt in (1, 2, 3):
         if reply.status != 429:
@@ -93,7 +95,7 @@ def _user_code(console: Console, post: Post) -> dict[str, Any]:
         after = retry_after(reply)
         delay = max(1, min(int(after if after is not None else 2**attempt), 60))
         console.say(f"OpenAI is rate-limiting login requests (429); retrying in {delay}s...")
-        console.sleep(delay)
+        console.sleep(seconds(delay))
         reply = _post(console, post, request, "Failed to request device code", "device_code_request_failed")
     if reply.status == 429:
         raise _throttled(reply)
@@ -113,7 +115,7 @@ def _wait_for_code(console: Console, post: Post, data: dict[str, Any]) -> dict[s
         request = json_body(
             f"{ISSUER}/api/accounts/deviceauth/token",
             {"device_auth_id": data["device_auth_id"], "user_code": data["user_code"]},
-            15.0,
+            seconds(15.0),
         )
         try:
             reply = post(request)
@@ -144,7 +146,7 @@ def _exchange(console: Console, post: Post, code: str, redirect_uri: str, verifi
             "client_id": CLIENT_ID,
             "code_verifier": verifier,
         },
-        15.0,
+        seconds(15.0),
     )
     reply = _post(console, post, request, "Token exchange failed", "token_exchange_failed")
     if reply.status == 429:
@@ -169,7 +171,7 @@ def _creds(console: Console, tokens: Mapping[str, object], source: str) -> dict[
 
 def device_login(console: Console, post: Post) -> dict[str, Any]:
     data = _user_code(console, post)
-    console.show(Prompt(url=f"{ISSUER}/codex/device", user_code=str(data["user_code"]), expires_in=15 * 60))
+    console.show(DeviceCode(f"{ISSUER}/codex/device", str(data["user_code"]), seconds(15 * 60)))
     console.say("To continue, follow these steps:\n")
     console.say("  1. Open this URL in your browser:")
     console.say(f"     {BLUE}{ISSUER}/codex/device{RESET}\n")
@@ -191,7 +193,7 @@ class PortBusy(Exception):
     """Port 1455 is taken: the browser login cannot receive OpenAI's redirect."""
 
 
-def browser_login(console: Console, post: Post, *, open_browser: bool, timeout: float | None) -> dict[str, Any]:
+def browser_login(console: Console, post: Post, *, open_browser: bool, timeout: Seconds | None) -> dict[str, Any]:
     verifier, state = pkce_verifier(), secrets.token_urlsafe(32)
     try:
         server = Loopback("127.0.0.1", PORT, CALLBACK, callback_page("OpenAI Codex"))
@@ -230,9 +232,9 @@ def browser_login(console: Console, post: Post, *, open_browser: bool, timeout: 
             if opened
             else "Could not open the browser automatically; use the URL above."
         )
-    wait = float(timeout or 300)
+    wait = timeout or seconds(300.0)
     console.say(f"Waiting for the OpenAI callback on {redirect} (timeout {int(wait)}s, Ctrl+C to cancel)...")
-    console.show(Prompt(url=url, callback=redirect, expires_in=wait))
+    console.show(Redirect(url, redirect, wait))
     result = server.wait(wait, console.stop)
     if result is None:
         raise failed("Authorization timed out waiting for the local callback.", "codex_browser_callback_timeout")
@@ -281,7 +283,7 @@ def ssh_hint(console: Console, redirect: str, docs: str = "") -> None:
 
 
 def sign_in(
-    console: Console, post: Post, *, browser: bool, configured_flow: str, open_browser: bool, timeout: float | None
+    console: Console, post: Post, *, browser: bool, configured_flow: str, open_browser: bool, timeout: Seconds | None
 ) -> dict[str, Any]:
     """The flow the user asked for (`--browser` or `auth.codex_login_flow`), device code by default."""
     flow = "browser" if browser else (configured_flow.strip().lower() or "device_code")

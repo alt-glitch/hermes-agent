@@ -21,12 +21,14 @@ import functools
 import math
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from importlib import resources
 from types import MappingProxyType
 from typing import TYPE_CHECKING
+
+from hermes.core.units import EpochSeconds, Seconds, UnitError, epoch_seconds, seconds
 
 if TYPE_CHECKING:
     from hermes.model.types import Route
@@ -116,10 +118,10 @@ class Classified:
     reason: Reason
     status: int | None = None
     message: str = ""
-    retry_after: float | None = None
+    retry_after: Seconds | None = None
     code: str = ""
-    resets_at: float | None = None
-    window_at: float | None = None
+    resets_at: EpochSeconds | None = None
+    window_at: EpochSeconds | None = None
     # False when the provider says the next provider must not be tried (a subscription's plan limit: the
     # next one in the chain may bill per token). Set by a plugin transport (`ProviderError(fallback=False)`).
     fallback: bool = True
@@ -200,8 +202,8 @@ _STATUS: Mapping[int, Reason] = MappingProxyType({
 })
 
 
-def classify(status: int | None, message: str = "", retry_after: float | None = None, *, code: str = "",
-             resets_at: float | None = None, window_at: float | None = None) -> Classified:
+def classify(status: int | None, message: str = "", retry_after: Seconds | None = None, *, code: str = "",
+             resets_at: EpochSeconds | None = None, window_at: EpochSeconds | None = None) -> Classified:
     """`status` None means the request never got an HTTP answer, or the stream broke after it began."""
     table = _table()
     reason = table.codes.get(code.strip().lower()) if code else None
@@ -226,19 +228,24 @@ _PLAN_RESETS = ("anthropic-ratelimit-unified-5h-reset", "anthropic-ratelimit-uni
 _PLAN_STATUS = "anthropic-ratelimit-unified-status"
 
 
-def instant(value: object) -> float | None:
+def instant(value: object) -> EpochSeconds | None:
     """An instant as providers write one: epoch seconds, epoch milliseconds, or ISO 8601."""
     if isinstance(value, bool) or value is None:
         return None
     number = _finite(value)
     if number is None and isinstance(value, str):
         try:
-            return datetime.datetime.fromisoformat(value.strip()).timestamp()
+            number = datetime.datetime.fromisoformat(value.strip()).timestamp()
         except (ValueError, OverflowError):
             return None
-    if number is None or number <= 0:
+    elif number is None or number <= 0:
         return None
-    return number / 1000 if number > 1e12 else number
+    else:
+        number = number / 1000 if number > 1e12 else number
+    try:
+        return epoch_seconds(number)
+    except UnitError:
+        return None
 
 
 def _finite(value: object) -> float | None:
@@ -251,12 +258,12 @@ def _finite(value: object) -> float | None:
     return number if number is not None and math.isfinite(number) else None
 
 
-def wait_seconds(value: object, now: float) -> float | None:
+def wait_seconds(value: object, now: EpochSeconds) -> Seconds | None:
     """A `Retry-After` value: seconds, or an HTTP date (seconds until then); never below zero."""
     if isinstance(value, bool) or value is None:
         return None
     if (number := _finite(value)) is not None:
-        return max(0.0, number)
+        return seconds(max(0.0, number))
     if not isinstance(value, str) or _looks_numeric(value):
         return None
     try:
@@ -265,7 +272,7 @@ def wait_seconds(value: object, now: float) -> float | None:
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.UTC)
-    return max(0.0, when.timestamp() - now)
+    return seconds(max(0.0, when.timestamp() - now))
 
 
 def _looks_numeric(text: str) -> bool:
@@ -276,19 +283,23 @@ def _looks_numeric(text: str) -> bool:
     return True
 
 
-def _duration(text: str) -> float | None:
+def _duration(text: str) -> Seconds | None:
     """OpenAI's reset durations: `6m0s`, `1.5s`, `20ms`, `1h2m3s`, or a bare number of seconds."""
     text = text.strip().lower()
     if _looks_numeric(text):
-        return _finite(text)
+        return _wait(_finite(text))
     parts = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text)
     if not parts or "".join(n + u for n, u in parts) != text:
         return None
     scale = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
-    return _finite(sum(float(n) * scale[u] for n, u in parts))
+    return _wait(_finite(sum(float(n) * scale[u] for n, u in parts)))
 
 
-def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now: float) -> float | None:
+def _wait(number: float | None) -> Seconds | None:
+    return seconds(number) if number is not None else None
+
+
+def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now: EpochSeconds) -> EpochSeconds | None:
     """The instant the provider names for its refused limit to lift, or None. *headers* are keyed in
     lower case; *body* is the parsed error body (or None)."""
     payload = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else body
@@ -296,8 +307,8 @@ def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now:
     named = next((payload[k] for k in ("resets_at", "reset_at") if payload.get(k) not in (None, "")), None)
     if named is not None:
         return instant(named) or _from_words(message, now)
-    if isinstance(seconds := payload.get("resets_in_seconds"), int | float) and not isinstance(seconds, bool):
-        return _later(now, _finite(seconds))
+    if isinstance(left := payload.get("resets_in_seconds"), int | float) and not isinstance(left, bool):
+        return _later(now, _wait(_finite(left)))
     metadata = payload.get("metadata")
     copied = metadata.get("headers") if isinstance(metadata, dict) else None
     if isinstance(copied, dict):
@@ -306,8 +317,8 @@ def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now:
             return at
     holders = [payload] + ([body] if isinstance(body, dict) and body is not payload else [])
     for value in (headers.get("retry-after"), *(h.get("retry_after") for h in holders)):
-        if (seconds := wait_seconds(value, now)) is not None:
-            return _later(now, seconds)
+        if (wait := wait_seconds(value, now)) is not None:
+            return _later(now, wait)
     if headers.get("x-ratelimit-reset"):
         return instant(headers["x-ratelimit-reset"]) or _from_words(message, now)
     rejected = headers.get(_PLAN_STATUS, "").strip().lower() in ("rejected", "blocked")
@@ -315,11 +326,11 @@ def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now:
         return at
     for name in _VENDOR_RESETS:
         value = headers.get(name, "").strip()
-        seconds = _duration(value) if value else None
-        if seconds is None and value and (at := instant(value)) is not None:
-            seconds = at - now
-        if seconds is not None and seconds > 0:
-            return _later(now, seconds)
+        wait = _duration(value) if value else None
+        if wait is None and value and (at := instant(value)) is not None:
+            wait = seconds(at - now)
+        if wait is not None and wait > 0:
+            return _later(now, wait)
     if rejected:
         windows = [at for name in _PLAN_RESETS if (at := instant(headers.get(name))) is not None and at > now]
         if windows:
@@ -343,19 +354,24 @@ _RETRY_SECONDS = re.compile(r"retry\s+(?:after\s+)?(\d+(?:\.\d+)?)\s*(?:sec|secs
 _SECONDS_FIELD = re.compile(r"resets_in_seconds\W{1,4}(\d+(?:\.\d+)?)", re.IGNORECASE)
 
 
-def _later(now: float, seconds: float | None) -> float | None:
-    """*now* plus a wait, if both make a finite instant."""
-    return now + seconds if seconds is not None and math.isfinite(now + seconds) else None
+def _later(now: EpochSeconds, wait: Seconds | None) -> EpochSeconds | None:
+    """*now* plus a wait, if both make an instant (a wait of a million years is no reset at all)."""
+    if wait is None:
+        return None
+    try:
+        return epoch_seconds(now + wait)
+    except UnitError:
+        return None
 
 
-def _in_words(match: re.Match[str]) -> float | None:
+def _in_words(match: re.Match[str]) -> Seconds | None:
     if not any(match.groups()):
         return None
-    days, hours, minutes, seconds, millis = (float(g or 0) for g in match.groups())
-    return days * 86400 + hours * 3600 + minutes * 60 + seconds + millis / 1000
+    days, hours, minutes, secs, millis = (float(g or 0) for g in match.groups())
+    return _wait(_finite(days * 86400 + hours * 3600 + minutes * 60 + secs + millis / 1000))
 
 
-def _at_words(match: re.Match[str], now: float) -> float | None:
+def _at_words(match: re.Match[str], now: EpochSeconds) -> Seconds | None:
     """Seconds until a stated instant; a bare clock time is its next occurrence (UTC when said,
     else this machine's local time); a bare number with neither minutes nor am/pm is not a time."""
     iso, hour, minute, meridiem, utc = match.groups()
@@ -365,7 +381,7 @@ def _at_words(match: re.Match[str], now: float) -> float | None:
             when = datetime.datetime.fromisoformat(iso.upper().replace(" ", "T"))
         except ValueError:
             return None
-        return max(0.0, (when if when.tzinfo else when.astimezone()).timestamp() - now)
+        return seconds(max(0.0, (when if when.tzinfo else when.astimezone()).timestamp() - now))
     if minute is None and meridiem is None:
         return None
     value = int(hour)
@@ -379,17 +395,18 @@ def _at_words(match: re.Match[str], now: float) -> float | None:
     when = local.replace(hour=value, minute=int(minute or 0), second=0, microsecond=0)
     if when <= local:
         when += datetime.timedelta(days=1)
-    return (when - local).total_seconds()
+    return seconds((when - local).total_seconds())
 
 
-def _from_words(message: str, now: float) -> float | None:
+def _from_words(message: str, now: EpochSeconds) -> EpochSeconds | None:
     if not message:
         return None
-    readers = ((_QUOTA_DELAY, lambda m: float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)),
-               (_RETRY_SECONDS, lambda m: float(m.group(1))), (_SECONDS_FIELD, lambda m: float(m.group(1))),
-               (_IN, _in_words), (_AT, lambda m: _at_words(m, now)))
-    for pattern, seconds_of in readers:
+    readers: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], Seconds | None]], ...] = (
+        (_QUOTA_DELAY, lambda m: _wait(_finite(float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)))),
+        (_RETRY_SECONDS, lambda m: _wait(_finite(m.group(1)))), (_SECONDS_FIELD, lambda m: _wait(_finite(m.group(1)))),
+        (_IN, _in_words), (_AT, lambda m: _at_words(m, now)))
+    for pattern, wait_of in readers:
         for match in pattern.finditer(message):
-            if (seconds := seconds_of(match)) is not None:
-                return _later(now, seconds)
+            if (wait := wait_of(match)) is not None:
+                return _later(now, wait)
     return None

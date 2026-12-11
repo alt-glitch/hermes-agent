@@ -1,5 +1,6 @@
 """Sign-in as functions (`hermes.model.credentials.signin.begin`): a client starts an attempt, reads what
-the user must do (`Progress.prompt`), answers or cancels, and finds the login stored as `main` stores it,
+the user must do (the `Progress` variant: `Polling`, `AwaitingBrowser`, `AwaitingAnswer`), answers or
+cancels, and finds the login stored as `main` stores it,
 against a local stand-in authorization server.
 
 Each flow is driven through the UI-free attempt, never a terminal: the happy path, a denied grant, an
@@ -8,8 +9,6 @@ refresh at once (one refresh reaches the server; both come back with the same to
 OAUTH-SINGLE-USE-REFRESH, `main` da6d5fcd13, 739dc6d198, 3312947e14). The terminal path of the same
 flows is judged against `main` in `tests/differential/test_model_auth_logins_vs_main.py`.
 """
-
-from __future__ import annotations
 
 import base64
 import json
@@ -25,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from hermes.core.units import seconds
 from hermes.model.credentials import AuthStore, GrantRef, SignInRequired, refresh
 from hermes.model.credentials.login._flow import transport
 from hermes.model.credentials.oauth import Places, TokenRequest
@@ -103,11 +103,11 @@ def home_of(tmp_path: Path) -> tuple[AuthStore, Sources]:
     return AuthStore.at(home), Sources(environ, {}, home, tmp_path / "account")
 
 
-def until(attempt, *states: State, seconds: float = 20.0):
-    deadline = time.monotonic() + seconds
+def until(attempt, *states: State, within: float = 20.0):
+    deadline = time.monotonic() + within
     while time.monotonic() < deadline:
-        progress = attempt.progress(wait=0.2)
-        if progress.state in states:
+        progress = attempt.progress(wait=seconds(0.2))
+        if progress.kind in states:
             return progress
     raise AssertionError(f"never reached {states}: {attempt.progress()}")
 
@@ -139,17 +139,17 @@ def nous(stand_in: StandIn, tmp_path: Path, *token_replies: Reply):
     store, sources = home_of(tmp_path)
     stand_in.answer("/api/oauth/device/code", (200, DEVICE))
     stand_in.answer("/api/oauth/token", *token_replies)
-    options = SignInOptions(portal_url=stand_in.url, open_browser=False, timeout=5.0)
+    options = SignInOptions(portal_url=stand_in.url, open_browser=False, timeout=seconds(5.0))
     return store, begin("nous", store, sources, options, post=stand_in.post)
 
 
 def test_nous_happy_path_shows_the_code_then_stores_the_login(stand_in: StandIn, tmp_path: Path) -> None:
     store, attempt = nous(stand_in, tmp_path, PENDING, GRANTED)
-    acting = until(attempt, State.ACTING)
-    assert acting.prompt is not None and acting.prompt.user_code == "ABCD-EFGH"
-    assert acting.prompt.url.endswith("?code=ABCD-EFGH") and acting.expires_at is not None
+    acting = until(attempt, State.POLLING)
+    assert acting.user_code == "ABCD-EFGH"
+    assert acting.url.endswith("?code=ABCD-EFGH") and acting.expires_at is not None
     done = until(attempt, State.DONE)
-    assert done.signed_in is not None and done.signed_in.provider == "nous" and done.signed_in.row_id
+    assert done.signed_in.provider == "nous" and done.signed_in.row_id
     snapshot = store.read()
     assert snapshot.provider_state("nous")["access_token"] == NOUS_TOKEN
     assert any(r.id == done.signed_in.row_id and r.source == "device_code" for r in snapshot.rows("nous"))
@@ -158,26 +158,26 @@ def test_nous_happy_path_shows_the_code_then_stores_the_login(stand_in: StandIn,
 
 def test_nous_denied_grant_fails_in_mains_words(stand_in: StandIn, tmp_path: Path) -> None:
     store, attempt = nous(stand_in, tmp_path, (400, {"error": "access_denied", "error_description": "User declined"}))
-    failed = until(attempt, State.FAILED)
-    assert failed.failure is not None and failed.failure.message.startswith("Sign-in was declined in the browser.")
+    denied = until(attempt, State.DENIED)
+    assert denied.failure.message.startswith("Sign-in was declined in the browser.")
     assert store.read().provider_state("nous") is None
 
 
 def test_nous_expired_code_is_expired(stand_in: StandIn, tmp_path: Path) -> None:
     store, attempt = nous(stand_in, tmp_path, (400, {"error": "expired_token", "error_description": "Code expired"}))
     expired = until(attempt, State.EXPIRED)
-    assert expired.failure is not None and "expired before it was approved" in expired.failure.message
+    assert "expired before it was approved" in expired.failure.message
     assert store.read().provider_state("nous") is None
 
 
 def test_cancel_while_polling_stops_and_stores_nothing(stand_in: StandIn, tmp_path: Path) -> None:
     store, attempt = nous(stand_in, tmp_path, PENDING)
-    until(attempt, State.ACTING)
+    until(attempt, State.POLLING)
     started = time.monotonic()
     attempt.cancel()
-    cancelled = until(attempt, State.CANCELLED, seconds=5)
+    cancelled = until(attempt, State.CANCELLED, within=5)
     assert time.monotonic() - started < 3.0
-    assert cancelled.failure is not None and cancelled.failure.message == "Login cancelled."
+    assert cancelled.failure.message == "Login cancelled."
     assert store.read().provider_state("nous") is None and not store.read().rows("nous")
 
 
@@ -188,25 +188,21 @@ def test_anthropic_paste_back_code(stand_in: StandIn, tmp_path: Path) -> None:
         (200, {"access_token": "sk-ant-oat01-a", "refresh_token": "sk-ant-ort01-r", "expires_in": 3600}),
     )
     attempt = begin("anthropic", store, sources, SignInOptions(open_browser=False), post=stand_in.post)
-    asked = until(attempt, State.ACTING)
-    while asked.prompt is None or not asked.prompt.question:
-        asked = attempt.progress(wait=0.2)
-    state = parse_qs(urlsplit(asked.prompt.url).query)["state"][0]
+    asked = until(attempt, State.AWAITING_ANSWER)
+    state = parse_qs(urlsplit(asked.url).query)["state"][0]
     attempt.answer(f"the-code#{state}")
     done = until(attempt, State.DONE)
-    assert done.signed_in is not None and done.signed_in.source == "manual:hermes_pkce"
+    assert done.signed_in.source == "manual:hermes_pkce"
     assert [r.secret for r in store.read().rows("anthropic")] == ["sk-ant-oat01-a"]
 
 
 def test_anthropic_paste_without_the_state_is_refused(stand_in: StandIn, tmp_path: Path) -> None:
     store, sources = home_of(tmp_path)
     attempt = begin("anthropic", store, sources, SignInOptions(open_browser=False), post=stand_in.post)
-    asked = until(attempt, State.ACTING)
-    while asked.prompt is None or not asked.prompt.question:
-        asked = attempt.progress(wait=0.2)
+    until(attempt, State.AWAITING_ANSWER)
     attempt.answer("the-code#not-the-state")
     failed = until(attempt, State.FAILED)
-    assert failed.failure is not None and failed.failure.message == "Anthropic OAuth login did not return credentials."
+    assert failed.failure.message == "Anthropic OAuth login did not return credentials."
     assert not store.read().rows("anthropic") and stand_in.count("/v1/oauth/token") == 0
 
 
@@ -222,10 +218,10 @@ def test_codex_device_code(stand_in: StandIn, tmp_path: Path) -> None:
     )
     stand_in.answer("/oauth/token", (200, {"access_token": access, "refresh_token": "codex-rt-1"}))
     attempt = begin("openai-codex", store, sources, SignInOptions(open_browser=False), post=stand_in.post)
-    acting = until(attempt, State.ACTING)
-    assert acting.prompt is not None and acting.prompt.user_code == "WXYZ-1234"
-    done = until(attempt, State.DONE, seconds=30)
-    assert done.signed_in is not None and done.signed_in.label == "c@example.com"
+    acting = until(attempt, State.POLLING)
+    assert acting.user_code == "WXYZ-1234"
+    done = until(attempt, State.DONE, within=30)
+    assert done.signed_in.label == "c@example.com"
     assert store.read().active_provider == "openai-codex"
 
 
@@ -240,10 +236,8 @@ def test_two_attempts_at_once_keep_both_logins(stand_in: StandIn, tmp_path: Path
         "nous", store, sources, SignInOptions(portal_url=stand_in.url, open_browser=False), post=stand_in.post
     )
     second = begin("anthropic", store, sources, SignInOptions(open_browser=False), post=stand_in.post)
-    asked = until(second, State.ACTING)
-    while asked.prompt is None or not asked.prompt.question:
-        asked = second.progress(wait=0.2)
-    second.answer("c#" + parse_qs(urlsplit(asked.prompt.url).query)["state"][0])
+    asked = until(second, State.AWAITING_ANSWER)
+    second.answer("c#" + parse_qs(urlsplit(asked.url).query)["state"][0])
     until(first, State.DONE)
     until(second, State.DONE)
     snapshot = store.read()
@@ -321,28 +315,31 @@ def test_a_refresh_the_server_refuses_asks_to_sign_in_again(stand_in: StandIn, t
 
 
 def test_a_plugin_providers_sign_in_and_refresh_go_through_the_store(tmp_path: Path) -> None:
-    """The agreed plugin type: `sign_in(ui) -> Credential` runs as an attempt (open, then a pasted code)
-    and lands as a pool row; its `refresh(credential)` runs under the store's single-flight refresh."""
+    """A plugin provider's sign-in (`plugin_flow`: the plugin's `sign_in(ui)` and the row it is stored as) runs
+    as an attempt (a device code to type, then a pasted code) and lands as a pool row; its `refresh` runs under
+    the store's single-flight refresh."""
     from hermes.model.credentials import RefreshSpec, Refused, Tokens
-    from hermes.model.credentials.signin import Credential, plugin_flow
+    from hermes.model.credentials.signin import plugin_flow
 
-    def plugin_sign_in(ui) -> Credential:
-        ui.open("https://plugin.example/authorize", code="PL-42", expires_in=60)
-        ui.wait(0.05)
+    def plugin_sign_in(ui) -> dict[str, object]:
+        ui.open("https://plugin.example/authorize", code="PL-42", expires_in=seconds(60))
+        ui.wait(seconds(0.05))
         pasted = ui.ask("Code from the page: ")
-        return Credential("oauth", f"access-for-{pasted}", refresh_token="plugin-rt-1", label="plugin account")
+        return {"access_token": f"access-for-{pasted}", "refresh_token": "plugin-rt-1", "label": "plugin account",
+                "auth_type": "oauth", "source": "manual:plugin"}
 
     store, sources = home_of(tmp_path)
     attempt = begin(
         "example-plugin", store, sources, SignInOptions(open_browser=False), flow=plugin_flow(plugin_sign_in)
     )
-    asked = until(attempt, State.ACTING)
-    while asked.prompt is None or not asked.prompt.question:
-        asked = attempt.progress(wait=0.2)
-    assert asked.prompt.user_code == "PL-42" and asked.prompt.url == "https://plugin.example/authorize"
+    shown = until(attempt, State.POLLING, State.AWAITING_ANSWER)
+    if shown.kind is State.POLLING:
+        assert shown.user_code == "PL-42" and shown.url == "https://plugin.example/authorize"
+    asked = until(attempt, State.AWAITING_ANSWER)
+    assert asked.url == "https://plugin.example/authorize" and asked.question == "Code from the page: "
     attempt.answer("xyz")
     done = until(attempt, State.DONE)
-    assert done.signed_in is not None and done.signed_in.label == "plugin account"
+    assert done.signed_in.label == "plugin account"
     calls: list[str] = []
 
     def exchange(record) -> Tokens | Refused:

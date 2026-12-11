@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.events import EventSink, ImageNote, ImageNoted, ImagesAttached
+from hermes.core import units
 from hermes.core.config.store import Config
 from hermes.core.fs import atomic_write
 from hermes.core.home import Home
@@ -298,7 +299,7 @@ class Images:
         request = ChatRequest(({"role": "user", "content": [{"type": "text", "text": prompt},
                                                             {"type": "image_url", "image_url": {"url": url}}]},),
                               (), temperature=_number(section.get("temperature"), 0.1),
-                              timeout=_number(section.get("timeout"), 120.0))
+                              timeout=units.seconds(_number(section.get("timeout"), 120.0)))
         try:
             route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request()),
                             self._setup.environ, auth=AuthStore.at(self._setup.home.path).read(),

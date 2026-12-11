@@ -12,12 +12,15 @@ import contextlib
 import datetime
 import http.client
 import json
+import math
 import socket
 import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
+from hermes.core import units
 from hermes.core.endpoint import Endpoint
+from hermes.core.units import Seconds
 from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify, limit_resets_at
@@ -158,7 +161,7 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
             message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
-    headers, now = {name.lower(): value for name, value in response.getheaders()}, time.time()
+    headers, now = {name.lower(): value for name, value in response.getheaders()}, units.epoch_seconds(time.time())
     # A 429 names its own window in its body, its `Retry-After` or its words (a 403 only in its words).
     named = {"retry-after": headers["retry-after"]} if "retry-after" in headers and response.status == 429 else {}
     window = limit_resets_at(named, parsed if response.status == 429 else None, message, now) \
@@ -167,7 +170,7 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
                     resets_at=limit_resets_at(headers, parsed, message, now), window_at=window)
 
 
-def _retry_after(header: str | None, body: Any) -> float | None:
+def _retry_after(header: str | None, body: Any) -> Seconds | None:
     """The provider's own cooldown in seconds: the `Retry-After` header (seconds or an HTTP date),
     else a `retry_after` field in the body (under `error` or at the top). None when absent or not
     in the future: a zero wait would hot-loop the provider."""
@@ -187,7 +190,7 @@ def _retry_after(header: str | None, body: Any) -> float | None:
             if isinstance(field, int | float) and not isinstance(field, bool):
                 value = float(field)
                 break
-    return value if value is not None and value > 0 else None
+    return units.seconds(value) if value is not None and value > 0 and math.isfinite(value) else None
 
 
 def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
@@ -246,7 +249,7 @@ def _checked(event: dict[str, Any]) -> dict[str, Any]:
     return event
 
 
-def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> http.client.HTTPConnection:
+def _connect(endpoint: Endpoint, timeout: Seconds, environ: Mapping[str, str]) -> http.client.HTTPConnection:
     proxy = None if endpoint.is_loopback else _proxy_for(endpoint, environ)
     target_host, target_port = (proxy.host, proxy.port) if proxy and proxy.scheme == "http" and \
         endpoint.scheme == "http" else (endpoint.host, endpoint.port)

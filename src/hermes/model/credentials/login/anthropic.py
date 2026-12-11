@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.json import as_int, as_strings
-from hermes.model.credentials.login._flow import Console, Prompt, json_body, query_url, reply_json
+from hermes.core.units import Seconds, seconds
+from hermes.model.credentials.login._flow import Console, OpenPage, json_body, query_url, reply_json
 from hermes.model.credentials.oauth import (
     FileSite,
     OtherCopy,
@@ -92,7 +93,7 @@ def sign_in(console: Console, post: Post) -> dict[str, Any] | None:
             console.say("  (Browser opened automatically)")
         except Exception:
             pass
-    console.show(Prompt(url=url))
+    console.show(OpenPage(url))
     console.say("\nAfter authorizing, you'll see a code. Paste it below.\n")
     try:
         pasted = console.ask("Authorization code: ").strip()
@@ -113,7 +114,7 @@ def sign_in(console: Console, post: Post) -> dict[str, Any] | None:
         "code_verifier": verifier,
     }
     try:
-        reply = _first_answer(post, fields, 15.0)
+        reply = _first_answer(post, fields, seconds(15.0))
     except Exception as error:
         console.say(f"Token exchange failed: {error}")
         return None
@@ -140,7 +141,7 @@ def _exchange_error(reply: TokenReply) -> str:
     )
 
 
-def _first_answer(post: Post, fields: Mapping[str, Any], timeout: float) -> TokenReply:
+def _first_answer(post: Post, fields: Mapping[str, Any], timeout: Seconds) -> TokenReply:
     """POST to each token endpoint in turn until one answers for good."""
     reply: TokenReply | None = None
     for url in TOKEN_URLS:
@@ -157,7 +158,7 @@ def _first_answer(post: Post, fields: Mapping[str, Any], timeout: float) -> Toke
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: Seconds, post: Post
 ) -> tuple[TokenRequest, ...]:
     """Hermes' own logins refresh with a JSON body, Claude Code's with a form, as `main` sends them."""
     as_json = str(home.get("source") or "").endswith("hermes_pkce")
@@ -165,9 +166,9 @@ def refresh_requests(
     requests = []
     for url in TOKEN_URLS:
         if as_json:
-            requests.append(json_body(url, fields, 10.0, headers={"User-Agent": USER_AGENT}))
+            requests.append(json_body(url, fields, seconds(10.0), headers={"User-Agent": USER_AGENT}))
         else:
-            base = form_request(spec, refresh_token, USER_AGENT, 10.0)
+            base = form_request(spec, refresh_token, USER_AGENT, seconds(10.0))
             requests.append(TokenRequest(url, base.headers, base.body, base.timeout))
     return tuple(requests)
 

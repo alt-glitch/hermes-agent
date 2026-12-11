@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core import units
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model._catalog import Catalog, Provider, catalog
 from hermes.model._named import NamedEndpoint
@@ -136,7 +137,8 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),
                  credential=None if request.api_key else found, reasoning=reasoning,
                  quirks=quirks, purpose=purpose, task=request.task, headers=headers,
-                 timeouts=Timeouts(read=1800.0 if local else 120.0), client_version=request.client_version,
+                 timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
+                 client_version=request.client_version,
                  local_runtime=request.local_runtime)
 
 

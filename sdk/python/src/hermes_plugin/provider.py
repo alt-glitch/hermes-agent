@@ -89,8 +89,9 @@ class SignIn(Protocol):
         """Show a line (a code to type, a status)."""
         ...
 
-    def open(self, url: str) -> None:
-        """Open *url* in a browser when one is available, else show it."""
+    def open(self, url: str, code: str = "") -> None:
+        """Open *url* in a browser when one is available, else show it; *code* is a device code the person
+        types there (RFC 8628), shown beside the address (the desktop app shows both on its screen)."""
         ...
 
     def ask(self, prompt: str, *, secret: bool = False) -> str:

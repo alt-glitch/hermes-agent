@@ -34,6 +34,7 @@ from hermes.agent.events import (
 )
 from hermes.agent.questions import Asking
 from hermes.agent.transcript import Transcript
+from hermes.core import units
 from hermes.model import (
     Action,
     AssistantTurn,
@@ -227,7 +228,7 @@ def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | Non
                 case Continue(next_phase):
                     phase = next_phase
                 case Restart(_, delay):
-                    if turn.cancel.wait(delay):
+                    if turn.cancel.wait(units.seconds(delay)):
                         result = _interrupted(turn, state)
                 case TurnResult():
                     result = outcome

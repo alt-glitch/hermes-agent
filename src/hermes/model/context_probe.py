@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
+from hermes.core.units import Seconds
 from hermes.model.types import Route
 
 CACHE_FILE = "context_length_cache.yaml"
@@ -25,7 +27,7 @@ OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 WINDOW_KEYS = ("context_length", "context_window", "context_size", "max_context_length", "max_position_embeddings",
                "max_model_len", "max_input_tokens", "max_sequence_length", "max_seq_len", "n_ctx_train", "n_ctx",
                "ctx_size")
-TIMEOUT = 10.0
+TIMEOUT = units.seconds(10.0)
 Fetch = Callable[[str, Mapping[str, str], float], Any]  # url, headers, timeout -> parsed JSON (raises on failure)
 
 
@@ -160,7 +162,7 @@ def _save(home: Path, key: str, window: int) -> None:
         return  # the cache is best effort: the next session asks again
 
 
-def _get(url: str, headers: Mapping[str, str], timeout: float) -> Any:
+def _get(url: str, headers: Mapping[str, str], timeout: Seconds) -> Any:
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"not an HTTP URL: {url}")

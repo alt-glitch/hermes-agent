@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from importlib import resources
 from typing import Any
 
+from hermes.core import units
+from hermes.core.units import Seconds
 from hermes.model import Action, Classified, Reason, Route
 
 _AUTH = frozenset({Reason.auth, Reason.auth_permanent})
@@ -47,7 +49,7 @@ def model_error(classified: Classified, route: Route, *, attempts: int, partial:
         window = classified.window_at - time.time() if classified.window_at is not None else None
         # A usage window the refusal named is not "wait a minute" (`main` #89401).
         named = window is not None and (window >= 120 or (first and window > 0))
-        situation = _format(exhausted["window"], {"window": _reset_window(window)}) if named and window \
+        situation = _format(exhausted["window"], {"window": _reset_window(units.seconds(window))}) if named and window \
             else exhausted["situation"]
         body = f"{_format(lead, fields)} — {situation}{exhausted['closing']}"
     else:
@@ -78,7 +80,7 @@ def _limit_reset(classified: Classified, now: float | None = None) -> str:
     return _format(_copy()["site"]["limit_resets"], {"at": at, "wait": wait})
 
 
-def _reset_window(seconds: float) -> str:
+def _reset_window(seconds: Seconds) -> str:
     """`~9h`, `~45 min`: a usage window rounded up."""
     whole = int(seconds)
     return f"~{-(-whole // 3600)}h" if whole >= 3600 else f"~{-(-whole // 60)} min"

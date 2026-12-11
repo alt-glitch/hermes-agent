@@ -10,6 +10,8 @@ import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
+from hermes.core.units import Seconds
+
 
 class Cancelled(Exception):
     """The work stopped because its `Cancel` was set."""
@@ -39,7 +41,7 @@ class Cancel:
             hook()
         return True
 
-    def wait(self, timeout: float) -> bool:
+    def wait(self, timeout: Seconds) -> bool:
         """Sleep up to *timeout* seconds; True (early) when the work was stopped."""
         return self._event.wait(timeout)
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.core import fs
+from hermes.core import fs, units
 from hermes.core.scalars import parse_bool
 from hermes.tools.ask import Approval, ApprovalReply, NoReply
 from hermes.tools.computer_use._cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
@@ -329,7 +329,7 @@ def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[s
         return _dump(_capture_payload(ctx, desktop, cap))
     if action == "wait":
         seconds = max(0.0, min(float(args.get("seconds", 1.0)), 60.0))
-        ctx.cancel.wait(seconds)
+        ctx.cancel.wait(units.seconds(seconds))
         return _dump(_payload(Result(True, "wait", f"waited {seconds:g}s")))
     if action in ("list_apps", "list_windows"):
         items = cua.apps() if action == "list_apps" else cua.windows()

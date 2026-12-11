@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.login._flow import Console, LoginFailed, device_instructions, form, reply_json
 from hermes.model.credentials.oauth import Post, RefreshSpec, Refused, TokenReply, TokenRequest, Tokens
 
@@ -63,7 +64,7 @@ REASONS = {
 }
 
 
-def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: float) -> tuple[dict[str, Any], str]:
+def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: Seconds) -> tuple[dict[str, Any], str]:
     """The login's state (`providers.minimax-oauth`) and MiniMax's note to the user, if any."""
     verifier = secrets.token_urlsafe(64)[:96]
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -123,7 +124,7 @@ def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: float)
 
 
 def _poll(
-    console: Console, post: Post, user_code: str, verifier: str, expired_in: int, interval_ms: Any, timeout: float
+    console: Console, post: Post, user_code: str, verifier: str, expired_in: int, interval_ms: Any, timeout: Seconds
 ) -> dict[str, Any]:
     deadline = expiry_epoch(expired_in, console.now())
     interval = max(2.0, (int(interval_ms) if interval_ms is not None else 2000) / 1000.0)
@@ -158,7 +159,7 @@ def _poll(
             if not all(payload.get(k) for k in ("access_token", "refresh_token", "expired_in")):
                 raise failed("MiniMax OAuth success payload missing required token fields.", "token_incomplete")
             return payload
-        console.sleep(interval)
+        console.sleep(seconds(interval))
     raise failed("MiniMax OAuth timed out before authorization completed.", "timeout")
 
 
@@ -166,7 +167,7 @@ def _poll(
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds, post: Post
 ) -> tuple[TokenRequest, ...]:
     portal = str(home.get("portal_base_url") or PORTAL).rstrip("/")
     return (
@@ -177,7 +178,7 @@ def refresh_requests(
                 "client_id": str(home.get("client_id") or CLIENT_ID),
                 "refresh_token": refresh_token,
             },
-            15.0,
+            seconds(15.0),
         ),
     )
 

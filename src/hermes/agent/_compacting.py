@@ -39,6 +39,7 @@ from hermes.agent.events import (
     EventSink,
 )
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.core import units
 from hermes.model import (
     Cancel,
     ChatRequest,
@@ -147,7 +148,8 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
-        route = replace(self.setup.route, reasoning=None, timeouts=replace(self.setup.route.timeouts, total=120.0))
+        timeouts = replace(self.setup.route.timeouts, total=units.seconds(120.0))
+        route = replace(self.setup.route, reasoning=None, timeouts=timeouts)
         where = texts()["notices"]
 
         def summarize(messages: tuple[dict[str, Any], ...]) -> str:
@@ -277,7 +279,7 @@ class TurnCompactor:
         rows = owner.transcript.messages
         surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools, owner.policy.image_cost),
                             "overflow", "")
-        if surface is None and shrank and not self.cancel.wait(2.0):
+        if surface is None and shrank and not self.cancel.wait(units.seconds(2.0)):
             return self.surface
         return surface
 

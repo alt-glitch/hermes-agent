@@ -18,6 +18,7 @@ import time
 from collections.abc import Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
+from hermes.core import units
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
 from hermes.model._catalog import WIRES
 from hermes.plugins._call import describe
@@ -241,7 +242,8 @@ def _translate(error: BaseException) -> ModelError:
         return error
     if isinstance(error, ProviderError):
         reason = Reason(error.reason) if error.reason in Reason.__members__ else Reason.unknown
-        return ModelError(Classified(reason, error.status, str(error), error.retry_after,
+        wait = None if error.retry_after is None else units.seconds(error.retry_after)
+        return ModelError(Classified(reason, error.status, str(error), wait,
                                      fallback=error.fallback is not False))
     return _error(Reason.unknown, describe(error))
 

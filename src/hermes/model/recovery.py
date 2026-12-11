@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from hermes.core import units
+from hermes.core.units import Seconds
 from hermes.model import client, wire
 from hermes.model._catalog import Catalog
 from hermes.model.cancel import Cancel
@@ -303,7 +305,7 @@ class Caller:
                  config: Mapping[str, Any] | None = None, send: Send = client.complete,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  rng: random.Random | None = None, post: Post = urllib_post,
-                 wait: Callable[[Cancel, float], bool] = Cancel.wait, table: Catalog | None = None) -> None:
+                 wait: Callable[[Cancel, Seconds], bool] = Cancel.wait, table: Catalog | None = None) -> None:
         self.primary = self.route = primary
         self.table = table  # the provider table fallbacks resolve against (plugins' providers included)
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
@@ -361,7 +363,7 @@ class Caller:
                     attempt.stream_retries = 0
                     step = self._recover(error, attempt, notify)
                 delay = step
-            if delay and self.wait(cancel, delay):
+            if delay and self.wait(cancel, units.seconds(delay)):
                 cancel.check()
 
     def _send(self, request: ChatRequest, delta: Callable[[Delta], None], cancel: Cancel,

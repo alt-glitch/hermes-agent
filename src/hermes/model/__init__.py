@@ -46,16 +46,34 @@ if TYPE_CHECKING:
     from hermes.model.client import complete
     from hermes.model.context_probe import cached_windows, probe_context, remember_window
     from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
-    from hermes.model.credentials.login._flow import Prompt as SignInPrompt
+    from hermes.model.credentials.login._flow import Tls as SignInTls
     from hermes.model.credentials.seed import Sources as SignInSources
     from hermes.model.credentials.signin import Attempt as SignInAttempt
-    from hermes.model.credentials.signin import Credential as PluginCredential
+    from hermes.model.credentials.signin import (
+        AwaitingAnswer,
+        AwaitingBrowser,
+        Polling,
+        SharedLogin,
+        SignedIn,
+        SignInOptions,
+        SignInUI,
+        failure_of,
+        plugin_flow,
+        sign_in,
+    )
+    from hermes.model.credentials.signin import Cancelled as SignInCancelled
+    from hermes.model.credentials.signin import Denied as SignInDenied
+    from hermes.model.credentials.signin import Done as SignInDone
+    from hermes.model.credentials.signin import Expired as SignInExpired
+    from hermes.model.credentials.signin import Failed as SignInFailed
     from hermes.model.credentials.signin import Failure as SignInFailure
+    from hermes.model.credentials.signin import Flow as SignInFlow
     from hermes.model.credentials.signin import Progress as SignInProgress
-    from hermes.model.credentials.signin import SignedIn, SignInOptions, SignInUI, failure_of, plugin_flow, sign_in
     from hermes.model.credentials.signin import State as SignInState
+    from hermes.model.credentials.signin import Working as SignInWorking
     from hermes.model.credentials.signin import begin as begin_sign_in
     from hermes.model.credentials.signin import providers as sign_in_providers
+    from hermes.model.credentials.store import RowId, row_id
     from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
     from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
     from hermes.model.metadata import context_window
@@ -109,9 +127,21 @@ _WHERE = {
     "SignInProgress": "hermes.model.credentials.signin:Progress",
     "SignInState": "hermes.model.credentials.signin:State",
     "SignInFailure": "hermes.model.credentials.signin:Failure",
-    "SignInPrompt": "hermes.model.credentials.login._flow:Prompt",
+    "SignInTls": "hermes.model.credentials.login._flow:Tls",
+    "SignInFlow": "hermes.model.credentials.signin:Flow",
     "SignInUI": "hermes.model.credentials.signin",
-    "PluginCredential": "hermes.model.credentials.signin:Credential",
+    "SignInWorking": "hermes.model.credentials.signin:Working",
+    "AwaitingBrowser": "hermes.model.credentials.signin",
+    "AwaitingAnswer": "hermes.model.credentials.signin",
+    "Polling": "hermes.model.credentials.signin",
+    "SignInDone": "hermes.model.credentials.signin:Done",
+    "SignInDenied": "hermes.model.credentials.signin:Denied",
+    "SignInExpired": "hermes.model.credentials.signin:Expired",
+    "SignInFailed": "hermes.model.credentials.signin:Failed",
+    "SignInCancelled": "hermes.model.credentials.signin:Cancelled",
+    "SharedLogin": "hermes.model.credentials.signin",
+    "RowId": "hermes.model.credentials.store",
+    "row_id": "hermes.model.credentials.store",
     "plugin_flow": "hermes.model.credentials.signin",
     "begin_sign_in": "hermes.model.credentials.signin:begin",
     "sign_in": "hermes.model.credentials.signin",
@@ -203,6 +233,8 @@ __all__ = [
     "AssistantTurn",
     "AuthSnapshot",
     "AuthStore",
+    "AwaitingAnswer",
+    "AwaitingBrowser",
     "CacheTier",
     "Caller",
     "Cancel",
@@ -221,7 +253,7 @@ __all__ = [
     "KeepAlive",
     "ModelError",
     "Notice",
-    "PluginCredential",
+    "Polling",
     "Provider",
     "ProviderView",
     "Purpose",
@@ -239,15 +271,24 @@ __all__ = [
     "RouteError",
     "RouteProblem",
     "RouteRequest",
+    "RowId",
     "Secret",
+    "SharedLogin",
     "SignInAttempt",
+    "SignInCancelled",
+    "SignInDenied",
+    "SignInDone",
+    "SignInExpired",
+    "SignInFailed",
     "SignInFailure",
+    "SignInFlow",
     "SignInOptions",
     "SignInProgress",
-    "SignInPrompt",
     "SignInSources",
     "SignInState",
+    "SignInTls",
     "SignInUI",
+    "SignInWorking",
     "SignedIn",
     "TextDelta",
     "Timeouts",
@@ -281,6 +322,7 @@ __all__ = [
     "remember_window",
     "repair",
     "resolve",
+    "row_id",
     "scoped_chain",
     "sign_in",
     "sign_in_providers",

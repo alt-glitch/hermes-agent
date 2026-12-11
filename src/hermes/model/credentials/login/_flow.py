@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.login._page import HEADERS as PAGE_HEADERS
 from hermes.model.credentials.login._page import provider_page
 from hermes.model.credentials.oauth import NotSent, Post, TokenReply, TokenRequest
@@ -40,17 +41,49 @@ CONSOLE_BROWSERS = frozenset({"w3m", "lynx", "links", "links2", "elinks", "www-b
 
 
 @dataclass(frozen=True, slots=True)
-class Prompt:
-    """What the user must do now, as data: open *url* (and type *user_code* there), let a browser land
-    on the local *callback*, or answer *question* (a pasted code; *secret*: masked). *expires_in*:
-    seconds the code stays good, when the provider says."""
+class DeviceCode:
+    """Open *url* and type *user_code* there; Hermes polls until it is approved. *expires_in*: how long
+    the code stays good, when the provider says."""
 
-    url: str = ""
-    user_code: str = ""
-    callback: str = ""
-    question: str = ""
-    secret: bool = False
-    expires_in: float | None = None
+    url: str
+    user_code: str
+    expires_in: Seconds | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Redirect:
+    """Open *url*; the browser comes back to the local *callback* when the person approves."""
+
+    url: str
+    callback: str
+    expires_in: Seconds | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OpenPage:
+    """Open *url*; what it shows is pasted back (the question follows)."""
+
+    url: str
+
+
+type Visit = DeviceCode | Redirect | OpenPage
+"""A page the person must visit, and how Hermes learns they are done there."""
+
+
+@dataclass(frozen=True, slots=True)
+class Tls:
+    """How the Portal's certificate is checked (`main`'s `tls` block of a Nous login)."""
+
+    insecure: bool = False
+    ca_bundle: str = ""    # "" = the machine's trust store
+
+    @property
+    def verify(self) -> bool | str:
+        return False if self.insecure else (self.ca_bundle or True)
+
+    def block(self) -> dict[str, object]:
+        held = self.ca_bundle if not self.insecure and self.ca_bundle else None
+        return {"insecure": self.insecure, "ca_bundle": held}
 
 
 class Cancelled(Exception):
@@ -68,6 +101,10 @@ class LoginFailed(Exception):
 
 class Unreachable(OSError):
     """The request did not get an answer (refused, no route, timed out, TLS failed)."""
+
+
+def wall_clock() -> EpochSeconds:
+    return epoch_seconds(time.time())
 
 
 def _warn(line: str) -> None:
@@ -92,11 +129,11 @@ class Console:
     ask: Callable[[str], str] = input
     secret: Callable[[str], str] = input
     open_url: Callable[[str], bool] = _open_browser
-    sleep: Callable[[float], None] = time.sleep
+    sleep: Callable[[Seconds], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
-    now: Callable[[], float] = time.time
+    now: Callable[[], EpochSeconds] = wall_clock
     environ: Mapping[str, str] = field(default_factory=dict)
-    show: Callable[[Prompt], None] = lambda prompt: None   # a client that draws its own screen listens here
+    show: Callable[[Visit], None] = lambda visit: None     # a client that draws its own screen listens here
     stop: threading.Event | None = None                     # set: every wait ends with `Cancelled`
 
     @property
@@ -164,20 +201,20 @@ def transport(verify: bool | str = True) -> Post:
 
 
 def form(
-    url: str, fields: Mapping[str, str], timeout: float, *, headers: Mapping[str, str] | None = None
+    url: str, fields: Mapping[str, str], timeout: Seconds, *, headers: Mapping[str, str] | None = None
 ) -> TokenRequest:
     sent = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", **(headers or {})}
     return TokenRequest(url, tuple(sent.items()), urlencode(fields).encode(), timeout)
 
 
 def json_body(
-    url: str, fields: Mapping[str, object], timeout: float, *, headers: Mapping[str, str] | None = None
+    url: str, fields: Mapping[str, object], timeout: Seconds, *, headers: Mapping[str, str] | None = None
 ) -> TokenRequest:
     sent = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
     return TokenRequest(url, tuple(sent.items()), json.dumps(fields).encode(), timeout)
 
 
-def get(url: str, timeout: float) -> TokenRequest:
+def get(url: str, timeout: Seconds) -> TokenRequest:
     return TokenRequest(url, (("Accept", "application/json"),), b"", timeout, method="GET")
 
 
@@ -240,8 +277,8 @@ class DevicePoll:
     """One provider's poll: the request to send, and how its answers turn into failures."""
 
     request: Callable[[], TokenRequest]
-    expires_in: float
-    interval: float
+    expires_in: Seconds
+    interval: Seconds
     success: Callable[[dict[str, Any]], None]
     error: Callable[[TokenReply, dict[str, Any]], Exception]
     non_json: Callable[[TokenReply], Exception]
@@ -268,17 +305,17 @@ def poll_device(console: Console, post: Post, poll: DevicePoll) -> dict[str, Any
                 backoff = (
                     min(max(interval, after), 60) if after is not None else min(max(backoff * 2, interval * 2, 5), 60)
                 )
-                console.sleep(max(0.0, min(backoff, deadline - console.monotonic())))
+                console.sleep(seconds(max(0.0, min(backoff, deadline - console.monotonic()))))
                 continue
             raise poll.non_json(reply)
         backoff = 0.0
         code = str(payload.get("error") or "")
         if code == "authorization_pending":
-            console.sleep(min(interval, max(0.0, deadline - console.monotonic())))
+            console.sleep(seconds(min(interval, max(0.0, deadline - console.monotonic()))))
             continue
         if code == "slow_down":
             interval = min(interval + 1, 30)
-            console.sleep(interval)
+            console.sleep(seconds(interval))
             continue
         raise poll.error(reply, payload)
     raise poll.timeout()
@@ -286,9 +323,9 @@ def poll_device(console: Console, post: Post, poll: DevicePoll) -> dict[str, Any
 
 def device_instructions(
     console: Console, url: str, user_code: str, *, open_browser: bool, dash: str = "--", swallow: bool = False,
-    expires_in: float | None = None,
+    expires_in: Seconds | None = None,
 ) -> None:
-    console.show(Prompt(url=url, user_code=user_code, expires_in=expires_in))
+    console.show(DeviceCode(url, user_code, expires_in))
     console.say("")
     console.say("To continue:")
     console.say(f"  1. Open: {url}")
@@ -356,7 +393,7 @@ class Loopback:
         self.server = Server((host, port), Handler)
         self.port = self.server.server_address[1]
 
-    def wait(self, seconds: float, stop: threading.Event | None = None) -> dict[str, str | None] | None:
+    def wait(self, seconds: Seconds, stop: threading.Event | None = None) -> dict[str, str | None] | None:
         """The redirect's query, or None when *seconds* pass first; `Cancelled` when *stop* is set."""
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         thread.start()

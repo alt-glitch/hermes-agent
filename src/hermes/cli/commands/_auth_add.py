@@ -15,7 +15,7 @@ from hermes.cli.commands._auth_pool import Exit
 from hermes.model.credentials import providers as known
 
 if TYPE_CHECKING:
-    pass
+    from hermes.model.credentials.login import Console
 
 OAUTH_CAPABLE = frozenset(
     {"anthropic", "nous", "openai-codex", "xai-oauth", "qwen-oauth", "minimax-oauth", "openrouter"}
@@ -90,43 +90,39 @@ def _plugin_provider(auth: pool.Auth, provider: str) -> Any:
 
 
 def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Any) -> None:
-    """The plugin's own sign-in; what it returns is stored as a row of the provider's pool (`auth.json`)."""
+    """The plugin's own sign-in, run as every sign-in is (`hermes.model.sign_in` with the plugin's flow); what it
+    returns is stored as a row of the provider's pool (`auth.json`)."""
+    from hermes.cli.commands._auth_logins import options
+    from hermes.model import sign_in
+    from hermes.model.credentials.signin import NotSaved, Unfinished
     from hermes.plugins import signin
 
-    provider = plugin.declared.id
     try:
-        credential = signin.sign_in(plugin, _ArgsSignIn(args))
-    except signin.SignInError as error:
+        sign_in(plugin.declared.id, auth.store, auth.sources, _plugin_console(auth, args), options(args),
+                flow=signin.flow(plugin))
+    except (signin.SignInError, Unfinished, NotSaved) as error:
         raise Exit(str(error)) from None
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         raise Exit("Cancelled.") from None
-    if any(row.secret == credential.secret for row in pool.load(auth, provider)):
-        raise Exit(f"That credential is already in this profile's {provider} pool (`hermes auth list {provider}`).")
-    label = str(getattr(args, "label", "") or "").strip()
-    added, size = pool.add_row(auth, provider, signin.row_fields(plugin, credential, label))
-    print(f'Added {provider} credential #{size}: "{added.label}"')
 
 
-class _ArgsSignIn:
-    """The terminal sign-in, answering the first secret prompt from `--api-key` when it was given."""
+def _plugin_console(auth: pool.Auth, args: pool.Args) -> Console:
+    """This terminal, answering the first secret prompt from `--api-key` when it was given; end of input
+    cancels."""
+    import getpass
 
-    def __init__(self, args: pool.Args) -> None:
-        from hermes.plugins.signin import TerminalSignIn
+    from hermes.model.credentials.login import Console
 
-        self._terminal = TerminalSignIn()
-        self._given = str(getattr(args, "api_key", "") or "").strip()
+    given = [str(getattr(args, "api_key", "") or "").strip()]
 
-    def show(self, text: str) -> None:
-        self._terminal.show(text)
+    def secret(prompt: str) -> str:
+        if given[0]:
+            answer, given[0] = given[0], ""
+            return answer
+        return getpass.getpass(prompt) if sys.stdin.isatty() else input(prompt)
 
-    def open(self, url: str) -> None:
-        self._terminal.open(url)
-
-    def ask(self, prompt: str, *, secret: bool = False) -> str:
-        if secret and self._given:
-            given, self._given = self._given, ""
-            return given
-        return self._terminal.ask(prompt, secret=secret)
+    return Console(say=lambda line: print(line, flush=True), ask=input, secret=secret,
+                   environ=dict(auth.sources.environ))
 
 
 def _add_key(auth: pool.Auth, args: pool.Args, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow:
