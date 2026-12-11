@@ -154,11 +154,19 @@ class RouteChanged:
 
 
 @dataclass(frozen=True, slots=True)
+class SteersLanded:
+    """Steers joined the turn in one row (stored under the first uid, after its `RowStored`):
+    every steer's uid, in the order they were sent."""
+
+    uids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnded:
     result: TurnResult
 
 
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | RowStored | CompactionStarted | CompactionWarning | Compacted
-         | CompletionReady | RouteChanged | TurnEnded)
+         | CompletionReady | RouteChanged | SteersLanded | TurnEnded)
 EventSink = Callable[[Event], None]

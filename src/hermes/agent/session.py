@@ -12,6 +12,7 @@ question is cancelled). Questions tools put to the user go to the `ask` callable
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import logging
 import threading
@@ -56,6 +57,7 @@ from hermes.agent.questions import Ask, Asking
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
+from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, Reason
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
@@ -217,6 +219,11 @@ class Session:
         message uid (minted when None)."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
+        try:
+            lease = self._lease()
+        except SessionBusy:
+            self._lock.release()
+            raise
         on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
         emit = self._emit = _serialized(on_event) if on_event else _ignore
         try:
@@ -244,10 +251,26 @@ class Session:
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
             self._cancel = self._live = None
             self._emit = _ignore
+            if lease is not None:
+                lease.release()
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
         emit(TurnEnded(result))
         return result
+
+    def _lease(self) -> Lease | None:
+        """The one running turn of this conversation across every process on the profile: a
+        kernel lease (`<home>/state/turns/`), freed by the kernel if its holder dies. Raises
+        `SessionBusy` while another holder runs a turn. A one-shot conversation is new and nobody
+        else's, so it takes none."""
+        if self._setup.options.oneshot:
+            return None
+        root = self._setup.home.path / "state" / "turns"
+        root.mkdir(parents=True, exist_ok=True)
+        held = acquire(root / hashlib.sha256(self.id.encode()).hexdigest()[:32], timeout=5.0)
+        if not isinstance(held, Lease):
+            raise SessionBusy(self.id)
+        return held
 
     def _close_failed(self, result: TurnResult, start: int) -> None:
         """`main`'s failed-turn boundary: a turn that ended without an answer and left its request
@@ -277,11 +300,14 @@ class Session:
             self._lock.release()
         return report
 
-    def steer(self, text: str) -> bool:
-        """Give the running turn *text*: it reaches the model right after the next tool results,
-        exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
-        (send it as a turn of its own)."""
-        return self._inbox.put(text)
+    def steer(self, text: str, *, uid: str | None = None) -> bool:
+        """Give the running turn *text* (from any thread): it reaches the model right after the next
+        tool results, exactly once, or comes back in `TurnResult.unsent_steers`. Steers taken at
+        the same point share one row, joined by newlines as `main` joins them; the row is stored
+        under the first one's *uid*, and `SteersLanded` names every uid it carries. False when no
+        turn is running or *text* is blank (send it as a turn of its own)."""
+        cleaned = text.strip()
+        return bool(cleaned) and self._inbox.put(cleaned, uid)
 
     def redirect(self, text: str, *, uid: str | None = None) -> bool:
         """`main`'s redirect, from any thread: during a model request only that request is cut, its
@@ -292,7 +318,7 @@ class Session:
         live, cleaned = self._live, text.strip()
         if live is None or not cleaned:
             return False
-        return live.redirect(cleaned, uid, lambda words, _uid: self.steer(words))
+        return live.redirect(cleaned, uid, lambda words, steer_uid: self.steer(words, uid=steer_uid))
 
     def set_personality(self, name: str) -> str:
         """Use personality *name* (none/default/neutral: no overlay) from the next request on; returns
@@ -464,7 +490,7 @@ class _Inbox:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pending: list[str] = []
+        self._pending: list[tuple[str, str | None]] = []
         self._open = False
 
     def open(self) -> _Inbox:
@@ -472,13 +498,13 @@ class _Inbox:
             self._open, self._pending = True, []
         return self
 
-    def put(self, text: str) -> bool:
+    def put(self, text: str, uid: str | None) -> bool:
         with self._lock:
             if self._open:
-                self._pending.append(text)
+                self._pending.append((text, uid))
             return self._open
 
-    def take(self) -> tuple[str, ...]:
+    def take(self) -> tuple[tuple[str, str | None], ...]:
         with self._lock:
             taken, self._pending = tuple(self._pending), []
             return taken
@@ -486,7 +512,7 @@ class _Inbox:
     def close(self) -> tuple[str, ...]:
         with self._lock:
             self._open = False
-            left, self._pending = tuple(self._pending), []
+            left, self._pending = tuple(text for text, _uid in self._pending), []
             return left
 
 

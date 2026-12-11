@@ -38,6 +38,7 @@ from hermes.agent.events import (
     Retrying,
     RouteChanged,
     RowStored,
+    SteersLanded,
     ToolFinished,
     ToolProgress,
     ToolStarted,
@@ -75,7 +76,7 @@ __all__ = [
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
     "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Restored",
     "Retrying", "Rollback", "RouteChanged", "RowStored",
-    "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",
+    "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "SteersLanded", "TextDelta",
     "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UnknownPersonality",
     "UsageReported", "personalities", "run_oneshot",
 ]

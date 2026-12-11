@@ -23,6 +23,7 @@ from hermes.agent.events import (
     MessageStarted,
     Retrying,
     RouteChanged,
+    SteersLanded,
     ToolFinished,
     ToolProgress,
     ToolStarted,
@@ -95,7 +96,7 @@ _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
 
-    def take(self) -> tuple[str, ...]: ...
+    def take(self) -> tuple[tuple[str, str | None], ...]: ...
 
 
 class Compactor(Protocol):
@@ -309,8 +310,13 @@ def _deliver_steers(turn: Turn) -> None:
     messages = turn.transcript.messages
     if turn.inbox is None or not messages or messages[-1].get("role") != "tool":
         return
-    for text in turn.inbox.take():
-        turn.transcript.append_user(f"{STEER_OPEN}\n{text}\n{STEER_CLOSE}")
+    taken = turn.inbox.take()
+    if not taken:
+        return
+    uids = tuple(uid or uuid.uuid4().hex for _text, uid in taken)
+    words = "\n".join(text for text, _uid in taken)
+    turn.transcript.append_user(f"{STEER_OPEN}\n{words}\n{STEER_CLOSE}", uid=uids[0], display_kind="steer")
+    turn.emit(SteersLanded(uids))
 
 
 def _budget_summary(turn: Turn, limit: int) -> TurnResult:
