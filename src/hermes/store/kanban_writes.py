@@ -6,16 +6,21 @@ The claim's own lifecycle (claim, heartbeat, a holder's verdict, the dispatcher'
 """
 
 import enum
+import hashlib
 import json
+import re
+import shutil
+import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.db import Database
-from hermes.store.kanban import TaskStatus
-from hermes.store.kanban_details import Recipient, Scalar, delivery_metadata
+from hermes.store.kanban import BUSY_MS, TaskStatus
+from hermes.store.kanban_details import Attachment, Recipient, Scalar, attachment_of, delivery_metadata
 from hermes.store.kanban_transaction import (
     DEFAULT_FAILURE_LIMIT,
     GraphRefused,
@@ -1103,6 +1108,220 @@ def reopen_review(db: Database, task: TaskId, now: EpochSeconds) -> bool:
     return write(db, now, change)
 
 
+# --- attachments (`kanban attach`, `attach-rm`; the blob is the caller's file) -----------------------
+
+
+def add_attachment(
+    db: Database,
+    task: TaskId,
+    now: EpochSeconds,
+    *,
+    filename: str,
+    stored_path: str,
+    content_type: str | None = None,
+    size: int = 0,
+    uploaded_by: str | None = None,
+) -> int:
+    """Record a blob the caller already wrote under the task's attachments directory (+ an `attached` event);
+    an unknown task is refused (`UnknownTask`), so the caller removes its blob. Returns the attachment's id."""
+    if not filename.strip():
+        raise KanbanRefused("attachment filename is required")
+    if not stored_path.strip():
+        raise KanbanRefused("attachment stored_path is required")
+
+    def change(tx: Transaction) -> int:
+        tx.task(task)
+        cursor = tx.conn.execute(
+            "INSERT INTO task_attachments (task_id, filename, stored_path, content_type, size, uploaded_by, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (task, filename.strip(), stored_path, content_type, size, uploaded_by, tx.now),
+        )
+        tx.event(task, "attached", {"filename": filename.strip(), "size": size, "by": uploaded_by})
+        return int(cursor.lastrowid or 0)
+
+    return write(db, now, change)
+
+
+@dataclass(frozen=True, slots=True)
+class Detached:
+    """An attachment row removed; `shared`: another row still names its blob (keep the file)."""
+
+    attachment: Attachment
+    shared: bool
+
+
+def remove_attachment(db: Database, ident: int, now: EpochSeconds) -> Detached | None:
+    """Delete the row (the source of truth) with an `attachment_removed` event; None when no row matched.
+    Removing the blob is the caller's (best effort, and only when no other row names it)."""
+
+    def change(tx: Transaction) -> Detached | None:
+        row = tx.conn.execute(
+            "SELECT id, task_id, filename, stored_path, content_type, size, uploaded_by, created_at"
+            " FROM task_attachments WHERE id = ?",
+            (ident,),
+        ).fetchone()
+        if row is None:
+            return None
+        found = attachment_of(tuple(row))
+        tx.conn.execute("DELETE FROM task_attachments WHERE id = ?", (ident,))
+        shared = (
+            tx.conn.execute(
+                "SELECT 1 FROM task_attachments WHERE stored_path = ? LIMIT 1", (found.stored_path,)
+            ).fetchone()
+            is not None
+        )
+        tx.event(found.task_id, "attachment_removed", {"filename": found.filename})
+        return Detached(found, shared)
+
+    return write(db, now, change)
+
+
+# --- upkeep (`kanban gc`, `kanban repair`) -----------------------------------------------------------
+
+
+def prune_events(db: Database, cutoff: EpochSeconds, now: EpochSeconds) -> int:
+    """Delete events older than `cutoff` of tasks that are done or archived (a `decomposed` event stays: it is
+    the identity of a decomposition while its task exists). Returns how many went."""
+
+    def change(tx: Transaction) -> int:
+        return tx.conn.execute(
+            "DELETE FROM task_events WHERE created_at < ? AND kind != 'decomposed' AND task_id IN"
+            " (SELECT id FROM tasks WHERE status IN ('done', 'archived'))",
+            (int(cutoff),),
+        ).rowcount
+
+    return write(db, now, change)
+
+
+def note_cleanup_deferred(db: Database, task: TaskId, path: str, reason: str, now: EpochSeconds) -> None:
+    """Record that a workspace was kept because another live task may still use it (`shared`) or that could
+    not be told (`unknown`)."""
+    write(db, now, lambda tx: tx.event(task, "workspace_cleanup_deferred_shared", {"path": path, "reason": reason}))
+
+
+@dataclass(frozen=True, slots=True)
+class Missing:
+    """No database file (or an empty one): nothing to check."""
+
+
+@dataclass(frozen=True, slots=True)
+class Healthy:
+    messages: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Repaired:
+    """Only indexes were damaged; the file was copied aside first, then they were rebuilt."""
+
+    messages: tuple[str, ...]
+    after: tuple[str, ...]
+    reindexed: tuple[str, ...]
+    backup: Path | None
+
+
+@dataclass(frozen=True, slots=True)
+class Corrupt:
+    """Damage that a rebuild of indexes does not cover (or a rebuild that did not clear it): left as it is."""
+
+    messages: tuple[str, ...]
+    after: tuple[str, ...]
+    reindexed: tuple[str, ...]
+    backup: Path | None
+
+
+type Checked = Missing | Healthy | Repaired | Corrupt
+_INDEX_DAMAGE: Final = (
+    re.compile(r"^wrong # of entries in index (?P<index>.+)$"),
+    re.compile(r"^row \d+ missing from index (?P<index>.+)$"),
+)
+
+
+def _integrity(path: Path) -> list[str]:
+    conn = sqlite3.connect(path, timeout=BUSY_MS / 1000)
+    try:
+        return [str(r[0]) for r in conn.execute("PRAGMA integrity_check").fetchall() if r and r[0] is not None]
+    finally:
+        conn.close()
+
+
+def _clean(messages: Sequence[str]) -> bool:
+    return len(messages) == 1 and messages[0].strip().lower() == "ok"
+
+
+def _damaged_indexes(messages: Sequence[str]) -> list[str]:
+    """The indexes named when every message is index damage only; [] when any is something else."""
+    names: list[str] = []
+    for message in (m.strip() for m in messages if m.strip()):
+        match = next((m for p in _INDEX_DAMAGE if (m := p.match(message))), None)
+        if match is None:
+            return []
+        if match["index"].strip() not in names:
+            names.append(match["index"].strip())
+    return names
+
+
+def quarantine(path: Path) -> Path | None:
+    """Copy the file (and its WAL/SHM) aside as `<name>.corrupt.<sha256[:16]>.bak`, beside it; the same bytes
+    reuse one copy. None when the copy failed."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    copy = path.with_name(f"{path.name}.corrupt.{digest.hexdigest()[:16]}.bak")
+    try:
+        if not copy.exists():
+            shutil.copy2(path, copy)
+        for suffix in ("-wal", "-shm"):
+            side, kept = path.with_name(path.name + suffix), copy.with_name(copy.name + suffix)
+            if side.exists() and not kept.exists():
+                shutil.copy2(side, kept)
+    except OSError:
+        return None
+    return copy
+
+
+def check_board_file(path: Path) -> Checked:
+    """`PRAGMA integrity_check` on a board's file and the one repair that is safe: when every error is an
+    index's, copy the file aside and `REINDEX` those indexes (tables are intact; an index rebuilds from them).
+    Anything else is reported and left untouched. A locked file raises `sqlite3.OperationalError` (busy is
+    not damage, and a busy healthy file must never be quarantined)."""
+    try:
+        if not path.exists() or path.stat().st_size == 0:
+            return Missing()
+    except OSError:
+        return Missing()
+    try:
+        messages = _integrity(path)
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError as error:
+        return Corrupt((f"sqlite refused to open file: {error}",), (), (), quarantine(path))
+    if _clean(messages):
+        return Healthy(tuple(messages))
+    backup = quarantine(path)
+    names = _damaged_indexes(messages)
+    if not names:
+        return Corrupt(tuple(messages), (), (), backup)
+    conn = sqlite3.connect(path, timeout=BUSY_MS / 1000)
+    try:
+        try:
+            for name in names:
+                conn.execute(f'REINDEX "{name.replace(chr(34), chr(34) * 2)}"')
+        except sqlite3.Error:
+            conn.execute("REINDEX")  # an internal index's name does not take a REINDEX of its own
+        after = [str(r[0]) for r in conn.execute("PRAGMA integrity_check").fetchall()]
+    except sqlite3.Error as error:
+        after = [f"REINDEX failed: {error}"]
+    finally:
+        conn.close()
+    if _clean(after):
+        return Repaired(tuple(messages), tuple(after), tuple(names), backup)
+    return Corrupt(tuple(messages), tuple(after), tuple(names), backup)
+
+
 __all__ = [
     "BLOCK_KINDS",
     "DELIVERY_MODES",
@@ -1110,13 +1329,25 @@ __all__ = [
     "BoardWriter",
     "Body",
     "Chat",
+    "Checked",
+    "Corrupt",
+    "Detached",
     "Edit",
+    "Healthy",
+    "Missing",
     "NotAllowed",
     "Priority",
+    "Repaired",
     "ReviewRefused",
     "Title",
     "Verdict",
+    "add_attachment",
+    "check_board_file",
+    "note_cleanup_deferred",
+    "prune_events",
+    "quarantine",
     "redact_review",
+    "remove_attachment",
     "reopen_review",
     "request_changes",
     "request_review",

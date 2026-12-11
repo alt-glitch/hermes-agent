@@ -128,7 +128,11 @@ def _compare(
     return differences
 
 
+CORRUPT = re.compile(r"\.corrupt\.[0-9a-f]{16}\.bak")
+
+
 def _mask(text: str) -> str:
+    text = CORRUPT.sub(".corrupt.HASH.bak", text)
     return ELAPSED.sub("ELAPSED", AGE.sub(", AGE", ARCHIVED.sub(r"\1-T", text)))
 
 
@@ -151,7 +155,8 @@ def _base(
 
 
 def _same_boards(homes: dict[str, Path]) -> None:
-    assert _board(homes["main"]) == _board(homes["new"])
+    boards = {side: json.dumps(_board(home), sort_keys=True).replace(str(home), "HOME") for side, home in homes.items()}
+    assert boards["main"] == boards["new"]
     assert _extra(homes["main"]) == _extra(homes["new"])
     assert _directories(homes["main"]) == _directories(homes["new"])
 
@@ -339,3 +344,106 @@ def test_review_lifecycle(tmp_path: Path) -> None:
     differences += _compare(homes, [[*k, "request-review", b]], set(ids.values()), {"HERMES_KANBAN_TASK": h})
     assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
     _same_boards(homes)
+
+
+def test_attachments(tmp_path: Path) -> None:
+    files = tmp_path / "files"
+    files.mkdir()
+    (files / "note.txt").write_text("hello attachments\n")
+    (files / "data.bin").write_bytes(bytes(range(256)) * 9)
+    homes, ids = _base(tmp_path, [("A", ["create", "with files", "--assignee", "w1"]), ("B", ["create", "bare"])])
+    a, b = ids["A"], ids["B"]
+    note, data = str(files / "note.txt"), str(files / "data.bin")
+    k = ["kanban"]
+    steps = [
+        [*k, "attach", a, note],
+        [*k, "attach", a, note],
+        [*k, "attach", a, data, "--name", "../sub/x.md", "--content-type", "text/plain", "--author", "bob"],
+        [*k, "attach", a, data],
+        [*k, "attach", "t_00000000", note],
+        [*k, "attach", a, str(files / "missing.txt")],
+        [*k, "attach", a, note, "--name", "..."],
+        [*k, "attachments", a],
+        [*k, "attachments", a, "--json"],
+        [*k, "attachments", b],
+        [*k, "attachments", "t_00000000"],
+        [*k, "context", a],
+        [*k, "attach-rm", "2"],
+        [*k, "attach-rm", "2"],
+        [*k, "attach-rm", "999"],
+        [*k, "attachments", a],
+        [*k, "show", a],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    differences += _compare(homes, [[*k, "attach", a, note]], set(ids.values()), {"HERMES_KANBAN_TASK": b})
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
+
+
+def test_gc_and_repair(tmp_path: Path) -> None:
+    creates = [
+        ("A", ["create", "archived scratch"]),
+        ("B", ["create", "archived claimed"]),
+        ("C", ["create", "live"]),
+        ("D", ["create", "archived dir", "--workspace", f"dir:{tmp_path / 'outside'}"]),
+        ("E", ["create", "done"]),
+    ]
+    k = ["kanban"]
+
+    def prepare(base: Path, ids: dict[str, str]) -> None:
+        a, b, d, e = ids["A"], ids["B"], ids["D"], ids["E"]
+        for argv in ([*k, "claim", b], [*k, "complete", e, "--result", "r"], [*k, "archive", a, b, d]):
+            assert _run("main", base, argv)[0] == 0
+        for task in (a, b, ids["C"]):
+            (base / "kanban" / "workspaces" / task).mkdir(parents=True, exist_ok=True)
+            (base / "kanban" / "workspaces" / task / "f").write_text("x")
+        (tmp_path / "outside").mkdir()
+        logs = base / "kanban" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        for name, age in (("old.log", 40), ("new.log", 1)):
+            (logs / name).write_text(name)
+            stamp = time.time() - age * 86400
+            os.utime(logs / name, (stamp, stamp))
+        conn = sqlite3.connect(base / "kanban.db")
+        conn.execute("UPDATE task_events SET created_at = created_at - 40 * 86400 WHERE task_id IN (?, ?)", (a, e))
+        conn.execute("INSERT INTO task_events (task_id, kind, created_at) VALUES (?, 'decomposed', 1)", (a,))
+        conn.commit()
+        conn.close()
+        assert _run("main", base, [*k, "boards", "create", "bad"])[0] == 0
+        (base / "kanban" / "boards" / "bad" / "kanban.db").write_bytes(b"not a database at all" * 100)
+        assert _run("main", base, [*k, "boards", "create", "idx"])[0] == 0
+        conn = sqlite3.connect(base / "kanban" / "boards" / "idx" / "kanban.db")
+        conn.execute("INSERT INTO tasks (id, title, status, created_at) VALUES ('t_0000abcd', 'z', 'ready', 1)")
+        conn.execute("PRAGMA writable_schema = ON")
+        conn.execute(
+            "UPDATE sqlite_master SET sql = replace(sql, 'tasks(status)', 'tasks(title)')"
+            " WHERE name = 'idx_tasks_status'"
+        )
+        conn.commit()
+        conn.close()
+
+    homes, ids = _base(tmp_path, creates, prepare)
+    steps = [
+        [*k, "gc", "--event-retention-days", "-1"],
+        [*k, "gc", "--event-retention-days", "0", "--log-retention-days", "0"],
+        [*k, "gc"],
+        [*k, "gc"],
+        [*k, "show", ids["A"]],
+        [*k, "repair"],
+        [*k, "repair", "--json"],
+        [*k, "--board", "nope", "repair"],
+        [*k, "--board", "bad", "repair"],
+        [*k, "--board", "bad", "repair", "--json"],
+        [*k, "--board", "idx", "repair", "--json"],
+        [*k, "--board", "idx", "repair"],
+        [*k, "boards", "rm", "bad", "--delete"],
+        [*k, "gc"],
+        [*k, "show", ids["B"]],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
+    for home in homes.values():
+        # B's stored path is the building home's (outside this home's managed roots): kept, as `main` keeps it
+        assert sorted(p.name for p in (home / "kanban" / "workspaces").iterdir()) == sorted([ids["B"], ids["C"]])
+        assert sorted(p.name for p in (home / "kanban" / "logs").iterdir()) == ["new.log"]

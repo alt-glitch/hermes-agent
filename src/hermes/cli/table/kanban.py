@@ -229,6 +229,7 @@ NODES = (
         A('--max-len', type=int, help='Trim the stored comment body to this many characters'),
     )),
     C(('kanban', 'attach'),
+      handler='hermes.services.kanban.attachments:attach_command',
       help='Attach a local file to a task',
       arguments=(
         A('task_id'),
@@ -238,12 +239,14 @@ NODES = (
         A('--author', help="uploaded_by label (default: $HERMES_PROFILE or 'user')"),
     )),
     C(('kanban', 'attachments'),
+      handler='hermes.services.kanban.attachments:attachments_command',
       help="List a task's attachments",
       arguments=(
         A('task_id'),
         A('--json', action='store_true'),
     )),
     C(('kanban', 'attach-rm'),
+      handler='hermes.services.kanban.attachments:attach_rm_command',
       help='Delete an attachment by id',
       arguments=(
         A('attachment_id', type=int),
@@ -464,12 +467,14 @@ NODES = (
         A('--json', action='store_true', help='Emit one JSON object per task on stdout'),
     )),
     C(('kanban', 'gc'),
+      handler='hermes.services.kanban.maintenance:gc_command',
       help='Garbage-collect archived-task workspaces, old events, and old logs',
       arguments=(
         A('--event-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete task_events older than N days for terminal tasks (default: 30; 0 disables)'),
         A('--log-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete worker log files older than N days (default: 30; 0 disables)'),
     )),
     C(('kanban', 'repair'),
+      handler='hermes.services.kanban.maintenance:repair_command',
       help='Check kanban.db integrity and auto-repair index-only corruption',
       description="Runs PRAGMA integrity_check on the board's DB and reports the result. When the failure consists only of index-scoped errors ('wrong # of entries in index <name>' / 'row N missing from index <name>'), the corrupt file is quarantined to a .corrupt.<hash>.bak sibling first and the damaged indexes are rebuilt with REINDEX — the same narrow auto-repair the connect-time guard applies. Any other corruption class is reported and left untouched (fail-closed). Exits 0 when the DB is healthy or was repaired, non-zero when it is still corrupt.",
       arguments=(

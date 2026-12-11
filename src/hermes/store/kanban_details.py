@@ -12,6 +12,7 @@ import sqlite3
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 from hermes.core.ids import TaskId
@@ -120,7 +121,8 @@ class Attachment:
     created_at: int
 
 
-def _attachment(row: tuple[object, ...]) -> Attachment:
+def attachment_of(row: tuple[object, ...]) -> Attachment:
+    """A `task_attachments` row read in `ATTACHMENT_COLUMNS` order."""
     ident, task, filename, stored, content_type, size, by, created = row
     return Attachment(
         int(str(ident)),
@@ -134,7 +136,7 @@ def _attachment(row: tuple[object, ...]) -> Attachment:
     )
 
 
-_ATTACHMENT_COLUMNS: Final = "id, task_id, filename, stored_path, content_type, size, uploaded_by, created_at"
+ATTACHMENT_COLUMNS: Final = "id, task_id, filename, stored_path, content_type, size, uploaded_by, created_at"
 
 
 def attachments(store: KanbanStore, task: TaskId) -> list[Attachment]:
@@ -142,17 +144,17 @@ def attachments(store: KanbanStore, task: TaskId) -> list[Attachment]:
 
     def read(conn: sqlite3.Connection) -> list[Attachment]:
         rows = conn.execute(
-            f"SELECT {_ATTACHMENT_COLUMNS} FROM task_attachments WHERE task_id = ? ORDER BY created_at, id", (task,)
+            f"SELECT {ATTACHMENT_COLUMNS} FROM task_attachments WHERE task_id = ? ORDER BY created_at, id", (task,)
         ).fetchall()
-        return [_attachment(tuple(r)) for r in rows]
+        return [attachment_of(tuple(r)) for r in rows]
 
     return store.db.read(read)
 
 
 def attachment(store: KanbanStore, ident: int) -> Attachment | None:
     def read(conn: sqlite3.Connection) -> Attachment | None:
-        row = conn.execute(f"SELECT {_ATTACHMENT_COLUMNS} FROM task_attachments WHERE id = ?", (ident,)).fetchone()
-        return None if row is None else _attachment(tuple(row))
+        row = conn.execute(f"SELECT {ATTACHMENT_COLUMNS} FROM task_attachments WHERE id = ?", (ident,)).fetchone()
+        return None if row is None else attachment_of(tuple(row))
 
     return store.db.read(read)
 
@@ -504,7 +506,42 @@ def _comments_section(lines: list[str], store: KanbanStore, task: str, now: int)
         lines.append("")
 
 
+# --- whose workspace is it (`kanban gc`) ----------------------------------------------------------------
+
+TERMINAL: Final = ("done", "archived", "failed", "cancelled")
+
+
+def live_workspaces(store: KanbanStore, besides: TaskId | None = None) -> list[str]:
+    """The workspace paths (as stored) of the board's tasks that are not finished, `besides` excepted."""
+
+    def read(conn: sqlite3.Connection) -> list[str]:
+        rows = conn.execute(
+            "SELECT workspace_path FROM tasks WHERE workspace_path IS NOT NULL AND id != ?"
+            f" AND status NOT IN ({','.join('?' for _ in TERMINAL)})",
+            (besides or "", *TERMINAL),
+        ).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+
+    return store.db.read(read)
+
+
+def live_workspaces_in(path: Path) -> list[str]:
+    """`live_workspaces` of another board's file, read-only (never created, never upgraded)."""
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1.0)
+    try:
+        rows = conn.execute(
+            "SELECT workspace_path FROM tasks WHERE workspace_path IS NOT NULL"
+            f" AND status NOT IN ({','.join('?' for _ in TERMINAL)})",
+            TERMINAL,
+        ).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+    finally:
+        conn.close()
+
+
 __all__ = [
+    "ATTACHMENT_COLUMNS",
+    "TERMINAL",
     "Attachment",
     "BoardEvent",
     "Linked",
@@ -512,12 +549,15 @@ __all__ = [
     "Recipient",
     "Subscription",
     "attachment",
+    "attachment_of",
     "attachments",
     "delivery_metadata",
     "events_after",
     "last_event_id",
     "latest_summary",
     "linked_ids",
+    "live_workspaces",
+    "live_workspaces_in",
     "neighbours",
     "relative_age",
     "stored_order",
