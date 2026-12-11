@@ -731,3 +731,93 @@
   place-items: center;
   color: var(--color-muted-foreground);
 }
+
+/* Key bindings */
+
+.s-keybinds-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.s-text-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 11.52px;
+  color: var(--color-muted-foreground);
+}
+
+.s-keybinds-list {
+  margin-top: 16px;
+  padding: 6px 8px;
+}
+
+.s-bind-group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px 4px;
+  font-size: 10.24px;
+  font-weight: 600;
+  letter-spacing: 1.2288px;
+  text-transform: uppercase;
+  color: oklab(0.254206 -0.00304771 -0.01069 / 0.378);
+}
+
+.s-bind-group-head .codicon {
+  font-size: 11px;
+  opacity: 0;
+}
+
+.s-bind-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.s-bind-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.s-bind-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+}
+
+.s-chord {
+  display: flex;
+  gap: 4px;
+}
+
+.s-chord kbd {
+  min-width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}
+
+.s-chord-or {
+  padding: 0 2px;
+  font-size: 11.2px;
+  color: var(--color-muted-foreground);
+}

@@ -7,6 +7,7 @@ import type { ComponentType } from 'react'
 
 import type { SettingsTab } from '../tabs'
 import { AppearancePage } from './appearance'
+import { KeybindsPage } from './keybinds'
 import { KeysPage } from './keys'
 import { ModelPage } from './model'
 import { NotificationsPage } from './notifications'
@@ -29,6 +30,7 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
   'config:model': ModelPage,
   'config:appearance': AppearancePage,
   keys: KeysPage,
+  keybinds: KeybindsPage,
   notifications: NotificationsPage,
   about: AboutPage,
   backup: BackupPage,
