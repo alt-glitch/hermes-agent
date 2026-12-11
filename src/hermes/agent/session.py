@@ -59,11 +59,12 @@ from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.review import BackgroundReview, ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
-from hermes.model import Cancel, Reason, Route
+from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
@@ -126,6 +127,10 @@ class SessionOptions:
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
+    # After enough turns a fork of the conversation saves what is worth keeping to memory and skills
+    # (`Session.on_review`). False for a host nobody watches (cron: `main`'s skip_background_review);
+    # a one-shot or a child never reviews.
+    background_review: bool = True
 
 
 _DEFAULTS = SessionOptions()
@@ -174,6 +179,10 @@ class Session:
             self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None:
             self._delegations.recover()
+        self._review = BackgroundReview(
+            setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
+            prior_turns=sum(map(_typed_by_user, transcript.messages)), window=compaction.policy.context_length,
+            caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
         if self._memory is not None:
             self._memory.session_id = session_id
@@ -257,7 +266,7 @@ class Session:
             self._lock.release()
             raise
         on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
-        on_event = self._reading(on_event)
+        on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
         emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = Cancel()
@@ -286,6 +295,10 @@ class Session:
             self._close_failed(result, start)
             self.surface = turn.surface
             self._route = self._caller.route
+            self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET) and bool(result.text),
+                                    self.transcript.wire(), surface=self.surface, tools=self._tools,
+                                    request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
+                                                                            system_prefix=self._system_prefix))
         finally:
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
@@ -444,7 +457,8 @@ class Session:
         return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
-        """Stop the running turn; False when no turn is running."""
+        """Stop the running turn and any background review; False when no turn is running."""
+        self._review.cancel("session interrupted", wait=0.0)
         cancel = self._cancel
         return cancel.set(reason) if cancel is not None else False
 
@@ -566,6 +580,11 @@ class Session:
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
         return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
+    def on_review(self, listener: Callable[[ReviewSaved], None] | None) -> None:
+        """Be told (from the review's thread) what a background review saved; None stops it. Show
+        `event.summary(lookup)` (`main`'s "💾 Self-improvement review: ..." line)."""
+        self._review.on_saved(listener)
+
     def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
         self._listener = listener
@@ -580,6 +599,7 @@ class Session:
         """Interrupts the running turn and every background delegation (each still records its
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
+        self._review.cancel("session ended")
         self._delegations.close()
         if self._memory is not None:
             self._memory.close()
