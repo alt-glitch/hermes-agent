@@ -4,7 +4,7 @@
  * `tests/e2e/fake_provider.py` as the model. What is asserted is what a user sees on the screen.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -260,6 +260,16 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Hermes is back')
     await type(pty, 'two\r')
     await waitFor(pty, 'after the crash')
+  }, 60_000)
+
+  test('@ completes a path from the working directory; Tab puts it in the draft', async () => {
+    const { world, pty } = await start('files', [{ text: 'unused' }])
+    writeFileSync(join(world.work, 'notes-alpha.md'), 'x')
+    await waitFor(pty, '● ')
+    await type(pty, 'look at @notes-a')
+    await waitFor(pty, '@notes-alpha.md')
+    pty.write('\t')
+    await waitFor(pty, /❯ look at @notes-alpha\.md\s*\n● fake-model/)
   }, 60_000)
 
   test('the line fallback never draws a frame', async () => {

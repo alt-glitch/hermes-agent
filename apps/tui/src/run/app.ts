@@ -90,6 +90,8 @@ export class TerminalApp {
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private everReady = false
+  /** `@path` completions for the token being typed: the token they answer, and the entries. */
+  private files: { readonly token: string; readonly items: readonly string[] } | null = null
 
   constructor(
     private readonly launch: Launch,
@@ -351,6 +353,18 @@ export class TerminalApp {
         this.draft.insert('\n')
         break
       case 'tab': {
+        const files = this.fileChoices()
+        const token = this.atToken()
+        const pick = files[this.completion % Math.max(1, files.length)]
+        if (pick !== undefined && token !== null) {
+          const text = this.draft.text()
+          this.draft.set(
+            `${text.slice(0, text.length - token.length)}@${pick}${pick.endsWith('/') ? '' : ' '}`,
+          )
+          this.completion = 0
+          void this.refreshFiles()
+          break
+        }
         const m = matches[this.completion % Math.max(1, matches.length)]
         if (m !== undefined) this.draft.set(`${m.name} `)
         break
@@ -371,6 +385,7 @@ export class TerminalApp {
       }
       case 'backspace':
         this.draft.backspace()
+        void this.refreshFiles()
         break
       case 'delete':
         this.draft.deleteForward()
@@ -384,13 +399,18 @@ export class TerminalApp {
         else this.draft.right()
         break
       case 'up':
-        if (matches.length > 0) this.completion = (this.completion + matches.length - 1) % matches.length
+        if (this.fileChoices().length > 0) {
+          const n = this.fileChoices().length
+          this.completion = (this.completion + n - 1) % n
+        } else if (matches.length > 0)
+          this.completion = (this.completion + matches.length - 1) % matches.length
         else if (this.draft.empty && this.session.queue.length > 0) void this.unqueueLast()
         else if (this.draft.empty || this.draft.onFirstLine()) this.recall(-1)
         else this.draft.vertical(-1)
         break
       case 'down':
-        if (matches.length > 0) this.completion = (this.completion + 1) % matches.length
+        if (this.fileChoices().length > 0) this.completion = (this.completion + 1) % this.fileChoices().length
+        else if (matches.length > 0) this.completion = (this.completion + 1) % matches.length
         else if (this.draft.onLastLine()) this.recall(1)
         else this.draft.vertical(1)
         break
@@ -412,6 +432,7 @@ export class TerminalApp {
         if (k.text !== '' && !k.alt && k.text >= ' ') {
           this.draft.insert(k.text)
           this.completion = 0
+          void this.refreshFiles()
         }
     }
     this.render()
@@ -453,6 +474,34 @@ export class TerminalApp {
     if (r === null) this.note('warning', 'could not take the last message back')
     else if (this.draft.empty) this.draft.set(r.text)
     this.render()
+  }
+
+  /** The `@` token at the end of the draft (`@src/he`), or null. */
+  private atToken(): string | null {
+    const m = /(?:^|\s)(@[^\s]*)$/.exec(this.draft.text())
+    return m?.[1] ?? null
+  }
+
+  /** Ask the server for entries under the `@` token being typed (once per token). */
+  private async refreshFiles(): Promise<void> {
+    const token = this.atToken()
+    if (token === null) {
+      this.files = null
+      return
+    }
+    if (this.files?.token === token) return
+    const r = await this.backend.client
+      .call('files.complete', { prefix: token.slice(1), cwd: this.launch.cwd, limit: 8 })
+      .catch(() => null)
+    if (this.atToken() !== token) return
+    this.files = { token, items: r?.items ?? [] }
+    this.completion = 0
+    this.render()
+  }
+
+  private fileChoices(): readonly string[] {
+    const token = this.atToken()
+    return token !== null && this.files?.token === token ? this.files.items : []
   }
 
   /** Up on an empty composer with messages queued: take the newest back into the draft to edit. */
@@ -875,7 +924,10 @@ export class TerminalApp {
       viewport: this.viewport,
       expanded: this.expanded,
       draft: { units: this.draft.view(), cursor: this.draft.cursor },
-      completions: this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
+      completions:
+        this.fileChoices().length > 0
+          ? this.fileChoices().map(f => ({ name: `@${f}`, description: f.endsWith('/') ? 'directory' : '' }))
+          : this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
       completion: this.completion,
       picker,
       ...(panel === undefined ? {} : { panel }),
