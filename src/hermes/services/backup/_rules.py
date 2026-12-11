@@ -102,6 +102,8 @@ def file(parts: tuple[str, ...]) -> Left | None:
         return named
     if name.endswith(SIDECARS):
         return Left.SIDECAR
+    if name.endswith(".lease"):  # a kernel lease's record: whose process holds a lock, on this machine
+        return Left.MACHINE
     if name.endswith((".pyc", ".pyo")):
         return Left.REGENERABLE
     if name.startswith(_FILE_PREFIXES):
@@ -116,7 +118,7 @@ def import_skip(parts: tuple[str, ...]) -> Left | None:
 
     Archives `main` wrote before an exclusion existed still carry these, so the import applies
     them itself."""
-    if parts[-1] in _IMPORT_KEEPS:
+    if parts[-1] in _IMPORT_KEEPS or parts[-1].endswith(".lease"):
         return Left.MACHINE
     if parts[0] in ("portal-recovery", "lost+found"):
         return Left.HOST

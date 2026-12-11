@@ -259,3 +259,36 @@ def test_quick_snapshot_has_mains_layout(source: Path, tmp_path: Path) -> None:
                                   "gateway_state.json", "kanban.db"}
     assert "only in the wal" in "".join(rows(snap / "state.db"))
     assert stat.S_IMODE(snap.stat().st_mode) == 0o700
+
+
+def test_an_import_waits_for_no_running_gateway(source: Path, tmp_path: Path) -> None:
+    from hermes.core import proc
+
+    run(source, tmp_path, "backup", "-o", str(tmp_path / "b.zip"))
+    target = tmp_path / "served"
+    write(target / "config.yaml", "mine\n")
+    lease = proc.acquire(target / "gateway.lock")  # what a running gateway holds
+    assert isinstance(lease, proc.Lease)
+    try:
+        before = {rel: p.read_bytes() for rel, p in files(target).items()}
+        out = run(target, tmp_path, "import", str(tmp_path / "b.zip"), "--force")
+        assert out.returncode == 1
+        assert f"Import refused; no files restored: Exclusive maintenance refused: Gateway runtime already owns " \
+               f"profile {target}. Drain and stop the gateway, then retry." in out.stdout
+        assert {rel: p.read_bytes() for rel, p in files(target).items()} == before
+    finally:
+        lease.release()
+    assert run(target, tmp_path, "import", str(tmp_path / "b.zip"), "--force").returncode == 0
+
+
+def test_an_import_waits_for_mains_gateway_too(source: Path, tmp_path: Path) -> None:
+    import fcntl
+
+    run(source, tmp_path, "backup", "-o", str(tmp_path / "b.zip"))
+    target = tmp_path / "served"
+    write(target / "profiles" / "work" / "config.yaml", "mine\n")
+    with open(target / "profiles" / "work" / "gateway.lock", "a+") as lock:  # `main`'s gateway holds an flock
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        out = run(target, tmp_path, "import", str(tmp_path / "b.zip"), "--force")
+    assert out.returncode == 1 and f"owns profile {target / 'profiles' / 'work'}." in out.stdout
+    assert (target / "profiles" / "work" / "config.yaml").read_text() == "mine\n"

@@ -7,11 +7,12 @@ import secrets
 import shutil
 import zipfile
 from collections.abc import Mapping
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from hermes.core import fs, paths
+from hermes.core import fs, paths, proc
 from hermes.core.home import Home, ProfileStore
 from hermes.services.backup import _archive, _keephost, _restore, _rules, _snapshot, _sqlite
 
@@ -234,20 +235,46 @@ def _import(ctx: Invocation, zf: zipfile.ZipFile, names: list[str], prefix: str,
             print(f"Error: could not unpack the backup ({error}); nothing was restored.")
             return 1
         print(f"\nImporting {len(names)} files ...")
-        policy = None
-        if getattr(args, "keep_host", False):
-            policy = _keep_host(home, members, staged, args, zip_path)
-            if policy is None:
-                return 1
-        elif getattr(args, "messaging_off", False) or getattr(args, "routines_paused", False):
+        if not getattr(args, "keep_host", False) and (getattr(args, "messaging_off", False)
+                                                     or getattr(args, "routines_paused", False)):
             flag = "--messaging-off" if getattr(args, "messaging_off", False) else "--routines-paused"
             print(f"\nImport refused; no files restored: {flag} needs --keep-host")
             return 1
-        return _publish_all(ctx, zf, members, staged, home, policy)
+        with ExitStack() as held:
+            if (owner := _hold_homes(home, members, held)) is not None:
+                print(f"\nImport refused; no files restored: Exclusive maintenance refused: Gateway runtime already "
+                      f"owns profile {owner}. Drain and stop the gateway, then retry.")
+                return 1
+            policy = None
+            if getattr(args, "keep_host", False):
+                policy = _keep_host(home, members, staged, args, zip_path)
+                if policy is None:
+                    return 1
+            return _publish_all(ctx, zf, members, staged, home, policy)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
         if created and home.is_dir() and not any(home.iterdir()):
             home.rmdir()
+
+
+def _hold_homes(home: Path, members: list[_restore.Member], held: ExitStack) -> Path | None:
+    """Hold the gateway lock of every profile home the import writes into where a gateway has run, for
+    the whole import, so none runs on files being replaced; the home a running gateway holds, or None."""
+    homes = {home} | {home / "profiles" / m.parts[1] for m in members if len(m.parts) >= 3
+                      and m.parts[0] == "profiles" and not m.parts[1].startswith(".") and not m.external}
+    for path in sorted(homes):
+        lock = path / "gateway.lock"
+        if (path / "gateway.lock.lease").exists():  # this build's gateway: a kernel lease
+            lease = proc.acquire(lock, timeout=5)
+            if isinstance(lease, proc.Held):
+                return path
+            held.callback(lease.release)
+        elif lock.exists():  # `main`'s gateway: an exclusive flock on the file itself
+            fd = os.open(lock, os.O_RDONLY)
+            held.callback(os.close, fd)
+            if not fs.try_lock(fd):
+                return path
+    return None
 
 
 def _keep_host(home: Path, members: list[_restore.Member], staged: dict[str, Path], args: Any,
