@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from hermes.agent.compaction.policy import DEFAULT_IMAGE_COST, images, rough_rows, texts
 from hermes.agent.compaction.row_kinds import IMAGE_PARTS, Entry, text_of
-from hermes.agent.conversation.parts import Earlier, Output, Stub, StubKind, ToolResult, UserMessage
+from hermes.agent.conversation.parts import Earlier, Stub, StubKind, ToolResult, UserMessage
 from hermes.core.fs import atomic_write
 
 logger = logging.getLogger(__name__)

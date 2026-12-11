@@ -10,7 +10,6 @@ visible assistant reply stay in the tail.
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.agent.compaction.media import retire_tool_images, unpictured
 from hermes.agent.compaction.policy import CompactionPolicy, texts

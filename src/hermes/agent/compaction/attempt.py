@@ -11,7 +11,7 @@ from hermes.agent.compaction.assembly import assemble, commit
 from hermes.agent.compaction.cut_plan import Window, pending_round, plan, spared_round
 from hermes.agent.compaction.media import strip_history
 from hermes.agent.compaction.policy import CompactionPolicy, rough_rows, texts
-from hermes.agent.compaction.row_kinds import Row, as_written, is_carrier, is_real_user, prior_content, summary_body
+from hermes.agent.compaction.row_kinds import Entry, as_written, is_carrier, is_real_user, prior_content, rows_of
 from hermes.agent.compaction.skills import view_names
 from hermes.agent.compaction.stubs import Archive
 from hermes.agent.compaction.summary import Source, auto_focus, fallback, finish, lost_skills, request
@@ -52,7 +52,7 @@ class Place:
 @dataclass(frozen=True, slots=True)
 class Result:
     outcome: Outcome
-    rows: tuple[dict[str, Any], ...] = ()      # the new rows, when COMPACTED or FALLBACK
+    rows: tuple[Entry, ...] = ()               # the new rows, when COMPACTED or FALLBACK
     summarized: int = 0                        # rows the summary replaced
     carrier: int = -1                          # index of the row holding the summary
     kept_tail: int = 0                         # trailing original rows carried over verbatim (or stubbed)
@@ -62,13 +62,14 @@ class Result:
 
 @dataclass(frozen=True, slots=True)
 class _Scan:
-    turns: tuple[Row, ...]
+    turns: tuple[Entry, ...]
     tail_start: int
     carriers: set[int]
     previous: str
+    previous_skills: tuple[str, ...] = ()
 
 
-def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summarize: Summarize,
+def compact(rows: Sequence[Entry], policy: CompactionPolicy, place: Place, summarize: Summarize,
             *, focus: str | None = None, memory: str = "") -> Result:
     """Never raises for a failed summary: the outcome says what happened. *memory* is what the
     memory provider wants the summary to keep."""
@@ -87,7 +88,7 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
     # The summarizer reads what the user wrote: the recall fenced onto a message is not part of it.
     source = Source(tuple(map(as_written, scan.turns)), scan.previous, has_user,
                     focus or auto_focus([as_written(row) for row in view]), place.session_id, place.today, skills,
-                    memory)
+                    memory, scan.previous_skills)
     outcome, error, cooldown = Outcome.COMPACTED, "", 0.0
     try:
         summary = finish(summarize(request(source, policy)), source)
@@ -103,29 +104,31 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
     built = assemble(committed, window, scan.tail_start, scan.carriers, summary, archive, rows)
     spared = pending_round(built.rows) if spared_round(rows, policy) else range(0)
     new = tuple(strip_history(built.rows, spared))
-    if rough_rows(new, policy.image_cost) > rough_rows(rows, policy.image_cost):
+    if rough_rows(rows_of(new), policy.image_cost) > rough_rows(rows_of(rows), policy.image_cost):
         return Result(Outcome.GREW, error=error, cooldown=cooldown)
     return Result(outcome, new, window.end - window.start, built.carrier,
                   len(rows) - max(window.end, scan.tail_start), error, cooldown)
 
 
-def _stranded(view: Sequence[Row], window: Window, scan: _Scan) -> list[Row]:
+def _stranded(view: Sequence[Entry], window: Window, scan: _Scan) -> list[Entry]:
     """Kept tool results whose call leaves with the summary: assembly drops them too."""
     kept = [row for row in (prior_content(r) for r in view[:window.start]) if row is not None]
     tail = [view[i] for i in range(scan.tail_start, len(view)) if i not in scan.carriers]
-    declared = {str(c.get("id")) for row in (*kept, *tail) for c in row.get("tool_calls") or ()}
-    return [row for row in tail if row.get("role") == "tool" and str(row.get("tool_call_id")) not in declared]
+    declared = {str(c.get("id")) for row in (*kept, *tail) for c in row.calls}
+    return [row for row in tail if row.role == "tool" and row.call_id not in declared]
 
 
-def _scan(view: Sequence[Row], window: Window) -> _Scan:
+def _scan(view: Sequence[Entry], window: Window) -> _Scan:
     """Earlier summaries anywhere in the rows: their text seeds the update, and their rows leave
     the window (a merged one gives back the row it was merged into)."""
     carriers = {i for i, row in enumerate(view) if is_carrier(row)}
     if not carriers:
         return _Scan(tuple(view[window.start:window.end]), window.end, carriers, "")
     newest = max(carriers)
-    previous = "\n\n".join(body for i in sorted(carriers) if (body := summary_body(str(view[i].get("content") or ""))))
+    summaries = [summary for i in sorted(carriers) if (summary := view[i].summary) is not None]
+    previous = "\n\n".join(s.body for s in summaries if s.body)
+    skills = tuple(dict.fromkeys(name for s in summaries for name in s.skills))
     taken = [prior_content(view[i]) if i in carriers else view[i] for i in range(window.start, newest)]
     taken.append(prior_content(view[newest]))
     turns = tuple(row for row in taken if row is not None) + tuple(view[newest + 1:window.end])
-    return _Scan(turns, newest + 1 if newest >= window.end else window.end, carriers, previous)
+    return _Scan(turns, newest + 1 if newest >= window.end else window.end, carriers, previous, skills)

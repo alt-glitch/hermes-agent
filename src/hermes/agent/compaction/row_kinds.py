@@ -12,6 +12,8 @@ from functools import cache
 from typing import Any
 
 from hermes.agent.compaction.policy import texts
+from hermes.agent.conversation import legacy
+from hermes.agent.conversation import rows as stored
 from hermes.agent.conversation import wire as serializer
 from hermes.agent.conversation.parts import (
     AssistantMessage,
@@ -77,6 +79,25 @@ class Entry:
 
 def entries(rows: Sequence[Row], messages: Sequence[Message]) -> list[Entry]:
     return [Entry(row, message) for row, message in zip(rows, messages, strict=True)]
+
+
+def read(rows: Sequence[Row]) -> list[Entry]:
+    """Rows nothing typed (a caller's own, a test's) as entries, each read once as the store's boundary
+    reads a row stored without parts."""
+    names: dict[str, str] = {}
+    out: list[Entry] = []
+    for row in rows:
+        content = row.get("content")
+        message: Message
+        if row.get("role") == "user":
+            message = legacy.decode(content if isinstance(content, str) else "")
+        elif row.get("role") == "tool":
+            message = stored.result_of(row, names.get(str(row.get("tool_call_id") or ""), ""))
+        else:
+            message = stored.reply_of(row)
+            names.update((c.id, c.name) for c in message.calls)
+        out.append(Entry(row, message))
+    return out
 
 
 def rows_of(rows: Sequence[Entry]) -> list[dict[str, Any]]:

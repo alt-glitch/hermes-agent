@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.agent.compaction.policy import texts
-from hermes.agent.compaction.row_kinds import Entry, json_object, text_of
+from hermes.agent.compaction.row_kinds import Entry, json_object
 from hermes.agent.compaction.skills import marker
 from hermes.agent.compaction.skills import rule as rule_text
 from hermes.agent.conversation.parts import Output, Stub, StubKind

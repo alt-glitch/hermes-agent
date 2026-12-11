@@ -12,7 +12,7 @@ reads markers only in text from outside (a tool's output, a person's words, a mo
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.agent.compaction import CompactionPolicy, Outcome, Place, compact
+from hermes.agent.compaction import CompactionPolicy, Outcome, Place, compact, read, rows_of
 from hermes.core.config.store import Config
 
 SKILLS = ("deploy", "lint", "review", "checks")
@@ -124,12 +124,12 @@ def test_a_skill_that_leaves_the_context_leaves_a_marker(tmp_path_factory, first
                                                          keep: bool) -> None:
     home = Path(tmp_path_factory.mktemp("skills"))
     place = Place(home, str(home), "sid", "2026-01-02")
-    rows = build(first, 0)
+    rows = read(build(first, 0))
     result = compact(rows, POLICY, place, summarizer(keep))
     if result.outcome is Outcome.COMPACTED:
-        assert_no_ghost(rows, list(result.rows))
+        assert_no_ghost(rows_of(rows), rows_of(result.rows))
         rows = list(result.rows)
-    rows += build(second, 1_000)
+    rows += read(build(second, 1_000))
     result = compact(rows, POLICY, place, summarizer(keep))
     if result.outcome is Outcome.COMPACTED:
-        assert_no_ghost(rows, list(result.rows))
+        assert_no_ghost(rows_of(rows), rows_of(result.rows))
