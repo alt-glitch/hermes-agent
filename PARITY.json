@@ -32372,7 +32372,7 @@
    "label": "A2A_PROVIDER_ORG",
    "where": "plugins/platforms/a2a/protocol.py:71",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py"
   },
@@ -32382,7 +32382,7 @@
    "label": "A2A_PROVIDER_URL",
    "where": "plugins/platforms/a2a/protocol.py:71",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py"
   },
@@ -32392,7 +32392,7 @@
    "label": "A2A_REPLY_TIMEOUT",
    "where": "plugins/platforms/a2a/adapter.py:70",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/a2a/__init__.py"
   },
@@ -32402,7 +32402,7 @@
    "label": "AA_API_KEY",
    "where": "scripts/aa_quality_sync.py:57",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32412,7 +32412,7 @@
    "label": "ACTUAL_API_KEY",
    "where": "hermes_cli/config_defaults.py:2724",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -32422,7 +32422,7 @@
    "label": "AGENTMAIL_API_KEY",
    "where": "optional-skills/security/unbroker/scripts/config.py:105",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32452,7 +32452,7 @@
    "label": "ANTHROPIC_API_KEY",
    "where": "optional-skills/security/godmode/scripts/auto_jailbreak.py:351",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -32462,7 +32462,7 @@
    "label": "API_BASE_URL",
    "where": "optional-skills/mcp/fastmcp/templates/api_wrapper.py:12",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32472,7 +32472,7 @@
    "label": "API_SERVER_CORS_ORIGINS",
    "where": "gateway/config_env.py:128",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32482,7 +32482,7 @@
    "label": "API_SERVER_ENABLED",
    "where": "hermes_cli/config_defaults.py:2999",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -32492,7 +32492,7 @@
    "label": "API_SERVER_HOST",
    "where": "hermes_cli/security_audit_startup.py:133",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/api/openai.py:76"
   },
@@ -32502,7 +32502,7 @@
    "label": "API_SERVER_KEY",
    "where": "gateway/config_env.py:123",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/api/openai.py:64"
   },
@@ -32512,7 +32512,7 @@
    "label": "API_SERVER_MODEL_NAME",
    "where": "hermes_cli/config_defaults.py:3011",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/api/openai.py:77"
   },
@@ -32522,7 +32522,7 @@
    "label": "API_SERVER_PORT",
    "where": "tools/cronjob_tools.py:111",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/api/openai.py:72"
   },
@@ -32572,7 +32572,7 @@
    "label": "APPLE_API_KEY",
    "where": "scripts/ci/check_macos_notary_auth.py:288",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32602,7 +32602,7 @@
    "label": "ARCEEAI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2720",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -32612,7 +32612,7 @@
    "label": "ARCEE_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2721",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -32662,7 +32662,7 @@
    "label": "AZURE_FOUNDRY_API_KEY",
    "where": "hermes_cli/auth.py:2179",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -32672,7 +32672,7 @@
    "label": "AZURE_FOUNDRY_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2781",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -32752,7 +32752,7 @@
    "label": "BLUEBUBBLES_ALLOWED_USERS",
    "where": "hermes_cli/config_defaults.py:2984",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/bluebubbles/__init__.py"
   },
@@ -32762,7 +32762,7 @@
    "label": "BLUEBUBBLES_ALLOW_ALL_USERS",
    "where": "hermes_cli/config_defaults.py:2987",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -32772,7 +32772,7 @@
    "label": "BLUEBUBBLES_PASSWORD",
    "where": "hermes_cli/config_defaults.py:2981",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
   },
@@ -32782,7 +32782,7 @@
    "label": "BLUEBUBBLES_SERVER_URL",
    "where": "hermes_cli/config_defaults.py:2978",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/__init__.py"
   },
@@ -32802,7 +32802,7 @@
    "label": "BRAVE_SEARCH_API_KEY",
    "where": "hermes_cli/config_defaults.py:2831",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -32812,7 +32812,7 @@
    "label": "BROWSER",
    "where": "hermes_cli/auth_device_flow.py:81",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/flow.py:111"
   },
@@ -32822,7 +32822,7 @@
    "label": "BROWSERBASE_ADVANCED_STEALTH",
    "where": "plugins/browser/browserbase/provider.py:67",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -32832,7 +32832,7 @@
    "label": "BROWSERBASE_API_KEY",
    "where": "optional-skills/security/unbroker/scripts/config.py:104",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
@@ -32842,7 +32842,7 @@
    "label": "BROWSERBASE_KEEP_ALIVE",
    "where": "plugins/browser/browserbase/provider.py:68",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -32852,7 +32852,7 @@
    "label": "BROWSERBASE_PROJECT_ID",
    "where": "hermes_cli/config_defaults.py:2838",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
@@ -32862,7 +32862,7 @@
    "label": "BROWSERBASE_PROXIES",
    "where": "plugins/browser/browserbase/provider.py:66",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -32872,7 +32872,7 @@
    "label": "BROWSERBASE_SESSION_TIMEOUT",
    "where": "plugins/browser/browserbase/provider.py:69",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -32882,7 +32882,7 @@
    "label": "BROWSER_CDP_URL",
    "where": "hermes_cli/doctor_tools.py:344",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
@@ -32892,7 +32892,7 @@
    "label": "BROWSER_HARNESS_HOME",
    "where": "tools/browser_harness_dirs.py:121",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/harness.py:61"
   },
@@ -32902,7 +32902,7 @@
    "label": "BROWSER_INACTIVITY_TIMEOUT",
    "where": "hermes_cli/cli_config_load.py:178",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
@@ -32912,7 +32912,7 @@
    "label": "BROWSER_USE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2842",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/harness.py:120"
   },
@@ -32942,7 +32942,7 @@
    "label": "BUZZ_MANAGED_AGENT",
    "where": "terminal_backends/local_env_policy.py:369",
    "state": "absent",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -32952,7 +32952,7 @@
    "label": "BUZZ_REPLY_TO_MODE",
    "where": "plugins/platforms/buzz/adapter.py:302",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/buzz/settings.py"
   },
@@ -33032,7 +33032,7 @@
    "label": "CANVAS_BASE_URL",
    "where": "optional-skills/productivity/canvas/scripts/canvas_api.py:20",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33242,7 +33242,7 @@
    "label": "COMMANDCODE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2748",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -33332,7 +33332,7 @@
    "label": "DASHSCOPE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2738",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -33342,7 +33342,7 @@
    "label": "DASHSCOPE_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2740",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -33352,7 +33352,7 @@
    "label": "DAYTONA_API_KEY",
    "where": "hermes_cli/doctor_tools.py:256",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/policy.py:237"
   },
@@ -33382,7 +33382,7 @@
    "label": "DEEPSEEK_API_KEY",
    "where": "hermes_cli/config_defaults.py:2734",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -33392,7 +33392,7 @@
    "label": "DEEPSEEK_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2736",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -33432,7 +33432,7 @@
    "label": "DISCORD_ALLOWED_USERS",
    "where": "scripts/discord-voice-doctor.py:198",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/core/config/table.py"
   },
@@ -33442,7 +33442,7 @@
    "label": "DISCORD_BOT_TOKEN",
    "where": "scripts/discord-voice-doctor.py:190",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/toolsets/commands.py"
   },
@@ -33452,7 +33452,7 @@
    "label": "DISCORD_REPLY_TO_MODE",
    "where": "hermes_cli/config_defaults.py:2916",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -33462,7 +33462,7 @@
    "label": "DISCORD_TOKEN",
    "where": "scripts/code_health/measure.py:78",
    "state": "absent",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33532,7 +33532,7 @@
    "label": "ELEVENLABS_API_KEY",
    "where": "scripts/discord-voice-doctor.py:222",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/transcription.py"
   },
@@ -33542,7 +33542,7 @@
    "label": "ELEVENLABS_STT_BASE_URL",
    "where": "speech/transcription/settings.py:37",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
   },
@@ -33552,7 +33552,7 @@
    "label": "EMAIL_ADDRESS",
    "where": "optional-skills/security/unbroker/scripts/config.py:106",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -33562,7 +33562,7 @@
    "label": "EMAIL_IMAP_HOST",
    "where": "optional-skills/security/unbroker/scripts/emailer.py:75",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
@@ -33572,7 +33572,7 @@
    "label": "EMAIL_IMAP_PORT",
    "where": "optional-skills/security/unbroker/scripts/emailer.py:78",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py"
   },
@@ -33582,7 +33582,7 @@
    "label": "EMAIL_PASSWORD",
    "where": "optional-skills/security/unbroker/scripts/config.py:106",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
@@ -33592,7 +33592,7 @@
    "label": "EMAIL_SMTP_HOST",
    "where": "optional-skills/security/unbroker/scripts/emailer.py:61",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
@@ -33602,7 +33602,7 @@
    "label": "EMAIL_SMTP_PORT",
    "where": "optional-skills/security/unbroker/scripts/emailer.py:64",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py"
   },
@@ -33642,7 +33642,7 @@
    "label": "EXA_API_KEY",
    "where": "hermes_cli/config_defaults.py:2785",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -33652,7 +33652,7 @@
    "label": "FAL_IMAGE_MODEL",
    "where": "tools/image_generation_tool.py:201",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/specs/image_capabilities.py:48"
   },
@@ -33662,7 +33662,7 @@
    "label": "FAL_KEY",
    "where": "hermes_cli/config_defaults.py:2850",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/specs/media.py"
   },
@@ -33672,7 +33672,7 @@
    "label": "FAL_VIDEO_MODEL",
    "where": "plugins/video_gen/fal/__init__.py:179",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33692,7 +33692,7 @@
    "label": "FIRECRAWL_API_KEY",
    "where": "hermes_cli/config_defaults.py:2789",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -33702,7 +33702,7 @@
    "label": "FIRECRAWL_API_URL",
    "where": "hermes_cli/config_defaults.py:2791",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -33712,7 +33712,7 @@
    "label": "FIRECRAWL_BROWSER_TTL",
    "where": "plugins/browser/firecrawl/provider.py:55",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/cloud.py"
   },
@@ -33722,7 +33722,7 @@
    "label": "FIRECRAWL_GATEWAY_URL",
    "where": "hermes_cli/config_defaults.py:2793",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/config/keys.py"
   },
@@ -33732,7 +33732,7 @@
    "label": "FIREWORKS_API_KEY",
    "where": "hermes_cli/config_defaults.py:2726",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -33742,7 +33742,7 @@
    "label": "GATEWAY_ALLOW_ALL_USERS",
    "where": "gateway/config_loader.py:62",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
@@ -33752,7 +33752,7 @@
    "label": "GATEWAY_HEALTH_TIMEOUT",
    "where": "hermes_cli/web_server.py:662",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33762,7 +33762,7 @@
    "label": "GATEWAY_HEALTH_URL",
    "where": "hermes_cli/web_server.py:659",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33772,7 +33772,7 @@
    "label": "GATEWAY_MULTIPLEX_PROFILES",
    "where": "gateway/config.py:55",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:324"
   },
@@ -33782,7 +33782,7 @@
    "label": "GATEWAY_ON_ALL_ADAPTERS_DOWN",
    "where": "gateway/config.py:80",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33792,7 +33792,7 @@
    "label": "GATEWAY_PROXY_KEY",
    "where": "hermes_cli/config_defaults.py:3021",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -33802,7 +33802,7 @@
    "label": "GATEWAY_PROXY_URL",
    "where": "gateway/run_turn.py:514",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -33812,7 +33812,7 @@
    "label": "GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS",
    "where": "gateway/config_env.py:336",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33822,7 +33822,7 @@
    "label": "GATEWAY_RELAY_BOT_IDS",
    "where": "gateway/relay/__init__.py:198",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33832,7 +33832,7 @@
    "label": "GATEWAY_RELAY_DELIVERY_KEY",
    "where": "gateway/relay/__init__.py:708",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/gateway.py"
   },
@@ -33842,7 +33842,7 @@
    "label": "GATEWAY_RELAY_ENROLL_TOKEN",
    "where": "hermes_cli/gateway_enroll.py:123",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/gateway.py"
   },
@@ -33852,7 +33852,7 @@
    "label": "GATEWAY_RELAY_ID",
    "where": "gateway/relay/__init__.py:615",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/gateway.py"
   },
@@ -33862,7 +33862,7 @@
    "label": "GATEWAY_RELAY_PLATFORMS",
    "where": "gateway/relay/__init__.py:174",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33872,7 +33872,7 @@
    "label": "GATEWAY_RELAY_ROUTE_KEYS",
    "where": "gateway/relay/__init__.py:236",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -33882,7 +33882,7 @@
    "label": "GATEWAY_RELAY_SECRET",
    "where": "gateway/relay/__init__.py:635",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/gateway.py"
   },
@@ -33892,7 +33892,7 @@
    "label": "GATEWAY_RELAY_URL",
    "where": "gateway/config_env.py:325",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/gateway.py"
   },
@@ -33902,7 +33902,7 @@
    "label": "GEMINI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2686",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/tts/vendors.py"
   },
@@ -33912,7 +33912,7 @@
    "label": "GEMINI_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2688",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/tts/vendors.py"
   },
@@ -34222,7 +34222,7 @@
    "label": "GLM_API_KEY",
    "where": "hermes_cli/config_defaults.py:2707",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -34232,7 +34232,7 @@
    "label": "GLM_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2711",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -34242,7 +34242,7 @@
    "label": "GMI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2722",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -34252,7 +34252,7 @@
    "label": "GMI_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2723",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -34272,7 +34272,7 @@
    "label": "GOOGLE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2684",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/tts/vendors.py"
   },
@@ -34292,7 +34292,7 @@
    "label": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
    "where": "plugins/platforms/google_chat/adapter.py:41",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
   },
@@ -34302,7 +34302,7 @@
    "label": "GROQ_API_KEY",
    "where": "scripts/discord-voice-doctor.py:221",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/transcription.py"
   },
@@ -34312,7 +34312,7 @@
    "label": "GROQ_BASE_URL",
    "where": "speech/transcription/settings.py:34",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
   },
@@ -34542,7 +34542,7 @@
    "label": "HERMES_CRON_TIMEOUT",
    "where": "cron/env_settings.py:4",
    "state": "absent",
-   "owner": "core",
+   "owner": "cron",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34552,7 +34552,7 @@
    "label": "HERMES_CUA_DRIVER_CMD",
    "where": "hermes_cli/update_cmd_maint.py:1108",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:76"
   },
@@ -34832,7 +34832,7 @@
    "label": "HERMES_DIAGNOSTICS_BASE_URL",
    "where": "hermes_cli/diagnostics_upload.py:13",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34892,7 +34892,7 @@
    "label": "HERMES_DOCKER_BINARY",
    "where": "terminal_backends/docker.py:313",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/policy.py:164"
   },
@@ -34952,7 +34952,7 @@
    "label": "HERMES_GATEWAY_ADAPTER_DISCONNECT_TIMEOUT",
    "where": "plugins/platforms/discord/adapter.py:2105",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34962,7 +34962,7 @@
    "label": "HERMES_GATEWAY_BUSY_ACK_ENABLED",
    "where": "gateway/run_turn_setup_guard.py:184",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34972,7 +34972,7 @@
    "label": "HERMES_GATEWAY_BUSY_STEER_ACK_ENABLED",
    "where": "gateway/run.py:1932",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34982,7 +34982,7 @@
    "label": "HERMES_GATEWAY_DETACHED",
    "where": "hermes_cli/gateway.py:2020",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -34992,7 +34992,7 @@
    "label": "HERMES_GATEWAY_EXIT_DIAG",
    "where": "hermes_cli/gateway.py:4336",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35002,7 +35002,7 @@
    "label": "HERMES_GATEWAY_EXTERNAL_SUPERVISOR",
    "where": "terminal_backends/local_env_policy.py:431",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/entry.py"
   },
@@ -35012,7 +35012,7 @@
    "label": "HERMES_GATEWAY_LOCK_DIR",
    "where": "gateway/status.py:329",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:128"
   },
@@ -35022,7 +35022,7 @@
    "label": "HERMES_GATEWAY_MAX_STARTS",
    "where": "hermes_cli/gateway.py:4375",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/core/config/table.py"
   },
@@ -35032,7 +35032,7 @@
    "label": "HERMES_GATEWAY_NO_SUPERVISE",
    "where": "hermes_cli/container_boot.py:182",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35042,7 +35042,7 @@
    "label": "HERMES_GATEWAY_PLATFORM_CONNECT_TIMEOUT",
    "where": "gateway/run.py:1950",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/core/config/table.py"
   },
@@ -35052,7 +35052,7 @@
    "label": "HERMES_GATEWAY_SESSION",
    "where": "agent/managed_worker.py:439",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/specs/agent.py"
   },
@@ -35062,7 +35062,7 @@
    "label": "HERMES_GATEWAY_START_WINDOW_S",
    "where": "hermes_cli/gateway.py:4379",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/core/config/table.py"
   },
@@ -35142,7 +35142,7 @@
    "label": "HERMES_INFERENCE_MODEL",
    "where": "acp_adapter/gateway_server.py:50",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/table/__init__.py"
   },
@@ -35152,7 +35152,7 @@
    "label": "HERMES_INFERENCE_PROVIDER",
    "where": "hermes_cli/cli_init_mixin.py:228",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/status/__init__.py:129"
   },
@@ -35202,7 +35202,7 @@
    "label": "HERMES_KANBAN_ATTACHMENTS_ROOT",
    "where": "gateway/platforms/base_kanban_media.py:25",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35212,7 +35212,7 @@
    "label": "HERMES_KANBAN_BOARD",
    "where": "hermes_cli/kanban_worker_client.py:183",
    "state": "built",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/knowledge/skills/settings.py:71"
   },
@@ -35222,7 +35222,7 @@
    "label": "HERMES_KANBAN_CLAIM_LOCK",
    "where": "hermes_cli/kanban_worker_client.py:184",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35232,7 +35232,7 @@
    "label": "HERMES_KANBAN_DB",
    "where": "hermes_cli/kanban_worker_client.py:185",
    "state": "built",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": "src/hermes/services/kanban/boards.py:91"
   },
@@ -35242,7 +35242,7 @@
    "label": "HERMES_KANBAN_DISPATCH_IN_GATEWAY",
    "where": "gateway/kanban_watchers.py:221",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35252,7 +35252,7 @@
    "label": "HERMES_KANBAN_GOAL_MODE",
    "where": "hermes_cli/cli_single_query.py:347",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35262,7 +35262,7 @@
    "label": "HERMES_KANBAN_HOME",
    "where": "hermes_cli/kanban_db.py:406",
    "state": "built",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": "src/hermes/rpc/handlers/automation.py:180"
   },
@@ -35272,7 +35272,7 @@
    "label": "HERMES_KANBAN_ROOT",
    "where": "agent/transports/codex_app_server.py:132",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35282,7 +35282,7 @@
    "label": "HERMES_KANBAN_RUN_ID",
    "where": "hermes_cli/kanban_worker_client.py:184",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35292,7 +35292,7 @@
    "label": "HERMES_KANBAN_STOP_NUDGE",
    "where": "agent/kanban_stop.py:37",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35302,7 +35302,7 @@
    "label": "HERMES_KANBAN_TASK",
    "where": "gateway/session_context.py:295",
    "state": "built",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": "src/hermes/agent/prompt/guidance.py:43"
   },
@@ -35312,7 +35312,7 @@
    "label": "HERMES_KANBAN_TURN_RECOVERY",
    "where": "agent/kanban_turn_recovery.py:116",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35322,7 +35322,7 @@
    "label": "HERMES_KANBAN_WORKSPACES_ROOT",
    "where": "hermes_cli/kanban_db_workspace.py:287",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -35412,7 +35412,7 @@
    "label": "HERMES_MATRIX_TEXT_BATCH_DELAY_SECONDS",
    "where": "plugins/platforms/matrix/adapter.py:716",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -35422,7 +35422,7 @@
    "label": "HERMES_MATRIX_TEXT_BATCH_SPLIT_DELAY_SECONDS",
    "where": "plugins/platforms/matrix/adapter.py:717",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -35492,7 +35492,7 @@
    "label": "HERMES_MODEL",
    "where": "hermes_cli/main_tui_launch.py:328",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:119"
   },
@@ -35742,7 +35742,7 @@
    "label": "HERMES_PORTAL_BASE_URL",
    "where": "hermes_cli/auth_nous.py:1669",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/nous.py:215"
   },
@@ -35792,7 +35792,7 @@
    "label": "HERMES_QWEN_BASE_URL",
    "where": "hermes_cli/auth_qwen.py:123",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/qwen.py:32"
   },
@@ -36002,7 +36002,7 @@
    "label": "HERMES_SIMPLEX_TEXT_BATCH_DELAY",
    "where": "plugins/platforms/simplex/adapter.py:227",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/simplex.py"
   },
@@ -36102,7 +36102,7 @@
    "label": "HERMES_TERMINAL_SECURITY_MODE",
    "where": "agent/transports/codex_app_server_session.py:244",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36462,7 +36462,7 @@
    "label": "HERMES_UPDATE_CORRELATION_ID",
    "where": "hermes_cli/update_receipt.py:146",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36472,7 +36472,7 @@
    "label": "HERMES_UPDATE_POST_SWAP",
    "where": "hermes_cli/main_dashboard.py:637",
    "state": "absent",
-   "owner": "core",
+   "owner": "services",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36492,7 +36492,7 @@
    "label": "HERMES_VOICE",
    "where": "tui_gateway/methods_voice.py:62",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36502,7 +36502,7 @@
    "label": "HERMES_VOICE_DEBUG",
    "where": "hermes_cli/voice.py:122",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36512,7 +36512,7 @@
    "label": "HERMES_VOICE_TTS",
    "where": "tui_gateway/methods_voice.py:121",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36572,7 +36572,7 @@
    "label": "HF_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2758",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -36592,7 +36592,7 @@
    "label": "HINDSIGHT_API_KEY",
    "where": "hermes_cli/config_defaults.py:2885",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -36622,7 +36622,7 @@
    "label": "HONCHO_API_KEY",
    "where": "hermes_cli/config_defaults.py:2880",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -36632,7 +36632,7 @@
    "label": "HONCHO_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2882",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -36652,7 +36652,7 @@
    "label": "IRC_CHANNEL",
    "where": "hermes_cli/config_defaults.py:2990",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/adapter.py"
   },
@@ -36662,7 +36662,7 @@
    "label": "IRC_NICKNAME",
    "where": "hermes_cli/config_defaults.py:2991",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/irc.py"
   },
@@ -36672,7 +36672,7 @@
    "label": "IRC_NICKSERV_PASSWORD",
    "where": "hermes_cli/config_defaults.py:2994",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/irc.py"
   },
@@ -36682,7 +36682,7 @@
    "label": "IRC_SERVER",
    "where": "hermes_cli/config_defaults.py:2989",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/irc.py"
   },
@@ -36692,7 +36692,7 @@
    "label": "IRC_SERVER_PASSWORD",
    "where": "hermes_cli/config_defaults.py:2992",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/irc.py"
   },
@@ -36712,7 +36712,7 @@
    "label": "JINA_API_KEY",
    "where": "skills/web/blocked-page-recovery/scripts/recover_page.py:167",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -36752,7 +36752,7 @@
    "label": "KEENABLE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2824",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -36762,7 +36762,7 @@
    "label": "KIMI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2712",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -36772,7 +36772,7 @@
    "label": "KIMI_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2714",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -36782,7 +36782,7 @@
    "label": "KIMI_CN_API_KEY",
    "where": "hermes_cli/config_defaults.py:2715",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -36822,7 +36822,7 @@
    "label": "KREA_API_KEY",
    "where": "hermes_cli/config_defaults.py:2852",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/image/krea.py"
   },
@@ -36902,7 +36902,7 @@
    "label": "LINEAR_API_KEY",
    "where": "hermes_cli/config_defaults.py:2875",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -36912,7 +36912,7 @@
    "label": "LM_API_KEY",
    "where": "hermes_cli/config_defaults.py:2704",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -36922,7 +36922,7 @@
    "label": "LM_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2706",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -36972,7 +36972,7 @@
    "label": "MATRIX_ACCESS_TOKEN",
    "where": "hermes_cli/config_defaults.py:2954",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
   },
@@ -36982,7 +36982,7 @@
    "label": "MATRIX_ALLOWED_USERS",
    "where": "hermes_cli/config_defaults.py:2958",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -36992,7 +36992,7 @@
    "label": "MATRIX_AUTO_THREAD",
    "where": "hermes_cli/config_defaults.py:2967",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37002,7 +37002,7 @@
    "label": "MATRIX_DEVICE_ID",
    "where": "hermes_cli/config_defaults.py:2971",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37012,7 +37012,7 @@
    "label": "MATRIX_DM_AUTO_THREAD",
    "where": "hermes_cli/config_defaults.py:2969",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/inbound.py"
   },
@@ -37022,7 +37022,7 @@
    "label": "MATRIX_E2EE_MODE",
    "where": "plugins/platforms/matrix/gateway_env.py:9",
    "state": "out by decision",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [
     "decisions.tsv:43 \"Matrix end-to-end encryption is not required\""
    ],
@@ -37034,7 +37034,7 @@
    "label": "MATRIX_ENCRYPTION",
    "where": "plugins/platforms/matrix/gateway_env.py:10",
    "state": "out by decision",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [
     "decisions.tsv:43 \"Matrix end-to-end encryption is not required\""
    ],
@@ -37046,7 +37046,7 @@
    "label": "MATRIX_FREE_RESPONSE_ROOMS",
    "where": "hermes_cli/config_defaults.py:2964",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37056,7 +37056,7 @@
    "label": "MATRIX_HOMESERVER",
    "where": "hermes_cli/config_defaults.py:2952",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37066,7 +37066,7 @@
    "label": "MATRIX_RECOVERY_KEY",
    "where": "hermes_cli/config_defaults.py:2974",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37076,7 +37076,7 @@
    "label": "MATRIX_REQUIRE_MENTION",
    "where": "hermes_cli/config_defaults.py:2961",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37086,7 +37086,7 @@
    "label": "MATRIX_SESSION_SCOPE",
    "where": "gateway/slash_commands_status.py:372",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37096,7 +37096,7 @@
    "label": "MATRIX_USER_ID",
    "where": "hermes_cli/config_defaults.py:2956",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/matrix/options.py"
   },
@@ -37106,7 +37106,7 @@
    "label": "MATTERMOST_ALLOWED_USERS",
    "where": "hermes_cli/config_defaults.py:2944",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37116,7 +37116,7 @@
    "label": "MATTERMOST_FREE_RESPONSE_CHANNELS",
    "where": "hermes_cli/config_defaults.py:2949",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/mattermost.py"
   },
@@ -37126,7 +37126,7 @@
    "label": "MATTERMOST_REQUIRE_MENTION",
    "where": "hermes_cli/config_defaults.py:2946",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/mattermost.py"
   },
@@ -37136,7 +37136,7 @@
    "label": "MATTERMOST_TOKEN",
    "where": "hermes_cli/config_defaults.py:2942",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
   },
@@ -37146,7 +37146,7 @@
    "label": "MATTERMOST_URL",
    "where": "hermes_cli/config_defaults.py:2940",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -37156,7 +37156,7 @@
    "label": "MEM0_API_KEY",
    "where": "hermes_cli/config_defaults.py:2894",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37176,7 +37176,7 @@
    "label": "META_BASE_URL",
    "where": "plugins/model-providers/meta-ai/__init__.py:63",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/image/providers.py:212"
   },
@@ -37186,7 +37186,7 @@
    "label": "MINIMAX_API_KEY",
    "where": "hermes_cli/config_defaults.py:2728",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/tts/settings.py"
   },
@@ -37196,7 +37196,7 @@
    "label": "MINIMAX_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2730",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37206,7 +37206,7 @@
    "label": "MINIMAX_CN_API_KEY",
    "where": "hermes_cli/config_defaults.py:2731",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/tts/settings.py"
   },
@@ -37216,7 +37216,7 @@
    "label": "MINIMAX_CN_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2733",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37226,7 +37226,7 @@
    "label": "MINIMAX_PORTAL_BASE_URL",
    "where": "hermes_cli/web_routers/oauth.py:496",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -37236,7 +37236,7 @@
    "label": "MISTRAL_API_KEY",
    "where": "scripts/discord-voice-doctor.py:255",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/transcription.py"
   },
@@ -37246,7 +37246,7 @@
    "label": "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES",
    "where": "gateway/config_env.py:147",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
   },
@@ -37256,7 +37256,7 @@
    "label": "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS",
    "where": "gateway/config_env.py:148",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
   },
@@ -37266,7 +37266,7 @@
    "label": "MSGRAPH_WEBHOOK_CLIENT_STATE",
    "where": "gateway/config_env.py:146",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
   },
@@ -37276,7 +37276,7 @@
    "label": "MSGRAPH_WEBHOOK_ENABLED",
    "where": "gateway/config_env.py:145",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
   },
@@ -37286,7 +37286,7 @@
    "label": "MSGRAPH_WEBHOOK_PORT",
    "where": "gateway/config_env.py:149",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
   },
@@ -37346,7 +37346,7 @@
    "label": "NOTION_API_KEY",
    "where": "hermes_cli/config_defaults.py:2873",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37356,7 +37356,7 @@
    "label": "NOUS_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2675",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37366,7 +37366,7 @@
    "label": "NOUS_INFERENCE_BASE_URL",
    "where": "hermes_cli/auth_nous.py:1672",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/nous.py:196"
   },
@@ -37376,7 +37376,7 @@
    "label": "NOUS_PORTAL_BASE_URL",
    "where": "hermes_cli/auth_nous.py:1669",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/nous.py:215"
   },
@@ -37406,7 +37406,7 @@
    "label": "NVIDIA_API_KEY",
    "where": "hermes_cli/config_defaults.py:2699",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -37416,7 +37416,7 @@
    "label": "NVIDIA_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2701",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37436,7 +37436,7 @@
    "label": "OLLAMA_API_KEY",
    "where": "hermes_cli/config_defaults.py:2759",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37446,7 +37446,7 @@
    "label": "OLLAMA_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2761",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/providers.toml"
   },
@@ -37466,7 +37466,7 @@
    "label": "OPENAI_API_KEY",
    "where": "hermes_cli/cli_init_mixin.py:309",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/routing.py:373"
   },
@@ -37476,7 +37476,7 @@
    "label": "OPENAI_BASE_URL",
    "where": "agent/auxiliary_client.py:4280",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/routing.py:366"
   },
@@ -37486,7 +37486,7 @@
    "label": "OPENCODE_GO_API_KEY",
    "where": "hermes_cli/config_defaults.py:2752",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -37496,7 +37496,7 @@
    "label": "OPENCODE_GO_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2754",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37506,7 +37506,7 @@
    "label": "OPENCODE_ZEN_API_KEY",
    "where": "hermes_cli/config_defaults.py:2746",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -37516,7 +37516,7 @@
    "label": "OPENCODE_ZEN_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2751",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -37536,7 +37536,7 @@
    "label": "OPENROUTER_API_KEY",
    "where": "hermes_cli/cli_init_mixin.py:309",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/routing.py:270"
   },
@@ -37546,7 +37546,7 @@
    "label": "OPENROUTER_BASE_URL",
    "where": "hermes_cli/cli_init_mixin.py:305",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -37556,7 +37556,7 @@
    "label": "OPENVIKING_API_KEY",
    "where": "hermes_cli/config_defaults.py:2897",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37616,7 +37616,7 @@
    "label": "PARALLEL_API_KEY",
    "where": "hermes_cli/config_defaults.py:2787",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -37626,7 +37626,7 @@
    "label": "PARALLEL_SEARCH_MODE",
    "where": "plugins/web/parallel/provider.py:43",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -37676,7 +37676,7 @@
    "label": "PERPLEXITY_API_KEY",
    "where": "hermes_cli/config_defaults.py:2820",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -37686,7 +37686,7 @@
    "label": "PHOTON_DASHBOARD_HOST",
    "where": "plugins/platforms/photon/auth.py:221",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37696,7 +37696,7 @@
    "label": "PHOTON_SIDECAR_DIR",
    "where": "plugins/platforms/photon/sidecar_paths.py:102",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/photon/sidecar_process.py"
   },
@@ -37706,7 +37706,7 @@
    "label": "PHOTON_SPECTRUM_HOST",
    "where": "plugins/platforms/photon/auth.py:225",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -37716,7 +37716,7 @@
    "label": "PHOTON_TELEMETRY",
    "where": "plugins/platforms/photon/cli.py:337",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/photon/__init__.py"
   },
@@ -37936,7 +37936,7 @@
    "label": "RAFT_PROFILE",
    "where": "plugins/platforms/raft/adapter.py:88",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/raft.py"
   },
@@ -38166,7 +38166,7 @@
    "label": "SEARXNG_URL",
    "where": "hermes_cli/config_defaults.py:2828",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -38206,7 +38206,7 @@
    "label": "SLACK_ALLOWED_USERS",
    "where": "hermes_cli/config_defaults.py:2934",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -38216,7 +38216,7 @@
    "label": "SLACK_APP_TOKEN",
    "where": "hermes_cli/config_defaults.py:2927",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/config/keys.py"
   },
@@ -38226,7 +38226,7 @@
    "label": "SLACK_BOT_TOKEN",
    "where": "gateway/session.py:252",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/toolsets/commands.py"
   },
@@ -38236,7 +38236,7 @@
    "label": "SLACK_HOME_CHANNEL",
    "where": "plugins/platforms/slack/gateway_env.py:9",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cron/tool/summary.py"
   },
@@ -38246,7 +38246,7 @@
    "label": "SLACK_HOME_CHANNEL_NAME",
    "where": "plugins/platforms/slack/gateway_env.py:16",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -38256,7 +38256,7 @@
    "label": "SLACK_HOME_CHANNEL_THREAD_ID",
    "where": "plugins/platforms/slack/gateway_env.py:16",
    "state": "absent",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38296,7 +38296,7 @@
    "label": "SSH_CLIENT",
    "where": "hermes_cli/auth_device_flow.py:64",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/flow.py"
   },
@@ -38306,7 +38306,7 @@
    "label": "SSH_TTY",
    "where": "hermes_cli/auth_device_flow.py:64",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/flow.py"
   },
@@ -38346,7 +38346,7 @@
    "label": "STEPFUN_API_KEY",
    "where": "hermes_cli/config_defaults.py:2717",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -38356,7 +38356,7 @@
    "label": "STEPFUN_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2719",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -38366,7 +38366,7 @@
    "label": "STT_ELEVENLABS_MODEL",
    "where": "speech/transcription/settings.py:21",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
@@ -38376,7 +38376,7 @@
    "label": "STT_GROQ_MODEL",
    "where": "speech/transcription/settings.py:19",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
@@ -38386,7 +38386,7 @@
    "label": "STT_MISTRAL_MODEL",
    "where": "speech/transcription/settings.py:20",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
@@ -38396,7 +38396,7 @@
    "label": "STT_OPENAI_BASE_URL",
    "where": "speech/transcription/settings.py:35",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
@@ -38406,7 +38406,7 @@
    "label": "STT_OPENAI_MODEL",
    "where": "speech/transcription/settings.py:18",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
@@ -38446,7 +38446,7 @@
    "label": "SUPERMEMORY_API_KEY",
    "where": "hermes_cli/config_defaults.py:2891",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -38466,7 +38466,7 @@
    "label": "TAVILY_API_KEY",
    "where": "hermes_cli/config_defaults.py:2816",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
@@ -38476,7 +38476,7 @@
    "label": "TELEGRAM_ALLOWED_USERS",
    "where": "hermes_cli/config_defaults.py:2905",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -38486,7 +38486,7 @@
    "label": "TELEGRAM_BOT_TOKEN",
    "where": "hermes_cli/config_defaults.py:2902",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/adapter.py"
   },
@@ -38496,7 +38496,7 @@
    "label": "TELEGRAM_FALLBACK_IPS",
    "where": "plugins/platforms/telegram/gateway_env.py:8",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38506,7 +38506,7 @@
    "label": "TELEGRAM_ONBOARDING_URL",
    "where": "hermes_cli/web_server_messaging.py:276",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38516,7 +38516,7 @@
    "label": "TELEGRAM_PROXY",
    "where": "hermes_cli/config_defaults.py:2909",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/core/config/table.py"
   },
@@ -38526,7 +38526,7 @@
    "label": "TELEGRAM_WEBHOOK_HOST",
    "where": "plugins/platforms/telegram/adapter.py:2879",
    "state": "absent",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38536,7 +38536,7 @@
    "label": "TENOR_API_KEY",
    "where": "hermes_cli/config_defaults.py:2877",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/data/env_settings.json"
   },
@@ -38556,7 +38556,7 @@
    "label": "TERMINAL_CONTAINER_DISK",
    "where": "hermes_cli/doctor_tools.py:272",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/policy.py"
   },
@@ -38566,7 +38566,7 @@
    "label": "TERMINAL_CONTAINER_PERSISTENT",
    "where": "hermes_cli/doctor_tools.py:294",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38576,7 +38576,7 @@
    "label": "TERMINAL_CWD",
    "where": "cli.py:1062",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:153"
   },
@@ -38586,7 +38586,7 @@
    "label": "TERMINAL_DOCKER_IMAGE",
    "where": "hermes_cli/sandbox_image_switch.py:82",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/config/read.py"
   },
@@ -38596,7 +38596,7 @@
    "label": "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE",
    "where": "gateway/run_bootstrap.py:718",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38606,7 +38606,7 @@
    "label": "TERMINAL_DOCKER_VOLUMES",
    "where": "gateway/run.py:3373",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38616,7 +38616,7 @@
    "label": "TERMINAL_ENV",
    "where": "batch_runner.py:192",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:140"
   },
@@ -38626,7 +38626,7 @@
    "label": "TERMINAL_LOCAL_MEMORY_MAX_MB",
    "where": "gateway/systemd_scope.py:58",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38636,7 +38636,7 @@
    "label": "TERMINAL_SANDBOX_DIR",
    "where": "terminal_backends/environment.py:145",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38646,7 +38646,7 @@
    "label": "TERMINAL_SSH_HOST",
    "where": "cli.py:1092",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:151"
   },
@@ -38656,7 +38656,7 @@
    "label": "TERMINAL_SSH_PORT",
    "where": "cli.py:1093",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:151"
   },
@@ -38666,7 +38666,7 @@
    "label": "TERMINAL_SSH_USER",
    "where": "cli.py:1092",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:150"
   },
@@ -38676,7 +38676,7 @@
    "label": "TERMINAL_TIMEOUT",
    "where": "cli.py:1063",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/slash/reports.py:142"
   },
@@ -38686,7 +38686,7 @@
    "label": "TERMINAL_VERCEL_IMAGE",
    "where": "hermes_cli/status.py:174",
    "state": "absent",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38696,7 +38696,7 @@
    "label": "TERMINAL_VERCEL_RUNTIME",
    "where": "hermes_cli/doctor_tools.py:268",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/policy.py"
   },
@@ -38806,7 +38806,7 @@
    "label": "TWILIO_AUTH_TOKEN",
    "where": "plugins/platforms/sms/gateway_env.py:8",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
   },
@@ -38826,7 +38826,7 @@
    "label": "UPSTAGE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2770",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -38836,7 +38836,7 @@
    "label": "UPSTAGE_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2772",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -38846,7 +38846,7 @@
    "label": "USDA_API_KEY",
    "where": "optional-skills/health/fitness-nutrition/scripts/nutrition_search.py:20",
    "state": "absent",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": ""
   },
@@ -38956,7 +38956,7 @@
    "label": "VOICE_TOOLS_OPENAI_KEY",
    "where": "hermes_cli/config_defaults.py:2854",
    "state": "built",
-   "owner": "core",
+   "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/transcription.py"
   },
@@ -39026,7 +39026,7 @@
    "label": "WEBHOOK_ENABLED",
    "where": "gateway/config_env.py:133",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/webhook.py"
   },
@@ -39036,7 +39036,7 @@
    "label": "WEBHOOK_PORT",
    "where": "hermes_cli/config_defaults.py:3028",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/webhook.py"
   },
@@ -39046,7 +39046,7 @@
    "label": "WEBHOOK_SECRET",
    "where": "hermes_cli/config_defaults.py:3029",
    "state": "built",
-   "owner": "core",
+   "owner": "gateway",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/webhook.py"
   },
@@ -39066,7 +39066,7 @@
    "label": "WHATSAPP_ENABLED",
    "where": "plugins/platforms/whatsapp/gateway_env.py:13",
    "state": "built",
-   "owner": "core",
+   "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/config.py"
   },
@@ -39096,7 +39096,7 @@
    "label": "XAI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2697",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/toolsets/platforms.py:40"
   },
@@ -39106,7 +39106,7 @@
    "label": "XAI_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2698",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/xai.py"
   },
@@ -39126,7 +39126,7 @@
    "label": "XAI_STT_BASE_URL",
    "where": "speech/transcription/settings.py:36",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
   },
@@ -39216,7 +39216,7 @@
    "label": "XIAOMI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2763",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -39226,7 +39226,7 @@
    "label": "XIAOMI_BASE_URL",
    "where": "hermes_cli/config_defaults.py:2767",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/model/providers.toml"
   },
@@ -39246,7 +39246,7 @@
    "label": "ZAI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2709",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
@@ -39266,7 +39266,7 @@
    "label": "Z_AI_API_KEY",
    "where": "hermes_cli/config_defaults.py:2710",
    "state": "built",
-   "owner": "core",
+   "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
   },
@@ -42509,77 +42509,12 @@
   },
   {
    "surface": "env",
-   "id": "A2A_PROVIDER_ORG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "A2A_PROVIDER_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "A2A_REPLY_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "AA_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "ACTUAL_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "AGENTMAIL_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "AI_AGENT",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "ALPHA_VANTAGE_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "ANTHROPIC_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_SERVER_CORS_ORIGINS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_SERVER_ENABLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_SERVER_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_SERVER_MODEL_NAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "API_SERVER_PORT",
    "suggested_owner": "core"
   },
   {
@@ -42599,11 +42534,6 @@
   },
   {
    "surface": "env",
-   "id": "APPLE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "APPLE_API_KEY_ID",
    "suggested_owner": "core"
   },
@@ -42614,32 +42544,12 @@
   },
   {
    "surface": "env",
-   "id": "ARCEEAI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "ARCEE_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "AWS_EC2_METADATA_DISABLED",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "AWS_PROFILE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "AZURE_FOUNDRY_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "AZURE_FOUNDRY_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -42679,82 +42589,7 @@
   },
   {
    "surface": "env",
-   "id": "BLUEBUBBLES_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BLUEBUBBLES_ALLOW_ALL_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BLUEBUBBLES_PASSWORD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BLUEBUBBLES_SERVER_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "BRANDING",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BRAVE_SEARCH_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_ADVANCED_STEALTH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_KEEP_ALIVE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_PROJECT_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_PROXIES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSERBASE_SESSION_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSER_CDP_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSER_HARNESS_HOME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSER_INACTIVITY_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BROWSER_USE_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -42765,16 +42600,6 @@
   {
    "surface": "env",
    "id": "BUNDLE_ENV_JSON",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BUZZ_MANAGED_AGENT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BUZZ_REPLY_TO_MODE",
    "suggested_owner": "core"
   },
   {
@@ -42810,11 +42635,6 @@
   {
    "surface": "env",
    "id": "CANVAS_API_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CANVAS_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -42914,11 +42734,6 @@
   },
   {
    "surface": "env",
-   "id": "COMMANDCODE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "COMMIT_MESSAGE",
    "suggested_owner": "core"
   },
@@ -42954,37 +42769,12 @@
   },
   {
    "surface": "env",
-   "id": "DASHSCOPE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DASHSCOPE_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DAYTONA_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "DBUS_SESSION_BUS_ADDRESS",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "DEEPINFRA_IMAGE_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DEEPSEEK_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DEEPSEEK_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -43000,21 +42790,6 @@
   {
    "surface": "env",
    "id": "DEVELOPER_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DISCORD_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DISCORD_BOT_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DISCORD_TOKEN",
    "suggested_owner": "core"
   },
   {
@@ -43044,41 +42819,6 @@
   },
   {
    "surface": "env",
-   "id": "ELEVENLABS_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "ELEVENLABS_STT_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_IMAP_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_IMAP_PORT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_PASSWORD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_SMTP_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_SMTP_PORT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "EVENT_NAME",
    "suggested_owner": "core"
   },
@@ -43094,142 +42834,7 @@
   },
   {
    "surface": "env",
-   "id": "EXA_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FAL_IMAGE_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FAL_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FAL_VIDEO_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "FFMPEG_PATH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FIRECRAWL_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FIRECRAWL_API_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FIRECRAWL_BROWSER_TTL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FIRECRAWL_GATEWAY_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "FIREWORKS_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_ALLOW_ALL_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_HEALTH_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_HEALTH_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_MULTIPLEX_PROFILES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_ON_ALL_ADAPTERS_DOWN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_PROXY_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_PROXY_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_BOT_IDS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_DELIVERY_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_ENROLL_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_PLATFORMS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_ROUTE_KEYS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_SECRET",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GATEWAY_RELAY_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GEMINI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GEMINI_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -43379,52 +42984,12 @@
   },
   {
    "surface": "env",
-   "id": "GLM_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GLM_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GMI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GMI_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "GNOME_KEYRING_CONTROL",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
-   "id": "GOOGLE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "GOOGLE_APPLICATION_CREDENTIALS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GROQ_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GROQ_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -43525,16 +43090,6 @@
   {
    "surface": "env",
    "id": "HERMES_CONTAINER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_CRON_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_CUA_DRIVER_CMD",
    "suggested_owner": "core"
   },
   {
@@ -43654,11 +43209,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_DIAGNOSTICS_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_DISABLE_FAST_CHAT_LAUNCH",
    "suggested_owner": "core"
   },
@@ -43679,11 +43229,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_DOCKER_BINARY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_ENVIRONMENT_HINT",
    "suggested_owner": "core"
   },
@@ -43700,66 +43245,6 @@
   {
    "surface": "env",
    "id": "HERMES_FAST_STARTUP_BANNER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_ADAPTER_DISCONNECT_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_BUSY_ACK_ENABLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_BUSY_STEER_ACK_ENABLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_DETACHED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_EXIT_DIAG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_EXTERNAL_SUPERVISOR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_LOCK_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_MAX_STARTS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_NO_SUPERVISE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_PLATFORM_CONNECT_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_SESSION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GATEWAY_START_WINDOW_S",
    "suggested_owner": "core"
   },
   {
@@ -43804,46 +43289,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_KANBAN_ATTACHMENTS_ROOT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_BOARD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_GOAL_MODE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_HOME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_ROOT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_STOP_NUDGE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_TURN_RECOVERY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_KANBAN_WORKSPACES_ROOT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_KERNEL_DIR",
    "suggested_owner": "core"
   },
@@ -43875,16 +43320,6 @@
   {
    "surface": "env",
    "id": "HERMES_MANAGED_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MATRIX_TEXT_BATCH_DELAY_SECONDS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MATRIX_TEXT_BATCH_SPLIT_DELAY_SECONDS",
    "suggested_owner": "core"
   },
   {
@@ -44039,11 +43474,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_PORTAL_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_PREFILL_MESSAGES_FILE",
    "suggested_owner": "core"
   },
@@ -44060,11 +43490,6 @@
   {
    "surface": "env",
    "id": "HERMES_QUIET",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_QWEN_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -44159,11 +43584,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_SIMPLEX_TEXT_BATCH_DELAY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_SINGLE_QUERY_SESSION",
    "suggested_owner": "core"
   },
@@ -44205,11 +43625,6 @@
   {
    "surface": "env",
    "id": "HERMES_TENANT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TERMINAL_SECURITY_MODE",
    "suggested_owner": "core"
   },
   {
@@ -44324,32 +43739,7 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_UPDATE_CORRELATION_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_UPDATE_POST_SWAP",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_VERIFY_ON_STOP",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_VOICE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_VOICE_DEBUG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_VOICE_TTS",
    "suggested_owner": "core"
   },
   {
@@ -44374,17 +43764,7 @@
   },
   {
    "surface": "env",
-   "id": "HF_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HF_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HINDSIGHT_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -44394,47 +43774,12 @@
   },
   {
    "surface": "env",
-   "id": "HONCHO_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HONCHO_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "INVOCATION_ID",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
-   "id": "IRC_NICKNAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "IRC_NICKSERV_PASSWORD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "IRC_SERVER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "IRC_SERVER_PASSWORD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "ITERM_SESSION_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "JINA_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -44454,37 +43799,12 @@
   },
   {
    "surface": "env",
-   "id": "KEENABLE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "KIMI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "KIMI_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "KIMI_CN_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "KMP_DUPLICATE_LIB_OK",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "KONSOLE_VERSION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "KREA_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -44519,21 +43839,6 @@
   },
   {
    "surface": "env",
-   "id": "LINEAR_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "LM_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "LM_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "LOCALAPPDATA",
    "suggested_owner": "core"
   },
@@ -44554,152 +43859,7 @@
   },
   {
    "surface": "env",
-   "id": "MATRIX_ACCESS_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_AUTO_THREAD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_DEVICE_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_DM_AUTO_THREAD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_FREE_RESPONSE_ROOMS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_HOMESERVER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_RECOVERY_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_REQUIRE_MENTION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_SESSION_SCOPE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATRIX_USER_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATTERMOST_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATTERMOST_FREE_RESPONSE_CHANNELS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATTERMOST_REQUIRE_MENTION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATTERMOST_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MATTERMOST_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MEM0_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "MESSAGING_CWD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "META_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MINIMAX_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MINIMAX_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MINIMAX_CN_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MINIMAX_CN_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MINIMAX_PORTAL_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MISTRAL_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MSGRAPH_WEBHOOK_CLIENT_STATE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MSGRAPH_WEBHOOK_ENABLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MSGRAPH_WEBHOOK_PORT",
    "suggested_owner": "core"
   },
   {
@@ -44724,32 +43884,7 @@
   },
   {
    "surface": "env",
-   "id": "NOTION_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "NOUS_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "NOUS_PORTAL_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "NO_PROXY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "NVIDIA_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "NVIDIA_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -44759,57 +43894,12 @@
   },
   {
    "surface": "env",
-   "id": "OLLAMA_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OLLAMA_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "OMO_AST_GREP_SG_PATH",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
-   "id": "OPENCODE_GO_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENCODE_GO_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENCODE_ZEN_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENCODE_ZEN_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "OPENCORPORATES_API_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENROUTER_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENROUTER_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENVIKING_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -44834,16 +43924,6 @@
   },
   {
    "surface": "env",
-   "id": "PARALLEL_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PARALLEL_SEARCH_MODE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "PATHEXT",
    "suggested_owner": "core"
   },
@@ -44855,31 +43935,6 @@
   {
    "surface": "env",
    "id": "PDD_DATA_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PERPLEXITY_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PHOTON_DASHBOARD_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PHOTON_SIDECAR_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PHOTON_SPECTRUM_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PHOTON_TELEMETRY",
    "suggested_owner": "core"
   },
   {
@@ -45079,11 +44134,6 @@
   },
   {
    "surface": "env",
-   "id": "SEARXNG_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "SEC_USER_AGENT",
    "suggested_owner": "core"
   },
@@ -45095,21 +44145,6 @@
   {
    "surface": "env",
    "id": "SHELL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SLACK_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SLACK_BOT_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SLACK_HOME_CHANNEL_THREAD_ID",
    "suggested_owner": "core"
   },
   {
@@ -45129,16 +44164,6 @@
   },
   {
    "surface": "env",
-   "id": "SSH_CLIENT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SSH_TTY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "SSL_CERT_DIR",
    "suggested_owner": "core"
   },
@@ -45149,167 +44174,12 @@
   },
   {
    "surface": "env",
-   "id": "STEPFUN_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STEPFUN_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STT_ELEVENLABS_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STT_GROQ_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STT_MISTRAL_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STT_OPENAI_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "STT_OPENAI_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "SUDO_PASSWORD",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "SUDO_USER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SUPERMEMORY_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TAVILY_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_ALLOWED_USERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_BOT_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_FALLBACK_IPS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_ONBOARDING_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_PROXY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TELEGRAM_WEBHOOK_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TENOR_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_CONTAINER_DISK",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_CONTAINER_PERSISTENT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_CWD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_DOCKER_IMAGE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_DOCKER_VOLUMES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_ENV",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_LOCAL_MEMORY_MAX_MB",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_SANDBOX_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_SSH_HOST",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_SSH_PORT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_SSH_USER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_VERCEL_IMAGE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMINAL_VERCEL_RUNTIME",
    "suggested_owner": "core"
   },
   {
@@ -45354,27 +44224,7 @@
   },
   {
    "surface": "env",
-   "id": "TWILIO_AUTH_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "UPLOAD_RELEASE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "UPSTAGE_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "UPSTAGE_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "USDA_API_KEY",
    "suggested_owner": "core"
   },
   {
@@ -45419,11 +44269,6 @@
   },
   {
    "surface": "env",
-   "id": "VOICE_TOOLS_OPENAI_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "WARP_CLIENT_VERSION",
    "suggested_owner": "core"
   },
@@ -45454,21 +44299,6 @@
   },
   {
    "surface": "env",
-   "id": "WEBHOOK_ENABLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "WEBHOOK_PORT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "WEBHOOK_SECRET",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "WEZTERM_PANE",
    "suggested_owner": "core"
   },
@@ -45484,17 +44314,7 @@
   },
   {
    "surface": "env",
-   "id": "XAI_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "XAI_IMAGE_MODEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "XAI_STT_BASE_URL",
    "suggested_owner": "core"
   },
   {
@@ -45539,32 +44359,12 @@
   },
   {
    "surface": "env",
-   "id": "XIAOMI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "XIAOMI_BASE_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "XPC_SERVICE_NAME",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
-   "id": "ZAI_API_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "ZDOTDIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "Z_AI_API_KEY",
    "suggested_owner": "core"
   }
  ]

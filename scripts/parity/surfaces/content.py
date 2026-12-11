@@ -148,8 +148,35 @@ def owner_plugins(row: Row) -> str:
             "delegation": "agent"}.get(category, "plugins")
 
 
+_PLATFORMS = ("DISCORD", "SLACK", "MATRIX", "SIGNAL", "WHATSAPP", "EMAIL", "SMS", "TEAMS", "MATTERMOST", "IRC",
+              "LINE", "BLUEBUBBLES", "GOOGLE_CHAT", "NTFY", "PHOTON", "RAFT", "SIMPLEX", "BUZZ", "A2A", "TWILIO",
+              "MSGRAPH", "IMAP", "SMTP")
+_TOOL_VENDORS = ("FIRECRAWL", "TAVILY", "EXA", "BRAVE", "PERPLEXITY", "SEARXNG", "PARALLEL", "KEENABLE", "ELEVENLABS",
+                 "FAL", "BROWSERBASE", "BROWSER", "DEEPGRAM", "ASSEMBLYAI", "MCP", "TERMINAL", "DOCKER", "MODAL", "SSH",
+                 "DAYTONA", "SINGULARITY", "CUA", "LSP", "TTS", "STT", "VOICE", "WHISPER", "IMAGE", "VIDEO")
+
+
+def owner_env(row: Row) -> str:
+    """The lead whose feature reads the variable, by its prefix; `core` when nothing more specific fits."""
+    name = row.id.removeprefix("HERMES_")
+    first = name.split("_")[0]
+    if row.id.startswith("TELEGRAM") or name.startswith(("API_SERVER", "GATEWAY", "WEBHOOK")):
+        return "gateway"
+    if first in _PLATFORMS or name.startswith(_PLATFORMS):
+        return "platforms"
+    if name.startswith(("CRON",)):
+        return "cron"
+    if name.startswith(("KANBAN", "UPDATE", "BACKUP")):
+        return "services"
+    if first in _TOOL_VENDORS or name.startswith(_TOOL_VENDORS):
+        return "tools"
+    if row.id.endswith(("_API_KEY", "_BASE_URL", "_API_BASE")) or name.startswith(("MODEL", "PROVIDER", "INFERENCE")):
+        return "model"
+    return "core"
+
+
 SURFACES = (
-    Surface("env", "core", main_env, rewrite_env),
+    Surface("env", "core", main_env, rewrite_env, owner_of=owner_env),
     Surface("skills", "tools", main_skills, rewrite_skills, skill_proofs),
     Surface("optional-skills", "tools", main_optional, rewrite_optional),
     Surface("plugins", "plugins", main_plugins, rewrite_plugins, owner_of=owner_plugins),

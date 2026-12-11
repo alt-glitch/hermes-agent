@@ -191,7 +191,11 @@ def unowned(verdicts: Sequence[Verdict], plans: dict[str, str]) -> list[Verdict]
     for v in verdicts:
         if v.state not in (State.ABSENT, State.BUILT):
             continue
-        if v.owner not in plans or (v.row.surface not in WHOLE and not _named(v.row, everything)):
+        if v.owner not in plans:
+            gaps.append(v)
+        elif v.row.surface == "env" and v.owner != "core":
+            continue  # a variable of a feature belongs to that feature's lead (`surfaces/content.py` owner_env)
+        elif v.row.surface not in WHOLE and not _named(v.row, everything):
             gaps.append(v)
     return gaps
 
