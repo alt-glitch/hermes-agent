@@ -166,5 +166,6 @@ def test_skill_review_asks_what_main_asks(tmp_path: Path) -> None:
     # the turn, then the fork's first request with the combined prompt
     assert ours["requests"][:2] == theirs["requests"][:2]
     assert ours["requests"][2][:-1] == theirs["requests"][2][:-1]   # up to skill_manage's result
-    if ours["skills"] != theirs["skills"] or ours["lines"] != theirs["lines"]:
-        pytest.xfail("skill_manage has no handler on this branch yet (rw/tools manage.py)")
+    # the fork's skill write lands as main's does (the skill_manage handler from rw/tools)
+    assert ours["skills"] == theirs["skills"]
+    assert ours["lines"] == theirs["lines"]
