@@ -24,6 +24,7 @@ from hermes.cli.commands.sessions.access import (
 )
 from hermes.cli.context import Context, NotBuilt
 from hermes.cli.table.sessions import (
+    Sessions,
     SessionsDelete,
     SessionsExport,
     SessionsList,
@@ -36,7 +37,7 @@ from hermes.slash import relative_time
 from hermes.store.sessions import ListedSession, SessionFilter, SessionReader, SessionStore, TitleRefused
 
 
-def main(ctx: Context[object]) -> int:
+def main(ctx: Context[Sessions]) -> int:
     """Bare `hermes sessions`: the picker on a terminal, else the list."""
     if sys.stdin.isatty() and sys.stdout.isatty():
         raise NotBuilt("hermes sessions (the interactive picker)")

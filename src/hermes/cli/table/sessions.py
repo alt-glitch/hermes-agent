@@ -5,6 +5,10 @@ from typing import Annotated
 from hermes.cli.spec import A, Args, C, S, T
 
 
+class Sessions(Args):
+    sessions_action: Annotated[str | None, S(dest='sessions_action')]
+
+
 class SessionsList(Args):
     source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
     all: Annotated[bool, A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages')]
@@ -112,9 +116,7 @@ NODES = (
       handler='hermes.cli.commands.sessions:main',
       help='Manage session history (list, rename, export, prune, delete)',
       description='View and manage the SQLite session store; with no subcommand, pick a recent conversation to resume (prints the list when not on a terminal)',
-      arguments=(
-        S(dest='sessions_action'),
-    )),
+      arguments=Sessions),
     C(('sessions', 'list'),
       config_free=True,
       handler='hermes.cli.commands.sessions:list_sessions',
