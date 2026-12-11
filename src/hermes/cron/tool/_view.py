@@ -11,7 +11,7 @@ from typing import Any
 from hermes.core import fs, proc
 from hermes.core.home import Home
 from hermes.core.redact import Mode, Redactor, RedactPolicy
-from hermes.tools.cron import _store
+from hermes.cron import jobs as _store
 
 # Shown only when set, in this order.
 _OPTIONAL = ("script", "reasoning_effort", "monitor_script", "monitor_url", "monitor_state", "no_agent",

@@ -14,8 +14,8 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.cron import _schedule
-from hermes.tools.cron.manage import cronjob_manage
+from hermes.cron.tool import _schedule
+from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.types import ConversationState, ToolContext
 
 ZONES = ["UTC", "Asia/Tokyo", "America/New_York", "Europe/London", "Australia/Lord_Howe", "Asia/Kolkata",
@@ -126,9 +126,10 @@ def test_cron3_an_accepted_schedule_runs_strictly_after_its_base(text: str, base
         schedule = _schedule.parse(text, where, base)
     except ValueError:
         return
-    if schedule.kind == "once":
+    if isinstance(schedule, _schedule.Once):
         return
     nxt = _schedule.next_run(schedule, where, base, base)
     assert nxt is not None and datetime.fromisoformat(nxt) > base
     again = _schedule.parse(schedule.display, where, base)
-    assert (again.kind, again.minutes, again.expr) == (schedule.kind, schedule.minutes, schedule.expr)
+    assert again == schedule or (type(again), getattr(again, "minutes", None), getattr(again, "expr", None)) == (
+        type(schedule), getattr(schedule, "minutes", None), getattr(schedule, "expr", None))
