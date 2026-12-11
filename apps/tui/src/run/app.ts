@@ -89,6 +89,7 @@ export class TerminalApp {
   private noticesFrom = 0
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
+  private everReady = false
 
   constructor(
     private readonly launch: Launch,
@@ -145,7 +146,28 @@ export class TerminalApp {
 
   connectionChanged(c: Connection): void {
     this.connection = c
-    if (c.s === 'ready') void this.boot()
+    switch (c.s) {
+      case 'ready':
+        if (this.everReady) this.note('info', 'Hermes is back')
+        this.everReady = true
+        void this.boot()
+        break
+      case 'lost':
+        this.note(
+          'warning',
+          `Hermes's backend stopped (${c.code === null ? 'a signal' : `exit ${c.code}`}); restarting…`,
+        )
+        break
+      case 'failed':
+        this.note('error', `${c.reason}. /logs shows what it said; restart hermes to try again`)
+        break
+      case 'starting':
+        break
+      default: {
+        const _exhaustive: never = c
+        return _exhaustive
+      }
+    }
     this.render()
   }
 
@@ -613,6 +635,11 @@ export class TerminalApp {
       case 'details': {
         const arg = line.trim().split(/\s+/)[1]
         return this.cycleDetails(arg === 'all' || arg === 'none' || arg === 'some' ? arg : undefined)
+      }
+      case 'logs': {
+        const lines = this.backend.lines()
+        this.note('info', lines.length === 0 ? 'the backend has said nothing' : lines.slice(-12).join('\n'))
+        return this.render()
       }
       case 'compact':
         this.look = { ...this.look, density: this.look.density === 'compact' ? 'comfortable' : 'compact' }

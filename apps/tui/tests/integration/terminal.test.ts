@@ -4,6 +4,7 @@
  * `tests/e2e/fake_provider.py` as the model. What is asserted is what a user sees on the screen.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -246,6 +247,19 @@ describe('the new terminal UI against the real backend', () => {
     const after = await text(pty)
     expect(after).toContain('❯ say something')
     expect(after).toContain('the reply that stays')
+  }, 60_000)
+
+  test('the backend dies mid-session: the UI says so, restarts it, and the next message is answered', async () => {
+    const { pty } = await start('restart', [{ text: 'before the crash' }, { text: 'after the crash' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'one\r')
+    await waitFor(pty, 'before the crash')
+    const children = readFileSync(`/proc/${pty.pid}/task/${pty.pid}/children`, 'utf8').trim().split(/\s+/)
+    for (const child of children) process.kill(Number(child), 'SIGKILL')
+    await waitFor(pty, 'restarting')
+    await waitFor(pty, 'Hermes is back')
+    await type(pty, 'two\r')
+    await waitFor(pty, 'after the crash')
   }, 60_000)
 
   test('the line fallback never draws a frame', async () => {
