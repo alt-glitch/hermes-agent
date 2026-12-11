@@ -7,8 +7,7 @@ meets a form of its command this build does not have yet raises `NotBuilt` befor
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     import argparse
@@ -33,8 +32,7 @@ def not_built_message(what: str) -> str:
     return f"`{what}` is not in this build of Hermes yet.\n"
 
 
-@dataclass(frozen=True, slots=True)
-class Context:
+class Context(NamedTuple):
     invocation: Invocation
     home: Home
     environ: Mapping[str, str]

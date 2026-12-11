@@ -4,6 +4,7 @@ from hermes.cli.spec import SUPPRESS, A, C
 
 NODES = (
     C(('acp',),
+      handler='hermes.cli.commands.acp:main',
       config_free=('setup', 'setup_browser'),
       help='Run Hermes Agent as an ACP (Agent Client Protocol) server',
       description='Start Hermes Agent in ACP mode for editor integration (VS Code, Zed, JetBrains)',

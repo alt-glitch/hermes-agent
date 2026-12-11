@@ -63,6 +63,32 @@ log = logging.getLogger("hermes.rpc.live")
 _INTENT = {"queue": "queue", "steer": "steer", "interrupt": "redirect"}
 
 
+class Redirect:
+    """How a running turn takes a message sent in interrupt mode into itself (`main`'s redirect: the
+    model call in flight is cancelled and asked again with the message added; during a tool it is
+    a steer). The engine sets the hook while the turn runs; calling it answers False when no hook
+    is set or the turn refused, and the registry then interrupts and queues the message instead."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hook: Callable[[str, RequestId], bool] | None = None
+
+    def set(self, hook: Callable[[str, RequestId], bool] | None) -> None:
+        with self._lock:
+            self._hook = hook
+
+    def __call__(self, text: str, request: RequestId) -> bool:
+        with self._lock:
+            hook = self._hook
+        if hook is None:
+            return False
+        try:
+            return bool(hook(text, request))
+        except Exception:
+            log.exception("redirecting the running turn failed")
+            return False
+
+
 @dataclass(frozen=True, slots=True)
 class Job:
     """One input to run as a turn."""
@@ -74,6 +100,7 @@ class Job:
     cancel: Cancel
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
+    redirect: Redirect = field(default_factory=Redirect)
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,11 +274,24 @@ class Live:
                                                  _entry_payload(entry))
                 if admission.status is not Status.QUEUED:
                     return _receipt(params.request, admission, duplicate=True)
+            if params.mode == "interrupt" and self._redirect_locked(live, entry):
+                if exists(params.session):
+                    self.ledger.finish(admission.id, "redirected")
+                turn = live.claim.turn if live.claim else None
+                return Receipt(request=params.request, status="redirected", turn=turn)
             if params.mode == "interrupt":
                 self._interrupt_locked(params.session, live, None)
             live.inbox.append(entry)
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
+
+    @staticmethod
+    def _redirect_locked(live: SessionLive, entry: Entry) -> bool:
+        """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
+        claim = live.claim
+        if claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments:
+            return False
+        return claim.job.redirect(entry.text, entry.request)
 
     def _duplicate_locked(self, live: SessionLive, params: Send) -> Receipt | None:
         if live.claim is not None and live.claim.job.request == params.request:

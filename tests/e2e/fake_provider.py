@@ -25,6 +25,7 @@ whose prompts differ see the same counts for the same conversation.
 
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
+Any step may carry `delay` (seconds before the reply starts).
 """
 
 import argparse

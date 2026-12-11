@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import dataclasses
 import enum
 import errno
 import os
@@ -33,12 +32,13 @@ import sys
 import time
 import weakref
 from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, Final, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple, TypeVar
+
+if TYPE_CHECKING:
+    from hermes.core.scope import BoundSecrets, Scope
 
 from hermes.core import fs, paths
-from hermes.core.scope import BoundSecrets, Scope, ScopeSwitchRefused
 
 T = TypeVar("T")
 
@@ -92,19 +92,52 @@ def suggest_name(raw: str) -> str:
     return candidate if PROFILE_ID_RE.fullmatch(candidate) else "my-work"
 
 
-@dataclass(frozen=True, slots=True)
-class ProfileId:
+class _Value:
+    """An immutable value compared by `_fields` (dataclasses cost ~5 ms to import on every start)."""
+
+    __slots__ = ()
+    _fields: ClassVar[tuple[str, ...]] = ()
+    _compared: ClassVar[tuple[str, ...]] = ()
+
+    def _init(self, **values: Any) -> None:
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError(f"cannot assign to field {name!r}")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"cannot delete field {name!r}")
+
+    def _key(self) -> tuple[object, ...]:
+        return tuple(getattr(self, name) for name in self._compared or self._fields)
+
+    def __eq__(self, other: object) -> bool:
+        return other.__class__ is self.__class__ and self._key() == other._key()  # type: ignore[attr-defined]
+
+    def __hash__(self) -> int:
+        return hash(self._key())
+
+    def __repr__(self) -> str:
+        shown = ", ".join(f"{name}={getattr(self, name)!r}" for name in self._fields)
+        return f"{type(self).__name__}({shown})"
+
+
+class ProfileId(_Value):
     """A canonical profile name. `default` is the root's own profile, a value like any other.
 
     Construct with `parse()` (user text) or `entry()` (a directory name); the constructor itself
     accepts only canonical names."""
 
+    __slots__ = ("name",)
+    _fields = ("name",)
     name: str
     DEFAULT: ClassVar[ProfileId]
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not PROFILE_ID_RE.fullmatch(self.name):
-            raise InvalidProfileName(self.name)
+    def __init__(self, name: str) -> None:
+        if not isinstance(name, str) or not PROFILE_ID_RE.fullmatch(name):
+            raise InvalidProfileName(name)
+        self._init(name=name)
 
     @classmethod
     def parse(cls, raw: object) -> ProfileId:
@@ -203,16 +236,21 @@ def _classified(spelled: str) -> tuple[str, ProfileId, str]:
     return found
 
 
-@dataclass(frozen=True, slots=True)
-class Home:
+class Home(_Value):
     """A profile home. `path` is the directory as spelled (absolute, `..` applied); `root` holds
     `profiles/` and is spelled the same way where the spelling shows it; `key` is the identity
     every lock, cache and registry keys by (the normalized real path, fixed at construction)."""
 
+    __slots__ = ("key", "path", "profile", "root")
+    _fields = ("root", "profile", "path", "key")
+    _compared = ("root", "profile", "path")
     root: Path
     profile: ProfileId
     path: Path
-    key: str = field(compare=False)
+    key: str
+
+    def __init__(self, root: Path, profile: ProfileId, path: Path, key: str) -> None:
+        self._init(root=root, profile=profile, path=path, key=key)
 
     @classmethod
     def at(cls, path: str | os.PathLike[str], *, cwd: str | None = None) -> Home:
@@ -291,6 +329,47 @@ def make_dir(path: str, *, parents: bool = False) -> None:
             raise
 
 
+# What a home holds once anything ran in it; parents come before their children.
+SKELETON: Final = ("cron", "sessions", "logs", "logs/curator", "memories", "pairing", "hooks", "image_cache",
+                   "audio_cache", "skills")
+
+
+def initialize(home: str | os.PathLike[str], soul: str, *, seeded: frozenset[str] = frozenset()) -> None:
+    """Give the home directory *home* its layout: the `SKELETON` folders and the home owner-only,
+    and SOUL.md holding *soul* when it is missing, a link that cannot hold a file, or a text Hermes
+    seeded earlier that the user never changed (*seeded*, compared with ends trimmed). Idempotent.
+    Behind a symlink at or below the home the operator owns the permissions, so none change there."""
+    base = Path(os.fspath(home))
+    secure = not base.is_symlink()
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for part in (".", *SKELETON):
+        folder = base / part
+        if part != ".":
+            make_dir(str(folder))
+        if secure and not folder.is_symlink() and stat.S_IMODE(folder.stat().st_mode) != 0o700:
+            os.chmod(folder, 0o700)
+    _seed(base / "SOUL.md", soul, seeded)
+
+
+def _seed(path: Path, text: str, seeded: frozenset[str]) -> None:
+    def trimmed(value: str) -> str:
+        return value.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿").strip()
+
+    try:
+        current = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        current = None
+    except (OSError, UnicodeDecodeError):
+        if not path.is_symlink() or os.path.exists(path):
+            return  # a file the user owns that this process cannot read: theirs to fix
+        current = None
+    if current is not None and trimmed(current) not in {trimmed(s) for s in seeded}:
+        return
+    if path.is_symlink() and not os.path.exists(path):
+        path.unlink(missing_ok=True)  # cyclic or dangling: the seed replaces the link, never writes through it
+    fs.atomic_write(path, text, mode=0o600)
+
+
 class Tomb(enum.Enum):
     """The `profiles/.deleted/<name>` record."""
 
@@ -308,11 +387,15 @@ class ProfileState(enum.Enum):
     RETIRED_SHELL = "retired_shell"          # a finished delete's record and a stale writer's empty dir
 
 
-@dataclass(frozen=True, slots=True)
-class ProfileStore:
+class ProfileStore(_Value):
     """The profiles of one root."""
 
+    __slots__ = ("root",)
+    _fields = ("root",)
     root: Path
+
+    def __init__(self, root: Path) -> None:
+        self._init(root=root)
 
     @property
     def profiles_dir(self) -> Path:
@@ -739,8 +822,7 @@ def resolve(environ: Mapping[str, str], argv_profile: str | None = None, *, stic
 # whole pushes produce, never one profile's home next to another's secrets.
 
 
-@dataclass(frozen=True, slots=True)
-class Binding:
+class Binding(NamedTuple):
     """Everything the current activity's profile state is read from. `home`: the bound home
     (None: the process home). `secrets`: the secret mapping (None: `os.environ` semantics).
     `terminal`: the terminal policy or refusal (None: process env), opaque here."""
@@ -827,17 +909,19 @@ def _fold(node: _Node | None) -> _Node | None:
 def push(*, scope: Scope | None | object = ..., home: Home | None | object = ...,
          secrets: BoundSecrets | None | object = ..., terminal: object = ...) -> BindToken:
     """Install the current binding with the given fields changed (an omitted field is kept)."""
-    fields = {name: value for name, value in
-              (("scope", scope), ("home", home), ("secrets", secrets), ("terminal", terminal)) if value is not ...}
+    given = (("scope", scope), ("home", home), ("secrets", secrets), ("terminal", terminal))
+    fields: dict[str, Any] = {name: value for name, value in given if value is not ...}
     node = _fold(_STATE.get())
     state = node.state if node is not None else _EMPTY
     change = _Change(fields, state.scope)
     token = BindToken(change)
-    _STATE.set(_Node(dataclasses.replace(state, **fields), change, node))
+    _STATE.set(_Node(state._replace(**fields), change, node))
     return token
 
 
 def _agent(scope: object) -> tuple[str, str] | None:
+    from hermes.core.scope import Scope
+
     return (scope.tenant, scope.agent) if isinstance(scope, Scope) else None
 
 
@@ -857,12 +941,14 @@ def pop(token: BindToken) -> None:
     for change in reversed(later):
         state = rebuilt.state if rebuilt is not None else _EMPTY
         if state.scope is change.owner:
-            rebuilt = _Node(dataclasses.replace(state, **change.fields), change, rebuilt)
+            rebuilt = _Node(state._replace(**change.fields), change, rebuilt)
     after = rebuilt.state if rebuilt is not None else _EMPTY
     if before.scope is not None and not before.scope.is_local and _agent(after.scope) != _agent(before.scope):
         base = node.parent.state if node.parent is not None else _EMPTY
         entered = _agent(token._change.fields.get("scope")) == _agent(before.scope) != _agent(base.scope)
         if not entered:
+            from hermes.core.scope import ScopeSwitchRefused
+
             raise ScopeSwitchRefused(
                 f"a reset would leave hosted agent {before.scope.agent!r} (tenant "
                 f"{before.scope.tenant!r}) from inside it; only the bind that entered it can")

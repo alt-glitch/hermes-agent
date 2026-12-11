@@ -54,7 +54,10 @@ class ApiSettings:
     max_runs: int = 10
 
     @classmethod
-    def parse(cls, tree: Mapping[str, Any], environ: Mapping[str, str]) -> ApiSettings | None:
+    def parse(cls, tree: Mapping[str, Any], environ: Mapping[str, str], *, profile: str = "default"
+              ) -> ApiSettings | None:
+        """None without a usable key. The advertised model is `model_name`, else the profile's
+        name (a named profile), else `hermes-agent`, as `main` names it."""
         from hermes.gateway.config import _block, _mapping
 
         block = _block(tree, "api_server") or {}
@@ -73,7 +76,8 @@ class ApiSettings:
             port, runs = 8642, 10
         return cls(key=key, host=str(extra.get("host") or environ.get("API_SERVER_HOST") or "127.0.0.1"),
                    port=port, model=str(extra.get("model_name") or environ.get("API_SERVER_MODEL_NAME")
-                                        or "hermes-agent"), max_runs=runs)
+                                        or (profile if profile not in ("default", "custom", "") else "hermes-agent")),
+                   max_runs=runs)
 
 
 def usable(key: str) -> bool:
@@ -96,9 +100,12 @@ class Turn:
 
 class Api:
     def __init__(self, runtime: Runtime, settings: ApiSettings) -> None:
+        from hermes.gateway._runs import Runs
+
         self.runtime = runtime
         self.settings = settings
         self.active = 0
+        self.runs = Runs(self)
 
     async def handle(self, request: Request) -> Response | Stream:
         path = request.path
@@ -121,6 +128,16 @@ class Api:
                 return await self._limited(self._responses, request)
             case "GET", _ if path.startswith("/v1/responses/"):
                 return self._stored(path.removeprefix("/v1/responses/"))
+            case "GET", "/health/detailed":
+                return _json(200, self._detailed())
+            case "POST", "/v1/runs":
+                return await self._limited(self.runs.create, request)
+            case "GET", _ if path.startswith("/v1/runs/") and path.endswith("/events"):
+                return self.runs.events(path.removeprefix("/v1/runs/").removesuffix("/events"))
+            case "POST", _ if path.startswith("/v1/runs/") and path.endswith("/stop"):
+                return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
+            case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
+                return self.runs.record(path.removeprefix("/v1/runs/"))
             case "DELETE", _ if path.startswith("/v1/responses/"):
                 response_id = path.removeprefix("/v1/responses/")
                 if not self.runtime.ledger.drop_response(response_id):
@@ -128,6 +145,36 @@ class Api:
                 return _json(200, {"id": response_id, "object": "response", "deleted": True})
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+
+    def _detailed(self) -> dict[str, Any]:
+        """`main`'s `/health/detailed` record: readiness checks, the gateway state file's facts, this
+        listener's counters."""
+        import os
+        import shutil
+
+        from hermes.core.fs import read_json
+
+        home = self.runtime.home
+        state = read_json(home.path / "gateway_state.json")
+        state = state if isinstance(state, dict) else {}
+        disk = shutil.disk_usage(home.path)
+        found = state.get("platforms")
+        platforms: dict[str, Any] = found if isinstance(found, dict) else {}
+        connected = sorted(name for name, entry in platforms.items()
+                           if isinstance(entry, dict) and entry.get("state") == "connected")
+        checks = {"state_db": "ok", "session_store": "ok", "config": "ok", "model": "ok",
+                  "disk": {"used_percent": round(100 * disk.used / disk.total, 1) if disk.total else 0.0,
+                           "free_bytes": disk.free},
+                  "gateway": {"state": state.get("gateway_state", "running"), "connected_platforms": connected,
+                              "platforms": platforms},
+                  "background_queues": {"active_api_runs": self.active, "process_completions": 0,
+                                        "active_delegations": 0}}
+        api = {"host": self.settings.host, "port": self.settings.port, "active_runs": self.active,
+               "stored_runs": len(self.runs.runs)}
+        return {"status": "ok", "readiness": {"status": "ready", "checks": checks}, "platform": "hermes-agent",
+                "version": _version(), "gateway_state": state.get("gateway_state", "running"), "platforms": platforms,
+                "api_server": api, "active_agents": int(state.get("active_agents", 0) or 0),
+                "exit_reason": state.get("exit_reason"), "updated_at": state.get("updated_at"), "pid": os.getpid()}
 
     def _authorized(self, request: Request) -> bool:
         given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()

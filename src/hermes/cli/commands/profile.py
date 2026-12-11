@@ -558,6 +558,18 @@ def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
     return lines + ([""] if lines else [])
 
 
+def shared_credentials(home: Path, source: Path, root: Path) -> list[str]:
+    """The platforms whose bot credential in *home* (`.env` key or config.yaml token) equals
+    *source*'s, byte for byte: the bots the two would fight over."""
+    marked = _run_elsewhere(root)
+    mine, theirs = _env_credentials(home, marked), _env_credentials(source, marked)
+    shared = {_CREDENTIALS[k] for k, v in mine.items() if theirs.get(k) == v}
+    mine_cfg = _platform_tokens(_yaml(home / "config.yaml")) or {}
+    theirs_cfg = _platform_tokens(_yaml(source / "config.yaml")) or {}
+    shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
+    return sorted(shared)
+
+
 def _has_plugins(home: Path) -> bool:
     try:
         return any(os.scandir(home / "plugins"))

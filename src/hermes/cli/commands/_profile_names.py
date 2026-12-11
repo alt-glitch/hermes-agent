@@ -262,21 +262,10 @@ def _folded(key: str, text: str, indent: int = 2) -> str:
 
 # --- the home skeleton ------------------------------------------------------------------------------
 
-SKELETON = ("cron", "sessions", "logs", "logs/curator", "memories", "pairing", "hooks", "image_cache", "audio_cache",
-            "skills")
-
 
 def initialize_home(home: Path) -> None:
-    """The layout every Hermes home has once something ran in it, as the old first run left it: the
-    owner-only skeleton folders, the home itself owner-only, and the default SOUL.md when there is none."""
-    for part in SKELETON:
-        (home / part).mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(home / part, 0o700)
-    os.chmod(home, 0o700)
-    soul = home / "SOUL.md"
-    if not os.path.lexists(soul):
-        from hermes.agent.prompt._texts import DEFAULT_IDENTITY
+    """The layout every Hermes home has once something ran in it (`hermes.core.home.initialize`)."""
+    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+    from hermes.core.home import initialize
 
-        fd = os.open(soul, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(DEFAULT_IDENTITY)
+    initialize(home, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)

@@ -5,6 +5,7 @@ from hermes.cli.spec import A, C
 NODES = (
     C(('doctor',),
       config_free=('fix', 'ack'),
+      handler='hermes.cli.commands.doctor:main',
       help='Check configuration and dependencies',
       description='Diagnose issues with Hermes Agent setup',
       arguments=(

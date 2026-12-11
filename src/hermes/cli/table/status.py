@@ -5,6 +5,7 @@ from hermes.cli.spec import A, C
 NODES = (
     C(('status',),
       config_free=True,
+      handler='hermes.cli.commands.status:main',
       help='Show status of all components',
       description='Display status of Hermes Agent components',
       arguments=(

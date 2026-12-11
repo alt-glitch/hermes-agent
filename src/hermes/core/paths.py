@@ -19,8 +19,8 @@ import os
 import posixpath
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
 from types import ModuleType
+from typing import NamedTuple
 
 _POSIX_VAR = re.compile(r"\$(\w+|\{[^}]*\}?)", re.ASCII)
 _NT_VAR = re.compile(r"%([^%]+)%|\$(\w+|\{[^}]*\}?)", re.ASCII)
@@ -169,8 +169,7 @@ class WinKind(enum.Enum):
 _DRIVE = re.compile(r"([A-Za-z]):(.*)", re.DOTALL)
 
 
-@dataclass(frozen=True, slots=True)
-class WinPath:
+class WinPath(NamedTuple):
     """A Windows path parsed once. `parts` are the components after the anchor, with `.` and `..`
     applied the way Windows applies them (lexically)."""
 
@@ -275,8 +274,7 @@ def from_msys(posix: str) -> WinPath | None:
 # --- what `~` and terminal.cwd mean for a task ----------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class TaskHome:
+class TaskHome(NamedTuple):
     """The directory `~` names for one task: the sandbox home when hosted, the profile home in
     profile mode, else the account home. Decided once when the task binds."""
 
@@ -302,8 +300,7 @@ class Placeholder(enum.Enum):
     LAUNCH = "launch"
 
 
-@dataclass(frozen=True, slots=True)
-class Absolute:
+class Absolute(NamedTuple):
     path: str
 
 

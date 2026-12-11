@@ -1,0 +1,220 @@
+"""Discord through the real gateway process against a local stand-in for Discord's REST API and
+Gateway WebSocket (`discord_standin.py`), with `tests/e2e/fake_provider.py` as the model.
+
+What a Discord user lives through: a DM is answered once, as a reply, in Discord's Markdown (a
+table as bullets); a message Discord delivers again after a resume is answered once; in a server
+channel a message without a mention is ignored, a mention opens a thread from the message and the
+answer lands in it, and the thread then needs no mention; a free-response channel is answered in
+place; a 429 is waited out and the message still arrives once; slash commands and buttons work; a
+file comes in and goes out; a rejected token or a refused intent keeps Discord down and says why.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from discord_standin import ALICE, BOB, BOT, CHAT, DM, GENERAL, StandIn
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_dc", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+HERMES = str(Path(sys.executable).parent / "hermes")
+TOKEN = "MTIz.discord-test-token"
+pytestmark = pytest.mark.platforms("posix")
+
+type World = Callable[..., tuple[StandIn, Path, Path]]
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[World]:
+    procs: list[subprocess.Popen[bytes]] = []
+    closers: list[Callable[[], None]] = []
+
+    def start(steps: list[dict[str, Any]], *, env: str = "DISCORD_ALLOWED_USERS=111", token: str = TOKEN,
+              privileged: bool = True, block: str = "") -> tuple[StandIn, Path, Path]:
+        standin = StandIn(TOKEN, privileged=privileged)
+        closers.append(standin.close)
+        home, log = tmp_path / "home", tmp_path / "requests.jsonl"
+        home.mkdir()
+        server = fake_provider.serve(steps, log)
+        closers.append(server.shutdown)
+        closers.append(server.server_close)
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            f"discord:\n  api_url: {standin.api}\n{block}")
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nDISCORD_BOT_TOKEN={token}\n{env}\n"
+                                   "DISCORD_HOME_CHANNEL=700\nHERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS=0.2\n")
+        environ = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "DISCORD_"))}
+        environ |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=environ, cwd=home,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        return standin, home, log
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+    for close in reversed(closers):
+        close()
+
+
+def _log_has(home: Path, text: str, timeout: float = 30) -> str:
+    deadline = time.monotonic() + timeout
+    log = home / "logs" / "gateway.log"
+    while time.monotonic() < deadline:
+        if log.exists() and text in (found := log.read_text()):
+            return found
+        time.sleep(0.05)
+    raise AssertionError(f"{text!r} never logged:\n" + (log.read_text() if log.exists() else ""))
+
+
+def _ready(standin: StandIn, home: Path) -> None:
+    _log_has(home, "discord connected as hermes")
+    standin.connected()
+    standin.wait(lambda: standin.called("PUT", r"/applications/900/commands"))
+
+
+def _texts(standin: StandIn, channel: str | None = None) -> list[str]:
+    return [m["content"] for m in standin.sent(channel)]
+
+
+def test_a_dm_is_answered_once_as_a_reply_in_discord_markdown(world: World) -> None:
+    table = "| Tool | Speed |\n|---|---|\n| hermes | fast |"
+    standin, home, _log = world([{"text": f"**Hi** Alice\n\n{table}"}, {"text": "second"}])
+    _ready(standin, home)
+    asked = standin.user_says("hi there")
+    standin.wait(lambda: standin.sent(DM))
+    reply = standin.sent(DM)[0]
+    assert reply["content"] == "**Hi** Alice\n\n**hermes**\n• Speed: fast"
+    assert reply["message_reference"] == {"message_id": asked, "fail_if_not_exists": False}
+    assert reply["allowed_mentions"] == {"parse": ["users"], "replied_user": True}
+    assert standin.called("POST", rf"/channels/{DM}/typing")
+    standin.replay_from(standin.seq_of(asked) - 1)   # Discord delivers the message again after a resume
+    standin.drop()
+    standin.wait(lambda: standin.resumes == 1)
+    standin.user_says("and again")
+    standin.wait(lambda: len(standin.sent(DM)) >= 2)
+    time.sleep(1.0)
+    assert _texts(standin, DM) == ["**Hi** Alice\n\n**hermes**\n• Speed: fast", "second"]
+    commands = {c["name"]: c for c in standin.commands}
+    assert {"new", "stop", "queue", "steer", "approve", "deny"} <= set(commands)
+    assert commands["new"]["description"] == "Start a new conversation"
+    assert commands["steer"]["options"][0]["name"] == "prompt" and commands["steer"]["options"][0]["required"]
+
+
+def test_a_mention_opens_a_thread_and_the_thread_needs_no_mention(world: World) -> None:
+    standin, home, _log = world([{"text": "in the thread"}, {"text": "still here"}])
+    _ready(standin, home)
+    standin.user_says("anyone around?", channel=GENERAL)
+    asked = standin.user_says(f"<@{BOT['id']}> plan the launch", channel=GENERAL, mentions=[BOT])
+    standin.wait(lambda: standin.sent(asked))
+    opened = standin.called("POST", rf"/channels/{GENERAL}/messages/{asked}/threads")
+    assert opened == [{"name": "plan the launch", "auto_archive_duration": 1440}]
+    first = standin.sent(asked)[0]
+    assert first["content"] == "in the thread" and "message_reference" not in first
+    assert not standin.sent(GENERAL)
+    standin.replay_from(standin.seq_of(asked) - 1)   # the mention is delivered again after a resume
+    standin.drop()
+    standin.wait(lambda: standin.resumes == 1)
+    standin.user_says(f"<@{BOT['id']}> what about <@111>?", channel=GENERAL, author=BOB, mentions=[ALICE])
+    standin.user_says("and the budget?", channel=asked)
+    standin.wait(lambda: len(standin.sent(asked)) >= 2)
+    time.sleep(1.0)
+    assert _texts(standin, asked) == ["in the thread", "still here"]
+    assert len(standin.called("POST", r"/channels/\d+/messages/\d+/threads")) == 1
+    assert json.loads((home / "discord_threads.json").read_text()) == [asked]
+    keys = json.loads((home / "sessions" / "sessions.json").read_text())
+    assert f"agent:main:discord:thread:{asked}:{asked}" in keys
+
+
+def test_a_free_response_channel_is_answered_in_place(world: World) -> None:
+    standin, home, _log = world([{"text": "right here"}], env=f"DISCORD_ALLOWED_USERS=111\n"
+                                                             f"DISCORD_FREE_RESPONSE_CHANNELS={CHAT}")
+    _ready(standin, home)
+    asked = standin.user_says("no mention needed", channel=CHAT)
+    standin.wait(lambda: standin.sent(CHAT))
+    assert standin.sent(CHAT)[0]["message_reference"]["message_id"] == asked
+    assert not standin.called("POST", rf"/channels/{CHAT}/messages/\d+/threads")
+    keys = json.loads((home / "sessions" / "sessions.json").read_text())
+    assert f"agent:main:discord:group:{CHAT}:111" in keys
+
+
+def test_a_rate_limit_is_waited_out_and_the_message_arrives_once(world: World) -> None:
+    standin, home, _log = world([{"text": "after the wait"}])
+    _ready(standin, home)
+    standin.refuse("POST", rf"/channels/{DM}/messages", 429,
+                   {"message": "You are being rate limited.", "retry_after": 1.5, "global": False},
+                   {"Retry-After": "2", "X-RateLimit-Scope": "user"})
+    began = time.monotonic()
+    standin.user_says("hello?")
+    standin.wait(lambda: standin.sent(DM))
+    assert time.monotonic() - began >= 1.4   # the body's retry_after, not the header's whole seconds
+    time.sleep(1.0)
+    attempts = standin.called("POST", rf"/channels/{DM}/messages")
+    assert len(attempts) == 2 and _texts(standin, DM) == ["after the wait"]
+
+
+def test_slash_commands_and_buttons(world: World) -> None:
+    standin, home, _log = world([])
+    _ready(standin, home)
+    standin.interaction(2, {"id": "1", "name": "stop", "type": 1})
+    standin.wait(lambda: standin.sent(DM))
+    assert standin.called("POST", r"/interactions/\d+/tok-\d+/callback")[0] == {"type": 5, "data": {"flags": 64}}
+    assert _texts(standin, DM) == ["No active task to stop."]
+    standin.wait(lambda: standin.called("PATCH", r"/webhooks/900/tok-\d+/messages/@original"))
+    assert standin.called("PATCH", r"/webhooks/900/tok-\d+/messages/@original") == [{"content": "Stop requested~"}]
+    standin.interaction(2, {"id": "2", "name": "new", "type": 1})
+    standin.wait(lambda: any(m["components"] for m in standin.sent(DM)))
+    card = next(m for m in standin.sent(DM) if m["components"])
+    buttons = [b for row in card["components"] for b in row["components"]]
+    assert [(b["style"], b["custom_id"].split(":")[1]) for b in buttons] == [(3, "once"), (1, "always"), (4, "cancel")]
+    once = next(b["custom_id"] for b in buttons if ":once:" in b["custom_id"])
+    standin.interaction(3, {"custom_id": once, "component_type": 2}, message=card)
+    standin.wait(lambda: any("Session reset" in t or "New session" in t for t in _texts(standin, DM)))
+    assert {"type": 6} in standin.called("POST", r"/interactions/\d+/tok-\d+/callback")
+
+
+def test_a_file_comes_in_and_a_file_goes_out(world: World, tmp_path: Path) -> None:
+    picture = tmp_path / "chart.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    standin, home, log = world([{"text": f"Here it is:\nMEDIA:{picture}"}])
+    _ready(standin, home)
+    note = standin.attachment("notes.txt", b"the secret word is pineapple", "text/plain")
+    standin.user_says("read this", attachments=[note])
+    standin.wait(lambda: any(m["attachments"] for m in standin.sent(DM)))
+    sent = next(m for m in standin.sent(DM) if m["attachments"])
+    assert sent["attachments"][0]["filename"] == "chart.png"
+    assert "Here it is:" in _texts(standin, DM)
+    requests = [json.loads(line) for line in log.read_text().splitlines()]
+    assert any("pineapple" in json.dumps(r["body"]) for r in requests)
+
+
+def test_a_rejected_token_keeps_discord_down(world: World) -> None:
+    standin, home, _log = world([], token="wrong")
+    text = _log_has(home, "Discord bot token rejected")
+    assert "regenerate it in the Discord Developer Portal and update DISCORD_BOT_TOKEN" in text
+    assert standin.identifies == 0
+
+
+def test_privileged_intents_not_enabled_keep_discord_down(world: World) -> None:
+    standin, home, _log = world([], privileged=False)
+    text = _log_has(home, "privileged Gateway Intents are not enabled")
+    assert "Message Content Intent" in text
+    state = home / "gateway_state.json"
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and json.loads(state.read_text())["platforms"]["discord"]["state"] != "fatal":
+        time.sleep(0.05)
+    assert json.loads(state.read_text())["platforms"]["discord"]["state"] == "fatal"
+    assert standin.identifies == 0

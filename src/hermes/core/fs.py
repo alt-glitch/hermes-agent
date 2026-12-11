@@ -22,9 +22,8 @@ import stat
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, TypeVar
+from typing import Any, Final, NamedTuple, TypeVar
 
 _NT = os.name == "nt"
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -53,8 +52,7 @@ class _Missing:
 MISSING: Final = _Missing()
 
 
-@dataclass(frozen=True, slots=True)
-class Corrupt:
+class Corrupt(NamedTuple):
     """The file exists but does not decode: its raw bytes (possibly empty) and why."""
 
     raw: bytes

@@ -37,6 +37,7 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    ReplyTarget,
     SendResult,
 )
 
@@ -83,6 +84,12 @@ class Adapter(Protocol):
         """Write one new message."""
         ...
 
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        """Show *text* as the streaming draft *draft* of a reply not yet sent (only when
+        `caps.drafts`; a chat that cannot show drafts answers REFUSED and the gateway edits a sent
+        message instead). The final text is then sent with `send`."""
+        ...
+
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         """Replace the text of a message this adapter sent (only when `caps.edit`)."""
         ...
@@ -127,7 +134,11 @@ class PlatformSpec:
     `factory` is `"module:function"`, imported only when the platform is configured. `env` names
     the variables whose presence configures it (`TELEGRAM_BOT_TOKEN`); `extra` is the `pm` extra
     that installs its SDK, named in the error when the import fails. `env_prefix` is the prefix of
-    the generic variables (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...).
+    the generic variables (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...); `home_env`
+    names the home-channel variable where it is not `<PREFIX>_HOME_CHANNEL` (`MATRIX_HOME_ROOM`).
+    `tier` and `display` are `main`'s display tier (`high`: edits, personal use; `medium`: edits,
+    customer-facing; `low`: no edits; `minimal`: batch delivery) and the display settings it
+    overrides (`{"tool_progress": "off"}`), the platform's defaults under the user's config.
     """
 
     name: str
@@ -136,7 +147,9 @@ class PlatformSpec:
     env_prefix: str
     env: tuple[str, ...] = ()
     extra: str | None = None
-    defaults: Mapping[str, Any] = field(default_factory=dict)
+    tier: str = "high"
+    display: Mapping[str, Any] = field(default_factory=dict)
+    home_env: str | None = None
     allowlist_silences_pairing: bool = False
     """With an allowlist set, an unknown DM is ignored instead of answered with a pairing code."""
 

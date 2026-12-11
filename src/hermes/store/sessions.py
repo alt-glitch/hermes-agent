@@ -20,6 +20,10 @@ from pathlib import Path
 from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
 from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from hermes.store import session_dump
+
 FTS_STORAGE_VERSION = 3
 
 
@@ -382,10 +386,11 @@ class SessionReader:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def list_conversations(self, admit: SessionFilter, limit: int) -> list[ListedSession]:
-        """Conversations, most recently active first (a compressed one by its newest segment).
-        A negative *limit* means no limit."""
-        return self.db.read(lambda conn: _list(conn, admit, limit))
+    def list_conversations(self, admit: SessionFilter, limit: int, *, by_start: bool = False) -> list[ListedSession]:
+        """Conversations, most recently active first (a compressed one by its newest segment), or
+        newest started first with *by_start* (the CLI's /resume numbering). A negative *limit* means
+        no limit."""
+        return self.db.read(lambda conn: _list(conn, admit, limit, by_start))
 
     def count(self, admit: SessionFilter) -> int:
         where, params = admit.where()
@@ -400,11 +405,34 @@ class SessionReader:
         one (archived too: a pin is a keep), newest-started first."""
         return self.db.read(lambda conn: _pinned(conn, admit))
 
+    def resolve_id(self, id_or_prefix: str) -> str | None:
+        return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
 
-def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int) -> list[ListedSession]:
+    # Backups (`hermes.store.session_dump`): rows as stored, every visibility.
+    def recent_ids(self, limit: int) -> list[str]:
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.recent_ids(conn, limit))
+
+    def dump(self, session_id: str) -> session_dump.SessionDump | None:
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.dump(conn, session_id))
+
+    def message_rows(self, session_id: str, cap: int) -> int:
+        """The session's stored message rows (every visibility), counted up to *cap*."""
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.message_rows(conn, session_id, cap))
+
+    def matching(self, match: session_dump.SessionMatch) -> list[tuple[str, object]]:
+        """(id, source) of the ended sessions *match* selects, least recently active first."""
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.matching(conn, match))
+
+
+def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: bool = False) -> list[ListedSession]:
     _refuse_local_lineages(conn)
     where, params = admit.where()
-    rank = f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})"
+    rank = "s.started_at" if by_start else (
+        f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})")
     rows = conn.execute(f"{_ROW}{where} ORDER BY {rank} DESC, s.started_at DESC, s.id DESC LIMIT ?",
                         [*params, limit]).fetchall()
     return [_listed(conn, row) for row in rows]
