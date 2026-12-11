@@ -11,8 +11,10 @@ import re
 
 from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect import _paths as paths
-from hermes.tools.approval.detect._lex import Script
-from hermes.tools.approval.detect._match import Hit, first, in_cmds, in_execs, operands, path_of, win_path
+from collections.abc import Callable
+
+from hermes.tools.approval.detect._lex import Cmd, Script
+from hermes.tools.approval.detect._match import ExecTest, Hit, first, in_cmds, in_execs, operands, path_of, win_path
 from hermes.tools.approval.detect._view import Exec, View
 
 RM = ("rm", "rm.exe")
@@ -26,13 +28,22 @@ _OTHER_DESTRUCTIVE = frozenset({"format-volume", "format", "format.com", "remove
 _FORK_BOMB = ":(){:|:&};:"
 
 
+def _execs(view: View, names: tuple[str, ...], test: ExecTest) -> Hit | None:
+    """Floors read every program, a heredoc body that `cat` only copies included (as `main` does)."""
+    return in_execs(view, names, test, inert=True)
+
+
+def _cmds(view: View, test: Callable[[Cmd], bool]) -> Hit | None:
+    return in_cmds(view, test, inert=True)
+
+
 def _rm_operand(ex: Exec, test: object) -> bool:
     check = test if callable(test) else None
     return check is not None and any(check(path_of(w)) for w in operands(ex))
 
 
 def rm_root(view: View) -> Hit | None:
-    return in_execs(view, RM, lambda ex: _rm_operand(ex, paths.root_collapse), inert=True)
+    return _execs(view, RM, lambda ex: _rm_operand(ex, paths.root_collapse))
 
 
 def _narrowed(ex: Exec) -> bool:
@@ -50,8 +61,8 @@ def _narrowed(ex: Exec) -> bool:
 
 
 def rm_drive_root(view: View) -> Hit | None:
-    return in_execs(view, ("rm",), lambda ex: not _narrowed(ex) and any(
-        paths.drive_root(win_path(w)) for w in operands(ex)), inert=True)
+    return _execs(view, ("rm",), lambda ex: not _narrowed(ex) and any(
+        paths.drive_root(win_path(w)) for w in operands(ex)))
 
 
 def win_drive_root(view: View) -> Hit | None:
@@ -60,15 +71,15 @@ def win_drive_root(view: View) -> Hit | None:
             return False
         return any(paths.drive_root(part) for w in ex.argv[1:] for part in win_path(w).split(","))
 
-    return in_execs(view, _WIN_DELETE, test, inert=True)
+    return _execs(view, _WIN_DELETE, test)
 
 
 def rm_system_dir(view: View) -> Hit | None:
-    return in_execs(view, RM, lambda ex: _rm_operand(ex, paths.system_dir), inert=True)
+    return _execs(view, RM, lambda ex: _rm_operand(ex, paths.system_dir))
 
 
 def rm_home(view: View) -> Hit | None:
-    return in_execs(view, RM, lambda ex: _rm_operand(ex, paths.home_dir), inert=True)
+    return _execs(view, RM, lambda ex: _rm_operand(ex, paths.home_dir))
 
 
 def mkfs(view: View) -> Hit | None:
@@ -80,12 +91,12 @@ def mkfs(view: View) -> Hit | None:
 
 
 def dd_device(view: View) -> Hit | None:
-    return in_execs(view, ("dd", "dd.exe"), lambda ex: any(_DD_RAW_RE.search(v) for v in ex.args), inert=True)
+    return _execs(view, ("dd", "dd.exe"), lambda ex: any(_DD_RAW_RE.search(v) for v in ex.args))
 
 
 def redirect_device(view: View) -> Hit | None:
-    return in_cmds(view, lambda cmd: any(">" in r.op and paths.raw_device(r.target.value.lower())
-                                         for r in cmd.redirs), inert=True)
+    return _cmds(view, lambda cmd: any(">" in r.op and paths.raw_device(r.target.value.lower())
+                                         for r in cmd.redirs))
 
 
 def fork_bomb(view: View) -> Hit | None:
@@ -135,12 +146,12 @@ def _calls_itself(script: Script, name: str, lo: int, hi: int) -> bool:
 
 
 def kill_all(view: View) -> Hit | None:
-    return in_execs(view, ("kill",), lambda ex: "-1" in ex.args, inert=True)
+    return _execs(view, ("kill",), lambda ex: "-1" in ex.args)
 
 
 def shutdown(view: View) -> Hit | None:
-    return in_execs(view, ("shutdown", "reboot", "halt", "poweroff", "shutdown.exe", "reboot.exe", "halt.exe",
-                           "poweroff.exe"), lambda ex: True, inert=True)
+    return _execs(view, ("shutdown", "reboot", "halt", "poweroff", "shutdown.exe", "reboot.exe", "halt.exe",
+                           "poweroff.exe"), lambda ex: True)
 
 
 def _first_arg(ex: Exec, test: object) -> bool:
@@ -149,11 +160,11 @@ def _first_arg(ex: Exec, test: object) -> bool:
 
 
 def init_level(view: View) -> Hit | None:
-    return in_execs(view, ("init",), lambda ex: _first_arg(ex, _runlevel), inert=True)
+    return _execs(view, ("init",), lambda ex: _first_arg(ex, _runlevel))
 
 
 def telinit_level(view: View) -> Hit | None:
-    return in_execs(view, ("telinit",), lambda ex: _first_arg(ex, _runlevel), inert=True)
+    return _execs(view, ("telinit",), lambda ex: _first_arg(ex, _runlevel))
 
 
 def _runlevel(v: str) -> bool:
@@ -161,40 +172,41 @@ def _runlevel(v: str) -> bool:
 
 
 def systemctl_power(view: View) -> Hit | None:
-    return in_execs(view, ("systemctl",), lambda ex: _first_arg(
-        ex, lambda v: v in ("poweroff", "reboot", "halt", "kexec")), inert=True)
+    return _execs(view, ("systemctl",), lambda ex: _first_arg(
+        ex, lambda v: v in ("poweroff", "reboot", "halt", "kexec")))
 
 
 def _previews(view: View, ex: Exec) -> bool:
     """A bare `-WhatIf` of this invocation only previews, unless another destructive verb runs too."""
     low = [w.raw.lower() for w in ex.argv[1:]]
-    if "-whatif" not in low or any(v.startswith(("-whatif:", "$", "@")) for v in low):
-        return False  # a splat may carry -WhatIf:$false
-    if low[low.index("-whatif") - 1:low.index("-whatif")] and low[low.index("-whatif") - 1].endswith(","):
-        return False  # `localhost, -WhatIf`: an array element, not the switch
+    k = next((k for k, v in enumerate(low) if v.rstrip("\"'") == "-whatif"), None)
+    if k is None or any(v.startswith("-whatif:") for v in low):
+        return False
+    if any(c in v for v in low[:k] for c in "\"'`(){}$@#") or (k and low[k - 1].endswith(",")):
+        return False  # a quote, splat or expansion may carry -WhatIf:$false; `srv, -WhatIf` is an array element
     return not any(e is not ex and not e.names.isdisjoint(_OTHER_DESTRUCTIVE) for e in view.execs)
 
 
 def ps_power(view: View) -> Hit | None:
-    return in_execs(view, ("restart-computer", "stop-computer"), lambda ex: not _previews(view, ex), inert=True)
+    return _execs(view, ("restart-computer", "stop-computer"), lambda ex: not _previews(view, ex))
 
 
 def format_volume(view: View) -> Hit | None:
-    return in_execs(view, ("format-volume",), lambda ex: True, inert=True)
+    return _execs(view, ("format-volume",), lambda ex: True)
 
 
 def format_drive(view: View) -> Hit | None:
-    return in_execs(view, ("format", "format.com"), lambda ex: bool(ex.args) and bool(
-        re.match(r"[a-z]:", ex.args[0].lower())), inert=True)
+    return _execs(view, ("format", "format.com"), lambda ex: bool(ex.args) and bool(
+        re.match(r"[a-z]:", ex.args[0].lower())))
 
 
 def clear_disk(view: View) -> Hit | None:
-    return in_execs(view, ("clear-disk",), lambda ex: not _previews(view, ex), inert=True)
+    return _execs(view, ("clear-disk",), lambda ex: not _previews(view, ex))
 
 
 def grep_malformed(view: View) -> Hit | None:
     """An unterminated quote, an option missing its value, or `-P` with no pattern: `main` refuses."""
-    return in_execs(view, ("grep", "egrep"), _grep_broken, inert=True)
+    return _execs(view, ("grep", "egrep"), _grep_broken)
 
 
 _GREP_VALUED_LONG = frozenset({"--after-context", "--before-context", "--binary-files", "--context", "--directories",

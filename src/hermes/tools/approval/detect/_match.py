@@ -116,7 +116,10 @@ def operands(ex: Exec) -> list[Word]:
 
 
 def path_of(w: Word) -> str:
-    return w.value.lower()
+    """The word as a path. A `*` quoted apart from the rest is a literal name (`"$HOME"/"*"`); a
+    wholly quoted root glob (`"/*"`) fails closed, as in `main`."""
+    whole = w.raw[:1] in "'\"" and w.raw.count(w.raw[:1]) == 2 and w.raw.endswith(w.raw[:1])
+    return w.value.lower() if w.glob or whole else w.value.lower().replace("*", "\x01")
 
 
 def win_path(w: Word) -> str:

@@ -493,10 +493,9 @@ class _Parser:
         for doc in pending:
             lines: list[str] = []
             while self.i < self.n:
-                j = s.find("\n", self.i)
-                j = self.n if j < 0 else j
-                line = s[self.i:j]
-                self.i = min(j + 1, self.n)
+                line = self.line()
+                while not doc.quoted and (len(line) - len(line.rstrip("\\"))) % 2 and self.i < self.n:
+                    line = line[:-1] + self.line()  # `\<newline>` joins lines in an unquoted body
                 probe = line.lstrip("\t") if doc.strip else line
                 if probe.rstrip("\r") == doc.delim:
                     doc.terminated = True
@@ -509,6 +508,12 @@ class _Parser:
                 p = _Pieces()
                 _Parser(body, 0, self.script, self.lim).read_double(p, heredoc=True)
                 doc.body, doc.subs = "".join(p.text), tuple(p.subs)
+
+    def line(self) -> str:
+        j = self.s.find("\n", self.i)
+        j = self.n if j < 0 else j
+        line, self.i = self.s[self.i:j], min(j + 1, self.n)
+        return line
 
     # ---- words -------------------------------------------------------------------------
     def read_word(self, heredoc_delim: bool = False) -> list[Word]:

@@ -129,9 +129,13 @@ def hermes_store_root(p: str) -> bool:
 
 
 def root_collapse(p: str) -> bool:
-    """`/`, `//`, `/.`, `/./..`, `/*`: nothing but slashes, dots and globs after the root (as in
-    `main`, a run of dots fails closed)."""
-    return p.startswith("/") and not p.strip("/.*")
+    """`/`, `//`, `/.`, `/./..`, `/*`: after the root, only components of dots and globs (`/...`
+    is a directory named `...`)."""
+    return p.startswith("/") and _collapses(p)
+
+
+def _collapses(rest: str) -> bool:
+    return not rest.strip("/.*") and "..." not in rest.replace("*", "/")
 
 
 def drive_root(p: str) -> bool:
@@ -139,7 +143,7 @@ def drive_root(p: str) -> bool:
     p = p.replace("\\", "/")
     if not re.match(r"[a-z]:/", p):
         return False
-    return root_collapse(p[2:]) or re.fullmatch(r"/+\*\.\*", p[2:]) is not None
+    return not p[2:].strip("/.*")  # Windows drops trailing dots, so `C:/....` is the root too
 
 
 def system_dir(p: str) -> bool:
@@ -148,11 +152,11 @@ def system_dir(p: str) -> bool:
     if m is None:
         return False
     rest = p[m.end():]
-    return not rest.strip("/.*")
+    return _collapses(rest)
 
 
 def home_dir(p: str) -> bool:
-    return p.startswith("~") and not p[1:].strip("/.*")
+    return p.startswith("~") and _collapses(p[1:])
 
 
 def raw_device(p: str) -> bool:
