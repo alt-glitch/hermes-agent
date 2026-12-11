@@ -43,6 +43,7 @@
 }
 
 .model-menu-list {
+  max-height: max(150px, 30dvh);
   padding: 2px 0;
   overflow: auto;
 }
@@ -348,4 +349,17 @@
 
 :root[data-shell='portal'] .menu .effort-menu-item {
   border-radius: 3px;
+}
+
+/* Classic: the search field sits on the row's own line box, and the footer actions read muted. */
+:root[data-shell='classic'] .model-menu-search {
+  display: block;
+}
+
+:root[data-shell='classic'] .model-menu-action {
+  color: var(--dt-muted-foreground);
+}
+
+:root[data-shell='classic'] .model-menu-action .codicon {
+  width: 12px;
 }
