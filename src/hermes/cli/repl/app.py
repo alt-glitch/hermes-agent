@@ -59,6 +59,7 @@ class _Meter:
 
     context: int | None = None
     estimated: bool = False
+    prompt: int | None = None          # the last request's prompt tokens (`/usage`)
     latencies: list[float] = field(default_factory=list)
     outputs: list[int] = field(default_factory=list)
     prompt_started: float | None = None
@@ -422,7 +423,7 @@ class Repl:
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
         reply = dispatch(line, SlashHost(self), HANDLERS)
-        if reply.lines:
+        if reply.lines and reply.effect is not Effect.SUBMIT:  # a submit's lines follow its message
             self.view.write(self.view.reply(reply))
         self._apply(reply)
 
@@ -436,6 +437,8 @@ class Repl:
                 self.app.exit(result=0)
         elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
+            if effect is Effect.SUBMIT and reply.lines:  # what /retry says follows the message it sends again
+                self.view.write(self.view.reply(reply))
         elif effect is Effect.CONFIRM and reply.confirm is not None:
             self._confirm = reply.confirm
             self.view.write(self.view.reply(_confirm_lines(reply.confirm)))
@@ -450,6 +453,9 @@ class Repl:
             self._new_session(reply.payload, clear=effect is Effect.CLEAR)
         elif effect is Effect.REDRAW and self.app is not None:
             self.app.renderer.clear()
+        elif effect is Effect.DRAFT:  # editable, not sent (`/undo`)
+            self.input.buffer.text = reply.payload
+            self.input.buffer.cursor_position = len(reply.payload)
 
     def _answer_confirm(self, text: str) -> None:
         from hermes.cli.repl.slash_host import SlashHost
@@ -597,6 +603,7 @@ class Repl:
             turn.anchor = usage.prompt_tokens + usage.completion_tokens
             turn.rows = turn.rows[:1]   # the anchor prices the request: rows stored before it
         meter.context, meter.estimated = usage.prompt_tokens, False   # the turn's own count, until it ends
+        meter.prompt = usage.prompt_tokens
 
     def _turn_ended(self, event: TurnEnded) -> None:
         from hermes.agent import EndReason

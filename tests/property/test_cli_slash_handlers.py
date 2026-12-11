@@ -28,6 +28,7 @@ from hermes.slash import answer as shared_answer
 from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import EFFECTS, Effect, Reply
+from hermes.slash.reports import Facts
 
 
 def dispatch(line: str, host: Host) -> Reply:
@@ -63,6 +64,22 @@ class FakeHost:
     def messages(self) -> tuple[Mapping[str, Any], ...]:
         return self._rows
 
+    def rewind(self, turns: int) -> tuple[int, str, int] | None:
+        """As `Session.undo` does: the newest user turns leave; the oldest removed comes back."""
+        users = [i for i, row in enumerate(self._rows) if row.get("role") == "user"]
+        if not users:
+            return None
+        taken = min(turns, len(users))
+        cut = users[-taken]
+        removed, self._rows = self._rows[cut:], self._rows[:cut]
+        return taken, str(removed[0].get("content") or ""), len(removed)
+
+    def facts(self) -> Facts:
+        return Facts(model="m", provider="custom", base_url="http://127.0.0.1:9/v1", api_key="sk-0123456789abcdef",
+                     toolsets=("file", "web"), started=1_700_000_000.0, context_tokens=15, context_length=256_000,
+                     estimated=False, prompt_tokens=10, max_turns=None, verbose=False, messages=len(self._rows),
+                     compressions=0)
+
     def setting(self, name: str) -> Any:
         return self.settings.get(name)
 
@@ -88,6 +105,8 @@ ARGS = st.one_of(st.text(max_size=40), st.sampled_from(["now", "--yes", "1", "2 
 @given(name=st.sampled_from(NAMES), args=ARGS, busy=st.booleans(), rows=ROWS)
 @example(name="/queue", args="rm ²", busy=False, rows=[])
 @example(name="/undo", args="now", busy=False, rows=[{"role": "user", "content": "x"}])
+@example(name="/retry", args="", busy=False, rows=[{"role": "assistant", "content": "x"}])
+@example(name="/usage", args="", busy=False, rows=[])
 def test_every_command_answers_a_reply(home: Path, name: str, args: str, busy: bool,
                                        rows: list[dict[str, Any]]) -> None:
     host = FakeHost(home, busy=busy, rows=tuple(rows))
@@ -103,7 +122,7 @@ def test_every_command_answers_a_reply(home: Path, name: str, args: str, busy: b
 def test_a_host_without_a_needed_member_is_told_not_built(home: Path) -> None:
     class Bare(FakeHost):
         def __getattribute__(self, name: str) -> Any:
-            if name in ("queued", "environ"):
+            if name in ("queued", "environ", "rewind", "facts"):
                 raise AttributeError(name)
             return super().__getattribute__(name)
 

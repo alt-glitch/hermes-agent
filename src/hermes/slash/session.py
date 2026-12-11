@@ -7,10 +7,9 @@ The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from hermes.slash.dispatch import not_built
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Span, Tone, indent
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
@@ -306,29 +305,51 @@ def _rename(host: Host, session_id: str, cleaned: str) -> str:
 
 
 def retry(call: Call) -> Reply:
-    """Nothing to retry says so; taking the last exchange back needs a transcript rewind this build
-    does not have."""
+    """Take the last exchange back and send its user message again."""
     t, rows = call.host.strings, _conversation(call.host)
     if not rows:
         return Reply.say(t("cli.session.retry_no_messages"))
-    if not any(row.get("role") == "user" for row in rows):
+    if call.host.busy:
+        return Reply.indented(t("cli.commands.shared.agent_busy", command="/retry"))
+    rewound = cast(Rewinds, call.host).rewind(1)
+    if rewound is None:
         return Reply.say(t("cli.session.retry_no_user_message"))
-    return not_built("retry")
+    text = rewound[1].strip()
+    return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
 def undo(call: Call) -> Reply:
-    """A count that is no number, or nothing to undo, says so; the rewind itself is not built."""
+    """`/undo [N]`: after a yes, the newest N user turns (1 by default) leave the conversation and the
+    oldest of them goes back into the composer, not sent."""
     t = call.host.strings
-    words = call.args.split()
+    args, _ = _split_skip(call.args)
+    words = args.split()
+    turns = 1
     if words:
         try:
-            int(words[0])
+            turns = max(1, int(words[0]))
         except ValueError:
             return Reply.say(t("cli.undo.invalid_count", value=repr(words[0])))
-    rows = _conversation(call.host)
-    if not rows:
+    if not _conversation(call.host):
         return Reply.say(t("cli.session.undo_no_messages"))
-    return not_built("undo")
+    detail = t("cli.undo.removes_last_exchange") if turns == 1 else t("cli.undo.removes_last_turns", count=turns)
+    asked = _gate(call, "undo", detail, f"/undo now {turns}")
+    if asked is not None:
+        return asked
+    if call.host.busy:
+        return Reply.indented(t("cli.commands.shared.agent_busy", command="/undo"))
+    rewound = cast(Rewinds, call.host).rewind(turns)
+    if rewound is None:
+        return Reply.say(t("cli.session.undo_no_user_message"))
+    taken, text, removed = rewound
+    key = "cli.session.undo_ok_one" if taken == 1 else "cli.session.undo_ok_other"
+    remaining = len(_conversation(call.host))
+    return Reply.say(t(key, count=taken, messages=removed, backup=_preview(text)),
+                     f"  {t('cli.session.undo_remaining', count=remaining)}", effect=Effect.DRAFT, payload=text)
+
+
+def _preview(text: str) -> str:
+    return f"{text[:60]}{'...' if len(text) > 60 else ''}"
 
 
 def resume(call: Call) -> Reply:

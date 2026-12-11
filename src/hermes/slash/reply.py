@@ -52,6 +52,7 @@ class Effect(enum.Enum):
     INTERRUPT = "interrupt"        # stop the running turn
     SETTING = "setting"            # a display setting changed (`payload` names it): repaint what shows it
     RESUME = "resume"              # switch to the stored conversation `payload`, then show its history
+    DRAFT = "draft"                # put `payload` in the composer for the user to edit and send
     CONFIRM = "confirm"            # ask `Reply.confirm`'s question first
 
 
@@ -143,6 +144,15 @@ class Queued(Protocol):
 
     def expand(self, text: str) -> str:
         """*text* with the surface's own placeholders (a collapsed paste) replaced by what they stand for."""
+        ...
+
+
+class Rewinds(Protocol):
+    """A host whose conversation can take back its newest user turns (`/undo`, `/retry`)."""
+
+    def rewind(self, turns: int) -> tuple[int, str, int] | None:
+        """Take back the newest *turns* user turns, fewer when the conversation has fewer: (turns taken
+        back, the oldest removed user message, rows removed); None when it has no user turn."""
         ...
 
 
