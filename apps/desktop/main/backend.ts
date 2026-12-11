@@ -2,10 +2,11 @@
  * The Hermes backend as the desktop sees it: for each profile, dial the target this launch uses
  * (this device, a remote gateway, a cloud machine or an SSH host; `connections/target.ts`) and hand
  * the renderer what it needs to open its own WebSocket. On this device that means finding the
- * `hermes` command and running `hermes --profile P gateway ensure --json`. The backend is not our
- * child: it detaches, holds its own profile lock and outlives the app. Only the short-lived
- * `ensure` client (and an SSH forward) is ours, and goes through the child registry, so a quit
- * stops it.
+ * `hermes` command and running `hermes --profile P gateway attach --start --json`, which starts the
+ * profile's server unless it runs and hands out a single-use ticket for one WebSocket handshake.
+ * The backend is not our child: it detaches, holds its own profile lock and outlives the app. Only
+ * the short-lived `attach` client (and an SSH forward) is ours, and goes through the child
+ * registry, so a quit stops it.
  *
  * One `ProfileBackend` per profile and target, each an explicit machine:
  *   idle -> starting(locate | ensure | connect) -> ready | failed
@@ -35,6 +36,8 @@ export interface Endpoint {
   /** The backend's HTTP base: an origin, or a base URL with a path for a gateway behind a prefix. */
   readonly httpOrigin: string
   readonly token: string
+  /** The credential opens one handshake only (an `attach` ticket): every connect dials again. */
+  readonly singleUse?: boolean
 }
 
 export type TargetKind = 'local' | 'remote' | 'cloud' | 'ssh'
@@ -56,7 +59,10 @@ const startFailed = (message: string): BackendFailure => ({ kind: 'start-failed'
 
 export const isFailure = (value: Endpoint | BackendFailure): value is BackendFailure => 'kind' in value
 
-/** Parses the last JSON line `gateway ensure --json` printed. */
+/**
+ * Parses the last JSON line `gateway attach --json` (a single-use `ticket`) or `gateway ensure
+ * --json` from a stand-in or an older backend (a reusable `token`) printed.
+ */
 export function parseEnsure(stdout: string): Endpoint | BackendFailure {
   const line = stdout
     .trim()
@@ -80,7 +86,8 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
   const endpoint = record['endpoint'] as Record<string, unknown> | undefined
   const wsUrl = endpoint?.['ws_url']
   const httpOrigin = endpoint?.['http_origin']
-  const token = record['token']
+  const ticket = record['ticket']
+  const token = typeof ticket === 'string' && ticket !== '' ? ticket : record['token']
   if (
     typeof wsUrl !== 'string' ||
     !/^wss?:\/\//.test(wsUrl) ||
@@ -90,7 +97,7 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
     return startFailed('Hermes reported a backend address the app cannot use.')
   }
   if (typeof token !== 'string' || token === '') return startFailed('Hermes reported no backend token.')
-  return { wsUrl, httpOrigin, token }
+  return token === ticket ? { wsUrl, httpOrigin, token, singleUse: true } : { wsUrl, httpOrigin, token }
 }
 
 /** True when the backend answers its health probe (`GET <base>/health`, no token needed). */
@@ -173,7 +180,7 @@ export interface LocalDeps {
   readonly env: NodeJS.ProcessEnv
 }
 
-/** This device: find `hermes`, then `hermes --profile P gateway ensure --json`. */
+/** This device: find `hermes`, then `hermes --profile P gateway attach --start --json`. */
 export function localDialer(deps: LocalDeps): Dialer {
   return async (profile, step) => {
     step('locate')
@@ -185,9 +192,9 @@ export function localDialer(deps: LocalDeps): Dialer {
     step('ensure')
     const run = await runCaptured(
       deps.children,
-      `gateway ensure (${profile})`,
+      `gateway attach (${profile})`,
       located.command,
-      ['--profile', profile, 'gateway', 'ensure', '--json'],
+      ['--profile', profile, 'gateway', 'attach', '--start', '--json'],
       { env: deps.env, timeoutMs: ENSURE_TIMEOUT_MS },
     )
     if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
@@ -245,7 +252,7 @@ export class ProfileBackend {
 
   async #attempt(): Promise<ConnectResult> {
     const known = this.#endpoint
-    if (known !== null && (await answers(known))) return this.#ready(known)
+    if (known !== null && known.singleUse !== true && (await answers(known))) return this.#ready(known)
     this.#endpoint = null
     let outcome: Endpoint | BackendFailure
     try {
@@ -262,7 +269,8 @@ export class ProfileBackend {
   #ready(endpoint: Endpoint): ConnectResult {
     this.#endpoint = endpoint
     this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
-    const connection: Connection = { profile: this.profile, ...endpoint }
+    const { wsUrl, httpOrigin, token } = endpoint
+    const connection: Connection = { profile: this.profile, wsUrl, httpOrigin, token }
     return { ok: true, connection }
   }
 

@@ -54,18 +54,28 @@ not block): how a host in the same process (the messaging gateway) follows sessi
 
 
 class Streams:
-    def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY, observer: Observer | None = None) -> None:
+    def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY, observer: Observer | None = None,
+                 last: Callable[[SessionId], MessageId | None] | None = None) -> None:
         self.epoch = epoch
         self.capacity = capacity
         self.observer = observer
+        # The newest stored message of a session this process has not streamed yet (one written by
+        # the CLI, another process, or before a restart): a reset must name it, or a client reads
+        # `last_message: null` as "nothing stored" and never pages the history in.
+        self.last = last
         self._streams: dict[SessionId | None, Stream] = {}
         self._lock = threading.Lock()
 
     def stream(self, key: SessionId | None) -> Stream:
         with self._lock:
             stream = self._streams.get(key)
+        if stream is not None:
+            return stream
+        last = None if key is None or self.last is None else self.last(key)
+        with self._lock:
+            stream = self._streams.get(key)
             if stream is None:
-                state = None if key is None else LiveState(session=key, turn=None)
+                state = None if key is None else LiveState(session=key, turn=None, last_message=last)
                 stream = self._streams[key] = Stream(key, state=state)
             return stream
 

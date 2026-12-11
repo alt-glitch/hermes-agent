@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import methods
 from hermes.rpc._streams import Observer, Streams
-from hermes.rpc.handlers._rows import session_of
+from hermes.rpc.handlers._rows import message_of, session_of
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -119,7 +119,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    streams, catalog, modules = Streams(epoch, observer=observer), Catalog(state), Modules(home)
+    catalog, modules = Catalog(state), Modules(home)
+    streams = Streams(epoch, observer=observer, last=_newest(catalog))
     agent = _Engine(home, catalog, modules, platform_of)  # also answers `session.info` beside a stand-in
     attachments = Attachments(home)
 
@@ -197,6 +198,19 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
     def unfollow(call: Call[Services], params: methods.Unfollow) -> methods.Ok:
         call.services.streams.unfollow(params.session, call.connection)
         return methods.Ok()
+
+
+def _newest(catalog: Catalog) -> Callable[[SessionId], MessageId | None]:
+    """The wire id of a session's newest stored message, for the first reset of its stream."""
+
+    def last(session: SessionId) -> MessageId | None:
+        try:
+            rows, _more = catalog.messages(session, before=None, limit=1)
+        except KeyError:
+            return None
+        return message_of(rows[-1]).id if rows else None
+
+    return last
 
 
 def _version() -> str:

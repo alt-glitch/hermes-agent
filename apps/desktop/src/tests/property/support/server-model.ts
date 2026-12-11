@@ -311,6 +311,7 @@ const userDraft = (message: Message, text: string, attachments: readonly Attachm
   text,
   attachments: attachments.map(a => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: false,
+  at: message.created_at,
 })
 
 /** The turn broke (failed or interrupted) at this checkpoint: the countdown reached zero. */
@@ -468,7 +469,7 @@ class TurnRun {
     const unsaved = (): false => {
       server.drafts.push({
         kind: 'assistant',
-        row: { kind: 'assistant', key: id, ...streamed, state: 'unsaved' },
+        row: { kind: 'assistant', key: id, ...streamed, state: 'unsaved', at: null },
         tools: [],
       })
       return this.broken(null)
@@ -513,6 +514,7 @@ class TurnRun {
       reasoning: r.reasoning,
       text: r.text,
       state: 'stored',
+      at: message.created_at,
     }
     this.server.drafts.push({ kind: 'assistant', row, tools: drafts })
     return drafts

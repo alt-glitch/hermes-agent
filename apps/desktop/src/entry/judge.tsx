@@ -13,7 +13,13 @@ import { hashLocation, mount } from './root'
 /* oxlint-disable no-underscore-dangle -- `__HERMES_JUDGE__` is the name the judge's contract gives */
 
 interface JudgeGlobal {
-  __HERMES_JUDGE__?: { push: ((event: Push) => unknown) | null; scenario: Scenario; settings: Settings }
+  __HERMES_JUDGE__?: {
+    push: ((event: Push) => unknown) | null
+    scenario: Scenario
+    settings: Settings
+    /** main's value for a named random pick at the next capture (scripts/contracts/desktop/new/target.ts). */
+    pick?: (site: string) => number | undefined
+  }
 }
 
 const clock = (): number => Date.now()
@@ -28,6 +34,7 @@ if (judge !== undefined && root !== null) {
     kv: memoryKeyValue(),
     location: hashLocation(window),
     clock,
+    pick: site => judge.pick?.(site),
     dial: profile =>
       Promise.resolve({ profile: profile ?? home, transport: backend.transportFor(profile ?? home) }),
   })

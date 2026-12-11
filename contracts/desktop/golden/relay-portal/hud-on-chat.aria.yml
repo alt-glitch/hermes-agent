@@ -1,0 +1,21 @@
+- button "Hermes"
+- button "Edit message": Draft the release notes
+- button "Pin prompts" [pressed]
+- time: 12:00 PM
+- button "Restore checkpoint"
+- paragraph: Here is a first draft of the release notes.
+- time: 12:00 PM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- region "Approval needed"
+- button "Add context"
+- textbox "Message": Push it further
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Voice"
+- button "Send" [disabled]
+- button "Reset HUD size and position"
+- button "Exit HUD mode"
+- region "Notifications"

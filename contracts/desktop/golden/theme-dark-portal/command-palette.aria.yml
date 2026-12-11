@@ -1,0 +1,81 @@
+- navigation "Hermes"
+- region "Pinned":
+  - status
+- region "Agents":
+  - group "Hermes machine": Connected
+  - group "Hermes · Hermes machine":
+    - status
+- status
+- status
+- dialog "Command palette":
+  - heading "Command palette" [level=2]
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "Go to":
+      - option "New chat Ctrl N" [selected]
+      - option "New window Ctrl Shift N"
+      - option "Settings Ctrl ,"
+      - option "Connections"
+      - option "Hermes Market"
+      - option "Messaging"
+      - option "Library"
+      - option "Routines"
+      - option "Agents"
+      - option "Spawn tree"
+      - option "Memory Graph"
+    - group "Projects":
+      - option "Open folder as project… Ctrl O"
+    - group "Commands":
+      - option "Switch to Simple mode Currently Advanced"
+      - option "Toggle layout edit mode off Ctrl Shift \\"
+      - option "Reload desktop plugins"
+      - option "Reset layout"
+      - option "Toggle status bar on Ctrl Shift S"
+      - option "Toggle tabs on Ctrl Alt T"
+      - option "Keyboard shortcuts"
+      - option "Export profile…"
+      - option "Import profile…"
+      - option "Design system"
+      - option "New bot…"
+      - 'option "Toggle terminal off Ctrl `"'
+      - option "Toggle logs off"
+      - option "Toggle Chats tab on"
+      - option "Toggle yolo off"
+      - option "Open Screen default · This device"
+    - group "Command Center":
+      - option "Import chat"
+      - option "Restart Hermes"
+      - option "Update Hermes v0.0.0-judge"
+      - option "Reload window"
+      - option "Toggle browser Ctrl Shift L"
+    - group "Appearance":
+      - option "Change theme"
+      - option "Change color mode…"
+      - option "Pets"
+      - option "Generate a pet":
+        - img
+        - text: Generate a pet
+    - group "Settings":
+      - option "Models"
+      - option "Chat"
+      - option "Appearance"
+      - option "Workspace"
+      - option "Safety"
+      - option "Browser"
+      - option "Memory & Context"
+      - option "Voice"
+      - option "Advanced"
+      - option "Account & Plan"
+      - option "Accounts"
+      - option "API keys"
+      - option "Machines"
+      - option "Tools"
+      - option "Settings"
+      - option "Custom"
+      - option "Chats & History"
+      - option "Usage"
+      - option "System"
+      - option "Plugins"
+      - option "About & Updates"
+      - option "Back up this agent"
+      - option "Transfer to Hermes Cloud"

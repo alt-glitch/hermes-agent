@@ -30,6 +30,8 @@ import type {
   Session as SeedSession,
 } from '../../../../scripts/contracts/desktop/scenario'
 
+import configSchema from './config-schema.json' with { type: 'json' }
+
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
 const SERVER_STREAM = ''
@@ -115,7 +117,11 @@ interface LiveTurn {
   /** Assistant message ids per reply segment. */
   readonly segments: Map<number, MessageId>
   readonly reasoningOffsets: Map<MessageId, number>
+  /** What each assistant message holds so far, committed when the turn completes. */
+  readonly bodies: Map<MessageId, { text: string; reasoning: string; calls: Part[] }>
   current: MessageId | null
+  /** The newest tool call that has not finished: what an approval is about. */
+  running: ToolCallId | null
 }
 
 export class FakeBackend {
@@ -124,7 +130,7 @@ export class FakeBackend {
   private readonly seqs = new Map<string, number>()
   private readonly follows = new Map<string, Set<string>>()
   private readonly turns = new Map<string, LiveTurn>()
-  private readonly pendingRequests = new Map<string, { request: RequestId; text: string }>()
+  private readonly pendingRequests = new Map<string, { request: RequestId; text: string; at: number }>()
   private readonly newIds: string[]
   private lastSession: string | null = null
 
@@ -137,7 +143,72 @@ export class FakeBackend {
   }
 
   static fromScenario(scenario: Scenario, clock: () => number): FakeBackend {
-    return new FakeBackend(scenario.seed, clock)
+    // The language a scenario runs in is the agent's saved `display.language`, as main's judge
+    // backend serves it (scripts/contracts/desktop/main/backend.ts).
+    const locale = scenario.settings.locale
+    const seed =
+      locale === 'en'
+        ? scenario.seed
+        : { ...scenario.seed, config: { 'display.language': locale, ...scenario.seed.config } }
+    const backend = new FakeBackend(seed, clock)
+    backend.configKey = `hermes-judge-config:${scenario.name}`
+    return backend
+  }
+
+  /**
+   * Config writes survive a page reload, as config.yaml survives the app restarting: they are
+   * kept in the page's session storage under the scenario's name.
+   */
+  private configKey: string | null = null
+
+  private configWrites(): Record<string, Json> {
+    if (this.configKey === null || typeof sessionStorage === 'undefined') return {}
+    const raw = sessionStorage.getItem(this.configKey)
+    return raw === null ? {} : (JSON.parse(raw) as Record<string, Json>)
+  }
+
+  /** Every config key at its value: the schema's default, the seed's, then what was written. */
+  private configFlat(): Map<string, Json> {
+    const flat = new Map<string, Json>()
+    for (const field of configSchema.fields) flat.set(field.key, field.default as Json)
+    for (const [key, value] of Object.entries(this.seed.config)) flat.set(key, value as Json)
+    for (const [key, value] of Object.entries(this.configWrites())) {
+      if (value === null) flat.delete(key)
+      else flat.set(key, value)
+    }
+    return flat
+  }
+
+  private configGet(keys: Json | undefined): unknown {
+    const flat = this.configFlat()
+    if (Array.isArray(keys) && keys.length > 0)
+      return {
+        values: Object.fromEntries(
+          keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
+        ),
+        revision: `r${Object.keys(this.configWrites()).length}`,
+      }
+    const nested: Record<string, Json> = {}
+    for (const [key, value] of flat) {
+      const steps = key.split('.')
+      let node = nested
+      for (const step of steps.slice(0, -1)) {
+        const next = node[step]
+        if (next === null || typeof next !== 'object' || Array.isArray(next)) node[step] = {}
+        node = node[step] as Record<string, Json>
+      }
+      node[steps.at(-1) ?? key] = value
+    }
+    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+  }
+
+  private configSet(changes: Json | undefined): unknown {
+    if (changes === null || typeof changes !== 'object' || Array.isArray(changes))
+      throw new RpcFailure('invalid_params', 'changes must be an object')
+    const writes = { ...this.configWrites(), ...(changes as Record<string, Json>) }
+    if (this.configKey !== null && typeof sessionStorage !== 'undefined')
+      sessionStorage.setItem(this.configKey, JSON.stringify(writes))
+    return this.configGet(Object.keys(changes))
   }
 
   private profileOf(session: SeedSession): string {
@@ -226,7 +297,8 @@ export class FakeBackend {
         return {
           protocol: params['protocol'],
           epoch: EPOCH,
-          server_version: '0.0.0-judge',
+          // main's recorded backend reported no version (`/api/status` version "unknown").
+          server_version: 'unknown',
           profile,
           home: `/home/user/.hermes/profiles/${profile}`,
           pid: 4242,
@@ -275,7 +347,21 @@ export class FakeBackend {
       case 'models.list':
         return this.catalog()
       case 'config.get':
-        return { values: this.seed.config as Record<string, Json>, revision: 'r1' }
+        return this.configGet(params['keys'])
+      case 'config.set':
+        return this.configSet(params['changes'])
+      case 'gateway.status':
+        return { running: false, pid: null, platforms: [] }
+      case 'memory.get':
+        return { memory: '', user: '' }
+      case 'secrets.list':
+        return { secrets: [] }
+      case 'secrets.set':
+        return { name: params['name'], present: params['value'] !== null, hint: '' }
+      case 'config.schema':
+        return {
+          fields: configSchema.fields.map(field => Object.assign({ secret: false, description: '' }, field)),
+        }
       case 'session.follow':
         return this.follow(connection, params['session'])
       case 'session.unfollow': {
@@ -285,6 +371,14 @@ export class FakeBackend {
       }
       case 'turn.send':
         return this.send(params)
+      case 'turn.respond': {
+        const session = typeof params['session'] === 'string' ? params['session'] : null
+        const prompt = params['prompt'] as Prompt['id']
+        if (session !== null) this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered' })
+        return { accepted: true }
+      }
+      case 'turn.interrupt':
+        return { turn: null }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }
@@ -296,8 +390,11 @@ export class FakeBackend {
     set.add(key)
     this.follows.set(connection, set)
     const seq = this.seqs.get(key) ?? 0
+    const stored = this.sessions.get(key)
+    const rows = stored === undefined ? [] : stored.messages.flatMap((_, i) => storedRows(stored, i))
+    const last = rows.at(-1)?.id ?? null
     const state =
-      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: null }
+      key === SERVER_STREAM ? null : { session: key, turn: null, queue: [], prompts: [], last_message: last }
     const frame = {
       session: key === SERVER_STREAM ? null : key,
       epoch: EPOCH,
@@ -316,14 +413,15 @@ export class FakeBackend {
     const text = typeof params['text'] === 'string' ? params['text'] : ''
     let id = typeof params['session'] === 'string' ? params['session'] : ''
     if (!this.sessions.has(id)) {
-      const minted = this.newIds.shift() ?? id
+      // The rewrite's client mints a new chat's id; main's backend minted it (the seed's ids).
+      const minted = id !== '' ? id : (this.newIds.shift() ?? id)
       const now = new Date(this.clock()).toISOString()
       this.sessions.set(minted, { id: minted, title: '', createdAt: now, updatedAt: now, messages: [] })
       id = minted
       this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'created' })
     }
     this.lastSession = id
-    this.pendingRequests.set(id, { request, text })
+    this.pendingRequests.set(id, { request, text, at: this.clock() / 1000 })
     return { request, status: 'started', turn: null, duplicate: false }
   }
 
@@ -360,11 +458,22 @@ export class FakeBackend {
         id: turn as TurnId,
         segments: new Map(),
         reasoningOffsets: new Map(),
+        bodies: new Map(),
         current: null,
+        running: null,
       }
       this.turns.set(key, live)
     }
     return live
+  }
+
+  private body(live: LiveTurn, message: MessageId): { text: string; reasoning: string; calls: Part[] } {
+    let body = live.bodies.get(message)
+    if (body === undefined) {
+      body = { text: '', reasoning: '', calls: [] }
+      live.bodies.set(message, body)
+    }
+    return body
   }
 
   private segment(live: LiveTurn, index: number): MessageId {
@@ -396,14 +505,24 @@ export class FakeBackend {
           id: request as string as MessageId,
           role: 'user',
           parts: [{ kind: 'text', text: pending?.text ?? '' }],
-          created_at: this.clock() / 1000,
+          // A server stores the prompt when it admits the send.
+          created_at: pending?.at ?? this.clock() / 1000,
         }
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
         return
       }
       case 'text.delta': {
         if (live === null) return
-        const message = this.segment(live, push.segment)
+        let message = this.segment(live, push.segment)
+        if (push.offset === 0 && (live.bodies.get(message)?.calls.length ?? 0) > 0) {
+          // Text after a tool call comes from the next model call: a new assistant message.
+          message = `${live.id}:a${push.segment}:after` as MessageId
+          live.segments.set(push.segment, message)
+          live.current = message
+          this.emit(live.session, { kind: 'message.started', turn: live.id, message })
+        }
+        const body = this.body(live, message)
+        body.text = body.text.slice(0, push.offset) + push.text
         this.emit(session, { kind: 'text.delta', message, offset: push.offset, text: push.text })
         return
       }
@@ -412,12 +531,20 @@ export class FakeBackend {
         const message = live.current ?? this.segment(live, 0)
         const offset = live.reasoningOffsets.get(message) ?? 0
         live.reasoningOffsets.set(message, offset + push.text.length)
+        this.body(live, message).reasoning += push.text
         this.emit(session, { kind: 'reasoning.delta', message, offset, text: push.text })
         return
       }
       case 'tool.started': {
         if (live === null) return
         const message = live.current ?? this.segment(live, 0)
+        this.body(live, message).calls.push({
+          kind: 'tool_call',
+          call: push.id as ToolCallId,
+          name: push.name,
+          arguments: JSON.stringify(push.args),
+        })
+        live.running = push.id as ToolCallId
         this.emit(session, {
           kind: 'tool.started',
           turn: live.id,
@@ -432,6 +559,7 @@ export class FakeBackend {
         this.emit(session, { kind: 'tool.progress', call: push.id as ToolCallId, text: push.message })
         return
       case 'tool.completed': {
+        if (live !== null && live.running === push.id) live.running = null
         const result = `${push.turn}:${push.id}:result` as MessageId
         const message: Message = {
           id: result,
@@ -461,7 +589,7 @@ export class FakeBackend {
           kind: 'approval',
           id: push.id as Prompt['id'],
           turn: push.turn as TurnId,
-          call: null,
+          call: live?.running ?? null,
           title: push.description,
           detail: push.command,
           choices: ['once', 'session', 'always', 'deny'],
@@ -484,6 +612,18 @@ export class FakeBackend {
         return
       }
       case 'turn.completed':
+        for (const [message, body] of live?.bodies ?? []) {
+          const parts: Part[] = [
+            ...(body.reasoning === '' ? [] : [{ kind: 'reasoning' as const, text: body.reasoning }]),
+            ...(body.text === '' ? [] : [{ kind: 'text' as const, text: body.text }]),
+            ...body.calls,
+          ]
+          this.emit(session, {
+            kind: 'message.committed',
+            message: { id: message, role: 'assistant', parts, created_at: this.clock() / 1000 },
+            turn: push.turn as TurnId,
+          })
+        }
         this.emit(session, {
           kind: 'turn.finished',
           turn: push.turn as TurnId,

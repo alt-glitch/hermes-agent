@@ -1,0 +1,76 @@
+/* The classic status bar's backend menu. Values from main's resolved styles. */
+
+.backend-menu {
+  z-index: 60;
+  width: 288px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 2.4px;
+  background: color-mix(in srgb, var(--ui-bg-elevated) 96%, transparent);
+  box-shadow: var(--shadow-nous);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 20px;
+  outline: none;
+}
+
+.backend-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.backend-menu-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.2px;
+  line-height: 11.2px;
+}
+
+.backend-menu-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.backend-menu-quiet {
+  color: var(--dt-muted-foreground);
+  font-weight: 400;
+}
+
+.backend-menu-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--theme-primary);
+}
+
+.backend-menu-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.backend-menu-tool {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--dt-muted-foreground);
+}
+
+.backend-menu-tool:hover {
+  background: var(--ui-row-hover-background);
+}
+
+.backend-menu-divider {
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--ui-stroke-tertiary);
+}
