@@ -15,10 +15,10 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc.transport.codec import Json
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, ModelChoice, ModelEntry, Profile, ProviderEntry, SecretEntry
 
 if TYPE_CHECKING:
@@ -289,13 +289,12 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     from hermes.core.fs import write_secret
     from hermes.core.home import RESERVED_NAMES, ProfileExists
 
-    if params.clone_from is not None:
-        raise Fail("unsupported", "cloning a profile must strip its messaging credentials, which this build "
-                   "cannot do yet; create an empty profile instead", path="$.clone_from")
     profile = _profile_id(params.name, "$.name")
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     home = call.services.home
+    if params.clone_from is not None:
+        return _clone_profile(home, profile, params.clone_from)
     seed = config_files.read(home).user.get("model")
 
     def build(staging: Any) -> None:
@@ -307,6 +306,35 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
 
     try:
         home.store.create(profile, build)
+    except ProfileExists as error:
+        raise Fail("conflict", str(error), path="$.name") from None
+    return _profile(home.store, profile, _active(home.store))
+
+
+def _clone_profile(home: Home, profile: ProfileId, raw_source: str) -> Profile:
+    """`profiles.create{clone_from}`: `hermes profile create --clone-from` without its messaging
+    channels (bot tokens, allowlists and platform sections stay with the source)."""
+    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+    from hermes.core.home import ProfileExists, ProfileState
+    from hermes.core.profiles import clone
+
+    source = _profile_id(raw_source, "$.clone_from")
+    if not source.is_default and home.store.state(source) is not ProfileState.LIVE:
+        raise Fail("not_found", f"no profile named {source.name!r}", path="$.clone_from")
+    request = clone.CloneRequest(source=home.store.home(source), launch=home, soul=DEFAULT_IDENTITY,
+                                 seeded_souls=SEEDED_SOULS)
+
+    def build(staging: Path) -> None:
+        clone.build(staging, prepared)
+
+    try:
+        prepared = clone.prepare(request)
+        home.store.create(profile, build)
+    except clone.CloneRefused as refused:
+        if refused.reason is clone.Refusal.SOURCE_MISSING:
+            raise Fail("not_found", f"no profile named {source.name!r}", path="$.clone_from") from None
+        raise Fail("unsupported", f"this build cannot clone {source.name!r} yet: {refused.reason.value}",
+                   path="$.clone_from") from None
     except ProfileExists as error:
         raise Fail("conflict", str(error), path="$.name") from None
     return _profile(home.store, profile, _active(home.store))

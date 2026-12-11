@@ -3,8 +3,8 @@
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import availability
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import availability
 
 _M = "hermes.tools.specs.web"
 _KEYED = {

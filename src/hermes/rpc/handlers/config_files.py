@@ -16,8 +16,8 @@ from hermes.core.config import layers, schema
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import LockTimeout
 from hermes.rpc import events as ev
-from hermes.rpc.transport.codec import Json
 from hermes.rpc.server import Fail
+from hermes.rpc.transport.codec import Json
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document

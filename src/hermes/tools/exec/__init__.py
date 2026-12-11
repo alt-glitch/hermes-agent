@@ -15,8 +15,8 @@ process_manage tools.
 - `foreground`: bounded helper runs for other tool families (ripgrep, git, node).
 """
 
-from hermes.tools.exec.completion import Notice, completions, expecting, next_completion
 from hermes.tools.exec.child_env import child_environ
+from hermes.tools.exec.completion import Notice, completions, expecting, next_completion
 from hermes.tools.exec.foreground import run_bounded, run_text
 from hermes.tools.exec.policy import (
     BACKENDS,

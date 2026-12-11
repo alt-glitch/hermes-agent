@@ -9,8 +9,8 @@ import os
 import subprocess
 import time
 
-from hermes.services.update.run import Run, update
 from hermes.services.update.checkout import Say, clean_environment
+from hermes.services.update.run import Run, update
 
 _WAIT_SECONDS = 600
 

@@ -29,8 +29,8 @@ HOME.mkdir(parents=True, exist_ok=True)
 (HOME / "config.yaml").write_text("image_gen:\n  max_parallel_requests: 1\n")
 logging.disable(logging.CRITICAL)
 
-from run_agent import AIAgent  # noqa: E402
 from agent.agent_runtime_helpers import sanitize_api_messages  # noqa: E402
+from run_agent import AIAgent  # noqa: E402
 
 
 def say(n, action, text):

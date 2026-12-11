@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from hermes.rpc import methods
-from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.methods import ERROR_CODES, ErrorKind, Lane, Method
+from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.types import Epoch, SessionId
 
 log = logging.getLogger("hermes.rpc")

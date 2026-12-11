@@ -16,7 +16,8 @@ from typing import Any
 from hermes.model import Cancel
 from hermes.tools.net import Http, UrlPolicy, WebsitePolicy, exact_redactor, normalize_url, url_carries_secret
 from hermes.tools.registry.types import ToolContext
-from hermes.tools.web import firecrawl, pages as _pages, selection
+from hermes.tools.web import firecrawl, selection
+from hermes.tools.web import pages as _pages
 from hermes.tools.web import shapes as shp
 from hermes.tools.web.cache import ExtractCache, SearchMemo, bucket, fold
 from hermes.tools.web.keyless import Keyless, Ring

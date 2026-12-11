@@ -12,6 +12,7 @@ from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.skills import SkillsDiff, SkillsList, SkillsListModified
     from hermes.core.config.store import Config
     from hermes.tools.knowledge.skills import SkillEntry, SkillSettings
 
@@ -34,12 +35,12 @@ RESERVED_COMMANDS = frozenset((
 _HUB_FILES = (("lock.json", '{"version": 1, "installed": {}}\n'), ("audit.log", ""), ("taps.json", '{"taps": []}\n'))
 
 
-def list_skills(ctx: Context) -> int:
+def list_skills(ctx: Context[SkillsList]) -> int:
     from hermes.cli.box_table import console_width, table, wrap
     from hermes.tools.knowledge.skills import TIER_CREATE_DIR, TIER_EXTERNAL, read_manifest_file
 
-    source_filter = getattr(ctx.args, "source", "all") or "all"
-    enabled_only = bool(getattr(ctx.args, "enabled_only", False))
+    source_filter = ctx.args.source or "all"
+    enabled_only = ctx.args.enabled_only
     settings = _settings(ctx)
     hub = _hub_installed(settings.local)
     builtin = set(read_manifest_file(settings.local / ".bundled_manifest"))
@@ -85,7 +86,7 @@ def slash_slug(name: str) -> str:
     return re.sub(r"-{2,}", "-", slug).strip("-")
 
 
-def _settings(ctx: Context) -> SkillSettings:
+def _settings(ctx: Context[object]) -> SkillSettings:
     from hermes.tools.knowledge.skills import SkillSettings
 
     config = _config(ctx)
@@ -95,7 +96,7 @@ def _settings(ctx: Context) -> SkillSettings:
     return settings
 
 
-def _config(ctx: Context) -> Config:
+def _config(ctx: Context[object]) -> Config:
     from hermes.core.config.store import Config, ConfigStore, Unreadable
 
     try:
@@ -162,18 +163,18 @@ def _refuse_project_skills(settings: SkillSettings, config: Config) -> None:
         raise NotBuilt("hermes skills with a trusted project's skills")
 
 
-def usage(ctx: Context) -> int:
+def usage(ctx: Context[object]) -> int:
     """Bare `hermes skills`. The action list is left out, as main prints it: its brackets read as markup."""
     _say(ctx, "Usage: hermes skills \n")
     _say(ctx, "Run 'hermes skills <command> --help' for details.\n")
     return 0
 
 
-def list_modified(ctx: Context) -> int:
+def list_modified(ctx: Context[SkillsListModified]) -> int:
     from hermes.tools.knowledge.skills import bundled_skills_dir, modified_bundled
 
     modified = modified_bundled(ctx.home.path / "skills", bundled_skills_dir(ctx.environ))
-    if getattr(ctx.args, "json", False):
+    if ctx.args.json:
         _say(ctx, json.dumps([name for name, _, _ in modified]))
         return 0
     if not modified:
@@ -189,7 +190,7 @@ def list_modified(ctx: Context) -> int:
     return 0
 
 
-def diff(ctx: Context) -> int:
+def diff(ctx: Context[SkillsDiff]) -> int:
     from hermes.tools.knowledge.skills import bundled_by_name, bundled_skills_dir
 
     name = ctx.args.name
@@ -253,7 +254,7 @@ def _readable(path: Path) -> tuple[bytes | None, str | None]:
         return data, None
 
 
-def tap_list(ctx: Context) -> int:
+def tap_list(ctx: Context[object]) -> int:
     from hermes.cli.box_table import console_width, table
 
     try:
@@ -272,7 +273,7 @@ def tap_list(ctx: Context) -> int:
     return 0
 
 
-def _say(ctx: Context, text: str) -> None:
+def _say(ctx: Context[object], text: str) -> None:
     """One message, wrapped at the console width as main's console wraps it."""
     from hermes.cli.box_table import console_width, wrap
 

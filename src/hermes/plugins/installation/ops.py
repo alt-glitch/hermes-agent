@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.fs import read_json, write_json
-from hermes.plugins.runtime import discover
 from hermes.plugins.installation import fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
+from hermes.plugins.runtime import discover
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest

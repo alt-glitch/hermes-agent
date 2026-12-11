@@ -2,8 +2,8 @@
 
 import json
 
-from hermes.services.update.target import Relation, SourceError, resolve
 from hermes.services.update.checkout import Say, Tree
+from hermes.services.update.target import Relation, SourceError, resolve
 
 
 def check(tree: Tree, channel: str, branch: str, current: str, say: Say, *, as_json: bool) -> int:

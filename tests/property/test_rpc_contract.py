@@ -23,9 +23,9 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.rpc import typescript, methods
-from hermes.rpc.transport.codec import Json, WireError, decode, encode, field_types, required, union_members
+from hermes.rpc import methods, typescript
 from hermes.rpc.events import EventFrame
+from hermes.rpc.transport.codec import Json, WireError, decode, encode, field_types, required, union_members
 
 REPO = Path(__file__).resolve().parents[2]
 JSON_LEAVES = st.none() | st.booleans() | st.integers(-(2**53), 2**53) | st.text(max_size=8)

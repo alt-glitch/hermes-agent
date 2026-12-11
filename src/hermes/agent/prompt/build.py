@@ -13,11 +13,11 @@ from dataclasses import dataclass
 
 from hermes.agent.prompt import coding as coding
 from hermes.agent.prompt import context_files as context_files
+from hermes.agent.prompt import environment
 from hermes.agent.prompt import guidance as guidance
 from hermes.agent.prompt import identity as identity
 from hermes.agent.prompt import memory as memory
 from hermes.agent.prompt import tail as tail
-from hermes.agent.prompt import environment
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant

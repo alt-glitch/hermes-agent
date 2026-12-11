@@ -16,12 +16,12 @@ from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
 from hermes.tools.exec import shell
-from hermes.tools.exec.completion import PROCESSES_KEY
-from hermes.tools.exec.child_env import child_environ
-from hermes.tools.exec.output import redaction_source
-from hermes.tools.exec.processes import Processes
 from hermes.tools.exec.backends.contract import Backend
+from hermes.tools.exec.child_env import child_environ
+from hermes.tools.exec.completion import PROCESSES_KEY
+from hermes.tools.exec.output import redaction_source
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, unknown_backend
+from hermes.tools.exec.processes import Processes
 from hermes.tools.registry.types import ConversationState, Provisioner, ToolContext
 
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"

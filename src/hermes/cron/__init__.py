@@ -10,4 +10,17 @@ from hermes.cron.schedule import Cron, Every, Once, Schedule, ScheduleError, nex
 __all__ = ["Cron", "Every", "Once", "Schedule", "ScheduleError", "next_after", "occurrences"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["deliver", "host", "jobs", "ledger", "notepad", "policy", "record", "run", "schedule", "scheduler", "tool"]
+__all__ += [
+    "deliver",
+    "host",
+    "jobs",
+    "ledger",
+    "notepad",
+    "policy",
+    "record",
+    "run",
+    "schedule",
+    "scheduler",
+    "tool",
+    "trigger",
+]
