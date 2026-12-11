@@ -2,6 +2,7 @@
 
 bin := justfile_directory() / '../../node_modules/.bin'
 electron := justfile_directory() / 'node_modules/.bin/electron'
+vite := justfile_directory() / 'src/node_modules/.bin/vite'
 
 # Bundle the main process and the preload into dist/.
 build:
@@ -9,11 +10,11 @@ build:
 
 # Build the renderer into dist/renderer/ (the window's page).
 renderer:
-    bun --no-install src/tools/build.ts
+    {{ vite }} build --config src/vite.config.ts
 
 # The renderer against the desktop UI judge's golden files (`only`: a scenario or scenario/capture).
 judge only='':
-    bun --no-install src/tools/build.ts --judge --outdir dist/renderer-judge
+    {{ vite }} build --config src/vite.config.ts --mode judge
     cd ../.. && bun --no-install scripts/contracts/desktop/judge.ts compare --target new --dist apps/desktop/dist/renderer-judge {{ if only != '' { '--only ' + only } else { '' } }}
 
 # Property and integration tests (no display needed).
@@ -25,8 +26,7 @@ e2e: build
     xvfb-run -a bun --no-install test --timeout 60000 tests/e2e
 
 # The real renderer in the app against the real backend and the fake model (`only`: a test name).
-renderer-e2e only='': build
-    bun --no-install src/tools/build.ts
+renderer-e2e only='': build renderer
     cd src && xvfb-run -a bun --no-install test --timeout 120000 tests/e2e {{ if only != '' { '-t ' + only } else { '' } }}
 
 # Run the app from the working tree.

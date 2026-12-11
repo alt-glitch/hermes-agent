@@ -16,7 +16,7 @@ import {
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
+import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
 import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
