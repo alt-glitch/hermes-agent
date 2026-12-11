@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from hermes.gateway._runtime import Platform, Runtime
     from hermes.gateway._supervise import PlatformState
     from hermes.gateway.adapter import Adapter, JobTrigger, Listener
+    from hermes.gateway.bots import Peers
     from hermes.gateway.scheduler import Scheduler
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
@@ -59,18 +60,25 @@ type Report = Callable[[str, PlatformState], None]
 async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any], *,
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
                 report: Report = lambda _name, _state: None, routing: Routing | None = None,
-                skip: Skip = lambda _name, _settings: None, listener: Listener | None = None) -> Running:
+                skip: Skip = lambda _name, _settings: None, listener: Listener | None = None,
+                peers: Peers | None = None) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
     these instead of building the configured platforms' (a test's in-process adapters). *listener*:
-    where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports)."""
+    where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports).
+    *peers*: the other profiles this process serves, which cron's `bot-chat:<profile>` and
+    `room:<id>@<profile>` reach (None: this profile alone)."""
     from hermes.gateway._api import Api, ApiSettings
     from hermes.gateway._supervise import LinkState, PlatformState
+    from hermes.gateway.bots import lanes
     from hermes.gateway.scheduler import Scheduler
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
     runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener, scheduler,
                            down)
+    own = home.profile.name
+    scheduler.lanes = lanes(home, lambda name: runtime.app if name == own else peers(name) if peers else None,
+                            environ.get("HOME") or str(Path.home()))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
     if port is not None:

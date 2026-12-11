@@ -321,6 +321,9 @@ class Send:
     mode: BusyMode = "queue"
     create: NewSession | None = None
     """Create the session with these settings if it does not exist."""
+    kind: Literal["user", "notification"] = "user"
+    """"notification": not the user's words but a notice written into the chat (a routine's result, another
+    agent's message); answered like any message, stored as `main`'s `internal_notification` row."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

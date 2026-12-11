@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from hermes.gateway._runtime import Platform, Runtime
     from hermes.gateway._supervise import PlatformState
     from hermes.gateway.types import Inbound
+    from hermes.rpc.host import App
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -273,7 +274,8 @@ class Host:
             with bind(home):   # its tasks (and turn threads, `carry`) log into this profile's own logs/
                 running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
                                       routing=routing, skip=self._duplicate(name),
-                                      listener=ProfileListener(self.mounts, name, shared=not launch))
+                                      listener=ProfileListener(self.mounts, name, shared=not launch),
+                                      peers=self._peer)
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
@@ -296,6 +298,11 @@ class Host:
         self.scopes[name] = Scope(name, home, running, lease, sign, restart_seen, states)
         if not launch:
             log.info("[MULTIPLEX] Now serving profile '%s' (%d adapter(s))", name, len(running.runtime.platforms))
+
+    def _peer(self, name: str) -> App | None:
+        """A served profile's rpc app (cron's `bot-chat:<profile>`, `room:<id>@<profile>` reach it)."""
+        scope = self.scopes.get(name)
+        return scope.running.runtime.app if scope is not None else None
 
     def _dispatcher(self, name: str) -> Callable[[str, Inbound], Runtime | None]:
         """Which served runtime runs a message *name*'s bot received (`gateway.profile_routes`)."""

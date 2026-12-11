@@ -307,6 +307,32 @@ def set_flags(db: Database, session_id: str, *, hidden: bool | None = None, read
     db.write(change)
 
 
+INBOX_MARKER: Final = "cron_inbox"
+"""The `model_config` key whose presence makes a conversation an Inbox item (`main`'s `cron/inbox.py`)."""
+
+
+def file_in_inbox(db: Database, session_id: str, marker: dict[str, Json]) -> str | None:
+    """File the conversation holding *session_id* into the Inbox, as `main` does: *marker* under
+    `INBOX_MARKER` on its tip row (where a run that compressed continued), and unread (`last_read_at`
+    0, `main`'s "unread"; NULL means never tracked, which reads as read) across its lineage. A
+    conversation filed before is left as it is (a run is filed once; the user may have read it since).
+    The tip's id, or None when no such session exists."""
+    def change(conn: sqlite3.Connection) -> str | None:
+        try:
+            root, tip = _lineage(conn, session_id)
+        except KeyError:
+            return None
+        row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()
+        if INBOX_MARKER in (current := _config(row[0])):
+            return tip
+        config = {**current, INBOX_MARKER: marker}
+        conn.execute("UPDATE sessions SET model_config = ? WHERE id = ?", (json.dumps(config), tip))
+        conn.execute("UPDATE sessions SET last_read_at = 0.0 WHERE id = ? OR lineage_root_id = ?", (root, root))
+        return tip
+
+    return db.write(change)
+
+
 def next_title(db: Database, base: str) -> str:
     """`base` when no session holds it or a numbered form of it, else one past the highest `base #N` (at least 2)."""
     def query(conn: sqlite3.Connection) -> str:

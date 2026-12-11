@@ -95,6 +95,8 @@ class Outcome:
     status: Status            # COMPLETED or FAILED
     error: str | None = None
     text: str = ""            # the answer to deliver
+    execution: str | None = None   # the execution row's id and the run's session: a delivery's identity
+    session: str | None = None
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
