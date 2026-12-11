@@ -28,6 +28,10 @@ KINDS = ("login", "payment", "address")
 IDENTIFIER_TYPES = ("email", "phone", "username")
 PAYMENT_FIELDS = {"card_number": "cc-number", "cardholder_name": "cc-name", "exp_month": "cc-exp-month",
                   "exp_year": "cc-exp-year", "cvc": "cc-csc", "billing_postal_code": "postal-code"}
+REQUIRED_FIELDS = {
+    "payment": ("card_number", "exp_month", "exp_year", "cvc"),
+    "address": ("address_line1", "city", "postal_code", "country"),
+}
 ADDRESS_FIELDS = {"address_line1": "address-line1", "address_line2": "address-line2", "city": "address-level2",
                   "state": "address-level1", "postal_code": "postal-code", "country": "country-name"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -208,6 +212,10 @@ def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None
         fields.update(origin=normalize_origin(origin), identifier_type=id_type, identifier=identifier)
         return {**fields, "secret": {"password": payload["password"], **({"otp_secret": otp} if otp else {})}}
     allowed = PAYMENT_FIELDS if kind == "payment" else ADDRESS_FIELDS
+    kept = {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}
+    missing = [f for f in REQUIRED_FIELDS[kind] if f not in kept]
+    if missing:
+        raise VaultError(f"{kind} items require {', '.join(missing)}")
     if origin:
         fields["origin"] = normalize_origin(origin)
-    return {**fields, "secret": {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}}
+    return {**fields, "secret": kept}

@@ -63,20 +63,53 @@ def test_the_vault_file_reads_both_ways(tmp_path: Path) -> None:
     ours = store.VaultStore(home)
     mine = ours.add("login", "Ours", {"identifier_type": "email", "identifier": "me@example.com",
                                       "password": "from-ours-pw"}, "https://example.com")
-    card = ours.add("payment", "Visa", {"card_number": "4242424242424242", "cvc": "123", "junk": "x"}, None)
+    payment = {"card_number": "4242424242424242", "cvc": "123", "exp_month": "12", "exp_year": "2030"}
+    card = ours.add("payment", "Visa", {**payment, "junk": "x"}, None)
     got = _main(home, VAULT_MAIN, {"base": str(home / "vault"), "origin": "https://main.example", "seed": OTPS[0],
                                    "origins": ORIGINS, "otps": OTPS, "times": TIMES})
     by_id = {i["id"]: i for i in got["items"]}
     assert by_id[mine.id] == {"id": mine.id, "kind": "login", "label": "Ours", "origin": "https://example.com",
                               "created_at": mine.created_at, "identifier": "me@example.com", "identifier_type": "email"}
     assert got["secrets"][mine.id] == {"password": "from-ours-pw"}
-    assert got["secrets"][card.id] == {"card_number": "4242424242424242", "cvc": "123"}
+    assert got["secrets"][card.id] == payment
     theirs = next(i for i in ours.items() if i.label == "Main's")
     assert (theirs.identifier, theirs.has_otp, theirs.origin) == ("main-user", True, "https://main.example")
     assert ours.snapshot()[theirs.id][1] == {"password": "from-main-pw", "otp_secret": OTPS[0]}
     assert got["origins"] == [store.normalize_origin(o) for o in ORIGINS]
     assert got["otp"] == [store.normalize_otp(s) for s in OTPS]
     assert got["codes"] == [store.totp(store.normalize_otp(s), at=t) for s in OTPS for t in TIMES]
+
+
+REJECT_INCOMPLETE = """
+import json, sys
+from pathlib import Path
+from agent.vault_store import VaultError, VaultStore
+p = json.load(sys.stdin)
+store = VaultStore(Path(p["base"]))
+try:
+    store.add_item(p["kind"], "Incomplete", p["fields"], origin=None)
+except VaultError as error:
+    print(json.dumps(str(error)))
+else:
+    raise AssertionError("main accepted the incomplete item")
+"""
+
+
+@pytest.mark.parametrize("kind, fields", [
+    ("payment", {"card_number": "4242424242424242", "cvc": "123"}),
+    ("address", {"address_line1": "1 Example Street", "city": "  ", "country": "US"}),
+])
+def test_incomplete_vault_items_leave_the_file_intact(tmp_path: Path, kind: str, fields: dict[str, str]) -> None:
+    vault = store.VaultStore(tmp_path)
+    vault.add("login", "Existing", {"identifier_type": "email", "identifier": "me@example.com",
+                                  "password": "example"}, "https://example.com")
+    before = vault.path.read_bytes()
+    message = _main(tmp_path, REJECT_INCOMPLETE, {"base": str(vault.base), "kind": kind, "fields": fields})
+    assert vault.path.read_bytes() == before
+    with pytest.raises(store.VaultError) as caught:
+        vault.add(kind, "Incomplete", fields, None)
+    assert str(caught.value) == message
+    assert vault.path.read_bytes() == before
 
 
 CLOUD_MAIN = """
