@@ -15,6 +15,7 @@ the recovery cycles past the first (main waits 15/30/60/60/60 s; one cycle is co
 """
 from __future__ import annotations
 
+import itertools
 import os
 import signal
 import subprocess
@@ -24,7 +25,6 @@ from typing import Any
 
 import pytest
 from main_tree import hermes, launcher, requires_main
-
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -84,7 +84,7 @@ def run(side: str, root: Path, config: str, env: str, steps: list[dict[str, Any]
         server.server_close()
         _stop_gateways(home)
     sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
-    gaps = [later["at"] - earlier["at"] for earlier, later in zip(sent, sent[1:], strict=False)]
+    gaps = [later["at"] - earlier["at"] for earlier, later in itertools.pairwise(sent)]
     return {"exit": proc.returncode, "stdout": proc.stdout.strip(), "gaps": gaps,
             "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent]}
 

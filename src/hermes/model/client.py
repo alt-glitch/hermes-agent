@@ -22,6 +22,7 @@ from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
 from hermes.model.wire._sse import Decoder
+from hermes.model.wire.bedrock import converse_events
 
 MAX_ERROR_BODY = 64 * 1024
 
@@ -32,11 +33,11 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
     when *cancel* is set while the request is in flight (the connection is cut at once).
     `stream=False` asks for one JSON reply (chat completions only: the probe a stream's 5xx earns)."""
-    if not stream and route.api_mode is not ApiMode.CHAT:
-        raise ValueError("a non-streamed call is built for the chat-completions wire only")
+    if not stream and route.api_mode not in (ApiMode.CHAT, ApiMode.BEDROCK):
+        raise ValueError("a non-streamed call is built for the chat-completions and Converse wires only")
     accumulator = wire.accumulator(route, request)
     sent = wire.build_request(route, request, stream=stream)
-    for event in _post_events(route, sent, environ, cancel or Cancel()):
+    for event in _post_events(route, sent, environ, cancel or Cancel(), stream=stream):
         for delta in accumulator.feed(event):
             if on_delta is not None:
                 on_delta(delta)
@@ -44,7 +45,7 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
 
 
 def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
-                 cancel: Cancel) -> Iterator[dict[str, Any]]:
+                 cancel: Cancel, *, stream: bool = True) -> Iterator[dict[str, Any]]:
     data = json.dumps(request.body, ensure_ascii=False).encode()
     headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
     target = Endpoint.parse(request.url)
@@ -55,18 +56,28 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
             headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
     connection = _connect(target, request.timeout.read, environ)
+    # The socket as connected: http.client drops `connection.sock` once a closing response is being
+    # read (the response holds the socket then), so the cut must not look it up at cancel time.
+    held: list[socket.socket] = []
     try:
-        with cancel.on_cancel(lambda: _cut(connection)):
+        with cancel.on_cancel(lambda: _cut(held[0] if held else connection.sock)):
             try:
                 connection.request(request.method, _target(target, connection), data, headers)
+                if connection.sock is not None:
+                    held.append(connection.sock)
+                cancel.check()  # set between the connect and the hold: nothing would cut the read
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
                 kind = response.getheader("content-type") or ""
                 if kind.startswith("application/vnd.amazon.eventstream"):
                     yield from _aws_events(response)
-                elif not request.body.get("stream", True) and kind.startswith("application/json"):
-                    yield _checked(_chunk_of(json.loads(response.read() or b"{}")))
+                elif not stream and kind.startswith("application/json"):
+                    reply = json.loads(response.read() or b"{}")
+                    if route.api_mode is ApiMode.BEDROCK:
+                        yield from converse_events(reply)
+                    else:
+                        yield _checked(_chunk_of(reply))
                 else:
                     yield from _sse(response)
             except (OSError, http.client.HTTPException, ModelError) as error:
@@ -79,9 +90,8 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
         connection.close()
 
 
-def _cut(connection: http.client.HTTPConnection) -> None:
+def _cut(sock: socket.socket | None) -> None:
     """Unblock a read in another thread: shutting the socket down makes its recv return."""
-    sock = connection.sock
     if sock is not None:
         with contextlib.suppress(OSError):  # already closed by the other side
             sock.shutdown(socket.SHUT_RDWR)

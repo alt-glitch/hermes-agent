@@ -523,6 +523,8 @@ def _send(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Post, reques
             store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
             raise RefreshUnavailable(ref, "unreachable", f"{request.url} is unreachable: {error}") from error
         except Exception as error:
+            if index + 1 < len(requests):
+                continue  # `main` tries the next endpoint on any failure but a refusal (Anthropic's two)
             # The request may have reached the server: its token is possibly spent.
             _declare(store, ref, spec, "refresh_unconfirmed", f"The token refresh did not finish: {error}", now, error)
         outcome = spec.read(spec, reply)

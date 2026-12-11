@@ -40,7 +40,7 @@ class StandIn:
                     self.wfile.write(raw[start:start + 7])
                     self.wfile.flush()
 
-            def log_message(self, *args: Any) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -173,7 +173,7 @@ class RawStandIn(StandIn):
                     self.wfile.write(payload[start:start + 7])
                     self.wfile.flush()
 
-            def log_message(self, *args: Any) -> None:
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
         self.server.RequestHandlerClass = Handler
@@ -234,6 +234,26 @@ def test_bedrock_converse_round_trip() -> None:
     assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
                                       {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})
+
+
+def test_a_non_streamed_converse_reply_folds_like_its_stream() -> None:
+    """`/converse` (what `main`'s side tasks send on Bedrock): one JSON reply, the same turn the
+    stream of the same blocks gives."""
+    reply = {"output": {"message": {"role": "assistant", "content": [
+        {"reasoningContent": {"reasoningText": {"text": "plan é", "signature": "sig"}}},
+        {"text": "Looking"},
+        {"toolUse": {"toolUseId": "t1", "name": "terminal", "input": {"command": "ls"}}}]}},
+        "stopReason": "tool_use", "usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4}}
+    with RawStandIn(json.dumps(reply).encode(), "application/json") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.amazon.nova-2-lite-v1:0", base_url=BEDROCK), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url}, stream=False)
+    sent = server.requests[0]
+    assert sent["path"] == f"{BEDROCK}/model/us.amazon.nova-2-lite-v1%3A0/converse"
+    assert_signed_as_sent(sent)
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command": "ls"}')]
+    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.completion_tokens == 5
+    assert turn.reasoning_details[0] == {"type": "thinking", "thinking": "plan é", "signature": "sig"}
 
 
 def test_bedrock_claude_streams_messages_events_inside_aws_frames() -> None:
@@ -313,3 +333,49 @@ def test_gemini_native_round_trip_and_signature_replay() -> None:
         "functionCall": {"name": "terminal", "args": {"command": "ls"}, "id": "fc1"}, "thoughtSignature": "c2ln"}]}
     assert replay[2]["parts"][0]["functionResponse"] == {"name": "terminal", "response": {"output": "a.txt"},
                                                          "id": "fc1"}
+
+
+def test_a_cancel_cuts_a_stream_the_server_will_close() -> None:
+    """Ctrl+C mid-stream: an HTTP/1.0 server (the response closes the connection, so http.client lets go
+    of `connection.sock` while the body is read) keeps streaming; the cancel still cuts the read at once."""
+    import time
+
+    from hermes.model import Cancel, Cancelled
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            chunk = {"choices": [{"index": 0, "delta": {"content": "x"}}]}
+            for _ in range(200):  # 20 s of output unless cut
+                try:
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.flush()
+                except OSError:
+                    return
+                time.sleep(0.1)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=url, api_key="sk-1"), {})
+        cancel, seen = Cancel(), []
+
+        def on_delta(delta: Any) -> None:
+            seen.append(delta)
+            if len(seen) == 3:
+                threading.Timer(0.2, cancel.set).start()
+
+        started = time.monotonic()
+        with pytest.raises(Cancelled):
+            complete(route, ChatRequest(MESSAGES, ()), {}, on_delta=on_delta, cancel=cancel)
+        assert time.monotonic() - started < 3.0
+    finally:
+        server.shutdown()
+        server.server_close()

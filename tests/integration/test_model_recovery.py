@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import dataclasses
 import json
 import tempfile
@@ -21,10 +22,10 @@ from typing import Any
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from tests.e2e import failing_provider
 
 from hermes.model import Caller, ChatRequest, ModelError, RetryPolicy, RouteRequest, fallback_chain, resolve
 from hermes.model.credentials import AuthStore, TokenRequest, urllib_post
-from tests.e2e import failing_provider
 
 MESSAGES = ({"role": "system", "content": "You are a test agent."}, {"role": "user", "content": "hi"})
 TOOLS = ({"type": "function", "function": {"name": "terminal", "description": "Run a shell command.",
@@ -96,7 +97,7 @@ def test_a_refused_codex_login_is_refreshed_once_and_the_request_sent_again(tmp_
     sent = [r for r in failing_provider.requests(log) if r["method"] == "POST"]
     assert reply.text == "hello again"
     assert tokens.spent == ["rt-1"]
-    assert [r["key"] for r in sent][0] == stale and sent[1]["key"] != stale
+    assert sent[0]["key"] == stale and sent[1]["key"] != stale
     assert [type(n).__name__ for n in notices] == ["Refreshed"]
     assert notices[0].text() == "🔐 Codex auth refreshed after 401. Retrying request..."
     held = json.loads((tmp_path / "auth.json").read_text())["providers"]["openai-codex"]["tokens"]
@@ -145,10 +146,8 @@ def test_every_request_carries_its_own_routes_key_and_a_restore_is_the_primary(t
             if restored is not None:
                 assert (caller.route.provider, caller.route.model, caller.route.endpoint) == \
                     (primary.provider, primary.model, primary.endpoint)
-            try:
+            with contextlib.suppress(ModelError):
                 caller.complete(ChatRequest(MESSAGES, TOOLS))
-            except ModelError:
-                pass
             clock.now += 4 * 3600   # past any cooldown: the next turn starts on the primary
     finally:
         server.shutdown()

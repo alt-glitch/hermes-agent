@@ -373,6 +373,32 @@ class _Block:
     redacted: list[str] = field(default_factory=list)
 
 
+def converse_events(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A non-streamed `/converse` reply as the ConverseStream events the `Accumulator` folds: one
+    block per content item in order, then the stop and the usage (`main` reads both shapes the same)."""
+    events: list[dict[str, Any]] = []
+    content = ((reply.get("output") or {}).get("message") or {}).get("content") or []
+    for index, block in enumerate(item for item in content if isinstance(item, Mapping)):
+        if isinstance(text := block.get("text"), str):
+            events.append({"contentBlockDelta": {"contentBlockIndex": index, "delta": {"text": text}}})
+        elif isinstance(tool := block.get("toolUse"), Mapping):
+            start = {"toolUse": {"toolUseId": tool.get("toolUseId", ""), "name": tool.get("name", "")}}
+            arguments = json.dumps(tool.get("input") if tool.get("input") is not None else {}, ensure_ascii=False)
+            events.append({"contentBlockStart": {"contentBlockIndex": index, "start": start}})
+            carried = {"toolUse": {"input": arguments}}
+            events.append({"contentBlockDelta": {"contentBlockIndex": index, "delta": carried}})
+        elif isinstance(thought := block.get("reasoningContent"), Mapping):
+            readable = thought.get("reasoningText") if isinstance(thought.get("reasoningText"), Mapping) else {}
+            delta = {"text": readable.get("text") or "", "signature": readable.get("signature") or ""}
+            if thought.get("redactedContent"):
+                delta["redactedContent"] = thought["redactedContent"]
+            events.append({"contentBlockDelta": {"contentBlockIndex": index, "delta": {"reasoningContent": delta}}})
+    events.append({"messageStop": {"stopReason": reply.get("stopReason") or "end_turn"}})
+    if isinstance(usage := reply.get("usage"), Mapping):
+        events.append({"metadata": {"usage": dict(usage)}})
+    return events
+
+
 @dataclass(slots=True)
 class Accumulator:
     """Folds ConverseStream events (`{"<eventType>": payload}`) into one turn. Blocks are keyed by the

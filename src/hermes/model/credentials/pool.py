@@ -291,11 +291,11 @@ class Pool:
     """One process's view of one provider's rows. Not thread-safe; give each thread its own view."""
 
     def __init__(self, store: AuthStore, provider: str, environ: Mapping[str, str], *,
-                 strategy: Strategy = Strategy.FILL_FIRST, binding: Binding = Binding(),
+                 strategy: Strategy = Strategy.FILL_FIRST, binding: Binding | None = None,
                  clock: Callable[[], float] = time.time, rng: random.Random | None = None,
                  flush_every: int = 16) -> None:
         self.store, self.provider, self.environ, self.strategy = store, provider, environ, strategy
-        self.binding, self.clock, self.flush_every = binding, clock, flush_every
+        self.binding, self.clock, self.flush_every = binding or Binding(), clock, flush_every
         self.rng = rng or random.Random()
         self._pending: Counter[str] = Counter()
         self._last: str | None = None

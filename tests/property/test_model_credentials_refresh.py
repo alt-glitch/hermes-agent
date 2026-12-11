@@ -298,3 +298,24 @@ def test_refresh_token_is_spent_at_most_once(shape: str, workers: list[dict[str,
     else:
         assert final.refresh_token == server.live
         assert final.state(time.time(), 120) is GrantState.LIVE
+
+
+def test_anthropic_refresh_tries_the_next_endpoint_after_a_network_failure(tmp_path: Path) -> None:
+    """`main` (`_post_oauth_token`) moves to Anthropic's second token endpoint on any failure but a
+    refusal; only a failure at the last endpoint leaves the login unconfirmed."""
+    from hermes.model.credentials import TokenReply
+
+    home = tmp_path / "home"
+    ref = seed_home(home, "anthropic")
+    sent: list[str] = []
+
+    def post(request: Any) -> Any:
+        sent.append(request.url)
+        if len(sent) == 1:
+            raise TimeoutError("timed out")
+        return TokenReply(200, json.dumps({"access_token": "sk-ant-oat01-new", "refresh_token": "rt-1",
+                                           "expires_in": 3600}).encode())
+
+    fresh = refresh(AuthStore.at(home), ref, post, places=places_of(home))
+    assert sent == ["https://platform.claude.com/v1/oauth/token", "https://console.anthropic.com/v1/oauth/token"]
+    assert fresh.access_token == "sk-ant-oat01-new" and fresh.refresh_token == "rt-1"
