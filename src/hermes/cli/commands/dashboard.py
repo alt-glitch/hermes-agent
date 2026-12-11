@@ -5,8 +5,6 @@ app). The command keeps its name and help, says so in one sentence, and exits 1 
 optional surface cannot start (`_require_dashboard_web_deps`: a message on stdout, exit 1).
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
