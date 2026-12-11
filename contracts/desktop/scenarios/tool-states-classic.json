@@ -1,0 +1,364 @@
+{
+  "name": "tool-states-classic",
+  "description": "One tool card in each state: running, done, failed, with a diff, long output, expanded, awaiting approval, interrupted, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "The compression threshold test fails. Fix it and run the tests."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t1"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "c-read",
+        "name": "read_file",
+        "args": {
+          "path": "tests/test_config.py"
+        }
+      }
+    },
+    {
+      "do": "capture",
+      "name": "running",
+      "description": "A tool call is running."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "c-read",
+        "name": "read_file",
+        "result": "{\"content\": \"     1|import pytest\\n     2|\\n     3|from hermes.config import load_config\\n     4|\\n     5|\\n     6|def test_threshold_default(tmp_path):\\n     7|    config = load_config(tmp_path)\\n     8|    assert config.compression.threshold == 0.65\\n\", \"total_lines\": 8, \"truncated\": false}",
+        "status": "ok",
+        "durationMs": 40
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 1,
+        "offset": 0,
+        "text": "The test expects 0.65. "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 1,
+        "offset": 23,
+        "text": "I will run it first to "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 1,
+        "offset": 46,
+        "text": "see the failure."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "c-fail",
+        "name": "terminal",
+        "args": {
+          "command": "python -m pytest tests/test_confg.py -q"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "c-fail",
+        "name": "terminal",
+        "result": "{\"output\": \"\", \"exit_code\": 4, \"error\": \"ERROR: file or directory not found: tests/test_confg.py\"}",
+        "status": "error",
+        "durationMs": 900
+      }
+    },
+    {
+      "do": "capture",
+      "name": "failed",
+      "description": "A completed call and a failed one."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 2,
+        "offset": 0,
+        "text": "Typo in the path. The "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 2,
+        "offset": 22,
+        "text": "default in `config.yaml`"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 2,
+        "offset": 46,
+        "text": " is still 0.50, so I "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 2,
+        "offset": 67,
+        "text": "will change it."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "c-patch",
+        "name": "patch",
+        "args": {
+          "path": "config.yaml",
+          "old_string": "threshold: 0.50",
+          "new_string": "threshold: 0.65\n  threshold_tokens: 120000"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "c-patch",
+        "name": "patch",
+        "result": "{\"success\": true, \"files_modified\": [\"config.yaml\"]}",
+        "status": "ok",
+        "durationMs": 30,
+        "diff": "--- a/config.yaml\n+++ b/config.yaml\n@@ -1,6 +1,7 @@\n compression:\n   enabled: true\n-  threshold: 0.50\n+  threshold: 0.65\n+  threshold_tokens: 120000\n   target_ratio: 0.20\n   protect_last_n: 20\n   in_place: true"
+      }
+    },
+    {
+      "do": "wait",
+      "until": "highlight",
+      "count": 1
+    },
+    {
+      "do": "capture",
+      "name": "diff",
+      "description": "A file edit with its diff."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "c-tests",
+        "name": "terminal",
+        "args": {
+          "command": "python -m pytest tests/test_config.py -v"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "c-tests",
+        "name": "terminal",
+        "result": "{\"output\": \"============================= test session starts ==============================\\nplatform linux -- Python 3.14.0, pytest-9.1.0, pluggy-1.6.0\\nrootdir: /home/user/project\\nconfigfile: pyproject.toml\\ncollected 48 items\\n\\ntests/test_config.py::test_case_01 PASSED                                       [  2%]\\ntests/test_config.py::test_case_02 PASSED                                       [  4%]\\ntests/test_config.py::test_case_03 PASSED                                       [  6%]\\ntests/test_config.py::test_case_04 PASSED                                       [  8%]\\ntests/test_config.py::test_case_05 PASSED                                       [ 10%]\\ntests/test_config.py::test_case_06 PASSED                                       [ 12%]\\ntests/test_config.py::test_case_07 PASSED                                       [ 15%]\\ntests/test_config.py::test_case_08 PASSED                                       [ 17%]\\ntests/test_config.py::test_case_09 PASSED                                       [ 19%]\\ntests/test_config.py::test_case_10 PASSED                                      [ 21%]\\ntests/test_config.py::test_case_11 PASSED                                      [ 23%]\\ntests/test_config.py::test_case_12 PASSED                                      [ 25%]\\ntests/test_config.py::test_case_13 PASSED                                      [ 27%]\\ntests/test_config.py::test_case_14 PASSED                                      [ 29%]\\ntests/test_config.py::test_case_15 PASSED                                      [ 31%]\\ntests/test_config.py::test_case_16 PASSED                                      [ 33%]\\ntests/test_config.py::test_case_17 PASSED                                      [ 35%]\\ntests/test_config.py::test_case_18 PASSED                                      [ 38%]\\ntests/test_config.py::test_case_19 PASSED                                      [ 40%]\\ntests/test_config.py::test_case_20 PASSED                                      [ 42%]\\ntests/test_config.py::test_case_21 PASSED                                      [ 44%]\\ntests/test_config.py::test_case_22 PASSED                                      [ 46%]\\ntests/test_config.py::test_case_23 PASSED                                      [ 48%]\\ntests/test_config.py::test_case_24 PASSED                                      [ 50%]\\ntests/test_config.py::test_case_25 PASSED                                      [ 52%]\\ntests/test_config.py::test_case_26 PASSED                                      [ 54%]\\ntests/test_config.py::test_case_27 PASSED                                      [ 56%]\\ntests/test_config.py::test_case_28 PASSED                                      [ 58%]\\ntests/test_config.py::test_case_29 PASSED                                      [ 60%]\\ntests/test_config.py::test_case_30 PASSED                                      [ 62%]\\ntests/test_config.py::test_case_31 PASSED                                      [ 65%]\\ntests/test_config.py::test_case_32 PASSED                                      [ 67%]\\ntests/test_config.py::test_case_33 PASSED                                      [ 69%]\\ntests/test_config.py::test_case_34 PASSED                                      [ 71%]\\ntests/test_config.py::test_case_35 PASSED                                      [ 73%]\\ntests/test_config.py::test_case_36 PASSED                                      [ 75%]\\ntests/test_config.py::test_case_37 PASSED                                      [ 77%]\\ntests/test_config.py::test_case_38 PASSED                                      [ 79%]\\ntests/test_config.py::test_case_39 PASSED                                      [ 81%]\\ntests/test_config.py::test_case_40 PASSED                                      [ 83%]\\ntests/test_config.py::test_case_41 PASSED                                      [ 85%]\\ntests/test_config.py::test_case_42 PASSED                                      [ 88%]\\ntests/test_config.py::test_case_43 PASSED                                      [ 90%]\\ntests/test_config.py::test_case_44 PASSED                                      [ 92%]\\ntests/test_config.py::test_case_45 PASSED                                      [ 94%]\\ntests/test_config.py::test_case_46 PASSED                                      [ 96%]\\ntests/test_config.py::test_case_47 PASSED                                      [ 98%]\\ntests/test_config.py::test_case_48 PASSED                                      [100%]\\n\\n============================== 48 passed in 1.84s ==============================\", \"exit_code\": 0, \"error\": null}",
+        "status": "ok",
+        "durationMs": 1840
+      }
+    },
+    {
+      "do": "capture",
+      "name": "long-output",
+      "description": "A call with long output."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t1",
+        "text": "Fixed: the threshold is 0.65 and all 48 tests pass."
+      }
+    },
+    {
+      "do": "capture",
+      "name": "settled",
+      "description": "The turn finished; its calls settled."
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "Now clean the build directory."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t2"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t2",
+        "id": "c-rm",
+        "name": "terminal",
+        "args": {
+          "command": "rm -rf build/"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "approval.requested",
+        "turn": "t2",
+        "id": "a-rm",
+        "command": "rm -rf build/",
+        "description": "recursive delete"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "awaiting-approval",
+      "description": "A call waits for the user's approval."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Stop",
+        "exact": true
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.interrupted",
+        "turn": "t2",
+        "text": ""
+      }
+    },
+    {
+      "do": "capture",
+      "name": "interrupted",
+      "description": "The user stopped the turn while the call waited."
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "Run the config tests again."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t3"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t3",
+        "id": "c-again",
+        "name": "terminal",
+        "args": {
+          "command": "python -m pytest tests/test_config.py -v"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t3",
+        "id": "c-again",
+        "name": "terminal",
+        "result": "{\"output\": \"============================= test session starts ==============================\\nplatform linux -- Python 3.14.0, pytest-9.1.0, pluggy-1.6.0\\nrootdir: /home/user/project\\nconfigfile: pyproject.toml\\ncollected 48 items\\n\\ntests/test_config.py::test_case_01 PASSED                                       [  2%]\\ntests/test_config.py::test_case_02 PASSED                                       [  4%]\\ntests/test_config.py::test_case_03 PASSED                                       [  6%]\\ntests/test_config.py::test_case_04 PASSED                                       [  8%]\\ntests/test_config.py::test_case_05 PASSED                                       [ 10%]\\ntests/test_config.py::test_case_06 PASSED                                       [ 12%]\\ntests/test_config.py::test_case_07 PASSED                                       [ 15%]\\ntests/test_config.py::test_case_08 PASSED                                       [ 17%]\\ntests/test_config.py::test_case_09 PASSED                                       [ 19%]\\ntests/test_config.py::test_case_10 PASSED                                      [ 21%]\\ntests/test_config.py::test_case_11 PASSED                                      [ 23%]\\ntests/test_config.py::test_case_12 PASSED                                      [ 25%]\\ntests/test_config.py::test_case_13 PASSED                                      [ 27%]\\ntests/test_config.py::test_case_14 PASSED                                      [ 29%]\\ntests/test_config.py::test_case_15 PASSED                                      [ 31%]\\ntests/test_config.py::test_case_16 PASSED                                      [ 33%]\\ntests/test_config.py::test_case_17 PASSED                                      [ 35%]\\ntests/test_config.py::test_case_18 PASSED                                      [ 38%]\\ntests/test_config.py::test_case_19 PASSED                                      [ 40%]\\ntests/test_config.py::test_case_20 PASSED                                      [ 42%]\\ntests/test_config.py::test_case_21 PASSED                                      [ 44%]\\ntests/test_config.py::test_case_22 PASSED                                      [ 46%]\\ntests/test_config.py::test_case_23 PASSED                                      [ 48%]\\ntests/test_config.py::test_case_24 PASSED                                      [ 50%]\\ntests/test_config.py::test_case_25 PASSED                                      [ 52%]\\ntests/test_config.py::test_case_26 PASSED                                      [ 54%]\\ntests/test_config.py::test_case_27 PASSED                                      [ 56%]\\ntests/test_config.py::test_case_28 PASSED                                      [ 58%]\\ntests/test_config.py::test_case_29 PASSED                                      [ 60%]\\ntests/test_config.py::test_case_30 PASSED                                      [ 62%]\\ntests/test_config.py::test_case_31 PASSED                                      [ 65%]\\ntests/test_config.py::test_case_32 PASSED                                      [ 67%]\\ntests/test_config.py::test_case_33 PASSED                                      [ 69%]\\ntests/test_config.py::test_case_34 PASSED                                      [ 71%]\\ntests/test_config.py::test_case_35 PASSED                                      [ 73%]\\ntests/test_config.py::test_case_36 PASSED                                      [ 75%]\\ntests/test_config.py::test_case_37 PASSED                                      [ 77%]\\ntests/test_config.py::test_case_38 PASSED                                      [ 79%]\\ntests/test_config.py::test_case_39 PASSED                                      [ 81%]\\ntests/test_config.py::test_case_40 PASSED                                      [ 83%]\\ntests/test_config.py::test_case_41 PASSED                                      [ 85%]\\ntests/test_config.py::test_case_42 PASSED                                      [ 88%]\\ntests/test_config.py::test_case_43 PASSED                                      [ 90%]\\ntests/test_config.py::test_case_44 PASSED                                      [ 92%]\\ntests/test_config.py::test_case_45 PASSED                                      [ 94%]\\ntests/test_config.py::test_case_46 PASSED                                      [ 96%]\\ntests/test_config.py::test_case_47 PASSED                                      [ 98%]\\ntests/test_config.py::test_case_48 PASSED                                      [100%]\\n\\n============================== 48 passed in 1.84s ==============================\", \"exit_code\": 0, \"error\": null}",
+        "status": "ok",
+        "durationMs": 1790
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Ran python -m pytest tests/test_config.py -v"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "expanded",
+      "description": "A test run's card opened to its output."
+    }
+  ]
+}

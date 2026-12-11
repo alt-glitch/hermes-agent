@@ -1,0 +1,121 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 1 chat
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "Plugin starter"
+    - time
+    - 'button "Chat actions: Plugin starter"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- separator "Resize panes"
+- tablist:
+  - tab "Plugin starter" [selected]:
+    - text: Plugin starter
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": Show me how to write a plugin, and the config bits around it.
+- time: 11:29 AM
+- button "Restore checkpoint"
+- paragraph:
+  - text: A plugin is a directory with a
+  - code: plugin.yaml
+  - text: and an
+  - code: __init__.py
+  - text: whose
+  - code: register(ctx)
+  - text: "adds tools and hooks. The minimal one from the plugin guide registers a tool and a hook, and an approval transport:"
+- button "register Code Open"
+- paragraph:
+  - text: "A desktop plugin is TypeScript: it exports an object the app calls"
+  - code: register
+  - text: on.
+- button "Copy code"
+- code: "interface HermesPlugin { /** Stable slug — becomes the `plugin:<id>` source and the id namespace. */ id: string /** Human name for Settings / about UI. Defaults to `id`. */ name?: string /** Registers on load when the user hasn't chosen (default true). */ defaultEnabled?: boolean /** Called once at load; wire contributions through `ctx`. */ register: (ctx: PluginContext) => void } export default { id: 'hello', name: 'Hello', register(ctx) { ctx.onEvent('message.complete', event => ctx.pet.say(`Done: ${event.session_id}`)) }, } satisfies HermesPlugin"
+- button "Expand"
+- paragraph: "If your tool talks to a rate-limited service, keep the limiter on the service side; a Rust helper might look like this:"
+- button "Copy code"
+- code: "use std::time::{Duration, Instant}; /// Refills `capacity` tokens every `period`; one request spends one token. pub struct TokenBucket { capacity: u32, tokens: u32, period: Duration, last: Instant, } impl TokenBucket { pub fn try_take(&mut self) -> bool { if self.last.elapsed() >= self.period { self.tokens = self.capacity; self.last = Instant::now(); } match self.tokens.checked_sub(1) { Some(left) => { self.tokens = left; true } None => false, } } }"
+- button "Expand"
+- paragraph: "From the shell, resume a session and set the model:"
+- button "Copy code"
+- code: "# Resume the most recent CLI session hermes --continue # Resume a specific session by ID, or by title hermes --resume 20250305_091523_a1b2c3d4 hermes --resume \"refactoring auth\" hermes config set model anthropic/claude-opus-4 hermes config set OPENROUTER_API_KEY sk-or-... # Saves to .env"
+- button "Expand"
+- paragraph: "The web app's sign-in realm is plain JSON:"
+- button "Copy code"
+- code: "{ \"realm\": \"hermes\", \"enabled\": true, \"clients\": [ { \"clientId\": \"hermes-webapp\", \"publicClient\": true, \"redirectUris\": [\"http://localhost:9120/auth/callback\"], \"webOrigins\": [\"http://localhost:9120\"], \"attributes\": { \"pkce.code.challenge.method\": \"S256\" } } ] }"
+- button "Expand"
+- paragraph:
+  - text: And this is the change to
+  - code: config.yaml
+  - text: "that raises the compression threshold:"
+- text: "--- a/config.yaml +++ b/config.yaml @@ -1,6 +1,7 @@ compression: enabled: true - threshold: 0.50 + threshold: 0.65 + threshold_tokens: 120000 target_ratio: 0.20 protect_last_n: 20 in_place: true"
+- paragraph: "The agent's trace for that turn, in the log format the gateway writes:"
+- button "Copy code"
+- code: "12:00:01.204 turn.start session=s-code model=claude-opus-4 12:00:01.388 tool.start read_file {\"path\": \"plugins/hello/__init__.py\"} 12:00:01.412 tool.done read_file ok 24ms 1.2KB 12:00:02.950 turn.done tokens_in=4812 tokens_out=611"
+- paragraph:
+  - text: Restart the gateway after editing
+  - code: config.yaml
+  - text: ; plugins load on the next session.
+- time: 11:30 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "Show me how to write a plugin, and the config bits around it."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Talk to Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

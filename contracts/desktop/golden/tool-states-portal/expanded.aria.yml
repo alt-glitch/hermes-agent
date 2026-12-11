@@ -1,0 +1,113 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Pinned":
+  - button "Pinned" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Chat actions: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 4 chats
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "Run the config tests again., Working": Run the config tests again.
+    - 'button "Chat actions: Run the config tests again."'
+    - button "Release checklist"
+    - time
+    - 'button "Chat actions: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Chat actions: Weekend trip ideas"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- paragraph: "Now clean the build directory.: Needs your input"
+- separator "Resize panes"
+- tablist:
+  - tab "Run the config tests again." [selected]:
+    - text: Run the config tests again.
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": The compression threshold test fails. Fix it and run the tests.
+- time: 12:00 PM
+- button "Restore checkpoint"
+- button "Worked for 6s"
+- paragraph: "Fixed: the threshold is 0.65 and all 48 tests pass."
+- text: ⏱ 6s
+- time: 12:00 PM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh" [disabled]
+- button "Edit message": Now clean the build directory.
+- time: 12:00 PM
+- button "Restore checkpoint"
+- button "Worked for 2s"
+- text: Response stopped
+- button "Edit message": Run the config tests again.
+- time: 12:00 PM
+- button "Stop"
+- button "Ran python -m pytest tests/test_config.py -v 48 items 1.8s" [expanded]
+- button "Dismiss"
+- button "Copy output"
+- code: python -m pytest tests/test_config.py -v
+- text: "exit 0 ============================= test session starts ============================== platform linux -- Python 3.14.0, pytest-9.1.0, pluggy-1.6.0 rootdir: /home/user/project configfile: pyproject.toml collected 48 items tests/test_config.py::test_case_01 PASSED [ 2%] tests/test_config.py::test_case_02 PASSED [ 4%] tests/test_config.py::test_case_03 PASSED [ 6%] tests/test_config.py::test_case_04 PASSED [ 8%] tests/test_config.py::test_case_05 PASSED [ 10%] tests/test_config.py::test_case_06 PASSED [ 12%] tests/test_config.py::test_case_07 PASSED [ 15%] tests/test_config.py::test_case_08 PASSED [ 17%] tests/test_config.py::test_case_09 PASSED [ 19%] tests/test_config.py::test_case_10 PASSED [ 21%] tests/test_config.py::test_case_11 PASSED [ 23%] tests/test_config.py::test_case_12 PASSED [ 25%] tests/test_config.py::test_case_13 PASSED [ 27%] tests/test_config.py::test_case_14 PASSED [ 29%] tests/test_config.py::test_case_15 PASSED [ 31%] tests/test_config.py::test_case_16 PASSED [ 33%] tests/test_config.py::test_case_17 PASSED [ 35%] tests/test_config.py::test_case_18 PASSED [ 38%] tests/test_config.py::test_case_19 PASSED [ 40%] tests/test_config.py::test_case_20 PASSED [ 42%] tests/test_config.py::test_case_21 PASSED [ 44%] tests/test_config.py::test_case_22 PASSED [ 46%] tests/test_config.py::test_case_23 PASSED [ 48%] tests/test_config.py::test_case_24 PASSED [ 50%] tests/test_config.py::test_case_25 PASSED [ 52%] tests/test_config.py::test_case_26 PASSED [ 54%] tests/test_config.py::test_case_27 PASSED [ 56%] tests/test_config.py::test_case_28 PASSED [ 58%] tests/test_config.py::test_case_29 PASSED [ 60%] tests/test_config.py::test_case_30 PASSED [ 62%] tests/test_config.py::test_case_31 PASSED [ 65%] tests/test_config.py::test_case_32 PASSED [ 67%] tests/test_config.py::test_case_33 PASSED [ 69%] tests/test_config.py::test_case_34 PASSED [ 71%] tests/test_config.py::test_case_35 PASSED [ 73%] tests/test_config.py::test_case_36 PASSED [ 75%] tests/test_config.py::test_case_37 PASSED [ 77%] tests/test_config.py::test_case_38 PASSED [ 79%] tests/test_config.py::test_case_39 PASSED [ 81%] tests/test_config.py::test_case_40 PASSED [ 83%] tests/test_config.py::test_case_41 PASSED [ 85%] tests/test_config.py::test_case_42 PASSED [ 88%] tests/test_config.py::test_case_43 PASSED [ 90%] tests/test_config.py::test_case_44 PASSED [ 92%] tests/test_config.py::test_case_45 PASSED [ 94%] tests/test_config.py::test_case_46 PASSED [ 96%] tests/test_config.py::test_case_47 PASSED [ 98%] tests/test_config.py::test_case_48 PASSED [100%] ============================== 48 passed in 1.84s =============================="
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "The compression threshold test fails. Fix it and run the tests."
+  - button "Now clean the build directory."
+  - button "Run the config tests again."
+  - button "Run the config tests again."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Stop"
+- status: Hermes is working
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

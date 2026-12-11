@@ -1,0 +1,107 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats" [expanded]
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- text: Chats
+- button "Filters"
+- button "Search chats"
+- button "New chat"
+- 'combobox "New chat in: Hermes · Hermes machine"'
+- region "Pinned":
+  - button "Pinned" [expanded]
+  - button "Fix the flaky upload test"
+  - text: Hermes
+  - time
+  - 'button "Chat actions: Fix the flaky upload test"'
+  - status
+- region "Agents":
+  - text: Agents
+  - button "New group chat"
+  - group "Hermes machine":
+    - button "Collapse agents for Hermes machine" [expanded]: Hermes machine
+    - 'button "Device details and actions: Hermes machine"'
+    - text: Connected
+    - 'button "New agent: Hermes machine"'
+    - button "Collapse agents for Hermes machine" [expanded]
+  - group "Hermes · Hermes machine":
+    - button "Hermes": Hermes 4 chats
+    - 'button "Agent actions: Hermes · Hermes machine"'
+    - 'button "New chat with this agent: Hermes"'
+    - 'button "Collapse: Hermes" [expanded]'
+    - button "The compression threshold test fails. Fix it and run the tests., Working": The compression threshold test fails. Fix it and run the tests.
+    - 'button "Chat actions: The compression threshold test fails. Fix it and run the tests."'
+    - button "Release checklist"
+    - time
+    - 'button "Chat actions: Release checklist"'
+    - button "Weekend trip ideas"
+    - time
+    - 'button "Chat actions: Weekend trip ideas"'
+    - status
+  - group "Research · Hermes machine":
+    - button "Research": Research No chats yet
+    - 'button "Agent actions: Research · Hermes machine"'
+    - 'button "New chat with this agent: Research"'
+- separator "Resize panes"
+- tablist:
+  - tab "The compression threshold test fails. Fix it and run the tests." [selected]:
+    - text: The compression threshold test fails. Fix it and run the tests.
+    - button "Close"
+- button "Hide chats" [expanded]
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": The compression threshold test fails. Fix it and run the tests.
+- time: 12:00 PM
+- button "Stop"
+- button "Read test_config.py 40ms"
+- button "Dismiss"
+- paragraph: The test expects 0.65. I will run it first to see the failure.
+- button "Ran python -m pytest tests/test_confg.py -q 900ms"
+- button "Dismiss"
+- paragraph:
+  - text: Typo in the path. The default in
+  - code: config.yaml
+  - text: is still 0.50, so I will change it.
+- button "config.yaml +2 −1" [expanded]
+- button "Dismiss"
+- button "Copy file"
+- code: "compression: enabled: true threshold: 0.50 threshold: 0.65 threshold_tokens: 120000 target_ratio: 0.20 protect_last_n: 20 in_place: true"
+- time: 12:00 PM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh" [disabled]
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "The compression threshold test fails. Fix it and run the tests."
+  - button "The compression threshold test fails. Fix it and run the tests."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- 'button "Effort: Med"': Med
+- button "Dictate"
+- button "Voice options"
+- button "Stop"
+- status: Hermes is working
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"
