@@ -57,6 +57,7 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
     if invocation.command_word is not None and not invocation.command_path:
+        _trust_the_os_store()
         code = _plugin_command(invocation, home, environ)
         if code is not None:
             return code
@@ -81,7 +82,17 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         on_start(home, environ)
     shape = spec.shape if handler == spec.handler else None   # a root flag's handler (`-z`) takes the namespace
     args = shape.parse(namespace) if shape is not None else namespace
+    _trust_the_os_store()
     return _call(handler, invocation, home, environ, args, config_ignored=ignored)
+
+
+def _trust_the_os_store() -> None:
+    """truststore under every SSL context of the process before a handler imports a client library (as `main`'s
+    launcher does): a library that captured the stdlib `SSLContext` before the injection and builds one after it
+    (urllib3, botocore) would recurse in its setters. `--version` and help pages never pay for it."""
+    from hermes.core import tls
+
+    tls.install()
 
 
 def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, str]) -> int | None:
