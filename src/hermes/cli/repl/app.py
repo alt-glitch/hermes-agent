@@ -91,7 +91,7 @@ class Repl:
         self._turn = _Turn(started=clock())
         self._meter = _Meter()
         self.prompts = Prompts(self.strings, self.view.skin, conversation.config, clock=clock)
-        self.titler = Titler(conversation.home.path)
+        self.titler = Titler(conversation.home.path, self._titled)
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
         self._window: int | None = None
@@ -517,7 +517,7 @@ class Repl:
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
         reply = dispatch(line, SlashHost(self), HANDLERS)
-        if reply.lines and reply.effect is not Effect.SUBMIT:  # a submit's lines follow its message
+        if reply.lines:  # before the effect: `/retry` says "Retrying" before its message is sent again, as main
             self.view.write(self.view.reply(reply))
         self._apply(reply)
 
@@ -531,8 +531,6 @@ class Repl:
                 self.app.exit(result=0)
         elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
-            if effect is Effect.SUBMIT and reply.lines:  # what /retry says follows the message it sends again
-                self.view.write(self.view.reply(reply))
         elif effect is Effect.CONFIRM and reply.confirm is not None:
             self.prompts.confirm(reply.confirm)
         elif effect is Effect.RESUME:
@@ -789,6 +787,11 @@ class Repl:
         later = turn.rows[turn.priced:]
         meter.context = turn.anchor + sum((len(str(dict(row))) + 3) // 4 for row in later)
         meter.estimated = bool(later)
+
+    def _titled(self, session_id: str) -> None:
+        """A title was stored (any thread): show it on the next repaint."""
+        self.view.forget_title(session_id)
+        self._invalidate()
 
     def _invalidate(self) -> None:
         if self.app is not None:

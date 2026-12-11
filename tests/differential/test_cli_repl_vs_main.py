@@ -279,7 +279,9 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     if "durations" in names:
         subs += [(re.compile(r"\b\d+(?:\.\d+)?\s?t/s\b"), "$N t/s"),
                  (re.compile(r"\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?(?:ms|s)\b"), "$T"),
-                 (re.compile(r"\b\d+m\b(?= ago| elapsed)"), "$T")]
+                 (re.compile(r"\b\d+m\b(?= ago| elapsed)"), "$T"),
+                 # `/usage` right-aligns the duration in 10 columns: its width is the time's, not the code's
+                 (re.compile(r"(Session duration:) +\$T"), r"\1 $T")]
     if "times" in names:
         subs += [(re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "$DAY"), (re.compile(r"\b(paste_\d+_)\d{6}\b"), r"\1$HHMMSS"),
                  (re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b"), "$TIME"),
@@ -295,6 +297,10 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                 text = re.sub(rf"({PROMPT} ){re.escape(example)}$", r"\1$PLACEHOLDER", text, flags=re.M)
         if "spinner" in names:
             text = "\n".join("$SPINNER-ROW" if SPINNER.search(row) else row for row in text.split("\n"))
+        if "durations" in names and "times" in names:
+            # A turn that called no tool closes with `─ 2.3s · 7:02 AM` only when it took 2 s or more, in both
+            # programs (`_MIN_TOOLLESS_SECONDS`): whether it shows depends on the machine's load, not the code.
+            text = re.sub(r"\n─ \$T · \$TIME\n(?:\n)?", "\n", text)
         return text
 
     return apply

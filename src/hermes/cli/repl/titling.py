@@ -3,7 +3,8 @@ the user's message once the turn's first row is stored, then the model's title (
 side call) once the turn has been answered, off the chat's thread. Each of the first three user
 turns tries until a model title or the user's own (`/title`) holds; the store keeps the higher
 authority (`derived` < `llm` < `user`). The chrome reads the title back from `state.db` as `main`'s
-does (polled at most every 1.5 s on a repaint), so a new title shows on the first repaint after that.
+does (polled at most every 1.5 s on a repaint); a title this process stores calls *on_titled* with the
+conversation's id, so the chrome shows it on its next repaint instead of after the poll interval.
 """
 
 from __future__ import annotations
@@ -24,8 +25,9 @@ _TURNS = 3   # a title the model has not given yet is tried on this many user tu
 
 
 class Titler:
-    def __init__(self, home: Path) -> None:
+    def __init__(self, home: Path, on_titled: Callable[[str], None] = lambda session_id: None) -> None:
         self.home = home
+        self.on_titled = on_titled
 
     def started(self, session_id: str, text: str) -> None:
         """The turn's user row is stored: the instant title, when the conversation has none."""
@@ -35,6 +37,7 @@ class Titler:
         if derived is None:
             return
         self._with_catalog(lambda catalog: self._derive(catalog, session_id, derived))
+        self.on_titled(session_id)
 
     def answered(self, session: Session, text: str) -> None:
         """The turn was answered: ask for the model's title in the background."""
@@ -50,7 +53,9 @@ class Titler:
 
         db = open_state(self.home)
         try:
-            return SessionStore(db).rename(session_id, title), ""
+            stored = SessionStore(db).rename(session_id, title)
+            self.on_titled(session_id)
+            return stored, ""
         except TitleRefused as refused:
             return False, str(refused)
         finally:
@@ -79,6 +84,7 @@ class Titler:
             return
         if titled is not None:
             self._with_catalog(lambda catalog: catalog.auto_title(session.id, *titled))
+            self.on_titled(session.id)
 
     def _with_catalog[T](self, use: Callable[[Catalog], T]) -> T | None:
         from hermes.store.catalog import Catalog

@@ -376,6 +376,10 @@ class View:
                        tool_calls=stats.tool_calls))
         return "\n".join(lines)
 
+    def forget_title(self, session_id: str) -> None:
+        """The stored title changed: the next repaint reads it again."""
+        self._titles.pop(session_id, None)
+
     def session_title(self, home: Home, session_id: str, *, fresh: bool = False) -> str | None:
         """The stored title, re-read at most every 1.5 s (the chrome asks on every frame) unless
         *fresh* (the exit summary)."""

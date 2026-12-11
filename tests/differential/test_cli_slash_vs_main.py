@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -39,6 +40,19 @@ WAITING = {"slash-toolsets": "main's toolset table (descriptions, tool counts, c
            "slash-context": "the context breakdown (main's agent/context_breakdown.py) is not built"}
 
 
+# Lines whose row `main` does not fix, compared as present once each, not by position. `/retry` prints
+# "Retrying" before it hands the message back (`cli_session_mixin.py` `retry_last`), but that print goes through
+# prompt_toolkit's stdout proxy while the message's echo is printed by the chat thread, so on `main`'s screen it
+# lands above or below the echo from run to run (both seen, 2026-12-11). The rewrite prints it first.
+FLOATING = {"slash-rewind": re.compile(r'^\(\^_\^\)b Retrying: "hello"\n', re.M)}
+
+
+def _settled(name: str, screen: str) -> tuple[str, int]:
+    """*screen* without its floating lines, and how many there were."""
+    pattern = FLOATING.get(name)
+    return pattern.subn("", screen) if pattern else (screen, 0)
+
+
 @pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(reason=WAITING[name], strict=True))
                                   if name in WAITING else name for name in SCENARIOS])
 def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
@@ -49,6 +63,8 @@ def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    (theirs, floating_main), (ours, floating_new) = _settled(name, theirs), _settled(name, ours)
+    assert floating_new == floating_main, f"{name}: {floating_main} floating line(s) in main, {floating_new} here"
     if ours != theirs:
         diff = "".join(difflib.unified_diff(theirs.splitlines(True), ours.splitlines(True), "main", "new", n=2))
         pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:8000]}")
