@@ -27,6 +27,8 @@ dependencies = [
   "jsonschema==4.26.0",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
+  # .env files are read by python-dotenv's parser, the grammar's owner (main's pin, every install).
+  "python-dotenv==1.2.4",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
