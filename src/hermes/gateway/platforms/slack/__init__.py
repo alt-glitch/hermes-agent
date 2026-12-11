@@ -1,0 +1,473 @@
+"""Slack: Socket Mode in, the Web API out, with the standard library and `websockets`.
+
+Configured by `SLACK_BOT_TOKEN` (`xoxb-`; several, comma-separated, for several workspaces, plus
+the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, Socket Mode). The
+`slack:` block (or `platforms.slack`, `platforms.slack.extra`) holds `main`'s options:
+`require_mention`, `free_response_channels`, `allowed_channels`, `ignored_channels`,
+`require_mention_channels`, `strict_mention`, `thread_require_mention`, `ignore_other_user_mentions`,
+`mention_patterns`, `allow_bots`, `api_human_users`, `disable_dms`, `reply_in_thread`,
+`dm_top_level_threads_as_sessions`, `reply_broadcast`, `unfurl_links`, `unfurl_media`,
+`markdown_blocks`, `reactions`, `typing_status_text`, `proxy_url`; `base_url` points the Web API
+elsewhere (a stand-in). Most have a `SLACK_*` variable (`_options.py`).
+
+In: `apps.connections.open`, then a WebSocket (`_socket.py`). An event is acknowledged after the
+gateway admitted it, so one lost in between is delivered again (with `retry_attempt`) and the
+ledger drops it by its `ts`. A slash command is acknowledged at once with `main`'s ephemeral
+"Running `/x`…" (Slack shows an error after 3 s and never redelivers one), and its reply replaces
+that line through the command's `response_url`, visible to its sender only. A button press is
+acknowledged at once and becomes a message whose text is the button's data. `_inbound.py` says
+which events become messages and how chats, threads and workspaces map.
+
+Out: `chat.postMessage` with `main`'s mrkdwn (`_format.py`), in the conversation's thread;
+`chat.update`, `chat.delete`, `reactions.add/remove`, `agents.sessions.setStatus` as the typing line
+("is thinking..."), files with `files.getUploadURLExternal` and `files.completeUploadExternal`. A
+message is at most 39 000 characters. `ratelimited` (HTTP 429) carries `Retry-After`; a missing,
+archived or left channel is gone.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import re
+import time
+from collections import OrderedDict
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.platforms._web import Lost, NotSent
+from hermes.gateway.platforms.slack._api import GONE, REJECTED, Api, SlackError
+from hermes.gateway.platforms.slack._format import to_mrkdwn
+from hermes.gateway.platforms.slack._inbound import BUTTON_PREFIX, Memory, Reader, Workspace
+from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack._socket import Envelope, Refresh, Socket
+from hermes.gateway.types import (
+    AdapterCaps,
+    Buttons,
+    ChatRef,
+    Identity,
+    Inbound,
+    Length,
+    MediaKind,
+    MediaRef,
+    Outbound,
+    ReplyTarget,
+    SendResult,
+)
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.gateway.config import PlatformSettings
+
+log = logging.getLogger("hermes.gateway.platforms.slack")
+
+MAX_LEN = 39_000   # Slack takes 40 000 characters; `main` kept a margin
+SECTION_MAX = 3000
+MARKDOWN_BLOCK_MAX = 11_500
+THINKING = "is thinking..."                       # platform.slack.status.thinking
+STILL_WORKING = "still working… ({elapsed})"      # platform.slack.status.still_working
+RUNNING = "Running `/{command}`…"                 # platform.slack.slash.running
+_REJECTED_BLOCKS = frozenset({"invalid_blocks", "msg_too_long", "too_many_blocks"})
+_EMOJI = {"👀": "eyes", "✅": "white_check_mark", "❌": "x", "👍": "+1", "👎": "-1", "🔥": "fire", "❤️": "heart",
+          "🎉": "tada", "🤔": "thinking_face", "⚠️": "warning", "⏳": "hourglass_flowing_sand", "🙏": "pray"}
+_MESSAGES = ("message", "app_mention")   # a mention arrives as both, with one ts
+_TS = re.compile(r"^\d+\.\d+$")
+_KEEP = 5000
+CAPS = AdapterCaps(max_len=MAX_LEN, length=Length.CHARS, edit=True, delete=True, typing=True, typing_every=4.0,
+                   reactions=True, threads=True, buttons=True, max_parts=20, command_prefix="!",
+                   inline_text_files=True,
+                   files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
+                                    MediaKind.VIDEO}))
+
+
+class SlackAdapter:
+    caps = CAPS
+
+    def __init__(self, api: Api, bot_tokens: Sequence[str], app_token: str, options: Options, *,
+                 proxy: str | None = None) -> None:
+        self.api = api
+        self.bot_tokens = tuple(bot_tokens)
+        self.app_token = app_token
+        self.options = options
+        self.proxy = proxy
+        self.memory = Memory()
+        self.reader: Reader | None = None
+        self.commands: frozenset[str] = frozenset()
+        self._socket: Socket | None = None
+        self._closed = asyncio.Event()
+        self._slash: OrderedDict[str, tuple[str, str, str]] = OrderedDict()   # trigger -> url, channel, user
+        self._typing: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self._reacted: OrderedDict[tuple[str, str], str] = OrderedDict()
+        self._dms: dict[tuple[str, str], str] = {}
+
+    # --- connection ---------------------------------------------------------------------------
+
+    async def connect(self) -> Identity:
+        self._closed.clear()
+        spaces: dict[str, Workspace] = {}
+        for token in self.bot_tokens:
+            space = await self._authenticate(token)
+            spaces.setdefault(space.team, space)
+            log.info("slack: authenticated as @%s in workspace %s", space.name, space.team)
+        self.reader = Reader(self.api, self.options, spaces, self.memory)
+        self.reader.commands = self.commands
+        primary = next(iter(spaces.values()))
+        return Identity(primary.bot_user, primary.name)
+
+    async def _authenticate(self, token: str) -> Workspace:
+        try:
+            found = await self.api.call("auth.test", token)
+        except SlackError as error:
+            if error.code in REJECTED:
+                raise Fatal(f"Slack bot token rejected ({error.code}): regenerate the Bot User OAuth Token "
+                            "(xoxb-...) and update SLACK_BOT_TOKEN, then restart the gateway.") from None
+            raise
+        if not found.get("bot_id"):
+            log.warning("slack: the token for workspace %s is a user token, not a bot token (xoxb-...); mentions "
+                        "of that person will look like mentions of the bot", found.get("team"))
+        return Workspace(str(found.get("team_id") or ""), token, str(found.get("user_id") or ""),
+                         str(found.get("bot_id") or "") or None, str(found.get("user") or "") or None)
+
+    async def listen(self, sink: Sink) -> None:
+        while not self._closed.is_set():
+            try:
+                opened = await self.api.call("apps.connections.open", self.app_token)
+            except SlackError as error:
+                if error.code in REJECTED:
+                    raise Fatal(f"Slack app token rejected ({error.code}): create an app-level token (xapp-...) "
+                                "with the connections:write scope and set SLACK_APP_TOKEN.") from None
+                raise
+            self._socket = socket = await Socket.open(str(opened["url"]), self.proxy)
+            if self._closed.is_set():   # closed while the connection was opening
+                await socket.close()
+                return
+            try:
+                async for envelope in socket.envelopes():
+                    await self._envelope(socket, envelope, sink)
+            except Refresh as refresh:
+                log.debug("slack: Slack asked for a new connection (%s)", refresh)
+                continue
+            finally:
+                with contextlib.suppress(Exception):
+                    await socket.close()
+            if not self._closed.is_set():
+                raise ConnectionError("Slack closed the Socket Mode connection")
+
+    async def _envelope(self, socket: Socket, envelope: Envelope, sink: Sink) -> None:
+        if envelope.kind == "slash_commands":
+            await self._command(socket, envelope, sink)
+            return
+        if envelope.kind == "interactive":
+            await socket.ack(envelope.id)   # Slack wants it within 3 s and never sends a press again
+        inbound = await self._read(envelope)
+        if inbound is not None:
+            await sink(inbound)
+        if envelope.kind != "interactive":
+            await socket.ack(envelope.id)
+
+    async def _read(self, envelope: Envelope) -> Inbound | None:
+        """The message an envelope carries, if any. A payload this code cannot read is logged and
+        acknowledged, or Slack would deliver it again and again."""
+        reader = self.reader
+        assert reader is not None
+        payload = envelope.payload
+        try:
+            if envelope.kind == "interactive":
+                return reader.press(payload) if payload.get("type") == "block_actions" else None
+            if envelope.kind == "slash_commands":
+                return await reader.slash(payload)
+            event = payload.get("event")
+            if envelope.kind == "events_api" and isinstance(event, dict) and event.get("type") in _MESSAGES:
+                return await reader.message(event, payload)
+        except Exception:
+            log.exception("slack: an %s envelope could not be read and was skipped", envelope.kind)
+        return None
+
+    async def _command(self, socket: Socket, envelope: Envelope, sink: Sink) -> None:
+        """A slash command: acknowledged at once with "Running" (its reply replaces that line, so it
+        must come first; Slack never sends a command again), then handed to the gateway."""
+        reader = self.reader
+        assert reader is not None
+        payload = envelope.payload
+        if reader.slash_gated(str(payload.get("channel_id") or "")):
+            await socket.ack(envelope.id)
+            return
+        name = str(payload.get("command") or "").lstrip("/")
+        await socket.ack(envelope.id, {"response_type": "ephemeral", "text": RUNNING.format(command=name)})
+        inbound = await self._read(envelope)
+        if inbound is None:
+            return
+        if payload.get("response_url") and inbound.text.startswith("/"):
+            # A command's reply goes back privately to whoever typed it; a free-form `/hermes question` is public.
+            self._slash[inbound.message_id] = (str(payload["response_url"]), inbound.chat.chat_id,
+                                               inbound.sender.id or "")
+            _trim(self._slash)
+        await sink(inbound)
+
+    # --- out ----------------------------------------------------------------------------------
+
+    def render(self, text: str) -> str:
+        return to_mrkdwn(text)
+
+    async def send(self, out: Outbound) -> SendResult:
+        chat = out.target.chat
+        if chat.chat_id in self.options.ignored_channels:
+            return SendResult.refused("ignored_channel")
+        if out.file is None and not out.buttons and out.target.reply_to and out.target.reply_to in self._slash:
+            return await self._ephemeral(self._slash.pop(out.target.reply_to), out.text)
+        if out.file is not None:
+            return await self._send_file(out)
+        text = to_mrkdwn(out.text)
+        if not text.strip():
+            return SendResult.ok(None)   # Slack refuses an empty message; there is nothing to show
+        space, channel = await self._place(chat)
+        args: dict[str, Any] = {"channel": channel, "text": text, "mrkdwn": True, **(self.options.unfurl or {})}
+        thread = self._thread(out.target)
+        if thread:
+            args["thread_ts"] = thread
+            if self.options.reply_broadcast and out.target.reply_to:
+                args["reply_broadcast"] = True
+        args |= self._blocks(out, text)
+        result = await self._write("chat.postMessage", space.token, args)
+        if result.outcome.value == "ok" and result.message_id:
+            self.memory.wrote.add((space.team, result.message_id))
+            if thread:
+                self.memory.wrote.add((space.team, thread))
+            self._typing.pop((channel, thread or ""), None)
+        return result
+
+    def _blocks(self, out: Outbound, text: str) -> dict[str, Any]:
+        if out.buttons:
+            return {"blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text[:SECTION_MAX]}},
+                               *_actions(out.buttons)]}
+        if self.options.markdown_blocks and out.text.strip() and len(out.text) <= MARKDOWN_BLOCK_MAX:
+            return {"blocks": [{"type": "markdown", "text": out.text}]}
+        return {}
+
+    def _thread(self, target: ReplyTarget) -> str | None:
+        """The thread a write goes to: the conversation's (a top-level channel message's answer
+        opens one under it), else the message answered. With `reply_in_thread: false` a thread that
+        is only the answered message itself is no thread (`main`'s rule)."""
+        thread, reply_to = target.chat.thread_id, target.reply_to
+        if not self.options.reply_in_thread:
+            return None if thread and thread == reply_to else thread
+        if thread:
+            return thread
+        return reply_to if reply_to and _TS.match(reply_to) else None
+
+    async def _write(self, method: str, token: str, args: dict[str, Any]) -> SendResult:
+        try:
+            found = await self.api.call(method, token, args)
+        except NotSent as error:
+            return SendResult.refused(str(error))
+        except Lost as error:
+            return SendResult.unknown(str(error))
+        except SlackError as error:
+            if error.code in _REJECTED_BLOCKS and args.get("blocks"):
+                log.info("slack: blocks refused (%s); sending the text alone", error.code)
+                return await self._write(method, token, {k: v for k, v in args.items() if k != "blocks"})
+            return SendResult.refused(str(error), retry_after=error.retry_after, gone=error.code in GONE)
+        return SendResult.ok(str(found.get("ts") or args.get("ts") or "") or None)
+
+    async def _ephemeral(self, slash: tuple[str, str, str], markdown: str) -> SendResult:
+        """A slash command's reply, seen only by its sender: it replaces the "Running" line through
+        the command's `response_url`, else `chat.postEphemeral`; never a public post."""
+        url, channel, user = slash
+        text = to_mrkdwn(markdown) or " "
+        try:
+            reply = await self.api.web.request("POST", url, timeout=10.0, json_body={
+                "response_type": "ephemeral", "replace_original": True, "text": text})
+            if reply.ok:
+                return SendResult.ok(None)
+            log.warning("slack: the command's response_url answered HTTP %s; trying chat.postEphemeral", reply.status)
+        except (NotSent, Lost) as error:
+            log.warning("slack: the command's response_url failed (%s); trying chat.postEphemeral", error)
+        space = await self._space_for(channel)
+        result = await self._write("chat.postEphemeral", space.token, {"channel": channel, "user": user, "text": text})
+        return SendResult.ok(None) if result.outcome.value == "ok" else result
+
+    async def _send_file(self, out: Outbound) -> SendResult:
+        assert out.file is not None
+        path = Path(out.file.path)
+        try:
+            data = await asyncio.to_thread(path.read_bytes)
+        except OSError as error:
+            return SendResult.refused(f"cannot read {path.name}: {error}")
+        space, channel = await self._place(out.target.chat)
+        caption = out.file.caption or out.text or None
+        try:
+            found = await self.api.upload(space.token, filename=path.name, data=data, channel=channel,
+                                          thread_ts=self._thread(out.target),
+                                          comment=to_mrkdwn(caption) if caption else None)
+        except NotSent as error:
+            return SendResult.refused(str(error))
+        except Lost as error:
+            return SendResult.unknown(str(error))
+        except SlackError as error:
+            return SendResult.refused(str(error), retry_after=error.retry_after, gone=error.code in GONE)
+        files = found.get("files") or [{}]
+        return SendResult.ok(str(files[0].get("id") or "") or None)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        return SendResult.refused("Slack replies stream by edits")
+
+    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+        space, channel = await self._place(out.target.chat)
+        text = to_mrkdwn(out.text)[:MAX_LEN]
+        args: dict[str, Any] = {"channel": channel, "ts": message_id, "text": text} | self._blocks(out, text)
+        result = await self._write("chat.update", space.token, args)
+        return SendResult.ok(message_id) if result.outcome.value == "ok" else result
+
+    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+        space, channel = await self._place(chat)
+        return (await self._write("chat.delete", space.token, {"channel": channel, "ts": message_id})).outcome.value \
+            == "ok"
+
+    async def typing(self, chat: ChatRef) -> None:
+        """The status line under the thread ("is thinking...", after 30 s how long it has been).
+        Slack shows it only in a thread and clears it when the bot answers there."""
+        thread = chat.thread_id
+        if not thread or chat.chat_id in self.options.ignored_channels or (
+                chat.is_dm and not self.options.reply_in_thread):
+            return
+        started = self._typing.setdefault((chat.chat_id, thread), time.monotonic())
+        _trim(self._typing)
+        status = self.options.status_text or _status(time.monotonic() - started)
+        space = await self._space_for(chat.chat_id, chat.scope_id)
+        try:
+            await self.api.call("agents.sessions.setStatus", space.token,
+                                {"channel_id": chat.chat_id, "thread_ts": thread, "status": status})
+        except (SlackError, NotSent, Lost) as error:
+            log.debug("slack: the status line could not be set: %s", error)
+
+    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+        if not self.options.reactions:
+            return
+        space = await self._space_for(chat.chat_id, chat.scope_id)
+        key = (chat.chat_id, message_id)
+        try:
+            if previous := self._reacted.pop(key, None):
+                await self.api.call("reactions.remove", space.token,
+                                    {"channel": chat.chat_id, "timestamp": message_id, "name": previous})
+            if emoji:
+                name = _EMOJI.get(emoji, emoji.strip(":"))
+                await self.api.call("reactions.add", space.token,
+                                    {"channel": chat.chat_id, "timestamp": message_id, "name": name})
+                self._reacted[key] = name
+                _trim(self._reacted)
+        except (SlackError, NotSent, Lost) as error:
+            log.debug("slack: reaction on %s failed: %s", message_id, error)
+
+    async def fetch(self, media: MediaRef, limit: int) -> bytes:
+        """A file's bytes with the bot token of the workspace it belongs to (`files-pri/T…-F…`)."""
+        team = re.search(r"/files-(?:pri|tmb)/(T[A-Z0-9]+)-", media.ref)
+        reader = self.reader
+        assert reader is not None
+        space = reader.spaces.get(team.group(1) if team else "", reader.primary)
+        return await self.api.download(media.ref, space.token, limit)
+
+    async def resolve(self, out: Outbound) -> SendResult:
+        return SendResult.refused("Slack cannot look a message up by key")
+
+    async def register(self, commands: Sequence[Command]) -> None:
+        """Slack's slash commands come from the app's manifest; the names are kept so `!cmd`
+        and `/hermes cmd` reach the same commands."""
+        self.commands = frozenset(c.name for c in commands)
+        if self.reader is not None:
+            self.reader.commands = self.commands
+
+    async def close(self) -> None:
+        self._closed.set()
+        if self._socket is not None:
+            with contextlib.suppress(Exception):
+                await self._socket.close()
+
+    # --- where a write goes -------------------------------------------------------------------
+
+    async def _place(self, chat: ChatRef) -> tuple[Workspace, str]:
+        """The workspace that owns *chat* and the channel to write to (a bare member id `U…`/`W…`,
+        as a cron job may name it, opens the DM with `conversations.open`)."""
+        space = await self._space_for(chat.chat_id, chat.scope_id)
+        channel = chat.chat_id
+        if channel[:1] in ("U", "W"):
+            key = (space.team, channel)
+            if key not in self._dms:
+                try:
+                    found = await self.api.call("conversations.open", space.token, {"users": channel})
+                    self._dms[key] = str((found.get("channel") or {}).get("id") or channel)
+                except (SlackError, NotSent, Lost) as error:
+                    log.warning("slack: could not open a DM with %s (the im:write scope?): %s", channel, error)
+                    return space, channel
+            channel = self._dms[key]
+        return space, channel
+
+    async def _space_for(self, channel: str, team: str | None = None) -> Workspace:
+        reader = self.reader
+        if reader is None:
+            raise Fatal("Slack is not connected")
+        if team and team in reader.spaces:
+            return reader.spaces[team]
+        return reader.spaces.get(reader.channel_team.get(channel, ""), reader.primary)
+
+
+def _actions(buttons: Buttons) -> list[dict[str, Any]]:
+    """One Block Kit `actions` block per row; the data rides in each button's `value`."""
+    blocks: list[dict[str, Any]] = []
+    for r, row in enumerate(buttons):
+        elements: list[dict[str, Any]] = []
+        for i, button in enumerate(row):
+            element: dict[str, Any] = {"type": "button", "text": {"type": "plain_text", "text": button.label[:75],
+                                                                  "emoji": True},
+                                       "action_id": f"{BUTTON_PREFIX}_{r}_{i}", "value": button.data[:2000]}
+            choice = button.data.split(":")[1] if button.data.count(":") >= 2 else ""
+            if choice in ("once", "approve"):
+                element["style"] = "primary"
+            elif choice in ("deny", "cancel"):
+                element["style"] = "danger"
+            elements.append(element)
+        blocks.append({"type": "actions", "elements": elements})
+    return blocks
+
+
+def _status(elapsed: float) -> str:
+    if elapsed < 30:
+        return THINKING
+    minutes, seconds = divmod(int(elapsed), 60)
+    return STILL_WORKING.format(elapsed=f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s")
+
+
+def _trim(cache: OrderedDict[Any, Any]) -> None:
+    while len(cache) > _KEEP:
+        cache.popitem(last=False)
+
+
+def _bot_tokens(raw: str, home: Path) -> list[str]:
+    """The comma-separated tokens, then those saved per workspace in `slack_tokens.json`."""
+    tokens = [t.strip() for t in raw.split(",") if t.strip()]
+    saved_file = home / "slack_tokens.json"
+    try:
+        saved = json.loads(saved_file.read_text(encoding="utf-8-sig")) if saved_file.exists() else {}
+    except (OSError, ValueError) as error:
+        log.warning("slack: could not read %s: %s", saved_file, error)
+        saved = {}
+    for entry in saved.values() if isinstance(saved, dict) else ():
+        token = entry.get("token") if isinstance(entry, dict) else None
+        if isinstance(token, str) and token and token not in tokens:
+            tokens.append(token)
+    return tokens
+
+
+def create(settings: PlatformSettings, home: Home) -> SlackAdapter:
+    raw = settings.token or settings.env("SLACK_BOT_TOKEN") or ""
+    app_token = settings.env("SLACK_APP_TOKEN") or str(settings.extra.get("app_token") or "")
+    for name, value in (("SLACK_BOT_TOKEN", raw), ("SLACK_APP_TOKEN", app_token)):
+        if not value:
+            raise Fatal(f"{name} not configured. Use `hermes gateway setup` or add it to your active profile's "
+                        "~/.hermes/.env file, then restart the gateway.")
+    tokens = _bot_tokens(raw, home.path)
+    proxy = str(settings.extra.get("proxy_url") or settings.env("HTTPS_PROXY") or "") or None
+    base = str(settings.extra.get("base_url") or "https://slack.com/api")
+    return SlackAdapter(Api(base, proxy=proxy), tokens, app_token, Options.parse(settings), proxy=proxy)
