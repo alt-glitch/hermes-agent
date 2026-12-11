@@ -13,6 +13,7 @@
 - ``dispatch_commands``: `kanban dispatch` and `kanban daemon`; ``host``: the dispatcher as a process
   (`serve`, one pass over the boards); ``spawn``: a worker's assignment and environment; ``worker``: the
   claim holder that runs the assignee's agent (`python -m hermes.services.kanban.worker`).
+- ``task_changes``: `init`, `claim`, `heartbeat`, `set-model`, `edit`, `promote`.
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
@@ -152,6 +153,23 @@ def _dispatching(name: str):
     return command
 
 
+def _change(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import task_changes
+
+        return int(getattr(task_changes, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name.replace('_', '-')}`."
+    return command
+
+
+init_command = _change("init")
+claim_command = _change("claim")
+heartbeat_command = _change("heartbeat")
+set_model_command = _change("set_model")
+edit_command = _change("edit")
+promote_command = _change("promote")
 dispatch_command = _dispatching("dispatch")
 daemon_command = _dispatching("daemon")
 stats_command = _read_verb("stats")
@@ -181,19 +199,25 @@ __all__ = [
     "boards_set_default_workdir_command",
     "boards_show_command",
     "boards_switch_command",
+    "claim_command",
     "comment_command",
     "complete_command",
     "create_command",
     "daemon_command",
     "diagnostics_command",
     "dispatch_command",
+    "edit_command",
+    "heartbeat_command",
+    "init_command",
     "link_command",
     "list_command",
     "log_command",
     "point_board_at",
+    "promote_command",
     "reassign_command",
     "reclaim_command",
     "runs_command",
+    "set_model_command",
     "show_command",
     "stats_command",
     "unblock_command",

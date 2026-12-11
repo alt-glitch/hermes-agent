@@ -26,6 +26,7 @@ pytestmark = requires_main
 NEW = Path(sys.executable).with_name("hermes")
 ID = re.compile(r"t_[0-9a-f]{8}")
 STAMP = re.compile(r'("(?:created|started|completed|ended|scheduled)_(?:at|until)": )\d{9,}')
+MINUTE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")  # a human time: each side prints its own minute
 
 
 def _run(side: str, home: Path, argv: list[str]) -> tuple[int, str, str]:
@@ -43,7 +44,7 @@ def _run(side: str, home: Path, argv: list[str]) -> tuple[int, str, str]:
 def _clean(text: str, home: Path, known: set[str]) -> str:
     minted: dict[str, str] = {}
     lines = [line for line in text.splitlines() if not line.startswith(("Upgraded kanban.db", "⚠ A previous"))]
-    out = STAMP.sub(r"\1TS", "\n".join(lines).replace(str(home), "HOME"))
+    out = MINUTE.sub("TIME", STAMP.sub(r"\1TS", "\n".join(lines).replace(str(home), "HOME")))
     return ID.sub(lambda m: m[0] if m[0] in known else minted.setdefault(m[0], f"<new{len(minted)}>"), out)
 
 
@@ -162,6 +163,28 @@ def _steps(ids: dict[str, str]) -> list[list[str]]:
         [*k, "boards", "switch", "nope"],
         [*k, "boards", "rename", "default", "Main Board"],
         [*k, "boards", "set-default-workdir", "default", "/tmp/d"],
+        [*k, "set-model", g, "m2", "--provider", "p2"],
+        [*k, "set-model", g, "none"],
+        [*k, "set-model", g, "m3"],
+        [*k, "set-model", "t_00000000", "x"],
+        [*k, "set-model", g, "", "--provider", "p9"],
+        [*k, "edit", g, "--title", "gimel two", "--priority", "5"],
+        [*k, "edit", g, "--body", "new body"],
+        [*k, "edit", f, "--result", "late result", "--summary", "late summary", "--metadata", '{"k": 1}'],
+        [*k, "edit", g, "--result", "x"],
+        [*k, "edit", g],
+        [*k, "edit", g, "--summary", "s"],
+        [*k, "edit", f, "--result", "r", "--metadata", "[1]"],
+        [*k, "edit", "t_00000000", "--title", "x"],
+        [*k, "promote", c, "--dry-run"],
+        [*k, "promote", c, "ready", "now", "--json"],
+        [*k, "promote", h],
+        [*k, "promote", d, "--ids", e, c],
+        [*k, "heartbeat", g],
+        [*k, "heartbeat", "t_00000000", "--note", "n"],
+        [*k, "claim", "t_00000000"],
+        [*k, "claim", h],
+        [*k, "init"],
         [*k, "list"],
     ]
 

@@ -11,6 +11,7 @@ NODES = (
         S(dest='kanban_action'),
     )),
     C(('kanban', 'init'),
+      handler='hermes.services.kanban:init_command',
       help='Create kanban.db if missing (idempotent)'),
     C(('kanban', 'boards'),
       help='Manage kanban boards (one board per project / workstream)',
@@ -163,6 +164,7 @@ NODES = (
         A('profile', help="Profile name (or 'none' to unassign)"),
     )),
     C(('kanban', 'set-model'),
+      handler='hermes.services.kanban:set_model_command',
       help="Set or clear a task's model/provider override (takes effect on the next dispatch)",
       arguments=(
         A('task_id'),
@@ -209,6 +211,7 @@ NODES = (
         A('child_id'),
     )),
     C(('kanban', 'claim'),
+      handler='hermes.services.kanban:claim_command',
       help='Atomically claim a ready task (prints resolved workspace path)',
       arguments=(
         A('task_id'),
@@ -254,6 +257,7 @@ NODES = (
         A('--force', action='store_true', help="Override the live-claim guard: complete a running, claimed task even without owning its run (closes the worker's run)."),
     )),
     C(('kanban', 'edit'),
+      handler='hermes.services.kanban:edit_command',
       help='Edit task fields or recovery fields on an already-completed task',
       arguments=(
         A('task_id'),
@@ -310,6 +314,7 @@ NODES = (
         A('--reason', help='Optional reason/note — recorded as a comment before reopening. Quote multi-word reasons.'),
     )),
     C(('kanban', 'promote'),
+      handler='hermes.services.kanban:promote_command',
       help='Manually move one or more todo/blocked tasks to ready (recovery path)',
       arguments=(
         A('task_id'),
@@ -411,6 +416,7 @@ NODES = (
         A('--state-name', help='With --state-type: keep runs whose column equals this value', metavar='VALUE'),
     )),
     C(('kanban', 'heartbeat'),
+      handler='hermes.services.kanban:heartbeat_command',
       help='Emit a heartbeat event for a running task (worker liveness signal)',
       arguments=(
         A('task_id'),

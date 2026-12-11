@@ -8,6 +8,7 @@ The claim's own lifecycle (claim, heartbeat, a holder's verdict, the dispatcher'
 import enum
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Final, assert_never
 
 from hermes.core.ids import SessionId, TaskId, new_task_id
@@ -43,6 +44,7 @@ from hermes.store.kanban_workflow import (
     Landing,
     ModelPin,
     Move,
+    RunId,
     Start,
     Workspace,
     can_move,
@@ -68,6 +70,41 @@ class Verdict(enum.Enum):
     PARENTS_OPEN = "parents_open"
     EMPTY = "empty"  # no result or summary to show for it
     LIVE = "live"  # a live worker runs it and `force` was not given
+
+
+@dataclass(frozen=True, slots=True)
+class Title:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Body:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Priority:
+    value: int
+
+
+type Change = Title | Body | Priority
+
+
+@dataclass(frozen=True, slots=True)
+class Backfill:
+    """A done task's late result, with the handoff summary and metadata its completed run carries."""
+
+    result: str
+    summary: str | None = None
+    metadata: dict[str, object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    """`kanban edit`: the fields it changes, and a result to backfill on a done task."""
+
+    changes: tuple[Change, ...] = ()
+    backfill: Backfill | None = None
 
 
 class NotAllowed(MoveRefused):
@@ -488,6 +525,116 @@ class BoardWriter:
 
         return write(self.db, now, change)
 
+    def set_model(self, task: TaskId, model: str | None, provider: str | None, now: EpochSeconds) -> bool:
+        """Pin (or with no model, clear both) the model a worker of `task` runs on its next dispatch; False for
+        an unknown task. A provider without a model is refused: it would re-resolve the profile's model on
+        another backend (`main`'s `_validate_model_override`)."""
+        model, provider = (model or "").strip() or None, (provider or "").strip() or None
+        if provider and not model:
+            raise KanbanRefused("provider_override requires a model_override")
+
+        def change(tx: Transaction) -> bool:
+            row = tx.find(task)
+            if row is None:
+                return False
+            if row.status == S.ARCHIVED:
+                raise KanbanRefused(f"cannot set model override on archived task {task}")
+            tx.conn.execute(
+                "UPDATE tasks SET model_override = ?, provider_override = ? WHERE id = ?", (model, provider, task)
+            )
+            tx.event(task, "model_override_set", {"model": model, "provider": provider})
+            return True
+
+        return write(self.db, now, change)
+
+    def edit(self, task: TaskId, change_to: Edit, now: EpochSeconds) -> bool:
+        """Change a task's title, body or priority, or backfill a done task's result (and the handoff of its
+        completed run); False for an unknown task or a result on a task that is not done."""
+
+        def change(tx: Transaction) -> bool:
+            row = tx.find(task)
+            if row is None or (change_to.backfill is not None and row.status != S.DONE):
+                return False
+            fields: list[tuple[str, str | int]] = []
+            for item in change_to.changes:
+                match item:
+                    case Title(text):
+                        fields.append(("title", text))
+                    case Body(text):
+                        fields.append(("body", text))
+                    case Priority(value):
+                        fields.append(("priority", value))
+                    case _:
+                        assert_never(item)
+            if change_to.backfill is not None:
+                fields.append(("result", change_to.backfill.result))
+            if not fields:
+                return False
+            sets = ", ".join(f"{name} = ?" for name, _ in fields)
+            tx.conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*(v for _, v in fields), task))
+            priority = next((v for n, v in fields if n == "priority"), None)
+            if priority is not None:
+                tx.event(task, "reprioritized", {"priority": priority})
+            if change_to.backfill is None:
+                named: list[object] = [n for n, _ in fields if n != "priority"]
+                if named:
+                    tx.event(task, "edited", {"fields": named})
+                return True
+            _backfill(tx, task, change_to.backfill)
+            return True
+
+        return write(self.db, now, change)
+
+    def set_workspace(self, task: TaskId, path: str, now: EpochSeconds) -> None:
+        """Record where a claimed task's worker works (`main`'s `set_workspace_path`: the column only)."""
+        write(
+            self.db, now, lambda tx: tx.conn.execute("UPDATE tasks SET workspace_path = ? WHERE id = ?", (path, task))
+        )
+
+    def note_heartbeat(self, task: TaskId, note: str | None, run: RunId | None, now: EpochSeconds) -> bool:
+        """`kanban heartbeat`: a worker outside this host's dispatch says it is alive (`main`'s
+        `heartbeat_worker`: the time and a `heartbeat` event; the claim's expiry is the dispatcher's to keep).
+        False when the task is not running (or runs another run than `run`)."""
+
+        def change(tx: Transaction) -> bool:
+            row = tx.find(task)
+            if row is None or row.status != S.RUNNING or (run is not None and row.current_run_id != run):
+                return False
+            tx.conn.execute("UPDATE tasks SET last_heartbeat_at = ? WHERE id = ?", (tx.now, task))
+            current = RunId(row.current_run_id) if row.current_run_id is not None else None
+            if current is not None:
+                tx.conn.execute("UPDATE task_runs SET last_heartbeat_at = ? WHERE id = ?", (tx.now, current))
+            tx.event(task, "heartbeat", {"note": note} if note else None, current)
+            return True
+
+        return write(self.db, now, change)
+
+    def promote(self, task: TaskId, actor: str, reason: str | None, now: EpochSeconds, *, dry_run: bool) -> str | None:
+        """A person's promotion of a `todo` or `blocked` task to `ready`; None when done (or, dry, when it
+        would be), else why not (`main`'s `promote_task` words). Open parents refuse it: the claim re-checks
+        them, so a forced promotion would only report a success the first claim reverts."""
+
+        def change(tx: Transaction) -> str | None:
+            row = tx.find(task)
+            if row is None:
+                return f"task {task} not found"
+            if row.status not in (S.TODO, S.BLOCKED):
+                return f"task {task} is {row.status!r}; promote only applies to 'todo' or 'blocked'"
+            waiting = tx.open_parents(task)
+            if waiting:
+                return (
+                    f"unsatisfied parent dependencies: {', '.join(waiting)} (the ready -> running claim re-checks"
+                    f" parents, so promotion cannot bypass them; complete the parents or drop the link with"
+                    f" `hermes kanban unlink <parent_id> {task}`)"
+                )
+            if dry_run:
+                return None
+            tx.move(task, Move.MANUAL, target=S.READY)
+            tx.event(task, "promoted_manual", {"actor": actor, "reason": reason})
+            return None
+
+        return write(self.db, now, change)
+
     def move_card(self, task: TaskId, target: TaskStatus, now: EpochSeconds) -> None:
         """A card dragged to `target` (the RPC's `kanban.move`): `main`'s manual matrix decides what may be
         asked (`NotAllowed`), then the verb behind the target applies its own gates: `done` only as `kanban
@@ -568,6 +715,31 @@ def _insert(
     return task
 
 
+def _backfill(tx: Transaction, task: TaskId, change_to: Backfill) -> None:
+    """A done task's late result: the newest completed run carries the handoff (one is made if none)."""
+    handoff = change_to.summary if change_to.summary is not None else change_to.result
+    found = tx.conn.execute(
+        "SELECT id FROM task_runs WHERE task_id = ? AND outcome = 'completed'"
+        " ORDER BY COALESCE(ended_at, started_at, 0) DESC, id DESC LIMIT 1",
+        (task,),
+    ).fetchone()
+    if found is None:
+        run = synthesize_run(tx, task, "completed", handoff, change_to.metadata)
+    else:
+        run = RunId(int(found[0]))
+        tx.conn.execute("UPDATE task_runs SET summary = ? WHERE id = ?", (handoff, run))
+        if change_to.metadata is not None:
+            text = json.dumps(change_to.metadata, ensure_ascii=False)
+            tx.conn.execute("UPDATE task_runs SET metadata = ? WHERE id = ?", (text, run))
+    fields: list[object] = ["result", "summary"] + (["metadata"] if change_to.metadata is not None else [])
+    payload: dict[str, object] = {
+        "fields": fields,
+        "result_len": len(change_to.result),
+        "summary": first_line(handoff, 400) or None,
+    }
+    tx.event(task, "edited", payload, run)
+
+
 def _fresh_id(tx: Transaction, ids: Callable[[], TaskId]) -> TaskId:
     """A task id no row holds, drawn inside the create's transaction so no other writer can take it
     between the check and the insert (the kernel review's ask; `main` lets the INSERT fail)."""
@@ -580,7 +752,12 @@ def _fresh_id(tx: Transaction, ids: Callable[[], TaskId]) -> TaskId:
 
 __all__ = [
     "BLOCK_KINDS",
+    "Backfill",
     "BoardWriter",
+    "Body",
+    "Edit",
     "NotAllowed",
+    "Priority",
+    "Title",
     "Verdict",
 ]
