@@ -36,6 +36,9 @@ SPECS: tuple[PlatformSpec, ...] = (
                  allowlist_silences_pairing=True),
     PlatformSpec(name="signal", label="Signal", factory="hermes.gateway.platforms.signal:create", env_prefix="SIGNAL",
                  env=("SIGNAL_HTTP_URL",), tier="low", allowlist_silences_pairing=True),
+    PlatformSpec(name="bluebubbles", label="BlueBubbles (iMessage)",
+                 factory="hermes.gateway.platforms.bluebubbles:create", env_prefix="BLUEBUBBLES",
+                 env=("BLUEBUBBLES_SERVER_URL", "BLUEBUBBLES_PASSWORD"), tier="low", allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
