@@ -14,16 +14,18 @@ back to `jobs.json` for display and for `main`; nothing here reads them as truth
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import tzinfo
 from typing import Any
 
-from hermes.core import proc
+from hermes.core import fs, proc
 from hermes.core.clock import Instant
 from hermes.cron import jobs as jobfile
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
@@ -84,6 +86,7 @@ class Plan:
     upcoming: Instant | None
     limit: int | None = None            # the most runs the ledger may hold for the job (`repeat`)
     spent: bool = False                 # `repeat` is used up: the job is completed
+    manual: str | None = None           # a run-now request to take (`manual_run_at`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,8 +176,24 @@ class Scheduler:
                                         planned.limit)
                 if isinstance(got, Claimed):
                     fires.append(Fire(job, got.execution))
+            if planned.manual is not None and self._take_request(job, planned.manual):
+                got = self.ledger.claim(job.id, None, Source.TICK.value, self.owner, now, self.lapsed)
+                fires.append(Fire(job, got.execution))
             self._advance(job, planned.upcoming)
         return fires
+
+    def _take_request(self, job: Job, stamp: str) -> bool:
+        """Remove the run-now request from the job file, under its lock: the process that removes
+        it runs it, so two schedulers never both do. The parked slot goes back to `next_run_at`."""
+        with self.store.editing() as entries:
+            current = entries.find(job.id)
+            if current is None or current.get("manual_run_at") != stamp:
+                return False
+            taken = {k: v for k, v in current.items() if k not in ("manual_run_at", "manual_run_restore_at")}
+            if current.get("next_run_at") == stamp:
+                taken["next_run_at"] = current.get("manual_run_restore_at")
+            entries.put(taken)
+            return True
 
     def _owed(self, job: Job, now: Instant) -> tuple[list[Instant], Instant | None]:
         """Occurrences owed up to *now* (oldest first) and the first one after *now*."""
@@ -208,15 +227,17 @@ class Scheduler:
         stale = [r for r in open_rows if r.status is Status.CLAIMED and r.scheduled is not None
                  and self.lapsed(r, now)]
         live = [r for r in open_rows if r not in stale and not self.lapsed(r, now)]
+        manual = job.manual if not live else None   # a request made while a run goes waits for it
         due = sorted({*due, *(r.scheduled for r in stale if r.scheduled is not None)})
         if not due:
-            return Plan(job, None, (), (), "", upcoming, limit)
+            return Plan(job, None, (), (), "", upcoming, limit, manual=manual)
         grace = grace_seconds(job.schedule, job.zone, now, job.grace_minutes)
         catch_up = catches_up(job.schedule, job.catch_up, job.grace_minutes, self.settings.catch_up_missed)
         decision = decide(due, now, grace, catch_up, busy=bool(live), next_run=upcoming)
         stale_at = {r.scheduled: r for r in stale}
         return Plan(job, decision.run, tuple(at for at in decision.missed if at not in stale_at),
-                    tuple(stale_at[at] for at in decision.missed if at in stale_at), decision.reason, upcoming, limit)
+                    tuple(stale_at[at] for at in decision.missed if at in stale_at), decision.reason, upcoming, limit,
+                    manual=manual if decision.run is None else None)
 
     def _advance(self, job: Job, upcoming: Instant | None) -> None:
         if isinstance(job.schedule, Once):
@@ -307,6 +328,8 @@ class Scheduler:
         updates["failure_streak"] = 0 if ok else (streak if type(streak) is int else 0) + 1
         if not ok:
             updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.error}
+        if row.scheduled is None and job.record.get("manual_run_prompt"):
+            updates["manual_run_prompt"] = None
         if row.scheduled is not None:
             done = max(job.repeat_done + 1, self.ledger.runs(job.id))
             updates["repeat"] = {**(job.record.get("repeat") or {}), "completed": done}
@@ -316,6 +339,15 @@ class Scheduler:
 
     # --- the loop ---------------------------------------------------------------------------------
 
+    def _heartbeat(self, *, success: bool) -> None:
+        """`main`'s liveness markers, which `hermes cron status`, the cronjob tool and `main` read:
+        `cron/ticker_heartbeat` (`<epoch> <pid>`) each pass, `cron/ticker_last_success` when it worked."""
+        now = time.time()
+        with contextlib.suppress(OSError):
+            fs.atomic_write(self.store.cron_dir / "ticker_heartbeat", f"{now} {os.getpid()}", mode=0o600)
+            if success:
+                fs.atomic_write(self.store.cron_dir / "ticker_last_success", str(now), mode=0o600)
+
     def serve(self, runner: Runner, stop: threading.Event, wake: threading.Event | None = None,
               deliverer: Deliverer | None = None) -> None:
         """Run passes until *stop*; *wake* (set when a job changes) cuts a sleep short."""
@@ -323,9 +355,11 @@ class Scheduler:
         while not stop.is_set():
             try:
                 fires, nxt = self.tick(self.clock())
+                self._heartbeat(success=True)
             except Exception:
                 log.exception("cron: tick failed")
                 fires, nxt = [], None
+                self._heartbeat(success=False)
             for fire in fires:
                 threading.Thread(target=self.execute, args=(fire, runner, deliverer), daemon=True,
                                  name=f"cron-{fire.job.id}").start()

@@ -38,7 +38,7 @@ from hermes.core.clock import Instant
 from hermes.core.home import Home
 from hermes.cron import jobs as jobfile
 from hermes.cron._executions import SqliteLedger
-from hermes.cron.ledger import Owner, Source, Status
+from hermes.cron.ledger import Owner, Status
 from hermes.cron.record import decode_all
 from hermes.cron.schedule import Once, occurrences
 from hermes.cron.scheduler import Fire, Outcome, Plan, Scheduler, Settings
@@ -78,6 +78,7 @@ class Occurrences(RuleBasedStateMachine):
         self.plans: dict[int, list[Plan]] = {}
         self.effects: Counter[tuple[str, float]] = Counter()
         self.manual = 0
+        self.requests = 0
         self.paused_effects: list[str] = []
         self.next_proc = 0
         self.lock = threading.Lock()
@@ -193,7 +194,10 @@ class Occurrences(RuleBasedStateMachine):
         if mid_run and self.queued[k]:
             fire = self.queued[k][0]
             if sched.ledger.start(fire.execution.id, self.now):
-                self.effects[(fire.job.id, fire.execution.scheduled.epoch)] += 1 if fire.execution.scheduled else 0
+                if fire.execution.scheduled is None:
+                    self.manual += 1
+                else:
+                    self.effects[(fire.job.id, fire.execution.scheduled.epoch)] += 1
         self.queued.pop(k)
         self.plans.pop(k, None)
         self.alive.discard(sched.owner.process_id)
@@ -213,19 +217,26 @@ class Occurrences(RuleBasedStateMachine):
 
     @rule(index=st.integers(0, 4))
     def run_now(self, index: int):
-        sched = self.schedulers[min(self.schedulers)]
-        loaded = decode_all(self._records(), ZONE)
-        job = list(loaded.jobs.values())[index % len(loaded.jobs)]
-        if not job.runnable:
-            return
-        got = sched.ledger.claim(job.id, None, Source.MANUAL.value, sched.owner, self.now, sched.lapsed)
-        sched.execute(Fire(job, got.execution), self._runner(min(self.schedulers)))
+        """`hermes cron run` / `cronjob(action='run')` as `main` writes the request (`trigger_job`):
+        `next_run_at` and `manual_run_at` stamped now, the replaced slot parked (CRON-7)."""
+        records = self._records()
+        record = records[index % len(records)]
+        stamp = self.now.isoformat(ZONE)
+        queued = record.get("manual_run_at") is not None and record.get("manual_run_at") == record.get("next_run_at")
+        parked = record.get("manual_run_restore_at") if queued else record.get("next_run_at")
+        record.update(next_run_at=stamp, manual_run_at=stamp, manual_run_restore_at=parked)
+        self.requests += 1
+        self._write_jobs(records)
 
     # --- invariants -------------------------------------------------------------------------------
 
     @invariant()
     def one_run_per_occurrence(self):
         assert all(n <= 1 for n in self.effects.values()), self.effects.most_common(3)
+
+    @invariant()
+    def a_run_now_runs_at_most_once(self):
+        assert self.manual <= self.requests, (self.manual, self.requests)
 
     @invariant()
     def paused_never_fires(self):

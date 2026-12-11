@@ -42,6 +42,7 @@ class Job:
     catch_up: bool | None
     grace_minutes: int | None
     record: Mapping[str, Any] = field(repr=False, compare=False)
+    manual: str | None = None   # `manual_run_at`: a run-now request the scheduler has not taken yet
 
     @property
     def runnable(self) -> bool:
@@ -142,15 +143,22 @@ def decode(index: int, raw: object, profile_zone: tzinfo) -> Job | Quarantined:
     if times is None and isinstance(schedule, Once):
         times = 1
     grace = _small_int(raw.get("grace_minutes"))
+    # `main`'s run-now stamps `next_run_at` with the request and parks the slot it replaced in
+    # `manual_run_restore_at`; the schedule is the parked slot, the request an extra fire (CRON-7).
+    manual = raw.get("manual_run_at")
+    manual = manual if isinstance(manual, str) and manual.strip() else None
+    next_run = raw.get("next_run_at")
+    if manual is not None and next_run == manual:
+        next_run = raw.get("manual_run_restore_at")
     catch_up = raw.get("catch_up")
     return Job(
         id=job_id, name=_text(raw.get("name")).strip() or job_id, schedule=schedule, zone=zone,
         state=state_of(raw), created_at=_instant(raw.get("created_at"), zone),
-        next_run_at=_instant(raw.get("next_run_at"), zone),
+        next_run_at=_instant(next_run, zone),
         repeat_times=times if times is not None and times > 0 else None,
         repeat_done=max(0, _small_int(repeat.get("completed")) or 0),
         catch_up=catch_up if isinstance(catch_up, bool) else None,
-        grace_minutes=grace if grace is not None and 0 <= grace <= 1440 else None, record=raw)
+        grace_minutes=grace if grace is not None and 0 <= grace <= 1440 else None, record=raw, manual=manual)
 
 
 @dataclass(frozen=True, slots=True)
