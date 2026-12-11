@@ -9,8 +9,9 @@ The rewrite routes with `match request.method, path` and `if ... request.method 
 and `hermes.gateway.process.host` (no table); this module reads those with `ast`: an exact path, or the
 `startswith`/`endswith` literals of a guard joined by `{}`. `/api/sessions` (`hermes.gateway.api.sessions`) routes by
 `match method, <path segments>`: each case's list pattern is read as segments (a literal, or `{}` for a capture), and
-a case that hands the rest of the path to another method of the class (`self._one(..., rest)`) is followed into it. Least trusted: a guard this reader does not know (a
-regex, a helper call) would drop a route; the ones in use today are `==`, `in`, `startswith`, `endswith`, `count`.
+a case that hands the rest of the path to another method of the class (`self._one(..., rest)`) is followed into it.
+Least trusted: a guard this reader does not know (a regex, a helper call) would drop a route; the ones in use
+today are `==`, `in`, `startswith`, `endswith`, `count`.
 
 Proofs: a test in `tests/e2e/` or `tests/differential/` that calls `<client>.<verb>("METHOD", "/path"...)` (an
 f-string path counts its placeholders as `{}`) proves that route.
