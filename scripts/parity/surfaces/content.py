@@ -21,7 +21,8 @@ from pathlib import Path
 
 from rows import Proofs, Row, Surface, main_ids
 
-_PRODUCT_SKIP = ("tests", "tests-js", "website", "docs", "node_modules", "evals", ".git", "__pycache__", "apps")
+_PRODUCT_SKIP = ("tests", "tests-js", "website", "docs", "node_modules", "evals", ".git", "__pycache__", "apps", "scripts",
+                 "docker", "nix", "contributors", ".github", "packaging")
 _READ = re.compile(
     r"""(?:getenv|environ\.get|environ\.pop|environ\.setdefault|env\.get|environ)\s*[\(\[]\s*["']([A-Z][A-Z0-9_]{2,})["']"""
     r"""|["']([A-Z][A-Z0-9_]{2,})["']\s+(?:not\s+)?in\s+(?:os\.)?environ""")

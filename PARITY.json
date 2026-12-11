@@ -49,8 +49,8 @@
    "absent": 86
   },
   "env": {
-   "built": 372,
-   "absent": 316,
+   "built": 356,
+   "absent": 190,
    "out by decision": 2
   },
   "skills": {
@@ -32398,16 +32398,6 @@
   },
   {
    "surface": "env",
-   "id": "AA_API_KEY",
-   "label": "AA_API_KEY",
-   "where": "scripts/aa_quality_sync.py:57",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "ACTUAL_API_KEY",
    "label": "ACTUAL_API_KEY",
    "where": "hermes_cli/config_defaults.py:2724",
@@ -32418,16 +32408,6 @@
   },
   {
    "surface": "env",
-   "id": "AGENTMAIL_API_KEY",
-   "label": "AGENTMAIL_API_KEY",
-   "where": "optional-skills/security/unbroker/scripts/config.py:105",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "AI_AGENT",
    "label": "AI_AGENT",
    "where": "gateway/run.py:4843",
@@ -32435,26 +32415,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/shell.py"
-  },
-  {
-   "surface": "env",
-   "id": "ALPHA_VANTAGE_KEY",
-   "label": "ALPHA_VANTAGE_KEY",
-   "where": "optional-skills/finance/stocks/scripts/stocks_client.py:243",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "ANTHROPIC_API_KEY",
-   "label": "ANTHROPIC_API_KEY",
-   "where": "optional-skills/security/godmode/scripts/auto_jailbreak.py:351",
-   "state": "built",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -32558,36 +32518,6 @@
   },
   {
    "surface": "env",
-   "id": "APPLE_API_ISSUER",
-   "label": "APPLE_API_ISSUER",
-   "where": "scripts/ci/check_macos_notary_auth.py:290",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "APPLE_API_KEY",
-   "label": "APPLE_API_KEY",
-   "where": "scripts/ci/check_macos_notary_auth.py:288",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "APPLE_API_KEY_ID",
-   "label": "APPLE_API_KEY_ID",
-   "where": "scripts/ci/check_macos_notary_auth.py:289",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "APPLE_SIGNING_IDENTITY",
    "label": "APPLE_SIGNING_IDENTITY",
    "where": "hermes_cli/main_desktop.py:844",
@@ -32675,26 +32605,6 @@
    "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
-  },
-  {
-   "surface": "env",
-   "id": "BASELINE_MANIFEST_URL",
-   "label": "BASELINE_MANIFEST_URL",
-   "where": "scripts/releases/stable.py:987",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "BASE_REF",
-   "label": "BASE_REF",
-   "where": "scripts/ci/pr_diff_report.py:33",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -32788,16 +32698,6 @@
   },
   {
    "surface": "env",
-   "id": "BRANDING",
-   "label": "BRANDING",
-   "where": "scripts/releases/channel_disposable.py:93",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "BRAVE_SEARCH_API_KEY",
    "label": "BRAVE_SEARCH_API_KEY",
    "where": "hermes_cli/config_defaults.py:2831",
@@ -32830,7 +32730,7 @@
    "surface": "env",
    "id": "BROWSERBASE_API_KEY",
    "label": "BROWSERBASE_API_KEY",
-   "where": "optional-skills/security/unbroker/scripts/config.py:104",
+   "where": "hermes_cli/config_defaults.py:2834",
    "state": "built",
    "owner": "tools",
    "evidence": [],
@@ -32918,26 +32818,6 @@
   },
   {
    "surface": "env",
-   "id": "BUILD_COMMIT",
-   "label": "BUILD_COMMIT",
-   "where": "scripts/releases/commit_build.py:70",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "BUNDLE_ENV_JSON",
-   "label": "BUNDLE_ENV_JSON",
-   "where": "scripts/releases/channel_disposable.py:128",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "BUZZ_MANAGED_AGENT",
    "label": "BUZZ_MANAGED_AGENT",
    "where": "terminal_backends/local_env_policy.py:369",
@@ -32998,139 +32878,9 @@
   },
   {
    "surface": "env",
-   "id": "CANDIDATE_MANIFEST_SHA256",
-   "label": "CANDIDATE_MANIFEST_SHA256",
-   "where": "scripts/bundles/release_artifacts.py:1826",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CANDIDATE_MANIFEST_URL",
-   "label": "CANDIDATE_MANIFEST_URL",
-   "where": "scripts/releases/channel_releases.py:204",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CANVAS_API_TOKEN",
-   "label": "CANVAS_API_TOKEN",
-   "where": "optional-skills/productivity/canvas/scripts/canvas_api.py:19",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CANVAS_BASE_URL",
-   "label": "CANVAS_BASE_URL",
-   "where": "optional-skills/productivity/canvas/scripts/canvas_api.py:20",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CDN77_API_TOKEN",
-   "label": "CDN77_API_TOKEN",
-   "where": "scripts/releases/cdn77.py:111",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CDN77_CDN_ID",
-   "label": "CDN77_CDN_ID",
-   "where": "scripts/releases/cdn77.py:111",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "CDPATH",
    "label": "CDPATH",
    "where": "agent/runtime_self_protection.py:352",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CHANGED_FILES",
-   "label": "CHANGED_FILES",
-   "where": "scripts/ci/catalog_validate_pinned_entries.py:446",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CHANNEL",
-   "label": "CHANNEL",
-   "where": "scripts/releases/channel_disposable.py:89",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/table/update.py"
-  },
-  {
-   "surface": "env",
-   "id": "CHANNEL_BUILD",
-   "label": "CHANNEL_BUILD",
-   "where": "scripts/releases/channel_disposable.py:100",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CHANNEL_REQUEST_SHA256",
-   "label": "CHANNEL_REQUEST_SHA256",
-   "where": "scripts/releases/channel_disposable.py:100",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CHUNK_LOG_ROOT",
-   "label": "CHUNK_LOG_ROOT",
-   "where": "scripts/move/build_chunk.py:327",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CI_RUN_ID",
-   "label": "CI_RUN_ID",
-   "where": "scripts/ci/live_comment.py:757",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CI_TIMINGS_REPORT_URL",
-   "label": "CI_TIMINGS_REPORT_URL",
-   "where": "scripts/ci/timings_report.py:1273",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -33145,76 +32895,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/model/credentials/login/anthropic.py:196"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_ACCESS_KEY_ID",
-   "label": "CLOUDFLARE_R2_ACCESS_KEY_ID",
-   "where": "scripts/releases/signature_cache.py:91",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_ACCOUNT_ID",
-   "label": "CLOUDFLARE_R2_ACCOUNT_ID",
-   "where": "scripts/releases/signature_cache.py:94",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_BUCKET",
-   "label": "CLOUDFLARE_R2_BUCKET",
-   "where": "scripts/releases/signature_cache.py:95",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_PUBLIC_URL",
-   "label": "CLOUDFLARE_R2_PUBLIC_URL",
-   "where": "scripts/render-builds-table.py:516",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
-   "label": "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
-   "where": "scripts/releases/signature_cache.py:92",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CODEQL_DRIFT_GH",
-   "label": "CODEQL_DRIFT_GH",
-   "where": "scripts/ci/codeql_alert_drift.py:58",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "CODEQL_NOTIFY_TEAM",
-   "label": "CODEQL_NOTIFY_TEAM",
-   "where": "scripts/ci/codeql_maintenance_issue.py:95",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -33248,36 +32928,6 @@
   },
   {
    "surface": "env",
-   "id": "COMMIT_MESSAGE",
-   "label": "COMMIT_MESSAGE",
-   "where": "scripts/ci/live_comment.py:778",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "COMMIT_SHA",
-   "label": "COMMIT_SHA",
-   "where": "scripts/ci/live_comment.py:777",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/table/plugins.py"
-  },
-  {
-   "surface": "env",
-   "id": "COMMIT_URL",
-   "label": "COMMIT_URL",
-   "where": "scripts/ci/live_comment.py:787",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "COMSPEC",
    "label": "COMSPEC",
    "where": "hermes_cli/web_host_terminal.py:50",
@@ -33295,16 +32945,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/config/keys.py"
-  },
-  {
-   "surface": "env",
-   "id": "COURTLISTENER_TOKEN",
-   "label": "COURTLISTENER_TOKEN",
-   "where": "optional-skills/research/osint-investigation/scripts/fetch_courtlistener.py:130",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -33398,26 +33038,6 @@
   },
   {
    "surface": "env",
-   "id": "DEFAULT_BRANCH",
-   "label": "DEFAULT_BRANCH",
-   "where": "scripts/releases/commit_build.py:48",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "DETAIL",
-   "label": "DETAIL",
-   "where": "scripts/ci/skills_index_watchdog_issue.py:128",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "DEVELOPER_DIR",
    "label": "DEVELOPER_DIR",
    "where": "hermes_cli/_subprocess_compat.py:804",
@@ -33430,7 +33050,7 @@
    "surface": "env",
    "id": "DISCORD_ALLOWED_USERS",
    "label": "DISCORD_ALLOWED_USERS",
-   "where": "scripts/discord-voice-doctor.py:198",
+   "where": "hermes_cli/config_defaults.py:2914",
    "state": "built",
    "owner": "platforms",
    "evidence": [],
@@ -33440,7 +33060,7 @@
    "surface": "env",
    "id": "DISCORD_BOT_TOKEN",
    "label": "DISCORD_BOT_TOKEN",
-   "where": "scripts/discord-voice-doctor.py:190",
+   "where": "hermes_cli/config_defaults.py:2912",
    "state": "built",
    "owner": "platforms",
    "evidence": [],
@@ -33458,16 +33078,6 @@
   },
   {
    "surface": "env",
-   "id": "DISCORD_TOKEN",
-   "label": "DISCORD_TOKEN",
-   "where": "scripts/code_health/measure.py:78",
-   "state": "absent",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "DISPLAY",
    "label": "DISPLAY",
    "where": "browser/launcher.py:258",
@@ -33475,26 +33085,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/browser/local.py:190"
-  },
-  {
-   "surface": "env",
-   "id": "DISPOSABLE_CHANNEL",
-   "label": "DISPOSABLE_CHANNEL",
-   "where": "scripts/releases/channel_disposable.py:88",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "DISPOSABLE_RECEIVERS",
-   "label": "DISPOSABLE_RECEIVERS",
-   "where": "scripts/releases/channel_disposable.py:130",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -33530,7 +33120,7 @@
    "surface": "env",
    "id": "ELEVENLABS_API_KEY",
    "label": "ELEVENLABS_API_KEY",
-   "where": "scripts/discord-voice-doctor.py:222",
+   "where": "hermes_cli/web_routers/audio.py:245",
    "state": "built",
    "owner": "tools",
    "evidence": [],
@@ -33545,86 +33135,6 @@
    "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_ADDRESS",
-   "label": "EMAIL_ADDRESS",
-   "where": "optional-skills/security/unbroker/scripts/config.py:106",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/dump.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_IMAP_HOST",
-   "label": "EMAIL_IMAP_HOST",
-   "where": "optional-skills/security/unbroker/scripts/emailer.py:75",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_IMAP_PORT",
-   "label": "EMAIL_IMAP_PORT",
-   "where": "optional-skills/security/unbroker/scripts/emailer.py:78",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_PASSWORD",
-   "label": "EMAIL_PASSWORD",
-   "where": "optional-skills/security/unbroker/scripts/config.py:106",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_SMTP_HOST",
-   "label": "EMAIL_SMTP_HOST",
-   "where": "optional-skills/security/unbroker/scripts/emailer.py:61",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
-  },
-  {
-   "surface": "env",
-   "id": "EMAIL_SMTP_PORT",
-   "label": "EMAIL_SMTP_PORT",
-   "where": "optional-skills/security/unbroker/scripts/emailer.py:64",
-   "state": "built",
-   "owner": "platforms",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/email/__init__.py"
-  },
-  {
-   "surface": "env",
-   "id": "EVENT_NAME",
-   "label": "EVENT_NAME",
-   "where": "scripts/ci/classify_changes.py:840",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "EVM_RPC_URL",
-   "label": "EVM_RPC_URL",
-   "where": "optional-skills/blockchain/evm/scripts/evm_client.py:389",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -33928,176 +33438,6 @@
   },
   {
    "surface": "env",
-   "id": "GITHUB_ACTIONS",
-   "label": "GITHUB_ACTIONS",
-   "where": "scripts/lint_diff.py:481",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_ACTOR",
-   "label": "GITHUB_ACTOR",
-   "where": "scripts/releases/commit_build.py:55",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_API_URL",
-   "label": "GITHUB_API_URL",
-   "where": "scripts/ci/required_results.py:158",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_EVENT_NAME",
-   "label": "GITHUB_EVENT_NAME",
-   "where": "scripts/releases/commit_build.py:52",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_EVENT_PATH",
-   "label": "GITHUB_EVENT_PATH",
-   "where": "scripts/ci/classify_changes.py:794",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_HEAD_REF",
-   "label": "GITHUB_HEAD_REF",
-   "where": "scripts/write_install_stamp.py:89",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_OUTPUT",
-   "label": "GITHUB_OUTPUT",
-   "where": "scripts/release.py:639",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_PATH",
-   "label": "GITHUB_PATH",
-   "where": "scripts/ci/setup_toolchain.py:109",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REF",
-   "label": "GITHUB_REF",
-   "where": "scripts/ci/pm_cache_log.py:31",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REF_NAME",
-   "label": "GITHUB_REF_NAME",
-   "where": "scripts/write_install_stamp.py:89",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REPOSITORY",
-   "label": "GITHUB_REPOSITORY",
-   "where": "scripts/ci/codeql_alert_drift.py:164",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REPOSITORY_ID",
-   "label": "GITHUB_REPOSITORY_ID",
-   "where": "scripts/releases/channel_build.py:139",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_RUN_ATTEMPT",
-   "label": "GITHUB_RUN_ATTEMPT",
-   "where": "scripts/releases/dispatch_log.py:79",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_RUN_ID",
-   "label": "GITHUB_RUN_ID",
-   "where": "scripts/ci/required_results.py:175",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_SERVER_URL",
-   "label": "GITHUB_SERVER_URL",
-   "where": "scripts/ci/live_comment.py:789",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_SHA",
-   "label": "GITHUB_SHA",
-   "where": "scripts/write_install_stamp.py:81",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_STEP_SUMMARY",
-   "label": "GITHUB_STEP_SUMMARY",
-   "where": "scripts/ci/codeql_alert_drift.py:228",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "GITHUB_TOKEN",
    "label": "GITHUB_TOKEN",
    "where": "pm/update.py:197",
@@ -34105,36 +33445,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:70"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_TRIGGERING_ACTOR",
-   "label": "GITHUB_TRIGGERING_ACTOR",
-   "where": "scripts/releases/commit_build.py:55",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_WORKFLOW_REF",
-   "label": "GITHUB_WORKFLOW_REF",
-   "where": "scripts/releases/commit_build.py:53",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_WORKSPACE",
-   "label": "GITHUB_WORKSPACE",
-   "where": "scripts/ci/catalog_validate_pinned_entries.py:209",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -34178,16 +33488,6 @@
   },
   {
    "surface": "env",
-   "id": "GIT_DIR",
-   "label": "GIT_DIR",
-   "where": "scripts/pre_push.py:951",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/install.py"
-  },
-  {
-   "surface": "env",
    "id": "GIT_SSL_CAINFO",
    "label": "GIT_SSL_CAINFO",
    "where": "hermes_cli/update_cmd.py:197",
@@ -34200,7 +33500,7 @@
    "surface": "env",
    "id": "GIT_WORK_TREE",
    "label": "GIT_WORK_TREE",
-   "where": "scripts/pre_push.py:951",
+   "where": "approval/detection/self_repo_guard.py:413",
    "state": "built",
    "owner": "core",
    "evidence": [],
@@ -34298,16 +33598,6 @@
   },
   {
    "surface": "env",
-   "id": "GROQ_API_KEY",
-   "label": "GROQ_API_KEY",
-   "where": "scripts/discord-voice-doctor.py:221",
-   "state": "built",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/stt/transcription.py"
-  },
-  {
-   "surface": "env",
    "id": "GROQ_BASE_URL",
    "label": "GROQ_BASE_URL",
    "where": "speech/transcription/settings.py:34",
@@ -34398,16 +33688,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_ARCHIVE_TAG",
-   "label": "HERMES_ARCHIVE_TAG",
-   "where": "scripts/bundles/release_artifacts.py:1786",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "HERMES_AUTO_CONTINUE_FRESHNESS",
    "label": "HERMES_AUTO_CONTINUE_FRESHNESS",
    "where": "gateway/session_lifecycle.py:73",
@@ -34421,16 +33701,6 @@
    "id": "HERMES_BIN",
    "label": "HERMES_BIN",
    "where": "hermes_cli/kanban_db_dispatch.py:2340",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_BUILD_COMMIT",
-   "label": "HERMES_BUILD_COMMIT",
-   "where": "scripts/generate_icons.py:862",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -34468,29 +33738,9 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_BUNDLE_ENV_JSON",
-   "label": "HERMES_BUNDLE_ENV_JSON",
-   "where": "scripts/render-builds-table.py:512",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "HERMES_CA_BUNDLE",
    "label": "HERMES_CA_BUNDLE",
    "where": "hermes_cli/auth_nous.py:1922",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_CITATION_LEDGER",
-   "label": "HERMES_CITATION_LEDGER",
-   "where": "skills/research/grounded-citations/scripts/sources.py:68",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -34765,16 +34015,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/agent/prompt/tail.py:75"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_DESKTOP_VARIANT",
-   "label": "HERMES_DESKTOP_VARIANT",
-   "where": "scripts/write_install_stamp.py:164",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -35071,16 +34311,6 @@
    "id": "HERMES_GIT_BASH_PATH",
    "label": "HERMES_GIT_BASH_PATH",
    "where": "pm/shell.py:78",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GWS_BIN",
-   "label": "HERMES_GWS_BIN",
-   "where": "skills/productivity/google-workspace/scripts/google_api.py:84",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -35448,46 +34678,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_MINT_BIN_DIR",
-   "label": "HERMES_MINT_BIN_DIR",
-   "where": "scripts/build/mint_launchers.py:90",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_PYTHON",
-   "label": "HERMES_MINT_PYTHON",
-   "where": "scripts/build/mint_launchers.py:92",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_SPECS",
-   "label": "HERMES_MINT_SPECS",
-   "where": "scripts/build/mint_launchers.py:91",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_WRAPPER",
-   "label": "HERMES_MINT_WRAPPER",
-   "where": "scripts/build/mint_launchers.py:104",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "HERMES_MODEL",
    "label": "HERMES_MODEL",
    "where": "hermes_cli/main_tui_launch.py:328",
@@ -35608,26 +34798,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_OSINT_CACHE",
-   "label": "HERMES_OSINT_CACHE",
-   "where": "optional-skills/research/osint-investigation/scripts/fetch_icij_offshore.py:48",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_OSINT_UA",
-   "label": "HERMES_OSINT_UA",
-   "where": "optional-skills/research/osint-investigation/scripts/_http.py:41",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "HERMES_PARENT_NONCE",
    "label": "HERMES_PARENT_NONCE",
    "where": "hermes_cli/web_server_lifecycle.py:390",
@@ -35651,36 +34821,6 @@
    "id": "HERMES_PARENT_START_MARKER",
    "label": "HERMES_PARENT_START_MARKER",
    "where": "hermes_cli/web_server_lifecycle.py:389",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PAYLOAD_TAG",
-   "label": "HERMES_PAYLOAD_TAG",
-   "where": "scripts/generate_icons.py:861",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PERF_LOG",
-   "label": "HERMES_PERF_LOG",
-   "where": "scripts/profile-tui.py:51",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PERF_NODE",
-   "label": "HERMES_PERF_NODE",
-   "where": "scripts/profile-tui.py:432",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -35765,16 +34905,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/services/kanban/__init__.py:38"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PYTHON_SRC_ROOT",
-   "label": "HERMES_PYTHON_SRC_ROOT",
-   "where": "ui-tui/scripts/clipboard_image.py:10",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -36018,16 +35148,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_SITE",
-   "label": "HERMES_SITE",
-   "where": "scripts/build/launchers.py:50",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_SKIP_CHMOD",
    "label": "HERMES_SKIP_CHMOD",
    "where": "hermes_constants.py:1103",
@@ -36138,109 +35258,9 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_TEST_BATCH_SIZE",
-   "label": "HERMES_TEST_BATCH_SIZE",
-   "where": "scripts/run_tests_parallel.py:1344",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FILE_RETRIES",
-   "label": "HERMES_TEST_FILE_RETRIES",
-   "where": "scripts/run_tests_parallel.py:1434",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FILE_TIMEOUT",
-   "label": "HERMES_TEST_FILE_TIMEOUT",
-   "where": "scripts/run_tests_parallel.py:1422",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FORKSERVER",
-   "label": "HERMES_TEST_FORKSERVER",
-   "where": "scripts/run_tests_launch.py:86",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "HERMES_TEST_ISOLATION",
    "label": "HERMES_TEST_ISOLATION",
    "where": "tui_gateway/contracts/registry.py:124",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_PATHS",
-   "label": "HERMES_TEST_PATHS",
-   "where": "scripts/run_tests_parallel.py:1406",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_POOLED",
-   "label": "HERMES_TEST_POOLED",
-   "where": "scripts/run_tests_parallel.py:1343",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_POOLED_STRICT",
-   "label": "HERMES_TEST_POOLED_STRICT",
-   "where": "scripts/run_tests_parallel.py:1346",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_SHUFFLE",
-   "label": "HERMES_TEST_SHUFFLE",
-   "where": "scripts/run_tests_parallel.py:1345",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_SLICE",
-   "label": "HERMES_TEST_SLICE",
-   "where": "scripts/run_tests_parallel.py:1613",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_WORKERS",
-   "label": "HERMES_TEST_WORKERS",
-   "where": "scripts/run_tests_parallel.py:1402",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -36290,7 +35310,7 @@
    "surface": "env",
    "id": "HERMES_TUI_DIR",
    "label": "HERMES_TUI_DIR",
-   "where": "scripts/profile-tui.py:48",
+   "where": "hermes_cli/main_tui_launch.py:149",
    "state": "built",
    "owner": "core",
    "evidence": [],
@@ -36610,7 +35630,7 @@
    "surface": "env",
    "id": "HOME",
    "label": "HOME",
-   "where": "scripts/iso-certify.py:172",
+   "where": "hermes_cli/gateway_windows.py:341",
    "state": "built",
    "owner": "core",
    "evidence": [],
@@ -36701,26 +35721,6 @@
    "id": "ITERM_SESSION_ID",
    "label": "ITERM_SESSION_ID",
    "where": "agent/terminal_image.py:48",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "JINA_API_KEY",
-   "label": "JINA_API_KEY",
-   "where": "skills/web/blocked-page-recovery/scripts/recover_page.py:167",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "JOBS",
-   "label": "JOBS",
-   "where": "scripts/releases/channel_disposable.py:102",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -36825,16 +35825,6 @@
    "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/media/image/krea.py"
-  },
-  {
-   "surface": "env",
-   "id": "LANES",
-   "label": "LANES",
-   "where": "scripts/releases/stable.py:1300",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -37234,7 +36224,7 @@
    "surface": "env",
    "id": "MISTRAL_API_KEY",
    "label": "MISTRAL_API_KEY",
-   "where": "scripts/discord-voice-doctor.py:255",
+   "where": "hermes_cli/config_defaults.py:2862",
    "state": "built",
    "owner": "model",
    "evidence": [],
@@ -37289,36 +36279,6 @@
    "owner": "platforms",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/platforms/msgraph_webhook.py"
-  },
-  {
-   "surface": "env",
-   "id": "MSYSTEM",
-   "label": "MSYSTEM",
-   "where": "scripts/_activation.py:47",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "MS_STORE_HOLD",
-   "label": "MS_STORE_HOLD",
-   "where": "scripts/releases/store.py:497",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "MS_STORE_PRODUCT_ID",
-   "label": "MS_STORE_PRODUCT_ID",
-   "where": "scripts/releases/store.py:486",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -37452,16 +36412,6 @@
   },
   {
    "surface": "env",
-   "id": "OMO_AST_GREP_SG_PATH",
-   "label": "OMO_AST_GREP_SG_PATH",
-   "where": "optional-skills/software-development/ast-grep/scripts/ast_grep_helper.py:209",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "OPENAI_API_KEY",
    "label": "OPENAI_API_KEY",
    "where": "hermes_cli/cli_init_mixin.py:309",
@@ -37519,16 +36469,6 @@
    "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
-  },
-  {
-   "surface": "env",
-   "id": "OPENCORPORATES_API_TOKEN",
-   "label": "OPENCORPORATES_API_TOKEN",
-   "where": "optional-skills/research/osint-investigation/scripts/fetch_opencorporates.py:176",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -37652,26 +36592,6 @@
   },
   {
    "surface": "env",
-   "id": "PDD_AGE_IDENTITY",
-   "label": "PDD_AGE_IDENTITY",
-   "where": "optional-skills/security/unbroker/scripts/paths.py:74",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "PDD_DATA_DIR",
-   "label": "PDD_DATA_DIR",
-   "where": "optional-skills/security/unbroker/scripts/paths.py:17",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "PERPLEXITY_API_KEY",
    "label": "PERPLEXITY_API_KEY",
    "where": "hermes_cli/config_defaults.py:2820",
@@ -37742,16 +36662,6 @@
   },
   {
    "surface": "env",
-   "id": "POLICY",
-   "label": "POLICY",
-   "where": "scripts/releases/stable.py:1287",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/agent/session.py"
-  },
-  {
-   "surface": "env",
    "id": "PORCUPINE_ACCESS_KEY",
    "label": "PORCUPINE_ACCESS_KEY",
    "where": "speech/wake_word/listener.py:392",
@@ -37795,16 +36705,6 @@
    "id": "PROMPT_TOOLKIT_NO_CPR",
    "label": "PROMPT_TOOLKIT_NO_CPR",
    "where": "hermes_cli/cli_terminal_input.py:492",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "PR_NUMBER",
-   "label": "PR_NUMBER",
-   "where": "scripts/ci/live_comment.py:758",
    "state": "absent",
    "owner": "core",
    "evidence": [],
@@ -37892,16 +36792,6 @@
   },
   {
    "surface": "env",
-   "id": "PYTHONPYCACHEPREFIX",
-   "label": "PYTHONPYCACHEPREFIX",
-   "where": "scripts/build/launcher_wrapper.py:101",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "PYTHONUTF8",
    "label": "PYTHONUTF8",
    "where": "hermes_bootstrap.py:238",
@@ -37909,26 +36799,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/stdio.py:21"
-  },
-  {
-   "surface": "env",
-   "id": "R2_DISPOSABLE_RUN",
-   "label": "R2_DISPOSABLE_RUN",
-   "where": "scripts/releases/channel_disposable.py:111",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "R2_UPLOAD_KEYS",
-   "label": "R2_UPLOAD_KEYS",
-   "where": "scripts/releases/upload_summary.py:73",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -37952,126 +36822,6 @@
   },
   {
    "surface": "env",
-   "id": "RECEIPT",
-   "label": "RECEIPT",
-   "where": "scripts/releases/stable.py:1015",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "REDDIT_CLIENT_ID",
-   "label": "REDDIT_CLIENT_ID",
-   "where": "optional-skills/social-media/reddit-reading/scripts/reddit.py:96",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "REDDIT_CLIENT_SECRET",
-   "label": "REDDIT_CLIENT_SECRET",
-   "where": "optional-skills/social-media/reddit-reading/scripts/reddit.py:96",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_CLAIM_OBJECT",
-   "label": "RELEASE_CLAIM_OBJECT",
-   "where": "scripts/bundles/desktop_prepare.py:169",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_CLAIM_TAG",
-   "label": "RELEASE_CLAIM_TAG",
-   "where": "scripts/bundles/desktop_prepare.py:163",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_COMMIT",
-   "label": "RELEASE_COMMIT",
-   "where": "scripts/bundles/release_artifacts.py:1789",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_NEEDS",
-   "label": "RELEASE_NEEDS",
-   "where": "scripts/render-builds-table.py:434",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_PHASE",
-   "label": "RELEASE_PHASE",
-   "where": "scripts/releases/commit_build.py:71",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_TAG",
-   "label": "RELEASE_TAG",
-   "where": "scripts/bundles/release_artifacts.py:1785",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_TAG_OBJECT",
-   "label": "RELEASE_TAG_OBJECT",
-   "where": "scripts/releases/channel_releases.py:172",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "REPO",
-   "label": "REPO",
-   "where": "scripts/ci/classify_changes.py:842",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/cli/table/kanban.py"
-  },
-  {
-   "surface": "env",
-   "id": "REQUESTED_VERSION",
-   "label": "REQUESTED_VERSION",
-   "where": "scripts/releases/sequencer.py:559",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "REQUESTS_CA_BUNDLE",
    "label": "REQUESTS_CA_BUNDLE",
    "where": "hermes_cli/auth_device_flow.py:293",
@@ -38079,46 +36829,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/child_env.py"
-  },
-  {
-   "surface": "env",
-   "id": "REQUIRE_GREEN",
-   "label": "REQUIRE_GREEN",
-   "where": "scripts/releases/channel_releases.py:164",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RUNNER_NAME",
-   "label": "RUNNER_NAME",
-   "where": "scripts/ci/timings_report.py:1241",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RUNNER_TEMP",
-   "label": "RUNNER_TEMP",
-   "where": "scripts/ci/scan_supply_chain.py:125",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "RUN_URL",
-   "label": "RUN_URL",
-   "where": "scripts/ci/catalog_trusted_tier_approval.py:258",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -38169,26 +36879,6 @@
    "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/web/vendors.py"
-  },
-  {
-   "surface": "env",
-   "id": "SEC_USER_AGENT",
-   "label": "SEC_USER_AGENT",
-   "where": "optional-skills/research/osint-investigation/scripts/fetch_sec_edgar.py:39",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "SENATE_LDA_TOKEN",
-   "label": "SENATE_LDA_TOKEN",
-   "where": "optional-skills/research/osint-investigation/scripts/fetch_senate_ld.py:127",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -38262,16 +36952,6 @@
   },
   {
    "surface": "env",
-   "id": "SOLANA_RPC_URL",
-   "label": "SOLANA_RPC_URL",
-   "where": "optional-skills/blockchain/solana/scripts/solana_client.py:31",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "SQLITE_MAX_ROWS",
    "label": "SQLITE_MAX_ROWS",
    "where": "optional-skills/mcp/fastmcp/templates/database_server.py:14",
@@ -38329,16 +37009,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/pm/artifacts/download.py:38"
-  },
-  {
-   "surface": "env",
-   "id": "STATUS",
-   "label": "STATUS",
-   "where": "scripts/ci/skills_index_watchdog_issue.py:127",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -38452,16 +37122,6 @@
   },
   {
    "surface": "env",
-   "id": "TAG",
-   "label": "TAG",
-   "where": "scripts/releases/commit_build.py:71",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/hermes/core/text.py"
-  },
-  {
-   "surface": "env",
    "id": "TAVILY_API_KEY",
    "label": "TAVILY_API_KEY",
    "where": "hermes_cli/config_defaults.py:2816",
@@ -38544,7 +37204,7 @@
    "surface": "env",
    "id": "TERM",
    "label": "TERM",
-   "where": "scripts/profile-tui.py:428",
+   "where": "hermes_cli/cli_render.py:571",
    "state": "built",
    "owner": "core",
    "evidence": [],
@@ -38702,26 +37362,6 @@
   },
   {
    "surface": "env",
-   "id": "TERMUX_APT_GPG_PASSPHRASE",
-   "label": "TERMUX_APT_GPG_PASSPHRASE",
-   "where": "scripts/termux/stage_apt_repo.py:491",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "TERMUX_UPGRADE_FROM_TAG",
-   "label": "TERMUX_UPGRADE_FROM_TAG",
-   "where": "scripts/releases/commit_build.py:73",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "TERMUX_VERSION",
    "label": "TERMUX_VERSION",
    "where": "hermes_cli/uninstall.py:260",
@@ -38812,16 +37452,6 @@
   },
   {
    "surface": "env",
-   "id": "UPLOAD_RELEASE",
-   "label": "UPLOAD_RELEASE",
-   "where": "scripts/releases/commit_build.py:71",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
    "id": "UPSTAGE_API_KEY",
    "label": "UPSTAGE_API_KEY",
    "where": "hermes_cli/config_defaults.py:2770",
@@ -38839,16 +37469,6 @@
    "owner": "model",
    "evidence": [],
    "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
-  },
-  {
-   "surface": "env",
-   "id": "USDA_API_KEY",
-   "label": "USDA_API_KEY",
-   "where": "optional-skills/health/fitness-nutrition/scripts/nutrition_search.py:20",
-   "state": "absent",
-   "owner": "model",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -38889,16 +37509,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/model/aws_auth.py:192"
-  },
-  {
-   "surface": "env",
-   "id": "UV_CACHE_DIR",
-   "label": "UV_CACHE_DIR",
-   "where": "scripts/bundles/native.py:383",
-   "state": "built",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": "src/pm/layout.py:94"
   },
   {
    "surface": "env",
@@ -38989,26 +37599,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/gateway/process/serve.py:309"
-  },
-  {
-   "surface": "env",
-   "id": "WATCHER_STATE_DIR",
-   "label": "WATCHER_STATE_DIR",
-   "where": "optional-skills/devops/watchers/scripts/_watermark.py:32",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
-  },
-  {
-   "surface": "env",
-   "id": "WATCH_WORKFLOWS",
-   "label": "WATCH_WORKFLOWS",
-   "where": "scripts/ci/live_comment.py:763",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -39139,16 +37729,6 @@
    "owner": "core",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/child_env.py"
-  },
-  {
-   "surface": "env",
-   "id": "XDG_CACHE_HOME",
-   "label": "XDG_CACHE_HOME",
-   "where": "scripts/code_health/ts_measure.py:30",
-   "state": "absent",
-   "owner": "core",
-   "evidence": [],
-   "rewrite_where": ""
   },
   {
    "surface": "env",
@@ -42481,6 +41061,11 @@
    "where": "src/hermes/tools/exec/policy.py:122"
   },
   {
+   "surface": "env",
+   "id": "UV_CACHE_DIR",
+   "where": "src/pm/layout.py:94"
+  },
+  {
    "surface": "plugins",
    "id": "claude-subscription-directsdk-experimental",
    "where": "plugins/claude-subscription-directsdk-experimental"
@@ -42514,27 +41099,12 @@
   },
   {
    "surface": "env",
-   "id": "ALPHA_VANTAGE_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "API_TIMEOUT_SECONDS",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "API_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "APPLE_API_ISSUER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "APPLE_API_KEY_ID",
    "suggested_owner": "core"
   },
   {
@@ -42550,16 +41120,6 @@
   {
    "surface": "env",
    "id": "AWS_PROFILE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BASELINE_MANIFEST_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BASE_REF",
    "suggested_owner": "core"
   },
   {
@@ -42589,21 +41149,6 @@
   },
   {
    "surface": "env",
-   "id": "BRANDING",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BUILD_COMMIT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "BUNDLE_ENV_JSON",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "BU_CDP_URL",
    "suggested_owner": "core"
   },
@@ -42624,102 +41169,12 @@
   },
   {
    "surface": "env",
-   "id": "CANDIDATE_MANIFEST_SHA256",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CANDIDATE_MANIFEST_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CANVAS_API_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CDN77_API_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CDN77_CDN_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "CDPATH",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
-   "id": "CHANGED_FILES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CHANNEL_BUILD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CHANNEL_REQUEST_SHA256",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CHUNK_LOG_ROOT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CI_RUN_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CI_TIMINGS_REPORT_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "CLAUDE_CONFIG_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_ACCESS_KEY_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_ACCOUNT_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_BUCKET",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_PUBLIC_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CODEQL_DRIFT_GH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "CODEQL_NOTIFY_TEAM",
    "suggested_owner": "core"
   },
   {
@@ -42734,32 +41189,12 @@
   },
   {
    "surface": "env",
-   "id": "COMMIT_MESSAGE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "COMMIT_SHA",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "COMMIT_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "COMSPEC",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "CONNECTOR_GATEWAY_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "COURTLISTENER_TOKEN",
    "suggested_owner": "core"
   },
   {
@@ -42779,16 +41214,6 @@
   },
   {
    "surface": "env",
-   "id": "DEFAULT_BRANCH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DETAIL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "DEVELOPER_DIR",
    "suggested_owner": "core"
   },
@@ -42799,32 +41224,12 @@
   },
   {
    "surface": "env",
-   "id": "DISPOSABLE_CHANNEL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "DISPOSABLE_RECEIVERS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "ELECTRON_DISABLE_SANDBOX",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "ELECTRON_OZONE_PLATFORM_HINT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EVENT_NAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "EVM_RPC_URL",
    "suggested_owner": "core"
   },
   {
@@ -42840,106 +41245,6 @@
   {
    "surface": "env",
    "id": "GH_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_ACTIONS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_ACTOR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_API_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_EVENT_NAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_EVENT_PATH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_HEAD_REF",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_OUTPUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_PATH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REF",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REF_NAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REPOSITORY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_REPOSITORY_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_RUN_ATTEMPT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_RUN_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_SERVER_URL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_SHA",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_STEP_SUMMARY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_TRIGGERING_ACTOR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_WORKFLOW_REF",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GITHUB_WORKSPACE",
    "suggested_owner": "core"
   },
   {
@@ -42960,11 +41265,6 @@
   {
    "surface": "env",
    "id": "GIT_CONFIG_SYSTEM",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "GIT_DIR",
    "suggested_owner": "core"
   },
   {
@@ -43029,17 +41329,7 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_ARCHIVE_TAG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_AUTO_CONTINUE_FRESHNESS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_BUILD_COMMIT",
    "suggested_owner": "core"
   },
   {
@@ -43059,17 +41349,7 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_BUNDLE_ENV_JSON",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_CA_BUNDLE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_CITATION_LEDGER",
    "suggested_owner": "core"
   },
   {
@@ -43179,11 +41459,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_DESKTOP_VARIANT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_DEV",
    "suggested_owner": "core"
   },
@@ -43250,11 +41525,6 @@
   {
    "surface": "env",
    "id": "HERMES_GIT_BASH_PATH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_GWS_BIN",
    "suggested_owner": "core"
   },
   {
@@ -43334,26 +41604,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_MINT_BIN_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_PYTHON",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_SPECS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_MINT_WRAPPER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_NATIVE_FILE_READ",
    "suggested_owner": "core"
   },
@@ -43409,16 +41659,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_OSINT_CACHE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_OSINT_UA",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_PARENT_NONCE",
    "suggested_owner": "core"
   },
@@ -43430,21 +41670,6 @@
   {
    "surface": "env",
    "id": "HERMES_PARENT_START_MARKER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PAYLOAD_TAG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PERF_LOG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PERF_NODE",
    "suggested_owner": "core"
   },
   {
@@ -43480,11 +41705,6 @@
   {
    "surface": "env",
    "id": "HERMES_PROFILE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_PYTHON_SRC_ROOT",
    "suggested_owner": "core"
   },
   {
@@ -43589,11 +41809,6 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_SITE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_SKIP_CHMOD",
    "suggested_owner": "core"
   },
@@ -43644,57 +41859,7 @@
   },
   {
    "surface": "env",
-   "id": "HERMES_TEST_BATCH_SIZE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FILE_RETRIES",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FILE_TIMEOUT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_FORKSERVER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "HERMES_TEST_ISOLATION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_PATHS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_POOLED",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_POOLED_STRICT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_SHUFFLE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_SLICE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_TEST_WORKERS",
    "suggested_owner": "core"
   },
   {
@@ -43784,11 +41949,6 @@
   },
   {
    "surface": "env",
-   "id": "JOBS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "KDE_FULL_SESSION",
    "suggested_owner": "core"
   },
@@ -43805,11 +41965,6 @@
   {
    "surface": "env",
    "id": "KONSOLE_VERSION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "LANES",
    "suggested_owner": "core"
   },
   {
@@ -43864,21 +42019,6 @@
   },
   {
    "surface": "env",
-   "id": "MSYSTEM",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MS_STORE_HOLD",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "MS_STORE_PRODUCT_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "NODE_OPTIONS",
    "suggested_owner": "core"
   },
@@ -43890,16 +42030,6 @@
   {
    "surface": "env",
    "id": "OAUTHLIB_RELAX_TOKEN_SCOPE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OMO_AST_GREP_SG_PATH",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "OPENCORPORATES_API_TOKEN",
    "suggested_owner": "core"
   },
   {
@@ -43925,16 +42055,6 @@
   {
    "surface": "env",
    "id": "PATHEXT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PDD_AGE_IDENTITY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PDD_DATA_DIR",
    "suggested_owner": "core"
   },
   {
@@ -43965,11 +42085,6 @@
   {
    "surface": "env",
    "id": "PROMPT_TOOLKIT_NO_CPR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "PR_NUMBER",
    "suggested_owner": "core"
   },
   {
@@ -44009,22 +42124,7 @@
   },
   {
    "surface": "env",
-   "id": "PYTHONPYCACHEPREFIX",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "PYTHONUTF8",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "R2_DISPOSABLE_RUN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "R2_UPLOAD_KEYS",
    "suggested_owner": "core"
   },
   {
@@ -44034,82 +42134,7 @@
   },
   {
    "surface": "env",
-   "id": "RECEIPT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "REDDIT_CLIENT_ID",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "REDDIT_CLIENT_SECRET",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_CLAIM_OBJECT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_CLAIM_TAG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_COMMIT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_NEEDS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_PHASE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_TAG",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RELEASE_TAG_OBJECT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "REQUESTED_VERSION",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "REQUESTS_CA_BUNDLE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "REQUIRE_GREEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RUNNER_NAME",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RUNNER_TEMP",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "RUN_URL",
    "suggested_owner": "core"
   },
   {
@@ -44134,22 +42159,7 @@
   },
   {
    "surface": "env",
-   "id": "SEC_USER_AGENT",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SENATE_LDA_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "SHELL",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "SOLANA_RPC_URL",
    "suggested_owner": "core"
   },
   {
@@ -44169,27 +42179,12 @@
   },
   {
    "surface": "env",
-   "id": "STATUS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "SUDO_PASSWORD",
    "suggested_owner": "core"
   },
   {
    "surface": "env",
    "id": "SUDO_USER",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMUX_APT_GPG_PASSPHRASE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "TERMUX_UPGRADE_FROM_TAG",
    "suggested_owner": "core"
   },
   {
@@ -44220,11 +42215,6 @@
   {
    "surface": "env",
    "id": "TOOL_GATEWAY_USER_TOKEN",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "UPLOAD_RELEASE",
    "suggested_owner": "core"
   },
   {
@@ -44284,16 +42274,6 @@
   },
   {
    "surface": "env",
-   "id": "WATCHER_STATE_DIR",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "WATCH_WORKFLOWS",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
    "id": "WAYLAND_DISPLAY",
    "suggested_owner": "core"
   },
@@ -44320,11 +42300,6 @@
   {
    "surface": "env",
    "id": "XAUTHORITY",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "XDG_CACHE_HOME",
    "suggested_owner": "core"
   },
   {
