@@ -20,7 +20,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Coroutine
-from typing import Any, Final
+from typing import Final
 
 from hermes.core.units import Seconds
 
@@ -99,7 +99,7 @@ class Stop:
     def stopped(self) -> bool:
         return self._event.is_set()
 
-    def wait(self, timeout: float | None = None) -> bool:
+    def wait(self, timeout: Seconds | None = None) -> bool:
         """Sleep up to *timeout* seconds; True as soon as a stop is asked for."""
         return self._event.wait(timeout)
 
@@ -119,7 +119,7 @@ class Job:
         self._ended: Ended | None = None
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
-        self._task: asyncio.Task[Any] | None = None
+        self._task: asyncio.Task[object] | None = None
 
     def outcome(self) -> Ended | None:
         """How the job ended; None while it runs."""
@@ -132,7 +132,7 @@ class Job:
         """The caller runs on this job's own thread."""
         return self._thread is threading.current_thread()
 
-    def wait(self, timeout: float | None = None) -> Ended | None:
+    def wait(self, timeout: Seconds | None = None) -> Ended | None:
         """Block until the job ends (a thread, or a task on another thread's loop); its outcome, or
         None when *timeout* passed first."""
         self._done.wait(timeout)
@@ -165,12 +165,13 @@ class Report:
         return f"Report({self.name!r}, {self.ended!r})"
 
 
-def _join(jobs: list[Job], deadline: float | None) -> None:
-    """Wait for each job until the shared monotonic *deadline* (None: as long as it takes); a
+def _join(jobs: list[Job], within: Seconds | None) -> None:
+    """Wait for the jobs, all of them *within* one shared span (None: as long as it takes); a
     thread never waits for itself."""
+    end = None if within is None else time.monotonic() + within
     for job in jobs:
         if not job.here():
-            job.wait(None if deadline is None else max(0.0, deadline - time.monotonic()))
+            job.wait(None if end is None else Seconds(max(0.0, end - time.monotonic())))
 
 
 class Background:
@@ -198,7 +199,7 @@ class Background:
         thread.start()
         return job
 
-    def task(self, name: str, coro: Coroutine[Any, Any, object]) -> Job:
+    def task(self, name: str, coro: Coroutine[object, object, object]) -> Job:
         """Schedule *coro* on the running loop, in a copy of the caller's context. Strongly held
         until it ends (the loop alone holds a task weakly)."""
         job = Job(name, "task")
@@ -213,7 +214,7 @@ class Background:
         task.add_done_callback(lambda done: self._task_done(job, done))
         return job
 
-    def call[T](self, key: object, fn: Callable[[], T], timeout: float) -> T | TimedOut:
+    def call[T](self, key: object, fn: Callable[[], T], timeout: Seconds) -> T | TimedOut:
         """`fn()` on an owned thread, waited for at most *timeout* seconds. While an earlier call for
         *key* is still running (it timed out and is stuck), answers `TIMED_OUT` without starting
         another. An exception from *fn* is raised here."""
@@ -259,7 +260,7 @@ class Background:
             ended = Raised(error)
         self._finish(job, ended)
 
-    def _task_done(self, job: Job, task: asyncio.Task[Any]) -> None:
+    def _task_done(self, job: Job, task: asyncio.Task[object]) -> None:
         if task.cancelled():
             ended: Ended = Cancelled()
         elif (error := task.exception()) is not None:
@@ -280,27 +281,27 @@ class Background:
             except Exception:  # a listener's own failure must not hide the job's end
                 logger.exception("%s: on_end listener failed for %r", self.name, job.name)
 
-    def close(self, timeout: float | None = CLOSE_TIMEOUT) -> tuple[Report, ...]:
+    def close(self, timeout: Seconds | None = CLOSE_TIMEOUT) -> tuple[Report, ...]:
         """Refuse new jobs, stop and cancel every job, join them against one deadline (None: wait as
         long as it takes). Each job's `Ended` in start order; a second close returns the first report."""
         jobs = self._begin_close()
         if jobs is None:
             return self._report or ()
-        _join(jobs, None if timeout is None else time.monotonic() + timeout)
+        _join(jobs, timeout)
         return self._settle(jobs, timeout)
 
-    async def aclose(self, timeout: float = CLOSE_TIMEOUT) -> tuple[Report, ...]:
+    async def aclose(self, timeout: Seconds = CLOSE_TIMEOUT) -> tuple[Report, ...]:
         """`close` from the event loop: tasks are cancelled and awaited, threads joined off the loop."""
         jobs = self._begin_close()
         if jobs is None:
             return self._report or ()
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
         tasks = [job._task for job in jobs if job._task is not None]
         if tasks:
             await asyncio.wait(tasks, timeout=timeout)
         threads = [job for job in jobs if job._thread is not None]
         if threads:
-            await asyncio.to_thread(_join, threads, deadline)
+            await asyncio.to_thread(_join, threads, Seconds(max(0.0, timeout - (time.monotonic() - started))))
         return self._settle(jobs, timeout)
 
     def _begin_close(self) -> list[Job] | None:
@@ -313,8 +314,8 @@ class Background:
             job.cancel()
         return jobs
 
-    def _settle(self, jobs: list[Job], timeout: float | None) -> tuple[Report, ...]:
-        waited = Seconds(timeout or 0.0)
+    def _settle(self, jobs: list[Job], timeout: Seconds | None) -> tuple[Report, ...]:
+        waited = timeout or Seconds(0.0)
         report = tuple(Report(job.name, job.outcome() or StillRunning(waited)) for job in jobs)
         late = [line.name for line in report if isinstance(line.ended, StillRunning)]
         if late:

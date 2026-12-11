@@ -236,7 +236,7 @@ class ConfigStore:
     def delete(self, path: tuple[str, ...]) -> Document:
         return self.update(lambda doc: doc.delete(path))
 
-    def save(self, read: Mapping[str, Any], edited: Mapping[str, Any]) -> Document:
+    def save(self, read: Mapping[str, object], edited: Mapping[str, object]) -> Document:
         """Write a whole tree the caller edited from what it ``read`` earlier, outside the lock:
         only the caller's own changes land on the file as it is now, so a writer that saved in
         between keeps its edits (CFG-LOST-UPDATE for whole-tree writers)."""

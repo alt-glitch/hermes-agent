@@ -30,6 +30,7 @@ from hermes.core.owner import (
     StillRunning,
     Stop,
 )
+from hermes.core.units import Seconds
 
 TAG: contextvars.ContextVar[str] = contextvars.ContextVar("test_background_tag", default="unset")
 
@@ -65,10 +66,10 @@ def test_every_thread_s_end_is_heard_once_and_a_failure_spares_its_siblings(plan
         TAG.reset(token)
     for job, p in zip(jobs, plan, strict=True):
         if p != "wait_stop":
-            ended = job.wait(30)
+            ended = job.wait(Seconds(30))
             assert isinstance(ended, Returned if p == "return" else Raised)
             assert (ended.value if isinstance(ended, Returned) else str(ended.error)) == "mine"  # context carried
-    report = owner.close(30)
+    report = owner.close(Seconds(30))
     assert [line.name for line in report] == [f"j{i}" for i, p in enumerate(plan) if p == "wait_stop"]
     assert all(isinstance(line.ended, Returned) for line in report)  # the stop was heard
     assert sorted(heard) == sorted((f"j{i}", {"return": "Returned", "raise": "Raised", "wait_stop": "Returned"}[p])
@@ -103,7 +104,7 @@ def test_a_thread_that_ignores_its_stop_is_reported_after_one_deadline() -> None
     owner.thread("stuck", lambda stop: release.wait())
     owner.thread("polite", lambda stop: stop.wait())
     started = time.monotonic()
-    report = owner.close(0.5)
+    report = owner.close(Seconds(0.5))
     took = time.monotonic() - started
     release.set()
     assert {line.name: type(line.ended) for line in report} == {"stuck": StillRunning, "polite": Returned}
@@ -127,9 +128,10 @@ def test_tasks_carry_the_context_and_are_cancelled_at_close() -> None:
         quick = owner.task("quick", tagged())
         long = owner.task("forever", forever())
         await started.wait()
-        await asyncio.to_thread(quick.wait, 30)
-        assert isinstance(quick.outcome(), Returned) and quick.outcome().value == "loop"
-        report = await owner.aclose(5)
+        await asyncio.to_thread(quick.wait, Seconds(30))
+        done = quick.outcome()
+        assert isinstance(done, Returned) and done.value == "loop"
+        report = await owner.aclose(Seconds(5))
         assert [(line.name, type(line.ended)) for line in report] == [("forever", Cancelled)]
         assert isinstance(long.outcome(), Cancelled)
 
@@ -145,7 +147,7 @@ def test_a_failing_task_is_heard_and_logged_once(caplog: pytest.LogCaptureFixtur
             raise Boom("task")
 
         job = owner.task("fail", fail())
-        await asyncio.to_thread(job.wait, 30)
+        await asyncio.to_thread(job.wait, Seconds(30))
         assert len(heard) == 1 and isinstance(heard[0], Raised) and str(heard[0].error) == "task"
         await owner.aclose()
 
@@ -167,13 +169,13 @@ def test_a_hung_call_leaves_one_thread_per_key_however_often_it_is_retried(retri
         release.wait()
         return "late"
 
-    answers = [owner.call("/net/AGENTS.md", hang, 0.05) for _ in range(retries)]
+    answers = [owner.call("/net/AGENTS.md", hang, Seconds(0.05)) for _ in range(retries)]
     assert answers == [TIMED_OUT] * retries
     assert len(calls) == 1 and len(owner.jobs()) == 1
-    assert owner.call("/other", lambda: "fine", 30) == "fine"
+    assert owner.call("/other", lambda: "fine", Seconds(30)) == "fine"
     with pytest.raises(Boom):
-        owner.call("/broken", lambda: (_ for _ in ()).throw(Boom("x")), 30)
+        owner.call("/broken", lambda: (_ for _ in ()).throw(Boom("x")), Seconds(30))
     release.set()
-    owner.jobs()[0].wait(30) if owner.jobs() else None
-    assert owner.call("/net/AGENTS.md", lambda: "again", 30) == "again"  # the stuck one ended: a new call runs
-    owner.close(5)
+    owner.jobs()[0].wait(Seconds(30)) if owner.jobs() else None
+    assert owner.call("/net/AGENTS.md", lambda: "again", Seconds(30)) == "again"  # the stuck one ended: a new call runs
+    owner.close(Seconds(5))
