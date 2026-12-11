@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from hermes.core.json import JsonObject
     from hermes.model import Cancel
     from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
-    from hermes.tools.mcp import Hub
+    from hermes.tools.mcp.hub import Hub
     from hermes.tools.questions.types import Asker
 
 def _cancel() -> Cancel:

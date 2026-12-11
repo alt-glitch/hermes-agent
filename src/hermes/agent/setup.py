@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
     from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
-    from hermes.tools.mcp import Hub
+    from hermes.tools.mcp.hub import Hub
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +229,7 @@ def mcp_hub(setup: Setup, *, refresh: bool = False) -> Hub | None:
     servers = _plugin_mcp(setup)
     if not servers and not setup.config.get("mcp_servers"):
         return None
-    from hermes.tools.mcp import shared
+    from hermes.tools.mcp.hub import shared
 
     hub = shared(setup.home, setup.environ)
     if refresh:
