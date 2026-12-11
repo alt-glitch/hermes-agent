@@ -51,6 +51,9 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
     from hermes.cli.commands import _auth_status
 
     provider = pool.typed(auth, getattr(args, "provider", ""))
+    if (plugin := _plugin_provider(auth, provider)) is not None:
+        _add_plugin_login(auth, args, plugin)
+        return
     if not pool.is_known_pool(auth, provider):
         if hint := _auth_status.left_core_hint(provider):
             raise Exit(f"Unknown provider '{provider}'. {hint}")
@@ -74,6 +77,56 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
         moved = pool.move_row(auth, provider, added.id, int(priority))
         if moved is not None:
             report_priority(auth, provider, moved, int(priority), "Placed", "at")
+
+
+def _plugin_provider(auth: pool.Auth, provider: str) -> Any:
+    """The enabled plugin provider *provider* names (`hermes.plugins.signin.Found`), when no built-in does."""
+    if not provider or known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX):
+        return None
+    from hermes.core.home import Home
+    from hermes.plugins import signin
+
+    return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
+
+
+def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Any) -> None:
+    """The plugin's own sign-in; what it returns is stored as a row of the provider's pool (`auth.json`)."""
+    from hermes.plugins import signin
+
+    provider = plugin.declared.id
+    try:
+        credential = signin.sign_in(plugin, _ArgsSignIn(args))
+    except signin.SignInError as error:
+        raise Exit(str(error)) from None
+    except KeyboardInterrupt:
+        raise Exit("Cancelled.") from None
+    if any(row.secret == credential.secret for row in pool.load(auth, provider)):
+        raise Exit(f"That credential is already in this profile's {provider} pool (`hermes auth list {provider}`).")
+    label = str(getattr(args, "label", "") or "").strip()
+    added, size = pool.add_row(auth, provider, signin.row_fields(plugin, credential, label))
+    print(f'Added {provider} credential #{size}: "{added.label}"')
+
+
+class _ArgsSignIn:
+    """The terminal sign-in, answering the first secret prompt from `--api-key` when it was given."""
+
+    def __init__(self, args: pool.Args) -> None:
+        from hermes.plugins.signin import TerminalSignIn
+
+        self._terminal = TerminalSignIn()
+        self._given = str(getattr(args, "api_key", "") or "").strip()
+
+    def show(self, text: str) -> None:
+        self._terminal.show(text)
+
+    def open(self, url: str) -> None:
+        self._terminal.open(url)
+
+    def ask(self, prompt: str, *, secret: bool = False) -> str:
+        if secret and self._given:
+            given, self._given = self._given, ""
+            return given
+        return self._terminal.ask(prompt, secret=secret)
 
 
 def _add_key(auth: pool.Auth, args: pool.Args, provider: str, rows: list[pool.PoolRow]) -> pool.PoolRow:

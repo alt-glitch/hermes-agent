@@ -50,6 +50,8 @@ def _source(entry: Entry) -> str:
     record = entry.record
     if entry.origin.value == "project":
         return "project"
+    if entry.origin.value == "port":
+        return "port shipped with Hermes"
     if record is None:
         return "user"
     if record.catalog is not None:
@@ -118,6 +120,9 @@ def show(ctx: Context) -> int:
     print(f"Status: {entry.state.value}")
     print(f"Source: {_source(entry)}")
     print(f"Path: {entry.path}")
+    if entry.origin.value == "port":
+        print(f"Stands in for: {ctx.home.path / 'plugins' / entry.id} (written for the previous plugin API; left "
+              "as it is, so the previous Hermes still loads it)")
     for problem in entry.problems:
         print(f"Problem: {problem}")
     if manifest is not None:

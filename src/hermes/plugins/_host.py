@@ -90,7 +90,10 @@ def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
                                  "update Hermes",)
     if found.id in lists.disabled:
         return State.DISABLED, ()
-    return (State.ENABLED if found.id in lists.enabled else State.NOT_ENABLED), ()
+    # A plugin that only adds model providers is on while installed, as in `main` (its `kind: model-provider`
+    # loads without a `plugins.enabled` entry): choosing its provider in `model.provider` is the opt-in.
+    provider_only = set(found.manifest.contributions()) == {"model providers"}
+    return (State.ENABLED if found.id in lists.enabled or provider_only else State.NOT_ENABLED), ()
 
 
 class Plugins:

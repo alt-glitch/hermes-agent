@@ -1,0 +1,154 @@
+"""Pinned native routes; a loopback gateway needs explicit long-context selection."""
+CONTEXT_WINDOWS = {
+    'claude-sonnet-5-5': 1_000_000,
+    'claude-sonnet-5': 1_000_000,
+    'claude-haiku-5-5': 1_000_000,
+    'claude-haiku-4-5-20251001': 200_000,
+    'claude-opus-5-5': 1_000_000,
+    'claude-opus-5': 1_000_000,
+    'claude-opus-4-8': 1_000_000,
+    'claude-fable-5-2': 1_000_000,
+    'claude-fable-5-1': 1_000_000,
+    'claude-mythos-5-2': 1_000_000,
+    'claude-mythos-5-1': 1_000_000,
+}
+# Models Anthropic grants per organization (Mythos: verified organizations only,
+# https://platform.claude.com/docs/en/models/mythos-5-1/overview and .../mythos-5-2/overview). They are pinned for their window,
+# thinking policy and capabilities like any route, but the picker lists one only when the account's
+# own picker offers it: never appended from this table, never in the static fallback list.
+ACCESS_GATED = frozenset({'claude-mythos-5-1', 'claude-mythos-5-2'})
+# Families that 400 on ``thinking: {"type": "disabled"}`` (the same contract Hermes core keeps
+# in agent/anthropic_adapter.py). A caller's disable is omitted for them, which beats a dead
+# request. That does not turn thinking off, so request_body asks for the lowest effort instead
+# (`output_config.effort: low`, then `--effort low`): without it a reasoning-off request carries no
+# effort and the model thinks at native's default. Opus 5.5 joined Fable: the docs say thinking
+# cannot be turned off there and the API answers the disable with the same 400 (#22). Plain Opus 5
+# still accepts it, so the entry is the full `claude-opus-5-5` prefix. Sonnet 5.5 rejects the
+# disable too (its lowest setting is `between_tools`); plain Sonnet 5 still accepts it. The docs
+# say thinking cannot be turned off on Haiku 5.5 either; Haiku 4.5 still accepts the disable.
+# Mythos 5.1 documents thinking as "Adaptive (always on)", its picker row says supportsThinkingOff:
+# false, and the disable 400s live. Mythos 5 keeps Fable 5's always-on thinking (the 5.1 migration
+# guide), so the entry is the family, as in core.
+MANDATORY_THINKING = ('claude-fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-mythos')
+ALIASES = {
+    'sonnet': 'claude-sonnet-5-5',
+    'haiku': 'claude-haiku-5-5',
+    'claude-haiku-4-5': 'claude-haiku-4-5-20251001',
+    'opus': 'claude-opus-5-5',
+    'fable': 'claude-fable-5-2',
+}
+# Haiku 4.5 rejects `thinking: {'type': 'adaptive'}` with a 400 upstream; its effort signal
+# still applies. Unknown routes keep adaptive so future models are not silently downgraded.
+NO_ADAPTIVE_THINKING = frozenset({'claude-haiku-4-5-20251001'})
+
+
+def _route_base(base):
+    """The catalogued id a short name points at, or the name unchanged when it points at none.
+
+    `sonnet-5-5` and `sonnet-5.5` both name `claude-sonnet-5-5`; without this they are sent to the
+    CLI as typed and the CLI 404s. A name that matches nothing is returned as typed, so an unknown
+    route still reaches the CLI and fails there instead of being guessed at.
+    """
+    if base in ALIASES or base in CONTEXT_WINDOWS:
+        return base
+    dotted = base.replace('.', '-')
+    if dotted != base:
+        return _route_base(dotted)
+    # Hermes core may hand us an OpenRouter-style canonical id (`anthropic/claude-sonnet-5`) even
+    # when the config names the plain route. The CLI only knows the bare id; passing the vendor
+    # prefix through 404s, and a 404 consumes the one admission so every retry is denied (#377).
+    # Only strip a vendor we recognise; an unrelated `a/b` name is left for the CLI to reject.
+    if '/' in base:
+        vendor, _, short = base.partition('/')
+        if vendor in ('anthropic', 'openrouter') and short:
+            return _route_base(short)
+    without_vendor = base.removeprefix('claude-')
+    # `haiku-4-5` names the `claude-haiku-4-5` alias, not a pinned id, so check both tables.
+    if 'claude-' + without_vendor in CONTEXT_WINDOWS or 'claude-' + without_vendor in ALIASES:
+        return 'claude-' + without_vendor
+    return base
+
+
+def native_model(model):
+    base = model.removesuffix('[1m]')
+    # A short name that names a pinned route must land on it. `sonnet` does, but `sonnet-5-5` and
+    # `sonnet-5.5` do not: they miss ALIASES, so the route is sent to the CLI verbatim and the CLI
+    # answers 404. A 404 is a hard failure, so Hermes abandons the provider and falls back.
+    base = _route_base(base)
+    canonical = ALIASES.get(base, base)
+    window = CONTEXT_WINDOWS.get(canonical)
+    if window == 1_000_000:
+        return canonical + '[1m]'
+    if window == 200_000:
+        if model.endswith('[1m]'):
+            raise ValueError('Haiku 4.5 does not support a 1M context window')
+        return canonical
+    return model
+
+
+# Leading words of other vendors' model ids. The guard below refuses only these, so a Claude id no table
+# names yet (a new family, a new alias the CLI starts advertising) still reaches native.
+FOREIGN_FAMILIES = frozenset({
+    'gpt', 'chatgpt', 'gemini', 'gemma', 'llama', 'codellama', 'mistral', 'mixtral', 'codestral', 'devstral',
+    'magistral', 'ministral', 'pixtral', 'deepseek', 'grok', 'qwen', 'qwq', 'kimi', 'glm', 'minimax', 'nemotron'})
+FOREIGN_VENDORS = frozenset({
+    'openai', 'google', 'meta-llama', 'mistralai', 'x-ai', 'xai', 'deepseek', 'qwen', 'moonshotai', 'z-ai',
+    'zhipuai', 'minimax', 'microsoft', 'nvidia', 'cohere', 'perplexity', 'amazon', 'ai21'})
+
+
+def names_foreign_model(model):
+    """Whether a requested id is clearly another vendor's model (`gpt-5.1`, `o3`, `google/gemini-3-pro`).
+
+    Native has no route for one, so it would spawn, send the turn upstream and get a 404. A deny rule, so it
+    cannot refuse a Claude id: anything containing `claude` or an alias is never foreign, and an id whose
+    first word is not a listed vendor's (`lyric`, `unqualified-future-model`) passes as today.
+    """
+    base = model.strip().casefold().removesuffix('[1m]')
+    if 'claude' in base or base in ALIASES:
+        return False
+    vendor, slash, short = base.partition('/')
+    if slash and vendor in FOREIGN_VENDORS:
+        return True
+    word = (short if slash else base).replace('.', '-').split('-', 1)[0]
+    # A version may be glued to the family (`qwen3`); OpenAI's reasoning ids are `o` and a digit (`o3`, `o4-mini`).
+    return word.rstrip('0123456789') in FOREIGN_FAMILIES or (word[:1] == 'o' and word[1:].isdigit())
+
+
+def accepts_thinking_disable(model):
+    # Same tolerance as supports_adaptive_thinking: an absent model still reaches `model is required`.
+    base = _route_base(model.removesuffix('[1m]')) if isinstance(model, str) else ''
+    return not ALIASES.get(base, base).startswith(MANDATORY_THINKING)
+
+
+def supports_adaptive_thinking(model):
+    # Body assembly precedes model validation, so an absent or invalid route answers True
+    # and still reaches the existing `model is required` error.
+    base = _route_base(model.removesuffix('[1m]')) if isinstance(model, str) else ''
+    return ALIASES.get(base, base) not in NO_ADAPTIVE_THINKING
+
+
+MODEL_METADATA = {
+    native_model(model): {'canonical_model': model, 'context_window': window}
+    for model, window in CONTEXT_WINDOWS.items()
+}
+# The routes every account may be offered: the static fallback picker and the rows discovery appends
+# when the live picker omits them. Access-gated models come only from the account's own picker.
+PICKER_ROUTES = tuple(route for route, meta in MODEL_METADATA.items() if meta['canonical_model'] not in ACCESS_GATED)
+
+
+def _session_ids(canonical):
+    """Every id a session may carry for a pinned route: core looks capabilities up by exact id."""
+    aliases = [alias for alias, target in ALIASES.items() if target == canonical]
+    ids = {canonical, native_model(canonical), *aliases}
+    if CONTEXT_WINDOWS[canonical] == 1_000_000:
+        ids.update(alias + '[1m]' for alias in aliases)
+    return ids
+
+
+# Declared with the window: a declared model without one falls to core's 200K unknown-model
+# default in the capability lookup (dashboard model info). Unpinned ids keep the catalog path.
+MODEL_CAPABILITIES = {
+    model_id: {'supports_vision': True, 'context_window': window}
+    for canonical, window in CONTEXT_WINDOWS.items()
+    for model_id in _session_ids(canonical)
+}
