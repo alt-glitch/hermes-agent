@@ -19,6 +19,7 @@ import type { connectionsChannels } from '../../ipc/features/connections.ts'
 import type { Dialer, Endpoint, Target } from '../backend.ts'
 import { answers, isFailure } from '../backend.ts'
 import type { Logger } from '../log.ts'
+import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
 import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
@@ -79,6 +80,19 @@ export class Connections {
   target(): Target {
     const target = resolveTarget(this.#deps.override, this.#registry)
     return { key: JSON.stringify(target), kind: target.kind, dial: this.#dialer(target) }
+  }
+
+  /**
+   * Where `hermes-media://remote` reads a transcript's media: this disk for a local backend,
+   * the gateway's `/api/files/stream` with a bearer for a remote or cloud one. An SSH host's
+   * credential is a single-use ticket, which this route does not take: null.
+   */
+  async mediaSource(): Promise<MediaSource | null> {
+    const target = resolveTarget(this.#deps.override, this.#registry)
+    if (target.kind === 'local') return { kind: 'local' }
+    if (target.kind === 'ssh') return null
+    const token = await this.#tokenFor(target)
+    return typeof token === 'string' ? { kind: 'remote', base: target.url, token } : null
   }
 
   view(): ConnectionsView {

@@ -38,7 +38,7 @@ import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
-import { MEDIA_SCHEME, mediaResponse } from './media.ts'
+import { MEDIA_SCHEME, mediaHandler } from './media.ts'
 import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTemplate } from './menu.ts'
@@ -407,7 +407,10 @@ export async function start(
   )
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
-  protocol.handle(MEDIA_SCHEME, mediaResponse)
+  protocol.handle(
+    MEDIA_SCHEME,
+    mediaHandler(() => connections.mediaSource()),
+  )
   void offerApplicationsFolder({
     app,
     dialog,
