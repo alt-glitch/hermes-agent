@@ -29,6 +29,7 @@ from hermes.store.kanban_transaction import (
     first_line,
     land,
     marks,
+    payload_of,
     reaches,
     resumes_review,
     said,
@@ -878,6 +879,230 @@ def unsubscribe(db: Database, task: TaskId, chat: Chat, now: EpochSeconds) -> bo
     return write(db, now, change)
 
 
+# --- the review lifecycle (`kanban request-review`, `request-changes`, `reopen-review`) -----------------
+
+
+class ReviewRefused(KanbanRefused):
+    """A review handoff the board refused; the message is `main`'s reason."""
+
+
+def redact_review(value: object) -> object:
+    """Secrets masked in every string of a durable review handoff (summary, reason, metadata leaves)."""
+    from hermes.core.redact import Mode, Redactor
+
+    if isinstance(value, str):
+        return str(Redactor().redact(value, Mode(force=True)))
+    if isinstance(value, dict):
+        return {key: redact_review(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [redact_review(item) for item in value]
+    return value
+
+
+def _profile(name: str | None) -> str | None:
+    """A profile name as rows store it (`default` case-blind, else lowercase)."""
+    if name is None:
+        return None
+    if not name.strip():
+        raise KanbanRefused("profile name cannot be empty")
+    return "default" if name.strip().casefold() == "default" else name.strip().lower()
+
+
+def _latest_payload(tx: Transaction, task: TaskId, kind: str, run: int | None = None) -> dict[str, object] | None:
+    """The payload of the task's newest `kind` event (of one run when given); None when there is none."""
+    scope, args = (" AND run_id = ?", (task, kind, run)) if run is not None else ("", (task, kind))
+    row = tx.conn.execute(
+        f"SELECT payload FROM task_events WHERE task_id = ? AND kind = ?{scope} ORDER BY id DESC LIMIT 1", args
+    ).fetchone()
+    return None if row is None else payload_of(row[0])
+
+
+def _named(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _prior_reviewer(tx: Transaction, task: TaskId) -> str | None:
+    """The reviewer who last asked for changes (a re-review goes back to them); None on a first review."""
+    run = tx.conn.execute(
+        "SELECT id FROM task_runs WHERE task_id = ? AND outcome = 'changes_requested' ORDER BY id DESC LIMIT 1",
+        (task,),
+    ).fetchone()
+    if run is None:
+        return None
+    reviewer = _named((_latest_payload(tx, task, "changes_requested", int(run[0])) or {}).get("reviewer"))
+    if reviewer is None:
+        raise ReviewRefused(
+            "re-review has no durable reviewer provenance (the latest changes_requested event is missing or"
+            " malformed); pass reviewer= explicitly"
+        )
+    return reviewer
+
+
+def _ended_or_synthesized(
+    tx: Transaction, task: TaskId, outcome: str, status: str, summary: str | None, metadata: object, profile: str | None
+) -> RunId | None:
+    """End the open run; a never-claimed task's handoff gets a zero-length closed run naming `profile`."""
+    run = tx.end_run(task, outcome, status=status, summary=summary, metadata=metadata)
+    if run is not None or not (summary or metadata):
+        return run
+    row = tx.task(task)
+    cursor = tx.conn.execute(
+        "INSERT INTO task_runs (task_id, profile, step_key, status, outcome, summary, error, metadata, started_at,"
+        " ended_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+        (
+            task,
+            profile,
+            row.current_step_key,
+            outcome,
+            outcome,
+            summary,
+            json.dumps(metadata, ensure_ascii=False) if metadata else None,
+            tx.now,
+            tx.now,
+        ),
+    )
+    return RunId(int(cursor.lastrowid or 0))
+
+
+def request_review(
+    db: Database,
+    task: TaskId,
+    now: EpochSeconds,
+    *,
+    summary: str | None = None,
+    metadata: dict[str, object] | None = None,
+    reviewer: str | None = None,
+    run: RunId | None = None,
+    force: bool = False,
+    worker_alive: Callable[[int, str | None], bool] = lambda pid, fingerprint: False,
+) -> None:
+    """`running`/`ready` -> `review`: the implementation is done and waits for a reviewer (not a block: the
+    block recurrence and failure counts are untouched). The task is reassigned to `reviewer` (on a re-review,
+    by default the one who asked for changes); the implementer (the run's profile, else a non-reviewer
+    assignee) is recorded on the `review_requested` event so requested changes route back. A live worker's
+    claim is only ended by its own run (`run`) or with `force`. Raises `ReviewRefused` with `main`'s reason."""
+    said_summary = redact_review(summary)
+    handoff = said_summary if isinstance(said_summary, str) else None
+    cleaned = redact_review(metadata) if metadata else None
+    extra = cleaned if isinstance(cleaned, dict) else None
+
+    def change(tx: Transaction) -> None:
+        if tx.open_parents(task):
+            raise ReviewRefused("parent dependencies are not satisfied")
+        row = tx.find(task)
+        if row is None:
+            raise ReviewRefused("task not found")
+        live = row.status == S.RUNNING and row.claim_lock is not None and bool(row.worker_pid)
+        if run is None and not force and live and worker_alive(row.worker_pid or 0, tx.fingerprint(task)):
+            raise ReviewRefused(
+                "task is running under a live claim; pass expected_run_id (worker ownership) or force=True (explicit"
+                " operator override) instead of clearing the live run's claim"
+            )
+        who = _profile(reviewer if reviewer is not None else _prior_reviewer(tx, task))
+        implementer = None
+        if row.current_run_id is not None:
+            found = tx.conn.execute("SELECT profile FROM task_runs WHERE id = ?", (row.current_run_id,)).fetchone()
+            implementer = None if found is None or found[0] is None else str(found[0])
+        if implementer is None and row.assignee != who:
+            implementer = row.assignee
+        if row.status not in (S.RUNNING, S.READY) or (run is not None and row.current_run_id != run):
+            raise ReviewRefused("task is not in running/ready (or expected_run_id did not match the current run)")
+        tx.move(
+            task,
+            Move.MANUAL,
+            target=S.REVIEW,
+            sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL"
+            + (", assignee = ?" if who is not None else ""),
+            args=(who,) if who is not None else (),
+        )
+        ended = _ended_or_synthesized(tx, task, "review_requested", "review", handoff, extra, implementer)
+        payload: dict[str, object] = {
+            "summary": first_line(handoff, 400) or None,
+            "implementer": implementer,
+            "reviewer": who,
+        }
+        artifacts = extra.get("artifacts") if extra else None
+        if isinstance(artifacts, list):
+            listed = [a.strip() for a in artifacts if isinstance(a, str) and a.strip()]
+            if listed:
+                payload["artifacts"] = listed
+        tx.event(task, "review_requested", payload, ended)
+
+    write(db, now, change)
+
+
+def request_changes(db: Database, task: TaskId, reason: str, now: EpochSeconds, *, run: RunId | None = None) -> str:
+    """The reviewer's verdict on the review run it holds (claimed from `review`): the run ends
+    `changes_requested` and the task goes back to its implementer (from the `review_requested` event),
+    `ready` or `todo` by its parents. The failure streak stays (a review is no proof the trouble cleared).
+    Returns the implementer; raises `ReviewRefused` with `main`'s reason."""
+    said = redact_review(reason or "")
+    text = said.strip() if isinstance(said, str) else ""
+    if not text:
+        raise ReviewRefused("reason is required")
+
+    def change(tx: Transaction) -> str:
+        row = tx.find(task)
+        if row is None:
+            raise ReviewRefused("task not found")
+        if row.status != S.RUNNING or row.current_run_id is None:
+            raise ReviewRefused("task is not in an active review run")
+        if run is not None and row.current_run_id != run:
+            raise ReviewRefused("run_id mismatch")
+        if not claimed_from_review(tx, task):
+            raise ReviewRefused("active run was not claimed from review")
+        handoff = _latest_payload(tx, task, "review_requested")
+        if handoff is None:
+            raise ReviewRefused("no prior review_requested event")
+        implementer = _named(handoff.get("implementer"))
+        if implementer is None:
+            raise ReviewRefused("review handoff has no valid implementer provenance")
+        reviewer = _profile(_named(row.assignee))
+        to = landing(not tx.open_parents(task))
+        tx.move(
+            task,
+            Move.MANUAL,
+            target=to,
+            sets=", assignee = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL",
+            args=(implementer,),
+        )
+        ended = tx.end_run(task, "changes_requested", status=to, summary=text)
+        payload: dict[str, object] = {"reason": text, "implementer": implementer, "reviewer": reviewer, "status": to}
+        tx.event(task, "changes_requested", payload, ended)
+        return implementer
+
+    return write(db, now, change)
+
+
+def reopen_review(db: Database, task: TaskId, now: EpochSeconds) -> bool:
+    """`review` -> `ready`/`todo` (by its parents) so the implementer runs again on the new comments; the
+    implementer recorded on the `review_requested` event gets the task back. False when it is not in review.
+    The failure streak and block counts stay (only a completion clears them, `main` #35072)."""
+
+    def change(tx: Transaction) -> bool:
+        row = tx.find(task)
+        if row is None or row.status != S.REVIEW:
+            return False
+        close_dangling(tx, task, "invariant recovery on review reopen")
+        to = landing(not tx.open_parents(task))
+        implementer = _named((_latest_payload(tx, task, "review_requested") or {}).get("implementer"))
+        tx.move(
+            task,
+            Move.MANUAL,
+            target=to,
+            sets=", current_run_id = NULL, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL,"
+            " worker_started_at = NULL" + (", assignee = ?" if implementer else ""),
+            args=(implementer,) if implementer else (),
+        )
+        payload: dict[str, object] = {"status": to}
+        if implementer:
+            payload["implementer"] = implementer
+        tx.event(task, "review_reopened", None if payload == {"status": S.READY} else payload)
+        return True
+
+    return write(db, now, change)
+
+
 __all__ = [
     "BLOCK_KINDS",
     "DELIVERY_MODES",
@@ -888,8 +1113,13 @@ __all__ = [
     "Edit",
     "NotAllowed",
     "Priority",
+    "ReviewRefused",
     "Title",
     "Verdict",
+    "redact_review",
+    "reopen_review",
+    "request_changes",
+    "request_review",
     "subscribe",
     "unsubscribe",
 ]

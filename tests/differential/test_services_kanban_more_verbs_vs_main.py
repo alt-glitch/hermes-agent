@@ -16,6 +16,7 @@ import signal
 import sqlite3
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from main_tree import hermes as main_hermes
@@ -26,6 +27,7 @@ pytestmark = requires_main
 
 ARCHIVED = re.compile(r"(_archived/[a-z0-9_-]+)-\d{9,}")
 AGE = re.compile(r", (just now|\d+[mhd] ago)")
+ELAPSED = re.compile(r"(?<=\s)\d+(?:\.\d)?[smh](?=\s+TIME)")
 
 
 def _command(side: str, home: Path, argv: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -127,10 +129,12 @@ def _compare(
 
 
 def _mask(text: str) -> str:
-    return AGE.sub(", AGE", ARCHIVED.sub(r"\1-T", text))
+    return ELAPSED.sub("ELAPSED", AGE.sub(", AGE", ARCHIVED.sub(r"\1-T", text)))
 
 
-def _base(tmp_path: Path, creates: list[tuple[str, list[str]]]) -> tuple[dict[str, Path], dict[str, str]]:
+def _base(
+    tmp_path: Path, creates: list[tuple[str, list[str]]], prepare: Callable[[Path, dict[str, str]], None] | None = None
+) -> tuple[dict[str, Path], dict[str, str]]:
     base = tmp_path / "base"
     base.mkdir()
     ids: dict[str, str] = {}
@@ -138,6 +142,8 @@ def _base(tmp_path: Path, creates: list[tuple[str, list[str]]]) -> tuple[dict[st
         rc, out, err = _run("main", base, ["kanban", *[ids.get(a, a) for a in argv]])
         assert rc == 0, err
         ids[key] = ID.findall(out)[0]
+    if prepare is not None:
+        prepare(base, ids)
     homes = {side: tmp_path / side / "home" for side in ("main", "new")}
     for home in homes.values():
         shutil.copytree(base, home)
@@ -253,5 +259,83 @@ def test_notify(tmp_path: Path) -> None:
         [*k, "notify-list"],
     ]
     differences += _compare(homes, session_steps, set(ids.values()), session)
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
+
+
+def _main_python(home: Path, code: str) -> None:
+    """Run `code` in `main`'s interpreter against `home` (a state the CLI cannot reach, such as a review claim)."""
+    python = main_hermes().with_name("python")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home.parent / "user"), "TZ": "UTC", "BENCH_HOME": str(home)}
+    env["BENCH_CWD"] = str(home.parent)
+    done = subprocess.run([str(launcher()), str(python), "-c", code], capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_review_lifecycle(tmp_path: Path) -> None:
+    creates = [
+        ("P", ["create", "open parent"]),
+        ("A", ["create", "impl", "--assignee", "w1"]),
+        ("B", ["create", "self review", "--assignee", "rev1"]),
+        ("D", ["create", "waits", "--parent", "P"]),
+        ("E", ["create", "under review", "--assignee", "w1"]),
+        ("F", ["create", "waiting review", "--assignee", "w3"]),
+        ("G", ["create", "secret"]),
+        ("H", ["create", "plain"]),
+    ]
+    k = ["kanban"]
+
+    def prepare(base: Path, ids: dict[str, str]) -> None:
+        a, e, f = ids["A"], ids["E"], ids["F"]
+        for argv in (
+            [*k, "claim", a],
+            [*k, "claim", e],
+            [*k, "request-review", e, "--reviewer", "rev2", "--summary", "first pass"],
+            [*k, "request-review", f, "--reviewer", "r3"],
+        ):
+            assert _run("main", base, argv)[0] == 0
+        _main_python(
+            base,
+            "from hermes_cli import kanban_db as kb, kanban_db_connect as kbc\n"
+            f"with kbc.connect_closing() as conn: assert kb.claim_review_task(conn, {e!r})",
+        )
+
+    homes, ids = _base(tmp_path, creates, prepare)
+    a, b, d, e, f, g, h = (ids[x] for x in "ABDEFGH")
+    steps = [
+        [
+            *k,
+            "request-review",
+            a,
+            "--summary",
+            "did it",
+            "--reviewer",
+            "Rev1",
+            "--metadata",
+            '{"artifacts": ["/tmp/a"]}',
+        ],
+        [*k, "request-review", a],
+        [*k, "request-review", "t_00000000"],
+        [*k, "request-review", d],
+        [*k, "request-review", b],
+        [*k, "request-review", h, "--metadata", "[1]"],
+        [*k, "request-review", h, "--metadata", "{bad"],
+        [*k, "request-changes", e, "fix", "this"],
+        [*k, "request-changes", e, "again"],
+        [*k, "request-changes", a, "x"],
+        [*k, "request-changes", "t_00000000", "x"],
+        [*k, "request-changes", e, " "],
+        [*k, "reopen-review", f, "--reason", "needs tests"],
+        [*k, "reopen-review", f],
+        [*k, "reopen-review", a, "t_00000000"],
+        [*k, "request-review", e, "--summary", "second pass"],
+        [*k, "request-review", g, "--summary", "key ghp_abcdefghijklmnopqrstuvwxyz0123456789AB done"],
+        [*k, "request-review", h, "--summary", "  "],
+        [*k, "runs", e],
+        [*k, "show", e],
+        [*k, "list"],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    differences += _compare(homes, [[*k, "request-review", b]], set(ids.values()), {"HERMES_KANBAN_TASK": h})
     assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
     _same_boards(homes)

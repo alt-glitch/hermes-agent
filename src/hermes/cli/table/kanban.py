@@ -296,6 +296,7 @@ NODES = (
         A('task_ids', nargs='+'),
     )),
     C(('kanban', 'request-review'),
+      handler='hermes.services.kanban.reviews:request_review_command',
       help="Move a task to 'review' (implementation done, awaiting review) — NOT a block",
       arguments=(
         A('task_id'),
@@ -305,12 +306,14 @@ NODES = (
         A('--force', action='store_true', help="Override the live-claim guard: move a running, claimed task to review even without owning its run (clears the worker's claim)."),
     )),
     C(('kanban', 'request-changes'),
+      handler='hermes.services.kanban.reviews:request_changes_command',
       help='Reviewer verdict: return the active review run to its implementer',
       arguments=(
         A('task_id'),
         A('reason', nargs='+', help='Concrete changes required before re-review'),
     )),
     C(('kanban', 'reopen-review'),
+      handler='hermes.services.kanban.reviews:reopen_review_command',
       help='Send one or more review tasks back for changes (review -> ready/todo)',
       arguments=(
         A('task_ids', nargs='+'),
