@@ -105,6 +105,11 @@
    "built": 6,
    "absent": 1,
    "proven": 1
+  },
+  "terminal": {
+   "built": 37,
+   "absent": 19,
+   "different on purpose": 6
   }
  },
  "rows": [
@@ -34653,7 +34658,7 @@
    "state": "built",
    "owner": "model",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:119"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:122"
   },
   {
    "surface": "env",
@@ -34703,7 +34708,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:262"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:268"
   },
   {
    "surface": "env",
@@ -35253,7 +35258,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:65"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:68"
   },
   {
    "surface": "env",
@@ -35283,7 +35288,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:107"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:110"
   },
   {
    "surface": "env",
@@ -45242,6 +45247,708 @@
    "owner": "tools",
    "evidence": [],
    "rewrite_where": "src/hermes/tools/exec/backends/vercel.py:1"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.send",
+   "label": "type a message, Enter sends",
+   "where": "ui-tui/src/components/textInput.tsx:794",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.multiline",
+   "label": "newline with Shift/Alt/Ctrl+Enter, bare LF, backslash+Enter",
+   "where": "ui-tui/src/components/textInput.tsx:290",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.editing-keys",
+   "label": "readline editing keys, word moves, kill line/word, undo/redo",
+   "where": "ui-tui/src/components/textInput.tsx:368",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/property/undo.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.history",
+   "label": "Up/Down prompt history, persisted in ~/.hermes_history",
+   "where": "hermes_cli/cli_init_mixin.py:435",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.history-search",
+   "label": "Ctrl+R reverse history search",
+   "where": "hermes_cli/cli_tui_mixin.py:2043",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.paste-chip",
+   "label": "a large paste collapses into a chip; Ctrl+P expands; sent whole",
+   "where": "ui-tui/src/app/interfaces.ts:371",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.bracketed-paste",
+   "label": "bracketed paste (and paste bursts without it) never submit early",
+   "where": "ui-tui/packages/hermes-ink/src/ink/components/App.tsx:336",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/requirements"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.image-paste",
+   "label": "paste or drop an image, /paste, /image PATH",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:1049",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.slash-completion",
+   "label": "/ completion with descriptions under the composer",
+   "where": "ui-tui/src/hooks/useCompletion.ts:74",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.file-completion",
+   "label": "@ file and path completion",
+   "where": "ui-tui/src/components/textInput.tsx:928",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.shell-escape",
+   "label": "!cmd shell escape and {!cmd} interpolation",
+   "where": "hermes_cli/bang_shell.py:23",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.external-editor",
+   "label": "Ctrl+G opens $EDITOR on the draft",
+   "where": "ui-tui/src/app/interfaces.ts:440",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.placeholder",
+   "label": "placeholder hint in the empty composer",
+   "where": "ui-tui/src/components/textInput.tsx:74",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.composing.stash",
+   "label": "Ctrl+S stashes the draft",
+   "where": "hermes_cli/cli_tui_mixin.py:1951",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.activity",
+   "label": "busy status: what the agent is doing, elapsed",
+   "where": "ui-tui/src/app/interfaces.ts:66",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.busy-input-modes",
+   "label": "typing while busy: queue, steer or interrupt (display.busy_input_mode)",
+   "where": "ui-tui/src/app/submissionCore.ts:35",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.queue-strip",
+   "label": "queued messages shown above the composer; edit, delete, send now",
+   "where": "ui-tui/src/components/appLayout.tsx:45",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.interrupt",
+   "label": "Ctrl+C order (draft, turn, exit), Esc Esc interrupts",
+   "where": "ui-tui/src/app/turnController.ts:393",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.double-enter",
+   "label": "double Enter on an empty composer while busy interrupts or sends the next queued",
+   "where": "ui-tui/src/app/useSubmission.ts:29",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.approval",
+   "label": "dangerous command approval: once, session, always, deny",
+   "where": "ui-tui/src/components/appOverlays.tsx:89",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.clarify",
+   "label": "clarifying questions: choices, free text",
+   "where": "ui-tui/src/components/appOverlays.tsx:189",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.secret",
+   "label": "secret and sudo prompts, masked, never kept",
+   "where": "ui-tui/src/components/appOverlays.tsx:16",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.tool-activity",
+   "label": "a row per tool call: label, live progress, duration, folded result",
+   "where": "ui-tui/src/components/thinking.tsx:689",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.reasoning",
+   "label": "reasoning shown folded or live (display.show_reasoning)",
+   "where": "ui-tui/src/app/useConfigSync.ts:373",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.streaming-markdown",
+   "label": "the reply streams as markdown (fences, tables, lists, links)",
+   "where": "ui-tui/src/components/markdown.tsx:89",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/property/markdown.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.delegation",
+   "label": "delegated agents as they work and report in (dock, /agents, Ctrl+T)",
+   "where": "ui-tui/src/app/agentRoster.ts:14",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.background-process",
+   "label": "background processes and /background, /btw: running, finished, their output",
+   "where": "ui-tui/src/app/backgroundSessionNotices.ts:84",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.notify",
+   "label": "bell or desktop notification when a turn ends or waits on you",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:827",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.turn.title",
+   "label": "terminal title shows busy, waiting, done",
+   "where": "ui-tui/src/domain/paths.ts:47",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.scroll",
+   "label": "scroll the conversation: wheel, PgUp/PgDn, Home/End",
+   "where": "ui-tui/src/app/useInputHandlers.ts:277",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.follow",
+   "label": "follow the live edge; stay put when scrolled up; a new-below marker",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:1182",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/property/terminal-transcript.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.copy",
+   "label": "copy text: /copy [n] through OSC 52, mouse selection",
+   "where": "ui-tui/src/app/slash/commands/core.ts:19",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.find",
+   "label": "search within the session",
+   "where": "",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.details",
+   "label": "expand and collapse tool results, reasoning, pastes (/details)",
+   "where": "ui-tui/src/app/createSlashHandler.ts:79",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.density",
+   "label": "timestamps and compact mode",
+   "where": "ui-tui/src/app/useConfigSync.ts:358",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.reading.images",
+   "label": "images in the transcript",
+   "where": "ui-tui/src/app/interfaces.ts:368",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.resume-at-start",
+   "label": "--resume ID|latest and -c open a session at launch",
+   "where": "ui-tui/src/app/useMainApp.ts:1048",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.switcher",
+   "label": "session list and switcher: filter, full-text search, open",
+   "where": "ui-tui/src/components/activeSessionSwitcher.tsx:301",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.branch",
+   "label": "/branch forks the conversation",
+   "where": "hermes_cli/cli_commands_mixin.py:747",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.title",
+   "label": "/title renames",
+   "where": "hermes_cli/cli_loops_mixin.py:148",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.new",
+   "label": "/new and /clear, with confirm",
+   "where": "ui-tui/src/app/slash/commands/core.ts:190",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.rewind",
+   "label": "/rewind and Esc Esc on an empty composer edits the previous message",
+   "where": "ui-tui/src/app/backtrackStore.ts:4",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.delete",
+   "label": "delete a session from the switcher",
+   "where": "ui-tui/src/hooks/useSessionDelete.ts:38",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.compress-usage",
+   "label": "/compress and /usage",
+   "where": "hermes_cli/cli_session_mixin.py:975",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.epilogue",
+   "label": "exit epilogue: resume command and token summary",
+   "where": "hermes_cli/cli_tui_runtime_mixin.py:483",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.model",
+   "label": "switch model with a picker",
+   "where": "ui-tui/src/app/interfaces.ts:295",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.profile",
+   "label": "switch profile",
+   "where": "hermes_cli/_parser.py:17",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.sessions.toggles",
+   "label": "personality, skin, yolo, verbose, voice toggles",
+   "where": "hermes_cli/cli_commands_mixin.py:897",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.commands.slash",
+   "label": "slash commands from the shared registry, aliases, unknown-command text",
+   "where": "hermes_cli/commands.py:4",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.commands.help",
+   "label": "/help and ? quick help",
+   "where": "ui-tui/src/components/helpHint.tsx:41",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.commands.skills",
+   "label": "skills, quick commands and plugin commands as /name",
+   "where": "cli.py:1228",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.commands.pickers",
+   "label": "pickers for model, session, skills, personality, skin",
+   "where": "ui-tui/src/components/activeSessionSwitcher.tsx:14",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.resize",
+   "label": "resize at any time, mid-stream",
+   "where": "ui-tui/packages/hermes-ink/src/ink/events/resize-event.ts:8",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.suspend",
+   "label": "Ctrl+Z suspends, fg resumes",
+   "where": "ui-tui/src/app/useProgramResume.ts:39",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.exit-scrollback",
+   "label": "after exit, the last exchange stays on the normal screen",
+   "where": "ui-tui/src/app/interfaces.ts:382",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.mouse",
+   "label": "mouse wheel and click; display.mouse_tracking",
+   "where": "ui-tui/src/app/useConfigSync.ts:93",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.skins",
+   "label": "skins and light/dark detection",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:31",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.errors",
+   "label": "provider errors, backend crash and restart, /logs",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:680",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.voice",
+   "label": "push-to-talk and spoken replies",
+   "where": "ui-tui/src/app/createGatewayEventHandler.ts:74",
+   "state": "absent",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.line-fallback",
+   "label": "a pipe, no tty or TERM=dumb: plain lines, never a frame",
+   "where": "cli.py:522",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/integration/terminal.test.ts"
+   ],
+   "rewrite_where": "declared"
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.inline-mode",
+   "label": "inline mode in the terminal's own scrollback (HERMES_TUI_INLINE)",
+   "where": "ui-tui/src/config/env.ts:69",
+   "state": "different on purpose",
+   "owner": "terminal",
+   "evidence": [
+    "declared by terminal lead"
+   ],
+   "rewrite_where": ""
+  },
+  {
+   "surface": "terminal",
+   "id": "terminal.life.terminal-quirks",
+   "label": "keys, paste, mouse and output behave in every terminal and multiplexer",
+   "where": "ui-tui/packages/hermes-ink/src/ink/components/App.tsx:342",
+   "state": "built",
+   "owner": "terminal",
+   "evidence": [
+    "apps/tui/tests/requirements"
+   ],
+   "rewrite_where": "declared"
   }
  ],
  "additions": [
@@ -45512,6 +46219,11 @@
   },
   {
    "surface": "env",
+   "id": "HERMES_TERMINAL",
+   "where": "src/hermes/cli/commands/tui/__init__.py:61"
+  },
+  {
+   "surface": "env",
    "id": "HERMES_UPDATE_ID",
    "where": "src/pm/disk/receipt.py:46"
   },
@@ -45548,7 +46260,7 @@
   {
    "surface": "env",
    "id": "NODE_ENV",
-   "where": "src/hermes/cli/commands/tui/__init__.py:242"
+   "where": "src/hermes/cli/commands/tui/__init__.py:245"
   },
   {
    "surface": "env",
@@ -45692,11 +46404,6 @@
   }
  ],
  "unowned": [
-  {
-   "surface": "cli",
-   "id": "hermes slack",
-   "suggested_owner": "gateway"
-  },
   {
    "surface": "env",
    "id": "AI_AGENT",

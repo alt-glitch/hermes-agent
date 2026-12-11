@@ -1,0 +1,63 @@
+surface	id	label	where	state	tests	note
+terminal	terminal.composing.send	type a message, Enter sends	ui-tui/src/components/textInput.tsx:794	built	apps/tui/tests/integration/terminal.test.ts	
+terminal	terminal.composing.multiline	newline with Shift/Alt/Ctrl+Enter, bare LF, backslash+Enter	ui-tui/src/components/textInput.tsx:290	built		Shift/Alt+Enter and LF; backslash+Enter not yet
+terminal	terminal.composing.editing-keys	readline editing keys, word moves, kill line/word, undo/redo	ui-tui/src/components/textInput.tsx:368	built	apps/tui/tests/property/undo.test.ts	
+terminal	terminal.composing.history	Up/Down prompt history, persisted in ~/.hermes_history	hermes_cli/cli_init_mixin.py:435	built		same file and format
+terminal	terminal.composing.history-search	Ctrl+R reverse history search	hermes_cli/cli_tui_mixin.py:2043	absent		the REPL's idea, kept: Ctrl+R searches history
+terminal	terminal.composing.paste-chip	a large paste collapses into a chip; Ctrl+P expands; sent whole	ui-tui/src/app/interfaces.ts:371	built	apps/tui/tests/integration/terminal.test.ts	
+terminal	terminal.composing.bracketed-paste	bracketed paste (and paste bursts without it) never submit early	ui-tui/packages/hermes-ink/src/ink/components/App.tsx:336	built	apps/tui/tests/requirements	requirement rows K01-K04
+terminal	terminal.composing.image-paste	paste or drop an image, /paste, /image PATH	ui-tui/src/app/createGatewayEventHandler.ts:1049	absent		
+terminal	terminal.composing.slash-completion	/ completion with descriptions under the composer	ui-tui/src/hooks/useCompletion.ts:74	built		from commands.list
+terminal	terminal.composing.file-completion	@ file and path completion	ui-tui/src/components/textInput.tsx:928	absent		wire files.complete
+terminal	terminal.composing.shell-escape	!cmd shell escape and {!cmd} interpolation	hermes_cli/bang_shell.py:23	absent		through the backend, wire need W6
+terminal	terminal.composing.external-editor	Ctrl+G opens $EDITOR on the draft	ui-tui/src/app/interfaces.ts:440	absent		
+terminal	terminal.composing.placeholder	placeholder hint in the empty composer	ui-tui/src/components/textInput.tsx:74	absent		one quiet line
+terminal	terminal.composing.stash	Ctrl+S stashes the draft	hermes_cli/cli_tui_mixin.py:1951	different on purpose		dropped: Esc Esc pushes the draft to history, Up recalls it
+terminal	terminal.turn.activity	busy status: what the agent is doing, elapsed	ui-tui/src/app/interfaces.ts:66	different on purpose		one activity line: thinking / tool / writing, elapsed, how to stop
+terminal	terminal.turn.busy-input-modes	typing while busy: queue, steer or interrupt (display.busy_input_mode)	ui-tui/src/app/submissionCore.ts:35	built	apps/tui/tests/integration/terminal.test.ts	queue only; steer and interrupt modes not yet
+terminal	terminal.turn.queue-strip	queued messages shown above the composer; edit, delete, send now	ui-tui/src/components/appLayout.tsx:45	built	apps/tui/tests/integration/terminal.test.ts	Up takes the newest back; delete without editing not yet
+terminal	terminal.turn.interrupt	Ctrl+C order (draft, turn, exit), Esc Esc interrupts	ui-tui/src/app/turnController.ts:393	built	apps/tui/tests/integration/terminal.test.ts	force exit on a second Ctrl+C while stopping not yet
+terminal	terminal.turn.double-enter	double Enter on an empty composer while busy interrupts or sends the next queued	ui-tui/src/app/useSubmission.ts:29	absent		
+terminal	terminal.turn.approval	dangerous command approval: once, session, always, deny	ui-tui/src/components/appOverlays.tsx:89	built		card above the composer, answered by key
+terminal	terminal.turn.clarify	clarifying questions: choices, free text	ui-tui/src/components/appOverlays.tsx:189	built	apps/tui/tests/integration/terminal.test.ts	
+terminal	terminal.turn.secret	secret and sudo prompts, masked, never kept	ui-tui/src/components/appOverlays.tsx:16	built		
+terminal	terminal.turn.tool-activity	a row per tool call: label, live progress, duration, folded result	ui-tui/src/components/thinking.tsx:689	different on purpose	apps/tui/tests/integration/terminal.test.ts	one line per call saying what it does, result folded under it
+terminal	terminal.turn.reasoning	reasoning shown folded or live (display.show_reasoning)	ui-tui/src/app/useConfigSync.ts:373	built		one folded line with its size
+terminal	terminal.turn.streaming-markdown	the reply streams as markdown (fences, tables, lists, links)	ui-tui/src/components/markdown.tsx:89	built	apps/tui/tests/property/markdown.test.ts	only the open block is laid out again
+terminal	terminal.turn.delegation	delegated agents as they work and report in (dock, /agents, Ctrl+T)	ui-tui/src/app/agentRoster.ts:14	absent		redesign on product's DelegatedAgent tree
+terminal	terminal.turn.background-process	background processes and /background, /btw: running, finished, their output	ui-tui/src/app/backgroundSessionNotices.ts:84	absent		redesign on product's Process value; notices shown
+terminal	terminal.turn.notify	bell or desktop notification when a turn ends or waits on you	ui-tui/src/app/createGatewayEventHandler.ts:827	built		OSC notification; the bell setting not yet
+terminal	terminal.turn.title	terminal title shows busy, waiting, done	ui-tui/src/domain/paths.ts:47	built		
+terminal	terminal.reading.scroll	scroll the conversation: wheel, PgUp/PgDn, Home/End	ui-tui/src/app/useInputHandlers.ts:277	built	apps/tui/tests/integration/terminal.test.ts	older pages fetched through the wire
+terminal	terminal.reading.follow	follow the live edge; stay put when scrolled up; a new-below marker	ui-tui/src/app/createGatewayEventHandler.ts:1182	built	apps/tui/tests/property/terminal-transcript.test.ts	
+terminal	terminal.reading.copy	copy text: /copy [n] through OSC 52, mouse selection	ui-tui/src/app/slash/commands/core.ts:19	built		/copy built; selection not yet
+terminal	terminal.reading.find	search within the session		absent		new: wire need W1
+terminal	terminal.reading.details	expand and collapse tool results, reasoning, pastes (/details)	ui-tui/src/app/createSlashHandler.ts:79	absent		
+terminal	terminal.reading.density	timestamps and compact mode	ui-tui/src/app/useConfigSync.ts:358	different on purpose		one density setting, /compact
+terminal	terminal.reading.images	images in the transcript	ui-tui/src/app/interfaces.ts:368	absent		placeholder row first
+terminal	terminal.sessions.resume-at-start	--resume ID|latest and -c open a session at launch	ui-tui/src/app/useMainApp.ts:1048	built		--continue and --resume through the launcher
+terminal	terminal.sessions.switcher	session list and switcher: filter, full-text search, open	ui-tui/src/components/activeSessionSwitcher.tsx:301	different on purpose	apps/tui/tests/integration/terminal.test.ts	one switcher, search across every message
+terminal	terminal.sessions.branch	/branch forks the conversation	hermes_cli/cli_commands_mixin.py:747	built		through commands.run
+terminal	terminal.sessions.title	/title renames	hermes_cli/cli_loops_mixin.py:148	built		through commands.run
+terminal	terminal.sessions.new	/new and /clear, with confirm	ui-tui/src/app/slash/commands/core.ts:190	built		confirm not yet
+terminal	terminal.sessions.rewind	/rewind and Esc Esc on an empty composer edits the previous message	ui-tui/src/app/backtrackStore.ts:4	absent		
+terminal	terminal.sessions.delete	delete a session from the switcher	ui-tui/src/hooks/useSessionDelete.ts:38	absent		
+terminal	terminal.sessions.compress-usage	/compress and /usage	hermes_cli/cli_session_mixin.py:975	built		through commands.run
+terminal	terminal.sessions.epilogue	exit epilogue: resume command and token summary	hermes_cli/cli_tui_runtime_mixin.py:483	built		the launcher prints it
+terminal	terminal.sessions.model	switch model with a picker	ui-tui/src/app/interfaces.ts:295	built		/model picker from models.list
+terminal	terminal.sessions.profile	switch profile	hermes_cli/_parser.py:17	built		-p at launch
+terminal	terminal.sessions.toggles	personality, skin, yolo, verbose, voice toggles	hermes_cli/cli_commands_mixin.py:897	built		through commands.run; skin not applied live yet
+terminal	terminal.commands.slash	slash commands from the shared registry, aliases, unknown-command text	hermes_cli/commands.py:4	built	apps/tui/tests/integration/terminal.test.ts	commands.list and commands.run
+terminal	terminal.commands.help	/help and ? quick help	ui-tui/src/components/helpHint.tsx:41	absent		one overlay from the registry and the key table
+terminal	terminal.commands.skills	skills, quick commands and plugin commands as /name	cli.py:1228	absent		wire need W3
+terminal	terminal.commands.pickers	pickers for model, session, skills, personality, skin	ui-tui/src/components/activeSessionSwitcher.tsx:14	built		one picker for model and session; others not yet
+terminal	terminal.life.resize	resize at any time, mid-stream	ui-tui/packages/hermes-ink/src/ink/events/resize-event.ts:8	built	apps/tui/tests/integration/terminal.test.ts	full repaint from state
+terminal	terminal.life.suspend	Ctrl+Z suspends, fg resumes	ui-tui/src/app/useProgramResume.ts:39	absent		
+terminal	terminal.life.exit-scrollback	after exit, the last exchange stays on the normal screen	ui-tui/src/app/interfaces.ts:382	absent		the REPL's idea, kept
+terminal	terminal.life.mouse	mouse wheel and click; display.mouse_tracking	ui-tui/src/app/useConfigSync.ts:93	built	apps/tui/tests/integration/terminal.test.ts	HERMES_TUI_DISABLE_MOUSE=1 turns capture off
+terminal	terminal.life.skins	skins and light/dark detection	ui-tui/src/app/createGatewayEventHandler.ts:31	built		light theme; skins as data not yet
+terminal	terminal.life.errors	provider errors, backend crash and restart, /logs	ui-tui/src/app/createGatewayEventHandler.ts:680	built		errors as rows; backend restart not yet
+terminal	terminal.life.voice	push-to-talk and spoken replies	ui-tui/src/app/createGatewayEventHandler.ts:74	absent		
+terminal	terminal.life.line-fallback	a pipe, no tty or TERM=dumb: plain lines, never a frame	cli.py:522	built	apps/tui/tests/integration/terminal.test.ts	new: the Ink TUI refused without a tty
+terminal	terminal.life.inline-mode	inline mode in the terminal's own scrollback (HERMES_TUI_INLINE)	ui-tui/src/config/env.ts:69	different on purpose		dropped as a second renderer; the epilogue and the line fallback cover it
+terminal	terminal.life.terminal-quirks	keys, paste, mouse and output behave in every terminal and multiplexer	ui-tui/packages/hermes-ink/src/ink/components/App.tsx:342	built	apps/tui/tests/requirements	the requirements table, rows K01-C02
