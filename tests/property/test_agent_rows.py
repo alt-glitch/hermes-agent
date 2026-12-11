@@ -91,7 +91,7 @@ def test_r3_parts_kept_read_back_and_edits_fall_back(words: str, recall: str | N
     expected = message if stored.api_content is not None else UserMessage((Typed(words),))
     assert back == expected
     edited = rows.decode(record(stored.content + " (edited)", stored.api_content, kept))
-    assert all(isinstance(p, Earlier) for p in edited.parts) or edited.parts and isinstance(edited.parts[0], Notice)
+    assert all(isinstance(p, Earlier) for p in edited.parts) or (edited.parts and isinstance(edited.parts[0], Notice))
     gives_back(edited, stored.content + " (edited)", stored.api_content)
 
 
@@ -117,7 +117,8 @@ def test_r3_a_picture_row_of_this_build_replays_from_its_parts() -> None:
 def test_r1_a_desktop_row_is_never_replayed(words: str, paths: list[str]) -> None:
     """`main`'s desktop form names pictures by `@image:` reference, not hint lines: nothing pairs its
     markers, so it is resent as stored, never cut into pictures."""
-    content = "\n".join([*([words] if words else []), *(f"@image:{p}" for p in paths), *("[screenshot]" for _ in paths)])
+    lines = [*([words] if words else []), *(f"@image:{p}" for p in paths), *("[screenshot]" for _ in paths)]
+    content = "\n".join(lines)
     message = rows.decode(record(content))
     gives_back(message, content, None)
     assert wire.sent(message, lambda image: "data:image/png;base64,AA") == content
