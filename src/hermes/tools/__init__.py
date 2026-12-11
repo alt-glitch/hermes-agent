@@ -82,6 +82,8 @@ _LAZY: dict[str, tuple[str, str]] = {
 
 def __getattr__(name: str) -> object:
     target = _LAZY.get(name)
+    if target is None and name in __all__:  # a public submodule
+        return importlib.import_module(f"hermes.tools.{name}")
     if target is None:
         raise AttributeError(f"module 'hermes.tools' has no attribute {name!r}")
     value = getattr(importlib.import_module(target[0]), target[1])

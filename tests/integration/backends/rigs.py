@@ -40,6 +40,8 @@ class Rig:
     current: Backend | None = None                        # the backend of the context the test drives
     secrets: Mapping[str, str] = field(default_factory=dict)  # the backend's own credentials, in the session
     packages: Any = None                                  # the package provisioner (None: the default)
+    sweep: Callable[["Rig"], list[str]] = field(default=lambda _r: [])  # remove what is left; say what was
+    sessions: list[str] = field(default_factory=list)     # the session ids this rig's contexts were given
 
     def context(self, extra: Mapping[str, str] | None = None, dotenv: Mapping[str, str] | None = None,
                 session: str = "") -> ToolContext:
@@ -54,9 +56,10 @@ class Rig:
                    **{k: os.environ[k] for k in _SESSION if k in os.environ},
                    **self.secrets, **(dotenv or {}), **(extra or {})}
         home = Home.at(home_dir)
+        self.sessions.append(session or f"conf-{uuid.uuid4().hex[:8]}")
         ctx = ToolContext(home=home, cwd=(self.tmp / "work").resolve(), environ=environ,
                           config=ConfigStore(Path(os.fspath(home))).load(lookup=environ.get),
-                          session_id=session or f"conf-{uuid.uuid4().hex[:8]}", platform="cli",
+                          session_id=self.sessions[-1], platform="cli",
                           state=ConversationState(), **({"packages": self.packages} if self.packages else {}))
         return ctx
 
@@ -122,8 +125,17 @@ def docker(tmp: Path) -> Rig:
         return [f"container {cid[:12]}"] if _sh(["docker", "ps", "-a", "-q", "--no-trunc", "--filter",
                                                  f"id={cid}"]).strip() else []
     rig = Rig("docker", tmp, f"  docker_image: {IMAGE}\n  container_persistent: false\n  docker_network: false\n",
-              outside, gone=gone)
+              outside, gone=gone, sweep=_docker_sweep)
     return rig
+
+
+def _docker_sweep(rig: Rig) -> list[str]:
+    """Remove every container the docker backend started for this rig's sessions (labelled with the task id)."""
+    left = [cid for session in rig.sessions for cid in _sh(
+        ["docker", "ps", "-a", "-q", "--filter", f"label=hermes-task-id={session}"]).split()]
+    if left:
+        _sh(["docker", "rm", "-f", "-v", *left])
+    return [f"container {cid}" for cid in left]
 
 
 @contextmanager
@@ -199,5 +211,13 @@ def singularity(tmp: Path, cli: str, sandbox: Path) -> Rig:
     def gone(backend: Backend) -> list[str]:
         name = getattr(backend, "instance", "")
         return [f"instance {name}"] if name in _sh([cli, "instance", "list"]) else []
-    rig = Rig("singularity", tmp, f"  singularity_image: {sandbox}\n", outside, path=f"{bindir}:", gone=gone)
+    def sweep(_rig: Rig) -> list[str]:
+        """Stop every instance running this rig's sandbox: the suite's own, whatever the backend's close did."""
+        rows = [line.split() for line in _sh([cli, "instance", "list"]).splitlines()[1:]]
+        left = [row[0] for row in rows if row and row[-1] == str(sandbox)]
+        for name in left:
+            _sh([cli, "instance", "stop", name])
+        return [f"instance {name}" for name in left]
+    rig = Rig("singularity", tmp, f"  singularity_image: {sandbox}\n", outside, path=f"{bindir}:", gone=gone,
+              sweep=sweep)
     return rig

@@ -80,11 +80,15 @@ def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
                 box.remove()
         return
     if request.param == DOCKER:
-        yield rigs.docker(tmp_path)
+        made = rigs.docker(tmp_path)
     elif request.param == SINGULARITY:
-        yield rigs.singularity(tmp_path, *request.getfixturevalue("sandbox"))
+        made = rigs.singularity(tmp_path, *request.getfixturevalue("sandbox"))
     else:
-        yield rigs.ssh(tmp_path, request.getfixturevalue("sshd"))
+        made = rigs.ssh(tmp_path, request.getfixturevalue("sshd"))
+    try:
+        yield made
+    finally:  # a failed test, or a broken variant's close, still leaves no container or instance running
+        made.sweep(made)
 
 
 @pytest.fixture
