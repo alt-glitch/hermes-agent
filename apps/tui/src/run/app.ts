@@ -59,6 +59,8 @@ export class TerminalApp {
   private readonly expanded = new Set<string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private everReady = false
+  /** Set by `stop`: nothing is drawn after it (the renderer is being torn down). */
+  private stopped = false
   /** `@path` completions for the token being typed: the token they answer, and the entries. */
   private files: { readonly token: string; readonly items: readonly string[] } | null = null
   /** Images attached to the next message (`attachments.add_path`), in the order added. */
@@ -113,6 +115,7 @@ export class TerminalApp {
   }
 
   stop(): void {
+    this.stopped = true
     if (this.timer !== null) clearInterval(this.timer)
     this.unfollow?.()
   }
@@ -198,7 +201,10 @@ export class TerminalApp {
 
   private onEvent(e: Event): void {
     this.session.apply(e, Date.now() / 1000)
-    if (e.kind === 'turn.started') this.stored = true
+    if (e.kind === 'turn.started' && !this.stored) {
+      this.stored = true
+      this.recordActive(this.session.id) // the launcher's resume epilogue names it after exit
+    }
     const name = this.session.info?.title ?? 'Hermes'
     if (e.kind === 'turn.started') this.chrome.title(`⏳ ${name}`)
     if (e.kind === 'prompt.opened') {
@@ -739,6 +745,7 @@ export class TerminalApp {
   // ---- drawing -------------------------------------------------------------------------------
 
   render(): void {
+    if (this.stopped) return
     const { cols, rows } = this.size()
     const o = this.overlay
     const picker: Picker | null =

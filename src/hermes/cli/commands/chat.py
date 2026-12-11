@@ -1,4 +1,5 @@
-"""`hermes chat` and a bare `hermes`: talk to the agent, in the REPL or for one query."""
+"""`hermes chat` and a bare `hermes`: talk to the agent, in the terminal UI, the classic prompt (`--cli`) or
+for one query."""
 
 import sys
 from typing import TYPE_CHECKING
@@ -12,15 +13,15 @@ if TYPE_CHECKING:
 def main(ctx: Context) -> int:
     from hermes.cli.commands import tui
 
+    if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
+            and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
+        return code
     if tui.wanted(ctx):
         return tui.main(ctx)
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Mode, parse
 
     launch = parse(ctx)
-    if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
-            and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
-        return code
     if launch.create_if_missing and isinstance(launch.continue_name, str):
         raise NotBuilt("hermes chat --continue NAME --create-if-missing")
     conversation = Conversation(ctx.home, ctx.environ, launch)

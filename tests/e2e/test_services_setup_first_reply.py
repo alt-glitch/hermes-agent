@@ -34,7 +34,7 @@ def test_first_hermes_to_first_reply(tmp_path: Path) -> None:
     server = fake_provider.serve([{"text": "hello from the fake model"}], log)
     url = f"http://127.0.0.1:{server.server_address[1]}/v1"
     try:
-        with Terminal.spawn([str(HERMES)], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
+        with Terminal.spawn([str(HERMES), "--cli"], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
             term.wait_text("Run setup now? [Y/n]")
             term.press("enter")
             term.wait_text("How do you want to power Hermes?")
