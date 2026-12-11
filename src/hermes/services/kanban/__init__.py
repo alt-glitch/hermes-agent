@@ -6,6 +6,7 @@
 - ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`), `main`'s screens and exit codes.
+- ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
