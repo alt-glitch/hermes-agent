@@ -10,6 +10,7 @@ import { useStore } from '../../core/react'
 import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
 import { Stage } from './stage'
+import { RightSidebar } from '../../panes/right-sidebar'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
@@ -41,6 +42,7 @@ export const PortalShell = () => {
                 />
               )}
               <Stage />
+              <RightSidebar />
             </div>
           )}
           <WindowControls bridge={bridge} t={t} />

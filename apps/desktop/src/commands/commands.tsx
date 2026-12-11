@@ -190,11 +190,19 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const state = useStore(layer.palette)
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
+  const terminal = useStore(services.panes.sidebar)
   const keybinds = useStore(prefs, values => values[KEYBINDS_PREF])
   const portal = t.shell === 'portal'
   const facts = useMemo<RowFacts>(
-    () => ({ t, version: bridge.boot.version, statusBar, chatsTab, homeProfile: services.backends.home() }),
-    [t, bridge, statusBar, chatsTab, services],
+    () => ({
+      t,
+      version: bridge.boot.version,
+      statusBar,
+      chatsTab,
+      terminal,
+      homeProfile: services.backends.home(),
+    }),
+    [t, bridge, statusBar, chatsTab, terminal, services],
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {

@@ -114,6 +114,9 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'appearance.mode': go(settingsRoute('config:appearance')),
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
+  'view.showTerminal': ctx => ctx.services.panes.toggle(),
+  'view.newTerminal': ctx => ctx.services.panes.newTerminal(),
+  'view.toggleRightSidebar': ctx => ctx.services.panes.toggle(),
   'composer.focus': ctx => ctx.focusComposer(),
   'cc.update': go(settingsRoute('about')),
   'cc.restart': ctx => void restartGateway(ctx),
@@ -184,6 +187,8 @@ export interface RowFacts {
   readonly version: string
   readonly statusBar: boolean
   readonly chatsTab: boolean
+  /** The right sidebar, with its terminal, is shown. */
+  readonly terminal: boolean
   readonly homeProfile: string
 }
 
@@ -323,7 +328,7 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         'view.showTerminal',
         t.t('keybinds.actions.view.showTerminal'),
         LAYOUT,
-        false,
+        facts.terminal,
         'view.showTerminal',
       ),
       toggle('logs.toggle', 'Toggle logs', glyph(IconFileText), false),

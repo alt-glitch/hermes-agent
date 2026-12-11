@@ -18,12 +18,16 @@ import { createContext, useContext } from 'react'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
+import { field } from '@hermes/wire'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
 import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-kit'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
+import { createPanes, type Panes } from '../panes/panes'
+import type { PaneScreen, ScreenLook } from '../panes/screen'
+import { yieldsToApp } from '../panes/yields'
 import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
 
@@ -113,6 +117,8 @@ export interface Services extends WindowBasics {
   readonly newChatDraft: Store<string>
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
+  /** The right sidebar and its terminals. */
+  readonly panes: Panes<PaneScreen>
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -251,6 +257,47 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   })
   watchBackend(window, backends, toasts)
 
+  // The terminal's look: the window's light or dark, and `terminal.font_family` from config.yaml.
+  const screenLook = (): ScreenLook => {
+    const family = field(config.state.get().value?.values['terminal'], 'font_family')
+    return { dark: window.look.get().theme === 'dark', fontFamily: typeof family === 'string' ? family : '' }
+  }
+  const look: ReadStore<ScreenLook> = {
+    get: screenLook,
+    subscribe: listener => {
+      const stops = [window.look.subscribe(listener), config.state.subscribe(listener)]
+      return () => stops.forEach(stop => stop())
+    },
+  }
+  const panes = createPanes<PaneScreen>({
+    bridge: deps.bridge,
+    // The one seam to xterm.js: loaded when the first terminal opens, not with the window.
+    makeScreen: async () => {
+      const { createScreen } = await import('../panes/xterm-screen')
+      const options = {
+        look,
+        platform: deps.bridge.boot.platform,
+        openLink: (url: string) => void deps.bridge.invoke('shell.openExternal', { url }),
+        readClipboard: () => deps.bridge.invoke('clipboard.readText'),
+        writeClipboard: (text: string) => deps.bridge.send('clipboard.writeText', { text }),
+        yields: (event: KeyboardEvent) => yieldsToApp(event, deps.bridge.boot.platform, window.prefs.get()),
+      }
+      return () => createScreen(options)
+    },
+    // The open chat's folder; none: main's default project directory, else home.
+    cwd: () => {
+      const route = window.route.get()
+      if (route.kind !== 'session') return null
+      const profile = route.owner?.profile ?? scope
+      const row = sessions(profile)
+        .state.get()
+        .value?.sessions.find(s => s.id === route.session)
+      return row?.cwd === undefined || row.cwd === null || row.cwd === '' ? null : row.cwd
+    },
+    failed: reason =>
+      toasts.show({ kind: 'error', title: window.t.t('rightSidebar.terminal'), message: reason }),
+  })
+
   return {
     ...window,
     t: window.translator.get(),
@@ -274,6 +321,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     toasts,
     newChatDraft: createStore(''),
     markdown: createMarkdownKit(),
+    panes,
   }
 }
 

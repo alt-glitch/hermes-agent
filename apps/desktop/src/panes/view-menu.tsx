@@ -1,7 +1,7 @@
 /**
  * The portal stage's ⌄ "View" menu (main's `PortalViewMenu`): the right sidebar, HUD mode, and
- * Settings. The right sidebar is not built yet, so its entry is drawn disabled; main lists the
- * layout editor here too, which this renderer does not have, so it is not offered.
+ * Settings. Main lists the layout editor here too, which this renderer does not have, so it is not
+ * offered.
  */
 
 import { DropdownMenu } from 'radix-ui'
@@ -21,7 +21,7 @@ export const ViewMenu = ({ className }: { readonly className: string }) => {
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" sideOffset={8}>
         <DropdownMenu.Label className="menu-heading">{t.t('keybinds.categories.view')}</DropdownMenu.Label>
-        <DropdownMenu.Item className="menu-item" disabled>
+        <DropdownMenu.Item className="menu-item" onSelect={() => services.panes.toggle()}>
           <Codicon className="menu-icon" name="layout-sidebar-right" />
           <span className="menu-label">{t.t('titlebar.showRightSidebar').replace(/^Show\s+/i, '')}</span>
         </DropdownMenu.Item>

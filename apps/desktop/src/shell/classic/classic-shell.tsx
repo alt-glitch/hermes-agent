@@ -43,6 +43,7 @@ import { field, parseJson } from '@hermes/wire'
 import { Commands, useCommands } from '../../commands/commands'
 import { openHud } from '../../hud/handoff'
 import { ToastStack } from '../../notify/toast-stack'
+import { RightSidebar, RightSidebarToggle, TerminalStatusItem } from '../../panes/right-sidebar'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -146,7 +147,7 @@ const Titlebar = () => {
         >
           <Codicon name="settings-gear" />
         </button>
-        {/* The layout editor, side swap and right sidebar are not built yet: drawn disabled. */}
+        {/* The layout editor and side swap are not built yet: drawn disabled. */}
         <button
           aria-label={t.t('titlebar.layoutEditor')}
           className="classic-titlebar-button"
@@ -171,14 +172,7 @@ const Titlebar = () => {
         >
           <Codicon name="arrow-swap" />
         </button>
-        <button
-          aria-label={t.t('titlebar.showRightSidebar')}
-          className="classic-titlebar-button"
-          disabled
-          type="button"
-        >
-          <Codicon name="layout-sidebar-right" />
-        </button>
+        <RightSidebarToggle className="classic-titlebar-button" />
       </div>
     </>
   )
@@ -370,10 +364,10 @@ const StatusBar = () => {
   })
   return (
     <footer className="classic-status-bar">
-      {/* The terminal pane, the folder picker and the update panel are not built yet: drawn disabled. */}
-      <button className="classic-status-item" disabled type="button">
+      {/* The folder picker and the update panel are not built yet: drawn disabled. */}
+      <TerminalStatusItem className="classic-status-item">
         <IconTerminal2 size={12} />
-      </button>
+      </TerminalStatusItem>
       <BackendMenu className="classic-status-item" label="Backend ready" />
       <button
         aria-label={t.t('sidebar.projects.home')}
@@ -473,6 +467,7 @@ const ClassicFrame = () => {
             </div>
           )}
         </div>
+        <RightSidebar />
         <StatusBar />
         <WindowControls bridge={bridge} t={t} />
         <div className="completion-host" ref={setCompletionHost} />
