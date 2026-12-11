@@ -247,7 +247,40 @@ def test_cron_list_reads_mains_jobs_file(client: Client, home: Path) -> None:
                          "last_status": "ok", "deliver": "telegram"}
     assert listed[1]["schedule"] == "every 30m" and listed[1]["enabled"] is False
     assert listed[1]["last_status"] == "error" and listed[1]["deliver"] == "local"
-    assert client.fails("cron.run", {"id": "a1b2c3"}) == "unsupported"
+    assert client.fails("cron.run", {"id": "a1b2c3"}) == "unsupported"  # no scheduler serves this home
+
+
+def test_cron_save_delete_and_run_write_mains_jobs_file(client: Client, home: Path) -> None:
+    made = client.ok("cron.save", {"id": None, "name": "Brief", "schedule": "0 9 * * *", "prompt": "Summarize"})
+    assert (made["name"], made["schedule"], made["prompt"], made["enabled"], made["deliver"]) == \
+        ("Brief", "0 9 * * *", "Summarize", True, "local")
+    assert made["next_run_at"] is not None
+    stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"]
+    assert [job["id"] for job in stored] == [made["id"]] and stored[0]["schedule"]["expr"] == "0 9 * * *"
+    assert client.ok("cron.list")["jobs"] == [made]
+
+    changed = client.ok("cron.save", {"id": made["id"], "name": "Evening", "schedule": "every 2h",
+                                      "prompt": "Summarize", "enabled": False})
+    assert (changed["id"], changed["name"], changed["schedule"], changed["enabled"]) == \
+        (made["id"], "Evening", "every 120m", False)
+    assert json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]["state"] == "paused"
+    resumed = client.ok("cron.save", {**{k: changed[k] for k in ("id", "name", "prompt", "deliver")},
+                                      "schedule": "every 2h", "enabled": True})
+    assert resumed["enabled"] is True and resumed["next_run_at"] is not None
+    assert client.fails("cron.save", {"id": "nope", "name": "x", "schedule": "every 2h", "prompt": "x"}) == "not_found"
+    assert client.fails("cron.save", {"id": None, "name": "x", "schedule": "whenever", "prompt": "x"}) == \
+        "invalid_params"
+
+    assert client.fails("cron.run", {"id": made["id"]}) == "unsupported"  # nobody would run it
+    (home / "cron" / "ticker_heartbeat").write_text(f"{dt.datetime.now(dt.UTC).timestamp()} {os.getpid()}")
+    assert client.ok("cron.run", {"id": made["id"]}) == {"session": None}
+    queued = json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]
+    assert queued["manual_run_at"] == queued["next_run_at"]  # due now for the scheduler serving the home
+    assert client.fails("cron.run", {"id": "nope"}) == "not_found"
+
+    assert client.ok("cron.delete", {"id": made["id"]}) == {"deleted": True}
+    assert client.ok("cron.delete", {"id": made["id"]}) == {"deleted": False}
+    assert client.ok("cron.list")["jobs"] == []
 
 
 def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
