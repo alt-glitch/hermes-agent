@@ -144,8 +144,8 @@ def _desktop_reads(home: Path, since_ms: int, check_stdout: str) -> dict[str, ob
     """What the desktop app makes of our output: its own `parseCheck` and `handoffOutcome`, run by bun."""
     desktop = REPO / "apps/desktop/main"
     script = (
-        f"import {{ parseCheck }} from '{desktop}/update-handoff.ts'\n"
-        f"import {{ handoffOutcome }} from '{desktop}/update-report.ts'\n"
+        f"import {{ parseCheck }} from '{desktop}/updates/handoff.ts'\n"
+        f"import {{ handoffOutcome }} from '{desktop}/updates/report.ts'\n"
         f"const check = parseCheck(await Bun.stdin.text())\n"
         f"console.log(JSON.stringify({{ check, outcome: handoffOutcome({str(home)!r}, {since_ms}) }}))\n"
     )
