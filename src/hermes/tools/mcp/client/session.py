@@ -166,6 +166,13 @@ def connect(plan: Plan, runtime: Runtime, opener: Opener | None = None, *, wait:
     live = Live(plan, runtime)
     ready = concurrent.futures.Future[None]()
     live._task = runtime.submit(_serve(live, opener or open_transport, ready))
+
+    def ended(_task: object) -> None:  # cancelled before its first step: _serve never ran to say so
+        if not ready.done():
+            with contextlib.suppress(concurrent.futures.InvalidStateError):
+                ready.set_exception(Closed(f"MCP server '{plan.config.name}' was closed while connecting"))
+
+    live._task.add_done_callback(ended)
     started(live)
     try:
         ready.result(wait)
@@ -202,8 +209,9 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
     finally:
         cause = cause or Closed("the MCP session was closed")
         was_live = ready.done()
-        if not ready.done():
-            ready.set_exception(cause)
+        if not ready.done():  # a cancellation (its owner closed it) reaches the waiting thread as a closed attempt
+            ready.set_exception(cause if isinstance(cause, Exception) else
+                                Closed(f"MCP server '{plan.config.name}' was closed while connecting"))
         if live.closed is None:
             live.closed = cause
         if was_live and not told:  # before any caller wakes: a failed caller finds the connection no longer live
