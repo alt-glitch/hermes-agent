@@ -326,9 +326,9 @@ def _save_setting(ctx: CliContext, key: str, value: str) -> bool:
     return done.returncode == 0
 
 
-def _interactive_setup(ctx: CliContext, redirect_uri_hint: str) -> str:
+def _interactive_setup(ctx: CliContext, redirect_uri_hint: str, *, open_browser: bool) -> str:
     """Walk the user through creating a Spotify developer app; keep the client id in the plugin's settings."""
-    from .loopback import is_remote_session
+    from .loopback import can_open_graphical_browser, is_remote_session
 
     print(
         f"\n{'=' * 70}\nSpotify first-time setup\n{'=' * 70}\n\n"
@@ -346,7 +346,7 @@ def _interactive_setup(ctx: CliContext, redirect_uri_hint: str) -> str:
         "  3. Agree to the terms, click Save.\n"
         "  4. Open the app's Settings page and copy the Client ID.\n"
         "  5. Paste it below.\n", flush=True)
-    if not is_remote_session(ctx.environ):
+    if open_browser and not is_remote_session(ctx.environ) and can_open_graphical_browser(ctx.environ):
         with suppress(Exception):
             webbrowser.open(DASHBOARD_URL)
     try:
@@ -378,7 +378,8 @@ def login(ctx: CliContext, args: Any) -> None:
         client = client_id(plugin, getattr(args, "client_id", None), existing)
     except AuthError:
         # No client id anywhere: the wizard instead of "HERMES_SPOTIFY_CLIENT_ID is required".
-        client = _interactive_setup(ctx, explicit_redirect or DEFAULT_REDIRECT_URI)
+        client = _interactive_setup(ctx, explicit_redirect or DEFAULT_REDIRECT_URI,
+                                    open_browser=not getattr(args, "no_browser", False))
     redirect = redirect_uri(plugin, explicit_redirect, existing)
     # A re-login keeps any scope the stored login asked for and adds the current defaults, so a
     # scope added in a plugin update (ugc-image-upload) is requested; an explicit --scope wins.

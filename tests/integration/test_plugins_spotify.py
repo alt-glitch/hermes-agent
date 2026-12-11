@@ -71,18 +71,23 @@ def tokens_file(home: Path) -> Path:
     return home / "plugin-data" / "spotify" / "tokens.json"
 
 
-def login(home: Path, standin: SpotifyStandIn, *, scheme: str = "http",
-          callback_state: str | None = None) -> tuple[subprocess.CompletedProcess[str], bytes]:
+def login(home: Path, standin: SpotifyStandIn, *, scheme: str = "http", callback_state: str | None = None,
+          typed_client_id: str | None = None) -> tuple[subprocess.CompletedProcess[str], bytes]:
     """`hermes spotify login`, with the test as the browser: open the printed authorize URL and follow the
     stand-in's redirect to the loopback listener. *callback_state* replaces the `state` the browser brings
-    back (a forged callback). Returns the finished command and the page the listener answered."""
+    back (a forged callback). With *typed_client_id* no `--client-id` is given and the id is typed at the
+    first-run prompt instead. Returns the finished command and the page the listener answered."""
     redirect = f"{scheme}://127.0.0.1:{free_port()}/spotify/callback"
-    argv = [str(HERMES), "spotify", "login", "--client-id", CLIENT_ID, "--no-browser", "--timeout", "30"]
+    argv = [str(HERMES), "spotify", "login", "--no-browser", "--timeout", "30"]
+    argv += [] if typed_client_id else ["--client-id", CLIENT_ID]
     proc = subprocess.Popen(argv, env=env_for(home, standin, HERMES_SPOTIFY_REDIRECT_URI=redirect),
-                            cwd=home.parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True)
+                            cwd=home.parent, stdin=subprocess.PIPE if typed_client_id else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         assert proc.stdout is not None
+        if typed_client_id and proc.stdin is not None:
+            proc.stdin.write(typed_client_id + "\n")
+            proc.stdin.close()
         printed = []
         for line in proc.stdout:
             printed.append(line)
@@ -183,6 +188,16 @@ def test_login_without_a_client_id_and_no_terminal_is_cancelled(home: Path, stan
     done = hermes(home, standin, "spotify", "login", "--no-browser")
     assert done.returncode == 1 and done.stderr == "Spotify setup cancelled.\n"
     assert "Spotify first-time setup" in done.stdout
+
+
+def test_the_first_run_wizard_keeps_the_typed_client_id_as_a_setting(home: Path, standin: SpotifyStandIn) -> None:
+    done, _ = login(home, standin, typed_client_id="cid-typed")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Spotify first-time setup" in done.stdout and "Client ID: cid-typed\n" in done.stdout
+    assert "Saved the Client ID to the plugin's settings" in done.stdout
+    assert "client_id: cid-typed" in (home / "config.yaml").read_text()
+    assert json.loads(tokens_file(home).read_text())["client_id"] == "cid-typed"
+    assert 'client_id (string) = "cid-typed"' in hermes(home, standin, "plugins", "config", "spotify").stdout
 
 
 def test_an_https_redirect_is_served_with_a_self_signed_certificate(home: Path, standin: SpotifyStandIn) -> None:
