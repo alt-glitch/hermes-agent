@@ -16,10 +16,8 @@ from typing import NewType, assert_never
 
 from hermes.store.kanban import TaskStatus
 
-TaskId = NewType("TaskId", str)  # `t_` + 8 hex digits
-RunId = NewType("RunId", int)
+RunId = NewType("RunId", int)  # `task_runs.id`
 ClaimLock = NewType("ClaimLock", str)  # `<host>:<pid>` of the claimer
-Epoch = NewType("Epoch", int)  # whole seconds since 1970, as every kanban column stores time
 
 S = TaskStatus
 #: Parents in these statuses release their children (`main`'s `_parents_satisfied`).
