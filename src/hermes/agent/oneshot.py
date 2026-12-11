@@ -20,7 +20,6 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.core.ids import SessionId, new_local_session_id
 from hermes.model import RouteError
-from hermes.store import ChatColumns
 
 # Flags whose feature has no code in this build yet; running without it would quietly do less.
 _NOT_YET = (("skills", "--skills"), ("accept_hooks", "--accept-hooks"))
@@ -60,18 +59,20 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 
 
-def local_chat(options: SessionOptions, session_id: SessionId, *, filed_as: str | None = None) -> SessionOptions:
-    """*options* for a conversation of the local user at this terminal (`hermes`, `chat -q`, `-z`), named
-    and filed as `main` files one: a direct chat whose id is *session_id* (`local-` and 64 hex digits;
-    `main` derives the hex from its gateway's create request, a retry key nothing reads back), owned by
-    `uid:<uid>`. *filed_as* is the `sessions.source` label when it is not the surface (`main` files a
-    REPL chat under `local`, a one-shot under `oneshot`)."""
+def local_chat(options: SessionOptions, session_id: SessionId) -> SessionOptions:
+    """*options* for a conversation of the local user at this terminal (`hermes`, `chat -q`, `-z`): id
+    *session_id* (`local-` and 64 hex digits, as `main` names one), owned by `uid:<uid>`, filed under its
+    surface (`cli`, `oneshot`) with no chat route, so `main` can continue it.
+
+    `main` files its own with a route (`chat_id` = the id, `session_key` `agent:main:local:dm:<id>`, a
+    `local` origin) beside a creation receipt only its gateway writes (`state_meta`
+    `gateway.local_policy.v1:<id>`: the frozen launch policy). A routed row without that receipt is
+    refused on every resume (`storage_unavailable`: `authorize` sends a `local-` chat id to
+    `restore_local_session`, whose `local_receipt` finds no receipt). A routeless row under a local
+    surface's label is old local history `main` adopts on its first resume, writing its receipt and
+    route then (`session_rules/legacy_local.py:validate_legacy_row`; the label `local` is not one)."""
     user = f"uid:{os.getuid()}" if hasattr(os, "getuid") else None
-    origin = {"platform": "local", "chat_id": session_id, "chat_name": None, "chat_type": "dm", "user_id": user,
-              "user_name": None, "thread_id": None, "chat_topic": None}
-    chat = ChatColumns(session_key=f"agent:main:local:dm:{session_id}", chat_id=session_id, chat_type="dm",
-                       origin=origin)
-    return replace(options, user_id=user, chat=chat, filed_as=filed_as)
+    return replace(options, user_id=user, chat=None, filed_as=None)
 
 
 # The `--usage-file` report's counters per side task, as `main` sums them (`_AUX_COUNTERS`).
