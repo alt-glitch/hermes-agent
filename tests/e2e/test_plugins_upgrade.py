@@ -73,8 +73,10 @@ def test_a_shipped_port_stands_in_for_the_previous_api_plugin(tmp_path: Path) ->
     assert (home / "plugin-data" / "claude-subscription-directsdk" / "workdir").is_dir()  # `main`'s folder
     assert tree_digest(old) == before
 
-    listed = run(home, "plugins", "list")
-    assert DIRECTSDK in listed.stdout
+    shown = run(home, "plugins", "show", DIRECTSDK).stdout
+    assert "Status: enabled" in shown
+    assert "Source: port shipped with Hermes" in shown
+    assert f"Stands in for: {old} (written for the previous plugin API" in shown
 
 
 def test_a_provider_from_an_unported_plugin_is_named_with_its_plugin(tmp_path: Path) -> None:
