@@ -1,9 +1,11 @@
 """The doctor's configuration sections: MCP Server Security, Configuration Files (`.env`, the
-credential a turn finds, config.yaml, its version and drift), Retired Model, the xAI retirement,
-Session Reset and Dashboard Sign-in. main's words; the tables are main's data.
+credential a turn finds, config.yaml, its routed side tasks, version and drift, the install-wide
+update channel records), Retired Model, the xAI retirement, Session Reset and Dashboard Sign-in.
+main's words; the tables are main's data.
 
-A config shape whose check needs a part this build does not have (named providers, routed side
-tasks, MCP servers, update channel records) raises `NotBuilt` for the whole run.
+Where main's row rests on something this build does not serve (a provider main loaded from a
+plugin, a `providers:` entry as a turn's endpoint) the row states that fact instead of main's
+claim; contracts/intended/REASONS.md lists each such row.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import datetime
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.cli.commands._doctor_facts import Facts, credential_route
+from hermes.cli.commands._doctor_facts import Facts, credential_route, unserved
 from hermes.cli.commands._doctor_report import Report
 from hermes.cli.context import NotBuilt
 
@@ -70,24 +72,21 @@ XAI_RETIRED = {  # model -> (replacement, reasoning_effort to keep its behaviour
 }
 RESET_PLUGIN = "hermes-session-reset-policy"
 MISPLACED_ROOT = ("base_url", "api_key", "rate_limit_delay", "api_mode")
+# main's camelCase spellings in a legacy `custom_providers` entry, read as their snake_case keys.
+CAMEL = {"apiKey": "api_key", "baseUrl": "base_url", "apiMode": "api_mode", "keyEnv": "key_env",
+         "apiKeyEnv": "key_env"}
+FALSE_WORDS = frozenset({"false", "0", "no", "off"})
+CP_HINT = "Change to:\n  custom_providers:\n    - name: my-provider\n      base_url: https://...\n      api_key: ..."
+CP_FIELDS = (("name", "Add a name, e.g.: name: my-provider"),
+             ("base_url", "Add the API endpoint URL, e.g.: base_url: https://api.example.com/v1"))
+FB_FIELDS = (("provider", "Add: provider: openrouter (or another provider)"), ("model", "Add: model: <model-name>"))
+FB_SINGLE_FIELDS = (("provider", "Add: provider: openrouter (or another provider)"),
+                    ("model", "Add: model: anthropic/claude-sonnet-4 (or another model)"))
 
 
 def refuse_unbuilt(f: Facts) -> None:
     """The config shapes whose rows need parts this build does not have; checked before any output."""
     written = f.written
-    if _dicts(f.config.get("mcp_servers")):
-        raise NotBuilt("hermes doctor (with mcp_servers: their security check)")
-    if written.get("providers") or written.get("custom_providers"):
-        raise NotBuilt("hermes doctor (with named providers in config.yaml)")
-    if written.get("fallback_model") is not None or written.get("fallback_providers"):
-        raise NotBuilt("hermes doctor (with a fallback model: its structure check)")
-    aux = written.get("auxiliary")
-    if isinstance(aux, dict) and any(isinstance(b, dict) and str(b.get("provider") or "").strip().lower()
-                                     not in ("", "auto") for b in aux.values()):
-        raise NotBuilt("hermes doctor (with routed auxiliary tasks: their resolution check)")
-    update = written.get("update")
-    if isinstance(update, dict) and update.get("installs"):
-        raise NotBuilt("hermes doctor (with update channel records in config.yaml)")
     if f.managed_dir is not None:
         raise NotBuilt("hermes doctor (with a managed scope: its key counts)")
     oidc = f.section("dashboard", "oauth", "self_hosted")
@@ -96,10 +95,6 @@ def refuse_unbuilt(f: Facts) -> None:
         raise NotBuilt("hermes doctor (with self-hosted dashboard sign-in configured)")
     if _quoted_container(written, _defaults()):
         raise NotBuilt("hermes doctor (with a quoted list or mapping in config.yaml)")
-
-
-def _dicts(value: Any) -> list[Any]:
-    return [v for v in value.values() if isinstance(v, dict)] if isinstance(value, dict) else []
 
 
 def _defaults() -> Mapping[str, Any]:
@@ -122,15 +117,39 @@ def _quoted_container(node: Any, defaults: Any) -> bool:
 
 
 def mcp_security(r: Report, f: Facts) -> None:
+    """Every `mcp_servers` entry through the screen it passes before it may start (hermes.tools.mcp),
+    so a hand-edited or planted entry is named here, not only skipped at spawn time."""
     r.section("MCP Server Security")
-    r.ok("No suspicious MCP stdio commands")
+    flagged = _suspicious_servers(f)
+    for name, why in flagged:
+        r.warn(f"MCP server '{name}' has suspicious stdio command", why)
+        r.manual.append(f"Review/remove mcp_servers.{name} in config.yaml; rotate any credentials that may have been "
+                        "exposed.")
+    if not flagged:
+        r.ok("No suspicious MCP stdio commands")
+
+
+def _suspicious_servers(f: Facts) -> list[tuple[str, str]]:
+    import os
+
+    from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
+
+    if not isinstance(f.config.get("mcp_servers"), Mapping):
+        return []
+    # Safe mode keeps every server from starting; the screen still answers for the entries as written.
+    environ = {k: v for k, v in f.env.items() if k != SAFE_MODE_VAR}
+    settings = parse(f.config, Context(environ, os.getcwd(), str(f.account), str(f.path)))
+    return sorted(settings.rejected.items())
 
 
 def configuration(r: Report, f: Facts) -> None:
     r.section("Configuration Files")
     if f.dotenv_exists:
         r.ok(f"{f.shown}/.env file exists")
-        if source := credential_source(f):
+        if provider := unserved(f):
+            # main found this provider's credential through its plugin; no turn of this build reaches it.
+            r.warn("API key or custom endpoint not checked", f"(provider '{provider}' is not served by this build)")
+        elif source := credential_source(f):
             r.ok("API key or custom endpoint configured", f"({source})")
         else:
             r.warn(f"No API key found in {f.shown}/.env, config.yaml or the credential pool")
@@ -142,14 +161,17 @@ def configuration(r: Report, f: Facts) -> None:
     if f.config_exists:
         r.ok(f"{f.shown}/config.yaml exists")
         _validate_model(r, f)
+        _auxiliary_routes(r, f)
         _version(r, f)
         _stale_root_keys(r, f)
         _max_iterations_ghost(r, f)
         _deprecations(r, f)
         _structure(r, f)
+        _legacy_custom_providers(r, f)
     else:
         r.warn("config.yaml not found", "(using defaults)")
         _deprecations(r, f)
+    _channel_records(r, f)
 
 
 def credential_source(f: Facts) -> str:
@@ -170,10 +192,20 @@ def credential_source(f: Facts) -> str:
     route = credential_route(f)
     if route is None or route.provider in ("", "custom"):
         return ""
-    if route.quirks.auth not in ("api_key", "none") and route.provider in f.auth.data.get("providers", {}):
-        raise NotBuilt("hermes doctor (with a stored sign-in: its login state)")
     key = route.api_key.value
-    return f"for provider '{route.provider}'" if key and key != NO_KEY else ""
+    if (key and key != NO_KEY) or (route.quirks.auth not in ("api_key", "none") and _signed_in(f, route.provider)):
+        return f"for provider '{route.provider}'"
+    return ""
+
+
+def _signed_in(f: Facts, provider: str) -> bool:
+    """A login a turn can use: as stored, due for the refresh the next turn makes, or benched for a
+    while (still signed in). A spent or revoked one is not (main asks the same of its login status)."""
+    from hermes.model import CredentialState
+
+    view = f.inventory.get(provider)
+    return view is not None and view.state in (CredentialState.READY, CredentialState.REFRESH_DUE,
+                                               CredentialState.COOLING)
 
 
 def _loopback(url: str) -> bool:
@@ -199,8 +231,9 @@ def _validate_model(r: Report, f: Facts) -> None:
         return
     provider = provider_raw.lower()
     runtime = _canonical(provider) if provider not in ("", "auto", "custom") else provider
-    if provider and provider != "auto" and runtime not in KNOWN_PROVIDERS and provider not in KNOWN_PROVIDERS:
-        known = ", ".join(sorted(KNOWN_PROVIDERS))
+    user = _user_provider_names(f.written)
+    if provider and provider != "auto" and not {runtime, provider} & {*KNOWN_PROVIDERS, *user}:
+        known = ", ".join(sorted({*KNOWN_PROVIDERS, *user}))
         r.fail(f"model.provider '{provider_raw}' is not a recognised provider", f"(known: {known})",
                issue=f"model.provider '{provider_raw}' is unknown. Valid providers: {known}. "
                      "Fix: run 'hermes config set model.provider <valid_provider>'")
@@ -212,6 +245,7 @@ def _validate_model(r: Report, f: Facts) -> None:
                "(vendor-prefixed slugs belong to aggregators like openrouter)")
         r.issues.append(f"model.default '{default_model}' is vendor-prefixed but model.provider is '{provider_raw}'. "
                         "Either set model.provider to 'openrouter', or drop the vendor prefix.")
+    _builtin_owned_by_entry(r, f, provider_raw)
     if runtime and runtime not in ("auto", "custom") and not _has_key(f, runtime):
         r.fail(f"model.provider '{runtime}' is set but no API key is configured",
                f"(add it to {f.shown}/.env or run 'hermes setup')",
@@ -249,6 +283,140 @@ def _has_key(f: Facts, provider: str) -> bool:
     if row is None or row.auth != "api_key":
         return True
     return any(f.env_value(name) for name in row.keys) or bool(f.auth.rows(provider))
+
+
+# --- named providers: `providers:` (keyed) and the legacy `custom_providers:` list ----------------
+
+def _dashed(value: Any) -> str:
+    return str(value or "").strip().lower().replace(" ", "-")
+
+
+def _aliases(name: Any, key: Any = "") -> set[str]:
+    """Every name main accepts for one configured endpoint: as written, dashed, and `custom:<name>`."""
+    found: set[str] = set()
+    for value in (name, key):
+        raw = str(value or "").strip().lower()
+        if not raw:
+            continue
+        dashed = raw.replace(" ", "-")
+        found |= {raw, dashed, dashed if dashed.startswith("custom:") else f"custom:{dashed}"}
+        if dashed.startswith("custom:") and (suffix := dashed.split(":", 1)[1]):
+            found |= {suffix, f"custom:{dashed}"}
+    return found
+
+
+def _enabled(entry: Any) -> bool:
+    """`providers.<name>.enabled`: on unless explicitly off (a quoted "false" counts as off)."""
+    flag = entry.get("enabled", True) if isinstance(entry, Mapping) else True
+    return flag.strip().lower() not in FALSE_WORDS if isinstance(flag, str) else bool(flag)
+
+
+def _url(entry: Mapping[str, Any]) -> str:
+    return str(entry.get("api") or entry.get("url") or entry.get("base_url") or entry.get("baseUrl") or "").strip()
+
+
+def _endpoints(written: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, Any]]]:
+    """`(name, key, entry)` for each configured endpoint main lists: the legacy list's entries, then
+    the enabled `providers:` entries that declare a URL."""
+    found: list[tuple[str, str, Mapping[str, Any]]] = []
+    listed, keyed = written.get("custom_providers"), written.get("providers")
+    for entry in listed if isinstance(listed, list) else ():
+        if isinstance(entry, Mapping) and _url(entry) and str(entry.get("name") or "").strip():
+            found.append((str(entry["name"]).strip(), str(entry.get("provider_key") or "").strip(),
+                          {**entry, **{snake: entry[camel] for camel, snake in CAMEL.items()
+                                       if camel in entry and snake not in entry}}))
+    for key, entry in keyed.items() if isinstance(keyed, Mapping) else ():
+        if isinstance(entry, Mapping) and _enabled(entry) and _url(entry):
+            found.append((str(entry.get("name") or key).strip(), str(key).strip(), entry))
+    return found
+
+
+def _user_provider_names(written: Mapping[str, Any]) -> set[str]:
+    """The names main's `model.provider` check accepts besides its own providers: each enabled
+    `providers:` key, and every alias of each configured endpoint."""
+    keyed = written.get("providers")
+    names = {str(k).strip().lower() for k, v in keyed.items() if str(k).strip() and _enabled(v)} \
+        if isinstance(keyed, Mapping) else set()
+    for name, key, _entry in _endpoints(written):
+        names |= _aliases(name, key)
+    return names
+
+
+def _builtin_owned_by_entry(r: Report, f: Facts, provider_raw: str) -> None:
+    """main routes a built-in name to the user's `providers:` entry under that key when the entry
+    declares its own URL. This build's turn takes the built-in endpoint there, so the row says that."""
+    wanted = _dashed(provider_raw)
+    keyed = f.written.get("providers")
+    if not wanted or wanted in ("auto", "custom") or wanted.startswith("custom:") or not isinstance(keyed, Mapping) \
+            or _canonical(wanted) != wanted or wanted not in KNOWN_PROVIDERS:
+        return
+    owner = next((str(k) for k, v in keyed.items() if _dashed(k) == wanted and isinstance(v, Mapping)
+                  and _enabled(v) and _url(v)), None)
+    if owner is None:
+        return
+    url = _url(keyed[owner])
+    r.warn(f"model.provider '{provider_raw}' runs on the built-in endpoint, not your providers.{owner} endpoint",
+           f"(this build does not route a built-in name to {url})")
+    r.issues.append(f"model.provider '{provider_raw}' names a built-in, and providers.{owner} declares its own "
+                    f"base_url ({url}), which this build does not send requests to: they go to the built-in "
+                    f"endpoint. Remove providers.{owner}.base_url to silence this, or pick a provider with "
+                    "'hermes model'.")
+
+
+def _legacy_custom_providers(r: Report, f: Facts) -> None:
+    """Legacy list entries with no `providers:` twin: main's v12 migration moved the list once; an
+    entry written after it lives on in the retired list only."""
+    legacy, keyed = f.written.get("custom_providers"), f.written.get("providers")
+    if not isinstance(legacy, list):
+        return
+
+    def endpoint(entry: Mapping[str, Any]) -> str:
+        return str(entry.get("api") or entry.get("base_url") or entry.get("url") or "").strip().rstrip("/").lower()
+
+    twins = {endpoint(e) for e in keyed.values() if isinstance(e, Mapping)} if isinstance(keyed, Mapping) else set()
+    for entry in legacy:
+        if not isinstance(entry, Mapping) or not (url := endpoint(entry)) or url in twins:
+            continue
+        label = str(entry.get("name") or "").strip() or url
+        r.warn(f"Legacy custom_providers entry '{label}' has no providers: twin",
+               "(still read from the retired list store; every other surface edits providers:)")
+        r.manual.append(f"Move custom_providers entry '{label}' into config.yaml providers: as `providers.<key>.api: "
+                        f"{url}` and delete it from the list — the v12 list migration ran once and does not re-fire")
+
+
+# --- routed side tasks ------------------------------------------------------------------------------
+
+def _auxiliary_routes(r: Report, f: Facts) -> None:
+    """Each `auxiliary.<task>` block that names a provider, resolved as the task resolves it. Offline
+    by design: the stored credential is read, never exchanged, so the row says what the next call
+    would be sent with; whether the endpoint answers is API Connectivity's row."""
+    from hermes.model import RouteError, RouteRequest, auxiliary_request, resolve
+
+    aux = f.written.get("auxiliary")
+    routed = sorted((str(task), block) for task, block in (aux.items() if isinstance(aux, Mapping) else ())
+                    if isinstance(block, Mapping) and str(block.get("provider") or "").strip().lower()
+                    not in ("", "auto"))
+    if not routed:
+        return
+    main = RouteRequest.from_section(f.config.get("model"), dict(f.section("agent")), config=f.config)
+    resolved: list[str] = []
+    for task, block in routed:
+        provider = str(block.get("provider") or "").strip()
+        try:
+            route = resolve(auxiliary_request(f.config, task, main), f.env, auth=f.auth)
+        except (RouteError, ValueError) as error:
+            reason = (str(error).splitlines() or [type(error).__name__])[0]
+            r.fail(f"auxiliary.{task}.provider '{provider}' does not resolve", f"({reason})",
+                   issue=f"auxiliary.{task}.provider '{provider}' cannot be resolved ({reason}). "
+                         f"Fix the provider name/credentials in auxiliary.{task}.")
+            continue
+        if not route.api_key.value and route.credential is None:
+            r.warn(f"auxiliary.{task}.provider '{provider}' resolved without credentials",
+                   f"({route.provider} @ {route.endpoint.url})")
+            continue
+        resolved.append(f"{task}→{route.provider or 'custom'}@{route.endpoint.host or '?'}")
+    if resolved:
+        r.ok("auxiliary task routing resolves: " + ", ".join(resolved))
 
 
 def _version(r: Report, f: Facts) -> None:
@@ -332,6 +500,7 @@ def _structure(r: Report, f: Facts) -> None:
             if (value.strip().lower() if isinstance(value, str) else None) not in allowed:
                 found.append((True, f"voice.{key} must be '{allowed[0]}' or '{allowed[1]}', got {value!r}", hint))
     found += _timezone(f.config)
+    found += _entry_lists(f.config)
     for key in f.written:
         if isinstance(key, str) and key in MISPLACED_ROOT and key not in _defaults():
             found.append((False, f"Root-level key '{key}' looks misplaced — should it be under 'model:' or inside a "
@@ -344,6 +513,58 @@ def _structure(r: Report, f: Facts) -> None:
         for line in hint.splitlines():
             r.info(line)
         r.issues.append(message)
+
+
+def _entry_lists(config: Mapping[str, Any]) -> list[tuple[bool, str, str]]:
+    """`custom_providers` must be a list of entries and `fallback_model` an entry or a list of them:
+    any other shape is dropped by the runtime with nothing naming the cause."""
+    found: list[tuple[bool, str, str]] = []
+    cp, fb = config.get("custom_providers"), config.get("fallback_model")
+    if isinstance(cp, dict):
+        found.append((True, "custom_providers is a dict — it must be a YAML list (items prefixed with '-')", CP_HINT))
+        if odd := sorted(set(cp) & set(MISPLACED_ROOT)):
+            found.append((False, f"Root-level keys {odd} look like custom_providers entry fields",
+                          "These should be indented under a '- name: ...' list entry, not at root level"))
+    elif isinstance(cp, list):
+        found += _list_entries(cp, "custom_providers", CP_FIELDS, False,
+                               "custom_providers[{i}] is not a dict (got {t})",
+                               "Each entry should have at minimum: name, base_url")
+    elif cp is not None:
+        found.append((True, f"custom_providers is a {type(cp).__name__} — it must be a YAML list (items prefixed with "
+                            "'-'); legacy custom_providers entries are ignored until it is", CP_HINT))
+    if isinstance(fb, list):
+        found += _list_entries(fb, "fallback_model", FB_FIELDS, True, "fallback_model[{i}] should be a dict, got {t}",
+                               "Each entry needs provider + model")
+    elif isinstance(fb, dict):
+        found += _missing_fields(fb, "fallback_model", FB_SINGLE_FIELDS, " — fallback will be disabled") if fb else []
+    elif fb is not None:
+        found.append((True, f"fallback_model should be a dict with 'provider' and 'model', got {type(fb).__name__}",
+                      "Change to:\n  fallback_model:\n    provider: openrouter\n    model: anthropic/claude-sonnet-4"))
+    if isinstance(cp, dict) and "fallback_model" not in config and "fallback_model" in cp:
+        found.append((True, "fallback_model appears inside custom_providers instead of at root level",
+                      "Move fallback_model to the top level of config.yaml (no indentation)"))
+    if cp and not config.get("model"):
+        found.append((False,
+                      "custom_providers defined but no 'model' section — Hermes won't know which provider to use",
+                      "Add a model section:\n  model:\n    provider: custom\n    default: your-model-name\n"
+                      "    base_url: https://..."))
+    return found
+
+
+def _list_entries(entries: list[Any], label: str, fields: tuple[tuple[str, str], ...], error: bool, odd: str,
+                  hint: str) -> list[tuple[bool, str, str]]:
+    found: list[tuple[bool, str, str]] = []
+    for i, entry in enumerate(entries):
+        if isinstance(entry, dict):
+            found += _missing_fields(entry, f"{label}[{i}]", fields)
+        else:
+            found.append((error, odd.format(i=i, t=type(entry).__name__), hint))
+    return found
+
+
+def _missing_fields(entry: Mapping[str, Any], label: str, fields: tuple[tuple[str, str], ...],
+                    suffix: str = "") -> list[tuple[bool, str, str]]:
+    return [(False, f"{label} is missing '{name}' field{suffix}", hint) for name, hint in fields if not entry.get(name)]
 
 
 def _timezone(config: Mapping[str, Any]) -> list[tuple[bool, str, str]]:
@@ -368,6 +589,86 @@ def _timezone(config: Mapping[str, Any]) -> list[tuple[bool, str, str]]:
     except Exception:
         return [(True, f"timezone {tz.strip()!r} is not a valid IANA zone name", hint)]
     return []
+
+
+def _channel_records(r: Report, f: Facts) -> None:
+    """`update.installs.<id>` records in the root's config.yaml that name no live install, and
+    records a named profile carries that nothing reads (channels are install-wide). Reported, never
+    removed: a record can hold the only copy of a chosen channel."""
+    from hermes.core.config.store import ConfigStore, Unreadable
+
+    root_config = f.home.root / "config.yaml"
+    try:
+        records = _records(ConfigStore(f.home.root).user())
+    except Unreadable as error:
+        r.warn("Channel-record hygiene unreadable", f"({error})")
+        records = {}
+    for sha16, record in records.items():
+        recorded = record.get("path") or "<no path>"
+        match _staleness(f.home.root, sha16, record):
+            case "missing":
+                r.warn(f"Stale channel record: {sha16}",
+                       f"(nothing at {recorded} — safe to remove update.installs.{sha16})")
+            case "replaced":
+                r.warn(f"Stale channel record: {sha16}",
+                       f"(the install at {recorded} is a different install now — stale channel entry)")
+            case "unclaimed":
+                r.warn(f"Stale channel record: {sha16}",
+                       f"(no live install claims {sha16} — removing update.installs.{sha16} also drops its recorded "
+                       "channel; the install then follows the default channel)")
+    _ignored_profile_records(r, f, root_config)
+
+
+def _records(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    update = config.get("update")
+    installs = update.get("installs") if isinstance(update, Mapping) else None
+    return {str(k): v for k, v in installs.items() if isinstance(v, Mapping)} if isinstance(installs, Mapping) else {}
+
+
+def _staleness(root: Any, sha16: str, record: Mapping[str, Any]) -> str:
+    """`missing` (nothing at the recorded path), `replaced` (another install lives there now),
+    `unclaimed` (no install state under `<root>/installs/<id>`), else `""`."""
+    from pathlib import Path
+
+    from hermes.cli.install import install_id
+
+    path = record.get("path")
+    if isinstance(path, str) and path:
+        if not Path(path).exists():
+            return "missing"
+        if install_id(path) != sha16:
+            return "replaced"
+    state = Path(root) / "installs" / sha16
+    # main's installs record `facts.json`; this build's pm records `state.json` in the same folder.
+    return "" if (state / "facts.json").is_file() or (state / "state.json").is_file() else "unclaimed"
+
+
+def _ignored_profile_records(r: Report, f: Facts, root_config: Any) -> None:
+    from hermes.cli.commands._config_read import install_root
+    from hermes.cli.install import install_id
+
+    profile_config = f.path / "config.yaml"
+    try:
+        if profile_config.resolve() == root_config.resolve():
+            return  # the root itself, or a profile config linked to it: its records are the root's
+    except (OSError, RuntimeError):
+        return
+    here = install_id(str(install_root()))
+    for sha16, record in _records(f.written).items():
+        channel = record.get("channel")
+        named = isinstance(channel, str) and channel.strip()
+        if sha16 != here:  # --set-channel sets the checkout it runs from: a bare command would retarget this one
+            reapply = f"It names the checkout at {record.get('path') or '<no path>'}" + (
+                f" on channel {channel}; set it there with that checkout's own `hermes update --set-channel` "
+                "if intended, and " if named else "; ")
+        elif named:
+            reapply = f"Run `hermes update --set-channel {channel}` to apply it at the root if intended, and "
+        else:
+            reapply = ""
+        r.warn(f"Ignored profile channel record: {sha16}",
+               f"(update.installs.{sha16} in {profile_config} is ignored; update channels are install-wide in "
+               f"{root_config}. {reapply}Remove `update.installs` (or `update:`) from {profile_config} to clear "
+               "this warning.)")
 
 
 def retired_model(r: Report, f: Facts) -> None:
