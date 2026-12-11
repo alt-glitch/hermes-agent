@@ -1,5 +1,6 @@
-"""Session keys are users' data: for every id without `:` or `%`, `hermes.gateway.session_key`
-must give the key `main`'s `gateway.session.build_session_key` gives, byte for byte.
+"""Session keys are users' data: for every id, `:` and `%` included, `hermes.gateway.session_key`
+(the label resolution starts from) must give the key `main`'s `gateway.session.build_session_key`
+gives, byte for byte.
 
 Runs `main` once over a batch of generated sources (skipped unless `HERMES_BASELINE` is set).
 WhatsApp is left out: its adapter canonicalizes ids before keying, which the rewrite does in the
@@ -38,10 +39,11 @@ def _cases(count: int) -> list[dict[str, object]]:
     for _ in range(count):
         cases.append({
             "platform": rng.choice(["telegram", "slack", "discord", "matrix", "signal"]),
-            "chat_id": rng.choice(["", "123", "-100200", "C42", "D9"]),
+            "chat_id": rng.choice(["", "123", "-100200", "C42", "D9", "!room:example.org", "group:aGk=", "a:1x%2"]),
             "chat_type": rng.choice([t.value for t in ChatType]),
-            "user_id": maybe(["77", "U1", "alice"]), "user_id_alt": maybe(["lid9"]),
-            "thread_id": maybe(["5", "1700.1"]), "scope_id": maybe(["T123"]), "prospective": maybe(["th8"]),
+            "user_id": maybe(["77", "U1", "alice", "@u:example.org"]), "user_id_alt": maybe(["lid9", "29:x"]),
+            "thread_id": maybe(["5", "1700.1", "$ev:example.org"]), "scope_id": maybe(["T123"]),
+            "prospective": maybe(["th8"]),
             "shared": rng.random() < 0.2, "group_per_user": rng.random() < 0.7, "thread_per_user": rng.random() < 0.3,
             "profile": rng.choice([None, "default", "main", "work"]),
         })

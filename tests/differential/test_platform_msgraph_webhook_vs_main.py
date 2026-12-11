@@ -62,10 +62,6 @@ def _case(rng: random.Random) -> dict[str, Any]:
             "prompt": rng.choice(["", "Graph: {change_type} {resource} {notification.resourceData} {missing}"])}
 
 
-def _main_shaped(key: str) -> str:
-    return key.replace(":group:", ":webhook:", 1).replace("%3A", ":").replace("%25", "%")
-
-
 @requires_baseline
 def test_notification_intake_matches_main() -> None:
     rng = random.Random(5)
@@ -81,7 +77,7 @@ def test_notification_intake_matches_main() -> None:
         else:
             message = inbound(n, case["prompt"])
             got = {"text": message.text, "id": message.message_id, "chat": message.chat.chat_id,
-                   "key": _main_shaped(session_key(message.chat, message.sender, KeyPolicy(), "default"))}
+                   "key": session_key(message.chat, message.sender, KeyPolicy(), "default")}
             taken += 1
         assert got == want, case
     assert taken > 50

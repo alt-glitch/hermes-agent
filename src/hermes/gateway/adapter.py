@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.gateway.types import (
     AdapterCaps,
@@ -43,6 +43,7 @@ from hermes.gateway.types import (
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway._http import Handler
     from hermes.gateway.config import PlatformSettings
 
 
@@ -124,6 +125,29 @@ class Adapter(Protocol):
         ...
 
 
+class Bound(Protocol):
+    """A handler being served: on its own port or mounted on the gateway's listener."""
+
+    def close(self) -> None: ...
+
+    async def wait_closed(self) -> None: ...
+
+
+class Listener(Protocol):
+    """How an adapter that receives over HTTP is reached (`PlatformSettings.listener`, run 3).
+
+    `serve` takes the place of binding `host:port`: it binds them for the launch profile, and for
+    another profile served by the same gateway it mounts the handler on the gateway's one listener
+    under `/p/<profile>/` instead (`main`'s shared ingress), so a second profile's SMS number needs
+    no second port. `route` always mounts on that listener (under `/p/<profile>/` for a named
+    profile): Google Chat's HTTP push endpoint. A mounted handler sees the path without the prefix
+    and answers 404 for paths that are not its own."""
+
+    async def serve(self, handler: Handler, host: str, port: int) -> Bound: ...
+
+    def route(self, handler: Handler) -> Bound: ...
+
+
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]
 
 
@@ -139,6 +163,15 @@ class PlatformSpec:
     `tier` and `display` are `main`'s display tier (`high`: edits, personal use; `medium`: edits,
     customer-facing; `low`: no edits; `minimal`: batch delivery) and the display settings it
     overrides (`{"tool_progress": "off"}`), the platform's defaults under the user's config.
+
+    Run 3 additions, all optional: `home_default` names the variable whose value is the home when
+    none is set (IRC's `IRC_CHANNEL`); `stranger` is the platform's default `unauthorized_dm_behavior`
+    (email ignores unknown senders); `fold_ids` compares allowlist and pairing ids ASCII-lowercased
+    (email addresses, IRC nicks); `trusted` marks a platform whose adapter authenticates every inbound
+    itself (signed webhooks, Graph, A2A peers), so the allowlist does not apply; `lock` says what names
+    the bot for the one-holder lock: `token` (the token, or `lock_env`'s value), `identity` (the
+    `Identity.id` that `connect` found: no credential names the bot) or `none` (nothing to exclude);
+    `reactions` are the processing reactions `main` showed (👀, then ✅ or ❌).
     """
 
     name: str
@@ -152,6 +185,19 @@ class PlatformSpec:
     home_env: str | None = None
     allowlist_silences_pairing: bool = False
     """With an allowlist set, an unknown DM is ignored instead of answered with a pairing code."""
+    home_default: str | None = None
+    stranger: Literal["pair", "decline", "ignore"] | None = None
+    fold_ids: bool = False
+    trusted: bool = False
+    lock: Literal["token", "identity", "none"] = "token"
+    lock_env: str | None = None
+    thread_follows: bool = False
+    """An unaddressed reply in a thread that already has a conversation counts as addressed
+    (Slack: `main` answered follow-ups in a thread it was talking in without a mention)."""
+    reactions: tuple[str, str, str] | None = None
+    """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
+    the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.
+    An empty working emoji sets none at the start."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""
