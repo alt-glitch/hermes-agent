@@ -43,6 +43,7 @@ from hermes.rpc.types import (
     BusyMode,
     Message,
     MessageId,
+    NoticeId,
     Prompt,
     PromptId,
     QueuedInput,
@@ -50,6 +51,7 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     ToolCallId,
+    ToolLabel,
     TurnId,
     TurnPhase,
     Usage,
@@ -116,7 +118,8 @@ class Host(Protocol):
     def message_started(self, message: MessageId) -> None: ...
     def text(self, message: MessageId, delta: str) -> None: ...
     def reasoning(self, message: MessageId, delta: str) -> None: ...
-    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str) -> None: ...
+    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
+                     labels: tuple[ToolLabel, ...] = ()) -> None: ...
     def tool_progress(self, call: ToolCallId, text: str) -> None: ...
     def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None: ...
     def committed(self, message: Message) -> None: ...
@@ -151,6 +154,13 @@ class Leases(Protocol):
     def holder(self, session: SessionId) -> int | None: ...
 
 
+class Busy(Exception):
+    """A turn runs (or inputs wait) in this session in this process."""
+
+    def __init__(self, session: SessionId) -> None:
+        super().__init__(f"session {session} is running a turn")
+
+
 class BusyElsewhere(Exception):
     """Another process is running a turn in this session."""
 
@@ -182,8 +192,9 @@ class Claim:
     admission: str | None = None
 
 
-Settle = Callable[[Answer | None], bool]
-"""Hands the user's answer (None: withdrawn) to whoever asked; True when it was the one that
+type Unanswered = Literal["withdrawn", "expired"]
+Settle = Callable[[Answer | Unanswered], bool]
+"""Hands the user's answer (or why there is none) to whoever asked; True when it was the one that
 settled the question."""
 
 
@@ -192,6 +203,13 @@ class Pending:
     prompt: Prompt
     claim: Claim
     settle: Settle
+    timer: threading.Timer | None = None
+
+    def close(self, answer: Answer | Unanswered) -> bool:
+        """Settle it (the caller removed it from the open set under the session lock)."""
+        if self.timer is not None:
+            self.timer.cancel()
+        return self.settle(answer)
 
 
 @dataclass(slots=True)
@@ -348,9 +366,31 @@ class Live:
             if pending.prompt.kind != answer.kind:
                 raise ValueError(f"a {pending.prompt.kind} prompt takes a {pending.prompt.kind} answer")
             del live.prompts[prompt]
-            accepted = pending.settle(answer)
+            accepted = pending.close(answer)
             self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn"))
             return accepted
+
+    def exclusive[T](self, key: SessionId, change: Callable[[], tuple[T, ev.Event | None]]) -> T:
+        """Run *change* while the session is idle here and in every other process (its busy lease
+        held), so no turn starts under it; emit the event it returns, in the same locked step, and the
+        session's new header. Raises `Busy` while a turn runs or inputs wait, `BusyElsewhere`."""
+        live = self.session(key)
+        with live.lock:
+            if live.claim is not None or live.inbox:
+                raise Busy(key)
+            lease = self.leases.take(key) if self.leases is not None and live.lease is None else None
+            if self.leases is not None and live.lease is None and lease is None:
+                raise BusyElsewhere(key, self.leases.holder(key))
+            try:
+                result, event = change()
+            finally:
+                if lease is not None:
+                    lease.release()
+            if event is not None:
+                self.streams.emit(key, event)
+                if self._updated_locked(key):
+                    self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+            return result
 
     def recover(self) -> None:
         """At start: inputs a dead process started have an unknown outcome; inputs it queued run now."""
@@ -478,7 +518,7 @@ class Live:
         for prompt_id, pending in list(live.prompts.items()):
             if pending.claim is claim:
                 del live.prompts[prompt_id]
-                pending.settle(None)
+                pending.close("withdrawn")
                 self.streams.emit(key, ev.PromptClosed(prompt=prompt_id, outcome="withdrawn"))
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
@@ -541,8 +581,10 @@ class TurnHost:
         event = (ev.TextDelta if kind == "text" else ev.ReasoningDelta)(message=message, offset=offset, text=delta)
         self._emit(event)
 
-    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str) -> None:
-        self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments))
+    def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
+                     labels: tuple[ToolLabel, ...] = ()) -> None:
+        self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments,
+                                  preview=preview, labels=labels))
 
     def tool_progress(self, call: ToolCallId, text: str) -> None:
         if not self.claim.job.cancel.is_set:
@@ -568,24 +610,40 @@ class TurnHost:
                            model_seconds=total.model_seconds + usage.model_seconds)
 
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:
-        self._emit(ev.Notice(level=level, text=text))
+        self._emit(ev.Notice(id=NoticeId(uuid.uuid4().hex), level=level, text=text))
 
     def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None:
         """Put a question to the user. `turn.respond` (any client) settles it with the answer; a
-        stop or the turn's end settles it with None. None when the turn is already stopping."""
+        stop or the turn's end withdraws it; an approval nobody answers by its `expires_at` expires.
+        None when the turn is already stopping."""
         prompt_id = PromptId(uuid.uuid4().hex)
         pending = Pending(prompt=prompt(prompt_id), claim=self.claim, settle=settle)
+        expires = getattr(pending.prompt, "expires_at", None)
         with self.session.lock:
             if self.claim.job.cancel.is_set:
                 return None
             self.session.prompts[prompt_id] = pending
             self.live.streams.emit(self.key, ev.PromptOpened(prompt=pending.prompt))
+            if expires is not None:
+                pending.timer = threading.Timer(max(0.0, expires - time.time()), self._expire, (prompt_id,))
+                pending.timer.daemon = True
+                pending.timer.start()
         return prompt_id
 
-    def close_prompt(self, prompt: PromptId) -> None:
-        """The asker stopped waiting (timed out, cancelled): withdraw the card if it is still open."""
+    def _expire(self, prompt: PromptId) -> None:
         with self.session.lock:
-            if self.session.prompts.pop(prompt, None) is not None:
+            pending = self.session.prompts.pop(prompt, None)
+            if pending is not None:
+                pending.close("expired")
+                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="expired"))
+
+    def close_prompt(self, prompt: PromptId) -> None:
+        """The asker stopped waiting (cancelled): withdraw the card if it is still open."""
+        with self.session.lock:
+            pending = self.session.prompts.pop(prompt, None)
+            if pending is not None:
+                if pending.timer is not None:
+                    pending.timer.cancel()
                 self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="withdrawn"))
 
     def take_steer(self) -> tuple[RequestId, str] | None:

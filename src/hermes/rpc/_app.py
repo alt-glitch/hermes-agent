@@ -19,7 +19,7 @@ from hermes.rpc import methods
 from hermes.rpc._streams import Observer, Streams
 from hermes.rpc.handlers._rows import session_of
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -116,7 +116,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    streams, catalog, modules = Streams(epoch, observer=observer), Catalog(state), Modules(home)
+    catalog, modules = Catalog(state), Modules(home)
+    streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
     agent = _Engine(home, catalog, modules, platform_of)  # also answers `session.info` beside a stand-in
     attachments = Attachments(home)
 
@@ -151,6 +152,9 @@ class _Engine:
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
+
+    def rewind(self, key: SessionId, through: MessageId) -> str | None:
+        return self._loaded().rewind(key, through)
 
     def _loaded(self) -> Any:
         self.modules.load()
@@ -192,6 +196,15 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
     def unfollow(call: Call[Services], params: methods.Unfollow) -> methods.Ok:
         call.services.streams.unfollow(params.session, call.connection)
         return methods.Ok()
+
+
+def newest_message(catalog: Catalog, key: SessionId) -> MessageId | None:
+    """The newest message `sessions.messages` shows for *key* (None: no such session, or empty)."""
+    try:
+        rows, _more = catalog.messages(key, before=None, limit=1)
+    except KeyError:
+        return None
+    return MessageId(rows[-1].uid) if rows else None
 
 
 def _version() -> str:

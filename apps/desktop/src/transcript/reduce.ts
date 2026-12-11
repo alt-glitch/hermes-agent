@@ -194,6 +194,8 @@ const toolEvent = (t: Transcript, event: Event): Transcript => {
                   arguments: event.arguments,
                   status: 'running',
                   progress: '',
+                  preview: event.preview,
+                  labels: event.labels,
                 },
               ],
             },

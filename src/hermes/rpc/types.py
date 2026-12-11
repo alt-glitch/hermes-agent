@@ -35,11 +35,26 @@ Cursor = NewType("Cursor", str)
 Epoch = NewType("Epoch", str)
 """The identity of one server process. Event sequence numbers count within an epoch."""
 CronJobId = NewType("CronJobId", str)
+NoticeId = NewType("NoticeId", str)
 
 type Role = Literal["user", "assistant", "tool", "system"]
 type BusyMode = Literal["queue", "steer", "interrupt"]
 """What a send does while a turn runs: wait for it, join it at its next tool boundary, or stop it
 and run next."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolLabel:
+    """What a tool line names instead of a bare tool name (`hermes.tools.preview.ToolLabel`)."""
+
+    kind: Literal["tool", "mcp", "connector"]
+    app: str
+    action: str
+    emoji: str
+    text: str
+    """`app · action`, or `app` alone."""
+    name: str
+    preview: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -165,6 +180,10 @@ class Message:
     role: Role
     parts: tuple[Part, ...]
     created_at: float
+    display_kind: str | None = None
+    """How the row is shown when it is not an ordinary message, as stored: `failed_turn` (the notice
+    a turn that got no answer leaves; the turn's end already said it live, so draw it from pages),
+    `steer` (text the user sent into a running turn), `auto_continue`, `hidden`; None otherwise."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -192,6 +211,8 @@ class ApprovalPrompt:
     detail: str
     """What will run, e.g. the command line."""
     choices: tuple[ApprovalDecision, ...] = ("once", "session", "always", "deny")
+    expires_at: float | None = None
+    """When it closes unanswered as `expired` (Unix seconds; `approvals.timeout` after it opened). None: no limit."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -274,6 +295,8 @@ class LiveTool:
     status: ToolStatus
     progress: str = ""
     """The latest progress line the tool reported."""
+    preview: str | None = None
+    labels: tuple[ToolLabel, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -370,6 +393,10 @@ class Profile:
     active: bool
     """The profile new commands use (the sticky default)."""
     model: str | None = None
+    display_name: str | None = None
+    """What to call it (`profile.yaml` `display_name`); None: the client names it (`Hermes` for default)."""
+    description: str | None = None
+    """Its role in a sentence or two (`profile.yaml` `description`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -88,6 +88,7 @@ class StoredMessage:
     reasoning: str | None
     finish_reason: str | None
     timestamp: float
+    display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,7 +204,7 @@ _BY_IDS = "SELECT value, key FROM json_each(?)"
 _LIST_ORDER = "r.pinned DESC, r.lineage_activity_at DESC, r.started_at DESC, r.id DESC"
 _LINEAGE = "SELECT id FROM sessions WHERE lineage_root_id = ?"
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
-                    " m.reasoning, m.finish_reason, m.timestamp")
+                    " m.reasoning, m.finish_reason, m.timestamp, m.display_kind")
 
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
@@ -245,10 +246,10 @@ def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
 
 
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
-    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp = row
+    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind = row
     content, images = decode_content(raw)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
-                         reasoning, finish, timestamp)
+                         reasoning, finish, timestamp, kind)
 
 
 def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[str, ...],

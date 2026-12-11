@@ -140,8 +140,14 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
     try:
         catalog = client.ok("models.list")
         assert catalog["current"] == {"provider": "custom", "model": "local-model"}
-        assert {p["id"]: [x["id"] for x in p["models"]] for p in catalog["providers"]} == {
-            "custom": ["local-model"], "custom:lab": ["big", "small"]}
+        rows = {p["id"]: p for p in catalog["providers"]}
+        # Every provider of the model layer's table, in its order, with its label and key state
+        # (`hermes.model.inventory`); then the user's named endpoints.
+        assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
+        assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
+        assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]
+        assert [x["id"] for x in rows["custom"]["models"]] == ["local-model"]
+        assert [x["id"] for x in rows["custom:lab"]["models"]] == ["big", "small"]
         changed = client.ok("models.set_default", {"choice": {"provider": "custom:lab", "model": "big"}})
         assert changed["current"] == {"provider": "custom:lab", "model": "big"}
         model = ConfigStore(home).user()["model"]
@@ -154,10 +160,13 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
 
 def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, home: Path) -> None:
     (home / "config.yaml").write_text("model:\n  default: m1\n  provider: custom\n")
+    (home / "profile.yaml").write_text("display_name: Main desk\ndescription: Writes the reports.\n")
     assert client.ok("profiles.list") == {"profiles": [{"name": "default", "path": str(home), "active": True,
-                                                         "model": "m1"}], "serving": "default"}
+                                                         "model": "m1", "display_name": "Main desk",
+                                                         "description": "Writes the reports."}], "serving": "default"}
     created = client.ok("profiles.create", {"name": "Work"})
-    assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1"}
+    assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1",
+                       "display_name": None, "description": None}
     assert (home / "profiles" / "work" / ".env").exists() and (home / "profiles" / "work" / "memories").is_dir()
     client.ok("profiles.create", {"name": "keep"})
     (home / "profiles" / "keep" / "memories" / "MEMORY.md").write_text("mine")

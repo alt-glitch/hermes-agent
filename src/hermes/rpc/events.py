@@ -24,6 +24,7 @@ from hermes.rpc.types import (
     LiveState,
     Message,
     MessageId,
+    NoticeId,
     Prompt,
     PromptId,
     QueuedInput,
@@ -31,6 +32,7 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     ToolCallId,
+    ToolLabel,
     TurnId,
     TurnPhase,
     Usage,
@@ -92,6 +94,12 @@ class ToolStarted:
     call: ToolCallId
     name: str
     arguments: str
+    preview: str | None = None
+    """The few words beside the tool's name (the command, the file, the query; at most 80
+    characters), in `main`'s wording; None when there is nothing to show."""
+    labels: tuple[ToolLabel, ...] = ()
+    """What the line names instead of the bare tool name: one per bridged call, MCP or connector
+    tool (`GitHub · create issue`); empty for a stock tool called directly."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -144,12 +152,13 @@ class PromptOpened:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PromptClosed:
-    """The question is settled: answered (by any client) or withdrawn (the turn ended or was
-    stopped). Its card goes away and never comes back."""
+    """The question is settled: answered (by any client), withdrawn (the turn ended or was
+    stopped) or expired (nobody answered in time: an approval's `expires_at`). Its card goes away
+    and never comes back."""
 
     kind: Literal["prompt.closed"] = "prompt.closed"
     prompt: PromptId
-    outcome: Literal["answered", "withdrawn"]
+    outcome: Literal["answered", "withdrawn", "expired"]
 
 
 type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "truncated"]
@@ -181,8 +190,20 @@ class SessionUpdated:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Notice:
     kind: Literal["notice"] = "notice"
+    id: NoticeId
+    """Unique per notice: key it by this, not by its text."""
     level: Literal["info", "warning", "error"]
     text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HistoryRewound:
+    """The end of the stored transcript was taken back (`sessions.rewind`, `/undo`, `/retry`): the
+    messages in `removed` left the conversation; `last_message` is now the newest stored one."""
+
+    kind: Literal["history.rewound"] = "history.rewound"
+    removed: tuple[MessageId, ...]
+    last_message: MessageId | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -205,7 +226,7 @@ class ConfigChanged:
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
-    | QueueChanged | SessionUpdated | Notice | SessionsChanged | ConfigChanged
+    | QueueChanged | SessionUpdated | Notice | HistoryRewound | SessionsChanged | ConfigChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

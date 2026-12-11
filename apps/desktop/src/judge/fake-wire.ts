@@ -74,7 +74,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
     const parts: Part[] = source.parts.flatMap((part): Part[] =>
       part.kind === 'text' ? [{ kind: 'text', text: part.text }] : [],
     )
-    return [{ id, role: 'user', parts, created_at }]
+    return [{ id, role: 'user', parts, created_at, display_kind: null }]
   }
   const parts: Part[] = []
   const results: Message[] = []
@@ -97,9 +97,10 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
         },
       ],
       created_at,
+      display_kind: null,
     })
   }
-  return [{ id, role: 'assistant', parts, created_at }, ...results]
+  return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
 }
 
 const preview = (session: SeedSession): string => {
@@ -397,6 +398,7 @@ export class FakeBackend {
           role: 'user',
           parts: [{ kind: 'text', text: pending?.text ?? '' }],
           created_at: this.clock() / 1000,
+          display_kind: null,
         }
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
         return
@@ -425,6 +427,8 @@ export class FakeBackend {
           call: push.id as ToolCallId,
           name: push.name,
           arguments: JSON.stringify(push.args),
+          preview: null,
+          labels: [],
         })
         return
       }
@@ -446,6 +450,7 @@ export class FakeBackend {
             },
           ],
           created_at: this.clock() / 1000,
+          display_kind: null,
         }
         this.emit(session, { kind: 'message.committed', message, turn: push.turn as TurnId })
         this.emit(session, {
@@ -465,6 +470,7 @@ export class FakeBackend {
           title: push.description,
           detail: push.command,
           choices: ['once', 'session', 'always', 'deny'],
+          expires_at: null,
         }
         this.emit(session, { kind: 'prompt.opened', prompt })
         return

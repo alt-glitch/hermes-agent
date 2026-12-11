@@ -30,6 +30,7 @@ class Approval:
     title: str
     detail: str                        # what will run, e.g. the command line
     choices: tuple[Decision, ...] = ("once", "session", "always", "deny")
+    timeout: float | None = None       # seconds a host waits before answering TIMED_OUT (None: no limit)
 
 
 @dataclass(frozen=True, slots=True)
