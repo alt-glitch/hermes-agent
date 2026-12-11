@@ -98,11 +98,13 @@ def test_a_message_is_answered_once_as_an_html_reply(world) -> None:
 def test_topic_flood_wait_and_unparseable_text(world) -> None:
     standin, home, _log = world([{"text": "in the topic"}, {"text": "plain <b>please"}])
     _connected(home)
-    standin.refuse("sendMessage", 429, "Too Many Requests: retry after 1", retry_after=1)
+    standin.refuse("sendMessage", 429, "Too Many Requests: retry after 3", retry_after=3)
     standin.user_says("topic question", chat=-100222, chat_type="supergroup", thread=7, forum=True)
     standin.wait(lambda: len(standin.sent()) >= 2)  # the refused one, then the one sent after the wait
     time.sleep(1.5)
     assert len(standin.messages) == 1
+    sends = [at for (name, _), at in zip(standin.calls, standin.stamps, strict=True) if name == "sendMessage"]
+    assert sends[1] - sends[0] >= 2.9, sends   # Telegram's retry_after (3 s) was waited out (main 7ac9088d5c)
     topic = standin.sent()[-1]
     assert topic["message_thread_id"] == 7 and topic["chat_id"] == "-100222" and topic["text"] == "in the topic"
     standin.refuse("sendMessage", 400, "Bad Request: can't parse entities: unsupported start tag")
