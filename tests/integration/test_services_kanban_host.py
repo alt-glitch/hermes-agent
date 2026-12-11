@@ -253,3 +253,18 @@ def test_a_worktree_task_with_no_path_is_anchored_on_the_boards_workdir(root: Pa
     _until(lambda: _task(store, task).status == "done", "the anchored worktree task to complete")
     assert _task(store, task).workspace_path == str(repo / ".worktrees" / task)
     store.close()
+
+
+def test_an_agent_past_the_tasks_runtime_limit_is_stopped_and_booked_timed_out(root: Path, tmp_path: Path) -> None:
+    store, writer, agent = _board(root, tmp_path)
+    task = writer.create("sleep", epoch_seconds(time.time()), assignee="default", max_runtime=seconds(2))
+    _pass(root, agent)
+    _until(lambda: bool(store.runs(task)) and store.runs(task)[0].outcome == "timed_out", "the limit to stop the agent")
+    run = store.runs(task)[0]
+    assert run.error is not None and run.error.endswith("> limit 2s")
+    assert run.metadata["limit_seconds"] == 2 and run.metadata["pid"]
+    marker = root / "kanban" / "workspaces" / task / "agent.pid"
+    pid = int(marker.read_text())
+    _until(lambda: not Path(f"/proc/{pid}").exists() or _zombie(pid), "the agent to be gone")
+    assert _task(store, task).status == "ready" and _task(store, task).consecutive_failures == 1
+    store.close()

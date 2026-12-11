@@ -18,9 +18,10 @@ import sys
 import threading
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Final
 
-from hermes.core.units import EpochSeconds, Seconds, epoch_seconds
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.services.kanban.spawn import Assignment
 from hermes.services.kanban.workers import GRACE, fingerprint
 from hermes.store.kanban import Task, TaskStatus, open_board
@@ -70,29 +71,62 @@ def _die_with_parent() -> None:
         ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)
 
 
-def _stop(agent: subprocess.Popen[bytes]) -> None:
+def _stop(agent: subprocess.Popen[bytes]) -> bool:
+    """SIGTERM, a grace, then SIGKILL; True when it took the SIGKILL."""
     if agent.poll() is not None:
-        return
+        return False
     agent.terminate()
     try:
         agent.wait(GRACE)
     except subprocess.TimeoutExpired:
         agent.kill()
         agent.wait()
+        return True
+    return False
 
 
-def _keep(
-    claims: ClaimWriter, claim: Claim, ttl: Seconds, agent: subprocess.Popen[bytes], done: threading.Event
-) -> None:
-    """Heartbeat every third of the claim's life until the agent exits; stop the agent once the claim is
-    lost."""
-    while not done.wait(max(0.5, ttl / 3)):
+@dataclass(frozen=True, slots=True)
+class Watch:
+    """What the keeper watches besides the claim: the agent, and the task's runtime limit (None: none)."""
+
+    agent: subprocess.Popen[bytes]
+    started: float  # `time.monotonic()` when the agent started
+    limit: Seconds | None
+    failure_limit: int
+
+
+def _keep(claims: ClaimWriter, claim: Claim, ttl: Seconds, watch: Watch, done: threading.Event) -> None:
+    """Heartbeat every third of the claim's life until the agent exits; stop the agent once the claim is lost,
+    and when it outlives the task's `max_runtime_seconds` book it `timed_out` (`main`'s `enforce_max_runtime`)."""
+    every = max(0.5, ttl / 3)
+    if watch.limit is not None:
+        every = min(every, max(0.5, watch.limit / 4))
+    while not done.wait(every):
+        elapsed = time.monotonic() - watch.started
+        if watch.limit is not None and elapsed > watch.limit:
+            _time_out(claims, claim, watch, elapsed)
+            return
         try:
             claim = claims.heartbeat(claim, _now(), ttl)
         except ClaimLost:
             print("kanban worker: the claim is no longer held; stopping the agent", flush=True)
-            _stop(agent)
+            _stop(watch.agent)
             return
+
+
+def _time_out(claims: ClaimWriter, claim: Claim, watch: Watch, elapsed: float) -> None:
+    limit = int(watch.limit or 0)
+    print(f"kanban worker: the agent ran {int(elapsed)}s, past the task's limit of {limit}s; stopping it", flush=True)
+    killed = _stop(watch.agent)
+    detail: dict[str, object] = {
+        "pid": watch.agent.pid,
+        "elapsed_seconds": int(elapsed),
+        "limit_seconds": limit,
+        "sigkill": killed,
+    }
+    error = f"elapsed {int(elapsed)}s > limit {limit}s"
+    with contextlib.suppress(ClaimLost):
+        claims.fail(claim.task, "timed_out", error, _now(), watch.failure_limit, run=claim.run, detail=detail)
 
 
 def _book(claims: ClaimWriter, claim: Claim, task: Task, pid: int, code: int) -> None:
@@ -132,7 +166,9 @@ def run(assignment: Assignment) -> int:
             preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None,
         )
         done = threading.Event()
-        keeper = threading.Thread(target=_keep, args=(claims, claim, assignment.ttl, agent, done), daemon=True)
+        limit = seconds(task.max_runtime_seconds) if task.max_runtime_seconds else None
+        watch = Watch(agent, time.monotonic(), limit, task.max_retries or 2)
+        keeper = threading.Thread(target=_keep, args=(claims, claim, assignment.ttl, watch, done), daemon=True)
         keeper.start()
         code = agent.wait()
         done.set()

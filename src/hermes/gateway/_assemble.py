@@ -77,6 +77,9 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     from hermes.gateway._cron import host as cron_host
 
     running.tasks.append(asyncio.create_task(cron_host(runtime, environ, tree), name="cron"))
+    from hermes.gateway.kanban_host import host as kanban_host
+
+    running.tasks.append(asyncio.create_task(kanban_host(runtime, environ, tree), name="kanban"))
     return running
 
 
