@@ -62,7 +62,8 @@ CREATE TABLE kanban_notify_subs (task_id TEXT NOT NULL, platform TEXT NOT NULL, 
 INSERT INTO tasks VALUES ('t1', 'Write the report', 'running', 100, 2, 'boom', 'host:1', 999, 4242, 150);
 INSERT INTO tasks VALUES ('t2', 'Wait for Monday', 'scheduled', 101, NULL, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO task_events VALUES ('e-1', 't1', 'ready', NULL, 100);
-INSERT INTO task_events VALUES ('e-2', 't2', 'scheduled', '{"reason": "SCHEDULED_UNTIL=2027-01-04T09:00:00Z - after the holidays"}', 101);
+INSERT INTO task_events VALUES ('e-2', 't2', 'scheduled',
+  '{"reason": "SCHEDULED_UNTIL=2027-01-04T09:00:00Z - after the holidays"}', 101);
 INSERT INTO kanban_notify_subs VALUES ('t1', 'telegram', '42', '', 'u', 100, '7');
 INSERT INTO kanban_notify_subs VALUES ('t1', 'tui', 'local', '', NULL, 100, 'x');
 """
