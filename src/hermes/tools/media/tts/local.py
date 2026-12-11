@@ -32,12 +32,11 @@ def speak_edge(call: Call, text: str, out: str) -> str:
 
     own = call.own("edge")
     speed = float(own.get("speed", call.tts.get("speed", 1.0)))
-    options = {"voice": own.get("voice", "en-US-AriaNeural")}
-    if speed != 1.0:
-        options["rate"] = f"{round((speed - 1.0) * 100):+d}%"
+    voice = str(own.get("voice", "en-US-AriaNeural"))
+    rate = f"{round((speed - 1.0) * 100):+d}%"   # 1.0 gives "+0%", edge-tts's own default
 
     def speak() -> None:
-        asyncio.run(edge_tts.Communicate(text, **options).save(out))
+        asyncio.run(edge_tts.Communicate(text, voice, rate=rate).save(out))
     with ThreadPoolExecutor(max_workers=1) as pool:   # a worker owns its event loop whatever the caller runs
         pool.submit(speak).result(timeout=60)
     return out

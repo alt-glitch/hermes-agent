@@ -261,7 +261,8 @@ def test_xai_minimax_mistral_and_gemini_requests(tmp_path: Path, vendor: StandIn
     assert minimax.query == {"GroupId": ["g1"]} and minimax.headers["authorization"] == "Bearer mk"
     assert minimax.json()["voice_setting"]["voice_id"] == "English_expressive_narrator"
     assert mistral.json() == {"model": "voxtral-mini-tts-2603", "input": "Hi there.",
-                              "voice_id": "c69964a6-ab8b-4f8a-9465-ec0925096ec8", "response_format": "mp3"}
+                              "voice_id": "c69964a6-ab8b-4f8a-9465-ec0925096ec8", "response_format": "mp3",
+                              "stream": False}
     assert gemini.headers["x-goog-api-key"] == "gk" and "x-goog-api-client" not in gemini.headers
     assert gemini.json()["generationConfig"]["speechConfig"] == {"voiceConfig": {"prebuiltVoiceConfig": {
         "voiceName": "Kore"}}}
