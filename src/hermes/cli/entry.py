@@ -190,9 +190,9 @@ def _gateway_supervised(argv: tuple[str, ...], environ: Mapping[str, str]) -> bo
 def placeholders(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
     """What help text names the home by: `home` as displayed (`~/...` under the account home, else
     as spelled), `home_path` in full."""
-    from pathlib import Path
+    from hermes.core.home import account_home
 
-    account = environ.get("HOME") or str(Path.home())
+    account = str(account_home(environ))
     try:
         shown = "~/" + home.path.relative_to(account).as_posix()
     except ValueError:

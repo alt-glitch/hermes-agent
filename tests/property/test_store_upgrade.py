@@ -34,7 +34,7 @@ from tests.property.lineage_overlay import add_overlay, created_by_previous_buil
 
 from hermes.store import state_upgrade
 from hermes.store.migrate import Plan, Step, upgrade
-from hermes.store.sessions import open_state
+from hermes.store.sessions import open_state, open_state_reader
 
 SETTINGS = settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -297,5 +297,42 @@ def test_an_overlay_another_program_took_apart_is_finished_off(
         after = without_ledger(table_dump(home / "state.db"))
         after.pop("schema_version")
         assert after == before
+    finally:
+        shutil.rmtree(case, ignore_errors=True)
+
+
+def _tables_of(statements: tuple[str, ...]) -> dict[str, str]:
+    return {s.split()[2]: s for s in statements if s.startswith("CREATE TABLE ") and "VIRTUAL" not in s}
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(1, 35), st.sets(st.sampled_from(sorted(_tables_of(main_schema())))), st.booleans())
+@example(30, set(), False)  # `profile rename` on a bare schema-30 file: KeyError 'sqlite_sequence' (cli, run 4)
+def test_a_sparse_older_file_opens_with_every_table_of_main(stamp: int, tables: set[str], reader: bool) -> None:
+    """A file holding only some of `main`'s tables (or none, beside its version row) opens, by the
+    writer and by the reader alike, and ends with every table `main` declares: SQLite's own
+    `sqlite_sequence` is SQLite's to make, never a table the upgrade creates."""
+    case = scratch()
+    try:
+        path = case / "state.db"
+        conn = sqlite3.connect(path)
+        for name in sorted(tables - {"schema_version"}):
+            conn.execute(_tables_of(main_schema())[name])
+        conn.executescript(f"CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);"
+                           f" DELETE FROM schema_version; INSERT INTO schema_version VALUES ({stamp});")
+        conn.close()
+        if reader:
+            db = open_state_reader(case)
+            assert db is not None
+        else:
+            db = open_state(case)
+        db.close()
+        conn = sqlite3.connect(path)
+        try:
+            present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            assert conn.execute("SELECT version FROM schema_version").fetchall() == [(35,)]
+        finally:
+            conn.close()
+        assert set(_tables_of(main_schema())) <= present
     finally:
         shutil.rmtree(case, ignore_errors=True)

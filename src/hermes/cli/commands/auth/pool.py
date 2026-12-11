@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.home import account_home
 from hermes.model.credentials import providers as known
 from hermes.model.credentials import seed
 from hermes.model.credentials.pool import cooldown_until
@@ -60,7 +61,7 @@ def open_auth(ctx: Context) -> Auth:
 
     profile = read.load(ctx)
     ctx.home.mkdir()  # the store's lock lives beside it; `main` makes the home on every start
-    user_home = ctx.environ.get("HOME") or str(Path.home())
+    user_home = str(account_home(ctx.environ))
     from hermes.model.credentials.oauth import system_keychain
 
     sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home), system_keychain())

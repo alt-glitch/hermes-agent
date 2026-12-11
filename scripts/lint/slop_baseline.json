@@ -2,6 +2,7 @@
  "hermes": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -16,6 +17,7 @@
  "hermes.agent": {
   "background": 4,
   "broad_except": 12,
+  "config_read": 33,
   "environ": 0,
   "late_import": 57,
   "module_getattr": 4,
@@ -30,6 +32,7 @@
  "hermes.cli": {
   "background": 5,
   "broad_except": 19,
+  "config_read": 37,
   "environ": 13,
   "late_import": 518,
   "module_getattr": 0,
@@ -42,8 +45,9 @@
   "type_checking_false": 7
  },
  "hermes.core": {
-  "background": 1,
+  "background": 0,
   "broad_except": 4,
+  "config_read": 0,
   "environ": 0,
   "late_import": 52,
   "module_getattr": 0,
@@ -56,8 +60,9 @@
   "type_checking_false": 0
  },
  "hermes.cron": {
-  "background": 3,
+  "background": 0,
   "broad_except": 6,
+  "config_read": 0,
   "environ": 0,
   "late_import": 8,
   "module_getattr": 0,
@@ -72,8 +77,9 @@
  "hermes.gateway": {
   "background": 36,
   "broad_except": 35,
+  "config_read": 0,
   "environ": 10,
-  "late_import": 222,
+  "late_import": 217,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 11,
@@ -86,6 +92,7 @@
  "hermes.model": {
   "background": 2,
   "broad_except": 6,
+  "config_read": 18,
   "environ": 5,
   "late_import": 83,
   "module_getattr": 2,
@@ -100,6 +107,7 @@
  "hermes.plugins": {
   "background": 3,
   "broad_except": 4,
+  "config_read": 1,
   "environ": 3,
   "late_import": 103,
   "module_getattr": 1,
@@ -114,8 +122,9 @@
  "hermes.rpc": {
   "background": 7,
   "broad_except": 6,
+  "config_read": 2,
   "environ": 11,
-  "late_import": 118,
+  "late_import": 116,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 10,
@@ -128,6 +137,7 @@
  "hermes.services": {
   "background": 0,
   "broad_except": 5,
+  "config_read": 1,
   "environ": 5,
   "late_import": 86,
   "module_getattr": 0,
@@ -142,6 +152,7 @@
  "hermes.slash": {
   "background": 0,
   "broad_except": 1,
+  "config_read": 8,
   "environ": 0,
   "late_import": 43,
   "module_getattr": 0,
@@ -156,6 +167,7 @@
  "hermes.store": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 10,
   "module_getattr": 0,
@@ -170,6 +182,7 @@
  "hermes.tools": {
   "background": 18,
   "broad_except": 99,
+  "config_read": 44,
   "environ": 1,
   "late_import": 156,
   "module_getattr": 0,
@@ -184,6 +197,7 @@
  "hermes_plugin": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 3,
   "module_getattr": 1,
@@ -198,6 +212,7 @@
  "pm": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 7,
   "late_import": 66,
   "module_getattr": 1,
@@ -212,6 +227,7 @@
  "tests.conftest": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -226,6 +242,7 @@
  "tests.differential": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -240,6 +257,7 @@
  "tests.e2e": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -254,6 +272,7 @@
  "tests.integration": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -268,6 +287,7 @@
  "tests.live": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
@@ -282,12 +302,13 @@
  "tests.property": {
   "background": 0,
   "broad_except": 0,
+  "config_read": 0,
   "environ": 0,
   "late_import": 0,
   "module_getattr": 0,
   "module_state": 0,
   "module_string": 0,
-  "ruff": 19,
+  "ruff": 17,
   "test_lax_xfail": 0,
   "test_sleep": 29,
   "test_tmp_leak": 35,

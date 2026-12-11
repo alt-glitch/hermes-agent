@@ -26,9 +26,10 @@ from hermes.rpc.types import (
     SessionId,
     TitleMatch,
 )
-from hermes.store.queries import Match, SessionQuery
+from hermes.store.queries import BadCursor, Match, SessionQuery
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
+from hermes.store.queries import query as run
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -65,9 +66,6 @@ def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage
 
 def query(call: Call[Services], params: SessionQuery) -> m.ConversationPage:
     """`hermes.store.queries.query` on the profile's `state.db`, each row marked live when a turn runs in it."""
-    from hermes.store.queries import BadCursor
-    from hermes.store.queries import query as run
-
     started = time.perf_counter()
     try:
         page = call.services.state.read(lambda conn: run(conn, params))

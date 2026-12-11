@@ -42,6 +42,10 @@ import psutil
 
 from hermes.core import fs
 from hermes.core.fs import try_lock, unlock
+from hermes.core.units import Seconds
+
+if os.name != "nt":
+    import fcntl
 
 TICKS_PER_SECOND: Final = 100
 # Same-process readings of an epoch start drift up to ~1 s (macOS moves it with kern.boottime;
@@ -388,3 +392,48 @@ def _held(real: str) -> bool:
 def _read_record(real: str) -> LeaseRecord | None:
     value = fs.read_state(real, LeaseRecord.parse)
     return value if isinstance(value, LeaseRecord) else None
+
+
+_LOOK_WAIT: Final = Seconds(5.0)
+
+
+def lease_holder(path: str | os.PathLike[str], *, timeout: Seconds = _LOOK_WAIT) -> Held | None:
+    """Whether someone holds the lease named by *path* now (`Held`, with what the holder
+    published), judged without taking the lease and without creating a file. The probe runs under
+    the publish lock, as an acquirer's does, so a holder starting at that moment never sees the
+    look as a rival; when that lock stays busy past *timeout*, the published owner decides (held
+    while that very process runs)."""
+    real = os.path.realpath(os.fspath(path))
+    if not os.path.exists(real + ".lease"):
+        return None
+    try:
+        with fs.FileLock.beside(real, timeout=timeout):
+            return Held(_read_record(real)) if _held(real) else None
+    except fs.LockTimeout:
+        record = _read_record(real)
+        return Held(record) if record is not None and verdict(record.owner) is Verdict.SAME else None
+
+
+def probe_held(lock: str | os.PathLike[str]) -> bool:
+    """A kernel lock held on an existing file *lock*, probed with a shared lock (POSIX)."""
+    try:
+        fd = os.open(lock, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        if os.name == "nt":  # no shared lock to probe with: an instant exclusive one
+            if try_lock(fd):
+                unlock(fd)
+                return False
+            return True
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+

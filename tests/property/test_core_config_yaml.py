@@ -327,16 +327,20 @@ def applied(tree, sets, deletes):
     return out
 
 
-@given(st.data())
-@settings(max_examples=300, deadline=None)
-def test_a_save_applies_only_its_own_changes(data):
-    """CFG-LOST-UPDATE at the save_config level: writer A read `base`, writer B has since saved
-    its own edits; A's save lands on B's file and both writers' edits survive (A's win where
-    both touched the same key)."""
-    base = typed((), data.draw(docs))
-    theirs_edit, mine_edit = data.draw(edits_of(base)), data.draw(edits_of(base))
+def removed(base, mine, path=()):
+    """The topmost paths of ``base`` that ``mine`` no longer has: a section the writer dropped is
+    one removal, not one per leaf inside it."""
+    for key, value in base.items():
+        here = at(mine, (*path, key))
+        if here is MISSING_:
+            yield (*path, key)
+        elif isinstance(value, dict) and isinstance(here, dict):
+            yield from removed(value, mine, (*path, key))
+
+
+def check_save(base, theirs_edit, mine_edit, text_of) -> None:
     theirs, mine = applied(base, *theirs_edit), applied(base, *mine_edit)
-    doc = Document(hand_written(theirs, data.draw))
+    doc = Document(text_of(theirs))
     doc.replace(rebase(base, mine, doc.data))
     # What A changed is what differs between what it read and what it saves.
     paths = dict.fromkeys([*leaf_paths(base), *leaf_paths(mine)])
@@ -345,8 +349,29 @@ def test_a_save_applies_only_its_own_changes(data):
     # B's value stands (`rebase`: only the leaves this writer changed inside it come back).
     emptied = [p for p in changed if at(mine, p) == {} and isinstance(at(base, p), dict)]
     expected = applied(theirs, [(p, at(mine, p)) for p in leaf_paths(mine) if p in changed and p not in emptied],
-                       [p for p in changed if at(mine, p) is MISSING_])
+                       list(removed(base, mine)))
     assert same(doc.data, expected)
+
+
+@given(st.data())
+@settings(max_examples=300, deadline=None)
+def test_a_save_applies_only_its_own_changes(data):
+    """CFG-LOST-UPDATE at the save_config level: writer A read `base`, writer B has since saved
+    its own edits; A's save lands on B's file and both writers' edits survive (A's win where
+    both touched the same key)."""
+    base = typed((), data.draw(docs))
+    theirs_edit, mine_edit = data.draw(edits_of(base)), data.draw(edits_of(base))
+    check_save(base, theirs_edit, mine_edit, lambda tree: hand_written(tree, data.draw))
+
+
+def test_a_section_the_writer_dropped_stays_dropped():
+    """The audit's counterexample (2026-12-11): B saved nothing, A turned `model` into a scalar and
+    back into a mapping holding only `model`, so `model.0` is gone from what A saves. The save is
+    exactly A's tree; the oracle used to count the dropped section as one deleted leaf and expected
+    an empty `0: {}` to survive."""
+    base = {"model": {"model": None, "0": {"model": None}}}
+    check_save(base, ([], []), ([(("model",), None), (("model", "model"), None)], []), render)
+    check_save(base, ([(("model", "0", "x"), 1)], []), ([(("model",), None), (("model", "model"), None)], []), render)
 
 
 MISSING_ = object()

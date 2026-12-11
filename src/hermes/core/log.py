@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from hermes.core.home import Home, ProfileState, Tomb, bind, bound, has_identity
+from hermes.core.owner import Background, Job, Stop
 
 if sys.platform == "win32":
     # Windows cannot rename a file another process holds open (WinError 32): every Hermes process appends to
@@ -423,7 +424,8 @@ class _Call:
 _STOP: Final = object()
 
 
-def _listen(work: queue.SimpleQueue, router: _Router) -> None:
+def _listen(_stop: Stop, work: queue.SimpleQueue, router: _Router) -> None:
+    """The listener's loop: it ends at the `_STOP` item `shutdown` queues after the last record."""
     while (item := work.get()) is not _STOP:
         if type(item) is _Call:
             item.run()
@@ -461,7 +463,8 @@ class _Enqueue(logging.Handler):
 class _Installed:
     router: _Router
     work: queue.SimpleQueue
-    thread: threading.Thread
+    owner: Background
+    listener: Job
     handler: _Enqueue
 
 
@@ -472,14 +475,14 @@ _lock = threading.Lock()  # serializes setup, serve, release and shutdown; the l
 def _on_listener(installed: _Installed, fn: Callable[[], Any], timeout: float | None = None) -> _Call:
     """Run *fn* on the listener thread after every record queued before it (inline on that thread
     or once it has stopped); return when it ran or *timeout* passed."""
-    call, thread = _Call(fn), installed.thread
-    if threading.current_thread() is thread or not thread.is_alive():
+    call, listener = _Call(fn), installed.listener
+    if listener.here() or listener.done():
         call.run()
         return call
     installed.work.put(call)
     deadline = None if timeout is None else time.monotonic() + timeout
     while not call.done.wait(0.05):
-        if not thread.is_alive():  # stopped before reaching it: nothing else touches the files now
+        if listener.done():  # stopped before reaching it: nothing else touches the files now
             call.run()
         elif deadline is not None and time.monotonic() >= deadline:
             break
@@ -517,8 +520,8 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
         router = _Router(home, files, formatter, opener)
         router.adopt(home, ())
         work: queue.SimpleQueue = queue.SimpleQueue()
-        thread = threading.Thread(target=_listen, args=(work, router), name="hermes-log", daemon=True)
-        thread.start()
+        owner = Background("hermes-log")
+        listener = owner.thread("listener", _listen, work, router)
         root = logging.getLogger()
         for stale in [h for h in root.handlers if isinstance(h, _Enqueue)]:  # left by shutdown()
             root.removeHandler(stale)
@@ -528,7 +531,7 @@ def setup(home: Home, files: Sequence[LogFile], formatter: logging.Formatter, *,
             root.setLevel(root_level)
         quiet_noisy_loggers()
         atexit.register(shutdown)
-        _installed = _Installed(router, work, thread, handler)
+        _installed = _Installed(router, work, owner, listener, handler)
     return home.path / LOGS_DIR
 
 
@@ -571,7 +574,7 @@ def shutdown() -> None:
         atexit.unregister(shutdown)
         installed.handler.work = None
         installed.work.put(_STOP)
-        installed.thread.join()
+        installed.owner.close(None)
         installed.router.close_all()
 
 

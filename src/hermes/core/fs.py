@@ -239,11 +239,17 @@ def write_secret(path: str | os.PathLike[str], data: bytes | str, *, encoding: s
 
 def write_json(path: str | os.PathLike[str], value: Any, *, mode: int | None = None, indent: int | None = 2,
                sort_keys: bool = False) -> Path:
-    """`atomic_write` of *value* as UTF-8 JSON with a trailing newline."""
+    """`atomic_write` of *value* as UTF-8 JSON with a trailing newline. A string holding a lone
+    surrogate (`os.fsdecode` of a non-UTF-8 path or argv) is written as a `\\udcff` escape, which
+    `json.loads` turns back into the same string, instead of failing before any byte is written."""
     import json
 
     text = json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=sort_keys) + "\n"
-    return atomic_write(path, text, mode=mode)
+    try:
+        payload = text.encode("utf-8")
+    except UnicodeEncodeError:
+        payload = (json.dumps(value, indent=indent, ensure_ascii=True, sort_keys=sort_keys) + "\n").encode("ascii")
+    return atomic_write(path, payload, mode=mode)
 
 
 # --- locking -------------------------------------------------------------------------------

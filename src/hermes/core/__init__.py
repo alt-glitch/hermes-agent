@@ -29,6 +29,9 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `background`: a background process as a value (`Process`, its states, `Output`), declared for every surface;
   the tools' registry produces it.
 - `tls`: TLS trust from the machine's certificate store (truststore, as `main`); `context()` per endpoint.
+- `owner`: `Background`, the one owner of threads and asyncio tasks (start in the caller's context, hear each end,
+  stop and join at close).
+- `liveness`: whether a home's gateway runs, from the lock its live process holds.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
@@ -47,7 +50,9 @@ __all__ = [
     "ids",
     "json",
     "layout",
+    "liveness",
     "log",
+    "owner",
     "paths",
     "platform",
     "proc",

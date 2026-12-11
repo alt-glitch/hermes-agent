@@ -25,7 +25,8 @@ from datetime import tzinfo
 from hermes.core import fs, proc
 from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
-from hermes.core.units import seconds
+from hermes.core.owner import Background, Stop
+from hermes.core.units import Seconds, seconds
 from hermes.cron import jobs as jobfile
 from hermes.cron.failure import Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
@@ -316,17 +317,13 @@ class Scheduler:
             log.info("cron: claim %s for job %s was taken over before it started", row.id, fire.job.id)
             return None
         lost = threading.Event()
-        done = threading.Event()
-        beat = threading.Thread(target=self._renew, args=(row.id, done, lost), daemon=True)
-        beat.start()
-        try:
-            outcome = runner(current, row, lost)
-        except Exception as error:  # a runner bug must still end the occurrence
-            log.exception("cron: job %s crashed", fire.job.id)
-            outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}", execution=row.id)
-        finally:
-            done.set()
-            beat.join()
+        with Background(f"cron:{row.id}") as jobs:  # closing it stops the lease renewal and joins it
+            jobs.thread("lease", self._renew, row.id, lost)
+            try:
+                outcome = runner(current, row, lost)
+            except Exception as error:  # a runner bug must still end the occurrence
+                log.exception("cron: job %s crashed", fire.job.id)
+                outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}", execution=row.id)
         finished = self.ledger.finish(row.id, outcome.status, outcome.error, None, self.clock())
         if not finished:
             log.warning("cron: execution %s of job %s lost its claim while running", row.id, fire.job.id)
@@ -349,8 +346,8 @@ class Scheduler:
         self.ledger.set_delivery(row.id, Delivery.QUEUED.value, got[0].value)
         return got
 
-    def _renew(self, execution_id: str, done: threading.Event, lost: threading.Event) -> None:
-        while not done.wait(self.settings.beat_every):
+    def _renew(self, stop: Stop, execution_id: str, lost: threading.Event) -> None:
+        while not stop.wait(Seconds(self.settings.beat_every)):
             if not self.ledger.beat(execution_id, self.clock()):
                 lost.set()
                 return
@@ -419,21 +416,23 @@ class Scheduler:
 
     def serve(self, runner: Runner, stop: threading.Event, wake: threading.Event | None = None,
               deliverer: Deliverer | None = None, recover: Recover | None = None) -> None:
-        """Run passes until *stop*; *wake* (set when a job changes) cuts a sleep short."""
+        """Run passes until *stop*; *wake* (set when a job changes) cuts a sleep short. Each due run
+        is a job of this loop's owner: at the end, any run still going is named in the log."""
         wake = wake or threading.Event()
-        while not stop.is_set():
-            try:
-                fires, nxt = self.tick(self.clock())
-                if deliverer is not None and recover is not None:
-                    self.redeliver(self.clock(), recover, deliverer)
-                self._heartbeat(success=True)
-            except Exception:
-                log.exception("cron: tick failed")
-                fires, nxt = [], None
-                self._heartbeat(success=False)
-            for fire in fires:
-                threading.Thread(target=self.execute, args=(fire, runner, deliverer), daemon=True,
-                                 name=f"cron-{fire.job.id}").start()
-            delay = MAX_SLEEP if nxt is None else min(MAX_SLEEP, max(0.0, nxt - self.clock()) + 0.01)
-            wake.wait(delay)
-            wake.clear()
+        with Background("cron") as runs:
+            while not stop.is_set():
+                try:
+                    fires, nxt = self.tick(self.clock())
+                    if deliverer is not None and recover is not None:
+                        self.redeliver(self.clock(), recover, deliverer)
+                    self._heartbeat(success=True)
+                except Exception:
+                    log.exception("cron: tick failed")
+                    fires, nxt = [], None
+                    self._heartbeat(success=False)
+                for fire in fires:
+                    runs.thread(f"run:{fire.job.id}", lambda _stop, f=fire: self.execute(f, runner, deliverer))
+                delay = MAX_SLEEP if nxt is None else min(MAX_SLEEP, max(0.0, nxt - self.clock()) + 0.01)
+                wake.wait(delay)
+                wake.clear()
+            runs.close(Seconds(1.0))

@@ -245,3 +245,35 @@ def test_branch_copies_through_a_message_and_retries_to_the_same_branch(db: Data
     ids = [row.id for row in catalog.page(limit=10, after=None, archived=False, sources=(), title=None)[0]]
     assert ids == ["b1", "c1", "unrelated"]
 
+
+
+@pytest.mark.parametrize("segments", [2, 3, 5])
+def test_a_compressed_conversation_reads_as_one_from_any_of_its_segments(tmp_path: Path, segments: int) -> None:
+    """main 5e0384bcda: a long lineage's latest page always matches the whole-lineage read. Compression ends a
+    segment and carries the conversation on in a child row; the API's message reads (`session_rows`) give the
+    messages of every segment, oldest first, whichever segment's id is asked for, and the latest page is the
+    tail of that whole read, with the tip's id."""
+    import sqlite3
+
+    from hermes.core.ids import session_id
+    from hermes.store.session_rows import MessageQuery, read_messages
+
+    db = open_state(tmp_path)
+    conn = sqlite3.connect(tmp_path / "state.db")
+    ids = [f"seg{i}" for i in range(segments)]
+    for i, ident in enumerate(ids):
+        conn.execute("INSERT INTO sessions (id, source, started_at, parent_session_id, end_reason)"
+                     " VALUES (?, 'cli', ?, ?, ?)", (ident, 100.0 + i * 10, ids[i - 1] if i else None,
+                                                   "compression" if i < segments - 1 else None))
+        for j in range(3):
+            conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)",
+                         (ident, f"{ident}-m{j}", 100.0 + i * 10 + j))
+    conn.commit()
+    conn.close()
+    everything = [f"{ident}-m{j}" for ident in ids for j in range(3)]
+    for asked in ids:
+        page = read_messages(db, session_id(asked), MessageQuery(limit=500))
+        assert [m.content for m in page.rows] == everything and page.session_id == ids[-1]
+        latest = read_messages(db, session_id(asked), MessageQuery(limit=4, latest=True))
+        assert [m.content for m in latest.rows] == everything[-4:] and latest.more
+    db.close()
