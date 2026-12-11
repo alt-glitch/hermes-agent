@@ -1,11 +1,11 @@
-"""`hermes status` properties.
+"""`hermes status` and `hermes doctor` properties.
 
 READ-SURFACE-DIVERGENCE (notes/bugclasses/config-auth-providers.md): a read-only surface reports
 exactly what the runtime resolver would do and leaves the home byte-identical. For any config,
 home `.env` and launch environment: the route `status` reads equals the route `Session.open`
 resolves (or both fail the same way), its Model and Provider lines name that route, and running
-`hermes status` (any form) creates, changes and removes nothing under the home or the user's
-home directory.
+`hermes status` (any form) or `hermes doctor` creates, changes and removes nothing under the home
+or the user's home directory.
 
 The route comparison calls `status.turn_view` directly, so homes whose other lines this build
 cannot state (exit 69) still check the route.
@@ -150,4 +150,24 @@ def test_status_writes_nothing(case: tuple[str, str, dict[str, str]], argv: str)
         done = subprocess.run([str(NEW), *argv.split()], env=env, cwd=tmp, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=60, check=False)
         assert done.returncode in (0, 69), done.stderr
+        assert _tree(Path(tmp)) == before
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@example(("model:\n  provider: custom\n  default: m1\n  base_url: http://127.0.0.1:9/v1\n", "", {}))
+@example(("", "OPENROUTER_API_KEY=sk-a\n", {}))
+@given(homes())
+def test_doctor_writes_nothing(case: tuple[str, str, dict[str, str]]) -> None:
+    """The probes go to a closed local proxy, and PATH holds no tool that keeps its own state."""
+    config, dotenv, environ = case
+    with tempfile.TemporaryDirectory() as tmp:
+        home = _write(Path(tmp), config, dotenv)
+        (Path(tmp) / "bin").mkdir()
+        before = _tree(Path(tmp))
+        proxy = "http://127.0.0.1:9"
+        env = {**environ, "HERMES_HOME": str(home), "HOME": str(Path(tmp) / "u"), "PATH": str(Path(tmp) / "bin"),
+               "NO_COLOR": "1", "TERM": "dumb", "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy}
+        done = subprocess.run([str(NEW), "doctor"], env=env, cwd=tmp, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=120, check=False)
+        assert done.returncode in (0, 1, 69), done.stderr
         assert _tree(Path(tmp)) == before

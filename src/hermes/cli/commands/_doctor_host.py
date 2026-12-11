@@ -281,7 +281,7 @@ def command_installation(r: Report, f: Facts) -> None:
     else:
         r.fail(f"{display}/hermes not found", "(hermes command may not work outside the venv)",
                issue=f"Missing {display}/hermes symlink — run 'hermes doctor --fix'")
-    _on_path(f, link_dir, entry)
+    _on_path(r, f, (link_dir, display), entry, termux)
 
 
 def _checkout() -> Path | None:
@@ -289,10 +289,13 @@ def _checkout() -> Path | None:
     return tree if (tree / "pyproject.toml").is_file() else None
 
 
-def _on_path(f: Facts, link_dir: Path, entry: Path) -> None:
-    """A new terminal finds `hermes`: its directory is on PATH, or PATH's `hermes` is this one."""
+def _on_path(r: Report, f: Facts, link: tuple[Path, str], entry: Path, termux: bool) -> None:
+    """A new terminal finds `hermes`: its directory is on PATH, or PATH's `hermes` is this one; else
+    main's advice for the user's shell. Only startup files that never name the directory are read
+    here: whether a line that does name it really sets PATH needs main's shell-word reading."""
     from hermes.core.platform import Search, which
 
+    link_dir, display = link
     path = f.environ.get("PATH", "")
     target = _resolved(link_dir)
     if any(item and _resolved(Path(item)) == target for item in path.split(os.pathsep)):
@@ -300,7 +303,40 @@ def _on_path(f: Facts, link_dir: Path, entry: Path) -> None:
     found = which("hermes", Search.parse(path, f.environ.get("PATHEXT")))
     if found and _resolved(Path(found)) == entry.resolve():
         return
-    raise NotBuilt("hermes doctor (with ~/.local/bin off PATH: the shell startup file scan)")
+    shell, startup, advice = _startup_files(f)
+    named = (link_dir.parent.name if termux else ".local", str(link_dir))
+    for file in startup:
+        try:
+            text = file.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        if any(word in text for word in named):
+            raise NotBuilt(f"hermes doctor (with {display} off PATH and named in {file.name})")
+    variable = "$PREFIX/bin" if termux else "$HOME/.local/bin"
+    command = f'fish_add_path "{variable}"' if shell == "fish" else f'export PATH="{variable}:$PATH"'
+    r.warn(f"{display} is not on your PATH", f"(add to {advice}: {command})")
+    r.manual.append(f"Add {display} to your PATH (in {advice}: {command})")
+
+
+def _startup_files(f: Facts) -> tuple[str, list[Path], str]:
+    """The user's shell, every startup file it may read, and where main advises the PATH line."""
+    shell = Path(f.environ.get("SHELL") or ("/bin/zsh" if sys.platform == "darwin" else "/bin/bash")).name
+    home = f.account
+    if shell == "zsh":
+        zdotdir = f.environ.get("ZDOTDIR", "").strip()
+        base = Path(str(home) + zdotdir[1:]) if zdotdir.startswith("~") else Path(zdotdir) if zdotdir else home
+        return shell, [base / ".zprofile", base / ".zshrc"], (f"{zdotdir.rstrip('/')}/.zprofile" if zdotdir
+                                                              else "~/.zprofile")
+    if shell == "fish":
+        xdg = f.environ.get("XDG_CONFIG_HOME", "").strip()
+        if os.path.isabs(xdg):
+            return shell, [Path(xdg) / "fish" / "config.fish"], f"{xdg.rstrip('/')}/fish/config.fish"
+        return shell, [home / ".config" / "fish" / "config.fish"], "~/.config/fish/config.fish"
+    *logins, bashrc = startup = [home / ".bash_profile", home / ".bash_login", home / ".profile", home / ".bashrc"]
+    if shell != "bash":
+        return shell, startup, "~/.bash_profile" if logins[0].is_file() and not bashrc.is_file() else "~/.bashrc"
+    login = next((p for p in logins if p.is_file() and os.access(p, os.R_OK)), None)
+    return shell, startup, f"~/.bashrc and ~/{login.name if login else '.profile'}"
 
 
 def _resolved(path: Path) -> Path:

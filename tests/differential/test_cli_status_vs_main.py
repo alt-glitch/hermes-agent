@@ -30,7 +30,7 @@ HOMES = {
     "custom-dotenv": {"config.yaml": CUSTOM, ".env": "OPENROUTER_API_KEY=sk-or-xyz\nFOO=bar\n"},
     "custom-acked": {"config.yaml": CUSTOM + "security:\n  acked_advisories: [shai-hulud-2026-05]\n"},
 }
-FORMS = [["status"], ["status", "--full"], ["status", "--deep"], ["doctor"], ["tools", "list"],
+FORMS = [["status"], ["status", "--full"], ["status", "--deep"], ["tools", "list"],
          ["tools", "list", "--platform", "telegram"], ["tools"], ["tools", "--summary"]]
 
 
@@ -76,6 +76,47 @@ def test_read_form_matches_main(name: str, argv: list[str], tmp_path: Path) -> N
     shutil.copytree(ours, theirs)
     old = run(argv, theirs, new=False)
     assert (new[0], new[2]) == (old[0], old[2])
+
+
+# Sections that describe the install rather than the home: this build's own packages, trust store,
+# launcher, pm records, tool registry and Relay runtime are not main's.
+INSTALL_SECTIONS = {"SSL / CA Certificates", "Required Packages", "Command Installation", "External Tools",
+                    "Tool Availability", "NeMo Relay Plugins"}
+
+
+def doctor_sections(text: str) -> list[tuple[str, list[str]]]:
+    """Each `◆` section with its rows, up to the summary rule; the install sections' rows dropped."""
+    sections: list[tuple[str, list[str]]] = []
+    for line in text.split("─" * 60)[0].splitlines():
+        if line.startswith("◆ "):
+            sections.append((line[2:], []))
+        elif sections and line.strip() and sections[-1][0] not in INSTALL_SECTIONS:
+            sections[-1][1].append(line.split("\r")[-1])
+    return sections
+
+
+@pytest.mark.parametrize("name", list(HOMES))
+def test_doctor_matches_main_on_the_home(name: str, tmp_path: Path) -> None:
+    """The home is one main has run in once (main seeds its folders and SOUL.md on any start; this
+    build's doctor writes nothing). PATH holds only what main's launcher script needs: `gh auth
+    status` would write gh's own state under the user's home."""
+    (tmp_path / "bin").mkdir()
+    for tool in ("realpath", "dirname"):
+        (tmp_path / "bin" / tool).symlink_to(shutil.which(tool) or tool)
+    path = {"PATH": str(tmp_path / "bin")}
+    seeded = prepare(tmp_path / "seeded", HOMES[name])
+    run_with(["doctor"], seeded, False, path)
+    ours, theirs = tmp_path / "new", tmp_path / "old"
+    shutil.copytree(seeded, ours, symlinks=True)
+    shutil.copytree(seeded, theirs, symlinks=True)
+    before = tree(ours)
+    new = run_with(["doctor"], ours, True, path)
+    assert tree(ours) == before, "new code changed the home"
+    if new[2] == 69:
+        pytest.skip(new[1].strip())
+    old = run_with(["doctor"], theirs, False, path)
+    mine = doctor_sections(new[0].replace(str(ours), "<ROOT>"))
+    assert mine == doctor_sections(old[0].replace(str(theirs), "<ROOT>"))
 
 
 ACKS = [["doctor", "--ack", "shai-hulud-2026-05"], ["doctor", "--ack", "nope"], ["doctor", "--ack", ""],
