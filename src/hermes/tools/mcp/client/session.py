@@ -23,11 +23,13 @@ import contextlib
 import logging
 import os
 import signal
+import ssl
+import sys
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Mapping
 from importlib.metadata import PackageNotFoundError, version
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 import anyio
 import httpx2
@@ -430,7 +432,7 @@ async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
     errlog = _stderr_log(plan)
     leader = None
     try:
-        async with stdio_client(params, errlog=errlog) as streams:
+        async with stdio_client(params, errlog=errlog or sys.stderr) as streams:
             leader = _leader(tag)
             yield streams
     finally:
@@ -440,7 +442,7 @@ async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
             errlog.close()
 
 
-def _stderr_log(plan: Plan) -> Any:
+def _stderr_log(plan: Plan) -> TextIO | None:
     """`logs/mcp-stderr.log`, opened for appending, with one header line naming the server; rotated
     once at 2 MiB. None (the child's stderr goes to ours) when it cannot be opened."""
     path = plan.stderr_log
@@ -459,7 +461,7 @@ def _stderr_log(plan: Plan) -> Any:
         return None
 
 
-def _leader(tag: str) -> Any:
+def _leader(tag: str) -> ProcessId | None:
     """Our child that carries *tag*: the stdio server the SDK just started (Linux; None elsewhere)."""
     needle = f"\0{TAG_VAR}={tag}\0".encode()
     try:
@@ -482,11 +484,11 @@ def _leader(tag: str) -> Any:
     return None
 
 
-def _reap(leader: Any, tag: str, grace: float = 1.0) -> None:
+def _reap(leader: ProcessId | None, tag: str, grace: float = 1.0) -> None:
     """End every process of the server's tree the SDK's close left behind (TS13)."""
     if leader is None:
         return
-    signalled: set[Any] = set()
+    signalled: set[ProcessId] = set()
     until = time.monotonic() + grace
     while live := _members(leader, tag):
         for member in live:
@@ -510,11 +512,12 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
     url = cfg.url or ""
     timeout = httpx2.Timeout(min(cfg.connect_timeout, 60.0), read=max(MIN_READ_TIMEOUT, cfg.timeout))
 
-    async def record(response: Any) -> None:
+    async def record(response: httpx2.Response) -> None:
         if response.status_code >= 400 and b'"jsonrpc"' in (response.request.content or b""):
             live.status = response.status_code
 
-    def client(headers: dict[str, str] | None = None, timeout: Any = timeout, auth: Any = None) -> Any:
+    def client(headers: dict[str, str] | None = None, timeout: httpx2.Timeout | None = timeout,
+               auth: httpx2.Auth | None = None) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(headers={"User-Agent": "hermes-agent", **dict(cfg.headers), **(headers or {})},
                                   timeout=timeout, auth=auth, verify=_tls(cfg, plan.env),
                                   event_hooks={"response": [record]})
@@ -529,7 +532,7 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
         yield streams
 
 
-def _tls(cfg: ServerConfig, environ: Mapping[str, str]) -> Any:
+def _tls(cfg: ServerConfig, environ: Mapping[str, str]) -> ssl.SSLContext | bool:
     """`ssl_verify` as `main` reads it for an MCP server: False turns checks off, a path is that server's CA."""
     if not (cfg.url or "").startswith("https"):
         return True

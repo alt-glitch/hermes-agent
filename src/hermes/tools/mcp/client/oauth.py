@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import anyio
+import httpx2
 from mcp.client.auth import OAuthClientProvider
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata, OAuthToken
 
@@ -32,7 +33,7 @@ class Storage:
         self.tokens, self.options = tokens, options
         self.issuer: str | None = None
 
-    async def get_tokens(self) -> Any:
+    async def get_tokens(self) -> OAuthToken | None:
         data = self.tokens.stored()
         if not data or not data.get("access_token"):
             return None
@@ -47,12 +48,12 @@ class Storage:
             logger.warning("MCP OAuth '%s': the stored token is unreadable; sign in again", self.tokens.server)
             return None
 
-    async def set_tokens(self, tokens: Any) -> None:
+    async def set_tokens(self, tokens: OAuthToken) -> None:
         previous = self.tokens.stored() or {}
         self.tokens.save(tokens.model_dump(mode="json", exclude_none=True),
                          issuer=self.issuer or previous.get("hermes_issuer"))
 
-    async def get_client_info(self) -> Any:
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
         data = self.tokens.client()
         if not data and self.options.get("client_id"):
             data = {"client_id": str(self.options["client_id"]),
@@ -67,11 +68,11 @@ class Storage:
         except ValueError:
             return None
 
-    async def set_client_info(self, client_info: Any) -> None:
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         self.tokens.save_client(client_info.model_dump(mode="json", exclude_none=True))
 
 
-def _metadata(tokens: Tokens) -> Any:
+def _metadata(tokens: Tokens) -> OAuthMetadata | None:
     """`.meta.json` as the SDK's `OAuthMetadata`. An old file may hold only `token_endpoint`: the
     required fields it lacks are named after the token endpoint's origin."""
     meta = tokens.meta() or {}
@@ -105,7 +106,7 @@ class Provider(OAuthClientProvider):
         if self.context.oauth_metadata is None:
             self.context.oauth_metadata = _metadata(self.tokens)
 
-    async def _handle_token_response(self, response: Any) -> None:
+    async def _handle_token_response(self, response: httpx2.Response) -> None:
         meta = self.context.oauth_metadata
         storage = self.context.storage
         if meta is not None and isinstance(storage, Storage):
@@ -151,7 +152,7 @@ class Provider(OAuthClientProvider):
 
 
 def provider(tokens: Tokens, options: Mapping[str, Any], *, redirect: str = PLACEHOLDER_REDIRECT,
-             redirect_handler: Any = None, callback_handler: Any = None) -> Any:
+             redirect_handler: Any = None, callback_handler: Any = None) -> Provider:
     """An httpx2 `Auth` for one server. Without handlers it is a hub's: refresh only, never a browser."""
     metadata = OAuthClientMetadata.model_validate({
         "client_name": str(options.get("client_name") or "Hermes Agent"), "redirect_uris": [redirect],

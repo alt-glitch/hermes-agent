@@ -168,7 +168,7 @@ class Hub:
                           "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports,
                           runtime=self._runtime)
 
-    def _auth(self, cfg: ServerConfig) -> Any:
+    def _auth(self, cfg: ServerConfig) -> Tokens | None:
         """The OAuth provider of one connect attempt: tokens from the files, refreshed under their lock,
         never a browser."""
         if not cfg.oauth:
