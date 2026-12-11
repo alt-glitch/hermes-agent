@@ -14,6 +14,7 @@ from capabilities.harness import FILES, REACT, TYPING, Rig, Step, file, inbound
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.signal import SignalAdapter, create
 from hermes.gateway.platforms.signal.inbound import translate
+from hermes.gateway.types import ids
 
 PLATFORM = "signal"
 ACCOUNT = "+15559990000"
@@ -133,7 +134,7 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
 
 RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=lambda: StandIn(ACCOUNT), url=lambda s: s.url, main_setup=MAIN,
-    ours=ours, chat=ChatRef(PLATFORM, ALICE, ChatType.DM), received=received, prepare=prepare,
+    ours=ours, chat=ChatRef(PLATFORM, ids.chat_id(ALICE), ChatType.DM), received=received, prepare=prepare,
     ours_inbound=read_inbound, ours_seen=seen,
     main_extra=lambda step: {"envelope": envelope(step)},
 )
