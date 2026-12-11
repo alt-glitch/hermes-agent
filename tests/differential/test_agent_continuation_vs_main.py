@@ -21,14 +21,14 @@ from tests.e2e import failing_provider
 pytestmark = requires_main
 
 OK = {"text": "hello there"}
-SCENARIOS: dict[str, Any] = {
+SCENARIOS: dict[str, list[dict[str, Any]]] = {
     "a stream closed after some words: continued, the parts joined": [{"drop": "text", "text": "Half an ans"}, OK],
     "a stream reset after some words: asked again whole": [{"drop": "text-reset", "text": "Half an ans"}, OK],
-    "a stream closed while a call was written: the call named": pytest.param(
-        [{"drop": "tool", "text": "Let me"}, OK], marks=pytest.mark.xfail(
-            reason="the model layer's partial reply names the dropped call by id (`AssistantTurn.truncated`), "
-                   "main's nudge names the tool (`terminal`); asked of the model lead in plans/model.md")),
+    "a stream closed while a call was written: the call named": [{"drop": "tool", "text": "Let me"}, OK],
 }
+NAMES_THE_CALL_BY_ID = pytest.mark.xfail(
+    reason="the model layer's partial reply names the dropped call by id (`AssistantTurn.truncated`), main's nudge "
+           "names the tool (`terminal`); asked of the model lead in plans/model.md")
 
 
 def tails(root: Path, side: str) -> list[Any]:
@@ -38,7 +38,8 @@ def tails(root: Path, side: str) -> list[Any]:
     return [[m for m in r["tail"] if m and m.get("role") != "system"] for r in turns]
 
 
-@pytest.mark.parametrize("name", list(SCENARIOS))
+@pytest.mark.parametrize("name", [pytest.param(name, marks=NAMES_THE_CALL_BY_ID) if "call" in name else name
+                                  for name in SCENARIOS])
 def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -> None:
     steps = SCENARIOS[name]
     main = run("main", tmp_path, PRIMARY, ONE_KEY, steps)
