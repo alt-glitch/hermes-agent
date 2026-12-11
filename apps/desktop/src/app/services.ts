@@ -18,17 +18,13 @@ import { createContext, useContext } from 'react'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
-import { field } from '@hermes/wire'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
 import { createMarkdownLoader, type MarkdownLoader } from '../conversation/markdown-loader'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
-import { createPanes, type Panes } from '../panes/panes'
-import type { PaneScreen, ScreenLook } from '../panes/screen'
-import { terminalPort } from '../panes/terminals'
-import { yieldsToApp } from '../panes/yields'
+import { createAreas, type Areas } from './areas'
 import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
 import { focusOf, type FocusedChat, type NewChatFolder } from './workspace'
@@ -125,8 +121,8 @@ export interface Services extends WindowBasics {
   readonly newChatFolder: Store<NewChatFolder>
   /** The desktop's default project directory (`settings.get` `projectDir`); null: not set. */
   readonly projectDir: ReadStore<string | null>
-  /** The right sidebar and its terminals. */
-  readonly panes: Panes<PaneScreen>
+  /** The services each area lead owns (`app/areas.ts`). */
+  readonly areas: Areas
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -280,46 +276,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     () => undefined,
   )
   bridge.on('settings.changed', desktop => projectDir.set(desktop.projectDir))
-  // The terminal's look: the window's light or dark, and `terminal.font_family` from config.yaml.
-  const screenLook = (): ScreenLook => {
-    const family = field(config.state.get().value?.values['terminal'], 'font_family')
-    return { dark: window.look.get().theme === 'dark', fontFamily: typeof family === 'string' ? family : '' }
-  }
-  const look: ReadStore<ScreenLook> = {
-    get: screenLook,
-    subscribe: listener => {
-      const stops = [window.look.subscribe(listener), config.state.subscribe(listener)]
-      return () => stops.forEach(stop => stop())
-    },
-  }
-  const panes = createPanes<PaneScreen>({
-    port: terminalPort(deps.bridge),
-    // The one seam to xterm.js: loaded when the first terminal opens, not with the window.
-    makeScreen: async () => {
-      const { createScreen } = await import('../panes/xterm-screen')
-      const options = {
-        look,
-        platform: deps.bridge.boot.platform,
-        openLink: (url: string) => void deps.bridge.invoke('shell.openExternal', { url }),
-        readClipboard: () => deps.bridge.invoke('clipboard.readText'),
-        writeClipboard: (text: string) => deps.bridge.send('clipboard.writeText', { text }),
-        yields: (event: KeyboardEvent) => yieldsToApp(event, deps.bridge.boot.platform, window.prefs.get()),
-      }
-      return () => createScreen(options)
-    },
-    // The open chat's folder; none: main's default project directory, else home.
-    cwd: () => {
-      const route = window.route.get()
-      if (route.kind !== 'session') return null
-      const profile = route.owner?.profile ?? scope
-      const row = sessions(profile)
-        .state.get()
-        .value?.sessions.find(s => s.id === route.session)
-      return row?.cwd === undefined || row.cwd === null || row.cwd === '' ? null : row.cwd
-    },
-    failed: reason =>
-      toasts.show({ kind: 'error', title: window.t.t('rightSidebar.terminal'), message: reason }),
-  })
+  // Each area's services, from its own factory (`app/areas.ts`: one line per area lead).
+  const areas = createAreas({ window, app: deps, backends, config, sessions, toasts })
 
   return {
     ...window,
@@ -347,7 +305,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     focusedChat,
     newChatFolder: createStore<NewChatFolder>({ kind: 'default' }),
     projectDir,
-    panes,
+    areas,
   }
 }
 

@@ -13,7 +13,8 @@ import { TerminalPane } from './terminal-pane'
 import './right-sidebar.css'
 
 export const RightSidebar = () => {
-  const { t, panes } = useServices()
+  const { t, areas } = useServices()
+  const panes = areas.panes
   const shown = useStore(panes.sidebar)
   if (!shown) return null
   return (
@@ -29,7 +30,8 @@ export const RightSidebar = () => {
 
 /** The titlebar's "Show right sidebar" button. */
 export const RightSidebarToggle = ({ className }: { readonly className: string }) => {
-  const { t, panes } = useServices()
+  const { t, areas } = useServices()
+  const panes = areas.panes
   const shown = useStore(panes.sidebar)
   return (
     <button
@@ -51,7 +53,8 @@ export const TerminalStatusItem = ({
   readonly className: string
   readonly children: ReactNode
 }) => {
-  const { t, panes } = useServices()
+  const { t, areas } = useServices()
+  const panes = areas.panes
   const shown = useStore(panes.sidebar)
   return (
     <button

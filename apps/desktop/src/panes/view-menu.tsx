@@ -21,7 +21,7 @@ export const ViewMenu = ({ className }: { readonly className: string }) => {
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" sideOffset={8}>
         <DropdownMenu.Label className="menu-heading">{t.t('keybinds.categories.view')}</DropdownMenu.Label>
-        <DropdownMenu.Item className="menu-item" onSelect={() => services.panes.toggle()}>
+        <DropdownMenu.Item className="menu-item" onSelect={() => services.areas.panes.toggle()}>
           <Codicon className="menu-icon" name="layout-sidebar-right" />
           <span className="menu-label">{t.t('titlebar.showRightSidebar').replace(/^Show\s+/i, '')}</span>
         </DropdownMenu.Item>

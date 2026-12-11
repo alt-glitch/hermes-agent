@@ -190,7 +190,7 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const state = useStore(layer.palette)
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
-  const terminal = useStore(services.panes.sidebar)
+  const terminal = useStore(services.areas.panes.sidebar)
   const keybinds = useStore(prefs, values => values[KEYBINDS_PREF])
   const portal = t.shell === 'portal'
   const facts = useMemo<RowFacts>(

@@ -32,7 +32,8 @@ const HOST_CLASS =
   'min-h-0 flex-1 overflow-hidden text-(--ui-text-secondary) [&_.xterm]:h-full [&_.xterm-screen]:bg-(--ui-terminal-surface-background)! [&_.xterm-viewport]:bg-(--ui-terminal-surface-background)!'
 
 export const TerminalPane = () => {
-  const { panes } = useServices()
+  const { areas } = useServices()
+  const panes = areas.panes
   const state = useStore(panes.terminals.state)
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-slot="terminal-pane">
@@ -47,7 +48,8 @@ export const TerminalPane = () => {
 }
 
 const TerminalRail = () => {
-  const { t, panes } = useServices()
+  const { t, areas } = useServices()
+  const panes = areas.panes
   const state = useStore(panes.terminals.state)
   return (
     <div className="group/rail relative z-40 flex h-10 w-full shrink-0 items-center gap-1 border-b border-(--ui-stroke-quaternary) bg-(--ui-terminal-surface-background) px-2.5">
@@ -104,7 +106,8 @@ const TerminalRailItem = ({
   readonly index: number
   readonly tab: Tab
 }) => {
-  const { t, panes, bridge } = useServices()
+  const { t, bridge, areas } = useServices()
+  const panes = areas.panes
   const { terminals } = panes
   const label = `${index + 1}. ${tab.title}`
   const mac = bridge.boot.platform === 'darwin'
@@ -157,7 +160,8 @@ const TerminalRailItem = ({
 
 /** One tab's screen: moved into this slot while it is mounted, fitted whenever the slot resizes. */
 const TerminalScreen = ({ active, id }: { readonly active: boolean; readonly id: number }) => {
-  const { t, panes, bridge } = useServices()
+  const { t, bridge, areas } = useServices()
+  const panes = areas.panes
   const slot = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const screen = panes.terminals.screen(id)
