@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core import units
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model.credentials import AuthSnapshot, RowStatus, credential_for
 from hermes.model.custom_endpoints import NamedEndpoint
@@ -134,8 +135,9 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                  api_key=Secret(request.api_key or (found.secret.reveal() if found else _env_key(row, endpoint, environ)
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),
                  credential=None if request.api_key else found, reasoning=reasoning,
-                 quirks=quirks, purpose=purpose, task=request.task, headers=headers,
-                 timeouts=Timeouts(read=1800.0 if local else 120.0), client_version=request.client_version,
+                 quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
+                 timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
+                 client_version=request.client_version,
                  local_runtime=request.local_runtime)
 
 
@@ -149,7 +151,7 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
 
     rows = (row for pool in named.pools for row in (auth.rows(pool) if auth is not None else ())
             if row.status is not RowStatus.DEAD)
-    pooled = next((row.secret for row in rows if usable_secret(row.secret)), "")
+    pooled = next((row.secret.reveal() for row in rows if usable_secret(row.secret.reveal())), "")
     candidates = (request.api_key, pooled, named.api_key, environ.get(named.key_env, "") if named.key_env else "")
     key = next((c.strip() for c in candidates if usable_secret(c)), "") or (NO_KEY if named.declares_key else "")
     own = {name.lower() for name, _ in request.headers}

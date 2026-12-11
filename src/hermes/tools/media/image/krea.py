@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from hermes.core import units
 from hermes.model import Cancel, Cancelled
 from hermes.tools.files.paths import expand, read_block_error
 from hermes.tools.files.paths import resolve as resolve_path
@@ -75,7 +76,7 @@ class SystemClock:
         return time.monotonic()
 
     def sleep(self, seconds: float, cancel: Cancel) -> None:
-        if cancel.wait(seconds):
+        if cancel.wait(units.seconds(seconds)):
             cancel.check()
 
 

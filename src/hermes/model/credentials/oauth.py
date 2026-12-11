@@ -36,10 +36,12 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlencode
 
 from hermes.core.fs import MISSING, Corrupt, FileLock, read_json, write_secret
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.store import (
     LOCK_TIMEOUT,
     AuthSnapshot,
     AuthStore,
+    RowId,
     RowStatus,
     epoch,
     fingerprint,
@@ -59,7 +61,7 @@ class GrantRef:
     """Which grant: the provider's own login (`row_id` None) or a pool row holding (or standing for) a pair."""
 
     provider: str
-    row_id: str | None = None
+    row_id: RowId | None = None
 
 
 class GrantState(enum.StrEnum):
@@ -100,7 +102,7 @@ class TokenRequest:
     url: str
     headers: tuple[tuple[str, str], ...]
     body: bytes = field(repr=False)
-    timeout: float
+    timeout: Seconds
     method: str = "POST"
 
 
@@ -162,7 +164,7 @@ class RefreshUnavailable(RefreshError):
         self.retry_after = retry_after
 
 
-def form_request(spec: RefreshSpec, refresh_token: str, user_agent: str, timeout: float) -> TokenRequest:
+def form_request(spec: RefreshSpec, refresh_token: str, user_agent: str, timeout: Seconds) -> TokenRequest:
     fields = {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": spec.client_id}
     if spec.form:
         body, kind = urlencode(fields).encode(), "application/x-www-form-urlencoded"
@@ -207,7 +209,26 @@ class FileSite:
     other: OtherCopy | None = None
 
 
-Build = Callable[["RefreshSpec", Mapping[str, object], str, str, float, Post], tuple[TokenRequest, ...]]
+Build = Callable[["RefreshSpec", Mapping[str, object], str, str, Seconds, Post], tuple[TokenRequest, ...]]
+
+
+def one_request(spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds,
+                post: Post) -> tuple[TokenRequest, ...]:
+    """The usual refresh: one request as `spec.request` writes it."""
+    return (spec.request(spec, refresh_token, user_agent, timeout),)
+
+
+def fixed_skew(spec: RefreshSpec, access_token: str) -> float:
+    """Refresh this many seconds before the token's deadline, whatever the token."""
+    return spec.skew
+
+
+def nothing_after(event: str, home: Mapping[str, object], places: Places, now: EpochSeconds) -> None:
+    """A refresh with nothing to do once its pair is written or dies."""
+
+
+def nothing_to_settle(login: dict[str, Any], environ: Mapping[str, str]) -> None:
+    """A login a refresh writes as it finds it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,32 +243,32 @@ class RefreshSpec:
     token_url: str
     client_id: str
     read: Callable[[RefreshSpec, TokenReply], Tokens | Refused]
-    tokens_key: str | None = None
+    tokens_key: str = ""
     expiry: str = "jwt"
     skew: float = 120.0
     form: bool = True
-    request: Callable[[RefreshSpec, str, str, float], TokenRequest] = form_request
-    build: Build | None = None
+    request: Callable[[RefreshSpec, str, str, Seconds], TokenRequest] = form_request
+    build: Build = one_request
     mirror: str = "device_code"
     files: Mapping[str, FileSite] = field(default_factory=dict)
-    skew_for: Callable[[str], float] | None = None
+    skew_for: Callable[[RefreshSpec, str], float] = fixed_skew
     spent: tuple[str, ...] = ()        # fields beside the pair that die with it
     expires: Callable[[Mapping[str, object]], float | None] | None = None   # when `expiry` is a rule, not a field
-    defaults: Mapping[str, object] = field(default_factory=dict)  # fields a refreshed login gains when missing
+    # What a refresh writes on the provider's own login whatever its outcome (`main` normalizes the login before
+    # it refreshes, so a refused refresh leaves the normalized login behind too).
+    settle: Callable[[dict[str, Any], Mapping[str, str]], None] = nothing_to_settle
     mirror_keys: tuple[str, ...] = ()  # fields beside the pair the mirror rows carry too
-    after: Callable[[str, Mapping[str, object], Places, float], None] | None = None   # "commit" | "dead"
+    after: Callable[[str, Mapping[str, object], Places, EpochSeconds], None] = nothing_after   # "commit" | "dead"
     # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
     # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
     exchange: Callable[[Mapping[str, object]], Tokens | Refused] | None = None
 
-    def requests(self, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float,
+    def requests(self, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds,
                  post: Post) -> tuple[TokenRequest, ...]:
-        if self.build is not None:
-            return self.build(self, home, refresh_token, user_agent, timeout, post)
-        return (self.request(self, refresh_token, user_agent, timeout),)
+        return self.build(self, home, refresh_token, user_agent, timeout, post)
 
     def margin(self, access_token: str) -> float:
-        return self.skew_for(access_token) if self.skew_for else self.skew
+        return self.skew_for(self, access_token)
 
 
 def jwt_claims(token: str) -> dict[str, Any]:
@@ -382,7 +403,8 @@ STATUS_FIELDS = ("last_status", "last_status_at", "last_error_code", "last_error
                  "last_error_reset_at")
 
 
-def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: Tokens, now: float) -> None:
+def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: Tokens, now: float,
+            environ: Mapping[str, str]) -> None:
     home = _home(document, ref)
     site = site_of(spec, home, ref)
     if site is not None:
@@ -398,8 +420,8 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
         pair = home[spec.tokens_key] = {}
     old_access, old_refresh = _text(pair, "access_token"), _text(pair, "refresh_token")
     pair.update(tokens.extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
-    for name, value in spec.defaults.items() if ref.row_id is None else ():
-        pair.setdefault(name, value)
+    if ref.row_id is None:
+        spec.settle(pair, environ)
     if ref.row_id is not None:
         home.update(dict.fromkeys(STATUS_FIELDS), last_status="ok")
     if spec.tokens_key or ref.row_id is not None:
@@ -407,7 +429,8 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
     home.pop(INTENT, None)
     home.pop(AUTH_ERROR, None)
     for row in _mirrors(document, ref, spec, old_access):
-        carried = {k: v for k, v in tokens.extra.items() if k in row or k in spec.mirror_keys}
+        carried = {k: v for k, v in pair.items() if k in spec.mirror_keys and k not in tokens.extra}
+        carried |= {k: v for k, v in tokens.extra.items() if k in row or k in spec.mirror_keys}
         row.update(dict.fromkeys(STATUS_FIELDS), **carried,
                    access_token=tokens.access_token, refresh_token=pair["refresh_token"])
         if spec.tokens_key:
@@ -415,7 +438,7 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
 
 
 def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, code: str, message: str,
-                   now: float, reason: str) -> None:
+                   now: float, reason: str, environ: Mapping[str, str]) -> None:
     """Drop the spent pair everywhere it is written and say so in `main`'s words. A file another
     program owns is left as it is: only the row leaves rotation."""
     home = _home(document, ref)
@@ -426,6 +449,7 @@ def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, c
         for name in ("access_token", "refresh_token", *spec.spent):
             pair.pop(name, None)
     if ref.row_id is None:
+        spec.settle(home, environ)
         home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
                             "reason": reason, "relogin_required": True, "at": iso_now(now)}
     if ref.row_id is not None:
@@ -483,8 +507,11 @@ def _lock_path(path: Path) -> Path:
     return real.with_suffix(".lock")
 
 
+REFRESH_TIMEOUT = seconds(20.0)
+
+
 def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force: bool = False,
-            failed_access_token: str = "", clock: Callable[[], float] = time.time, timeout: float = 20.0,
+            failed_access_token: str = "", clock: Callable[[], float] = time.time, timeout: Seconds = REFRESH_TIMEOUT,
             user_agent: str = "hermes-cli", places: Places | None = None, spec: RefreshSpec | None = None,
             reason: str = "runtime_refresh_failure") -> Grant:
     """A live grant for *ref*: the stored one when it is fresh (or a peer already replaced the
@@ -499,7 +526,7 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
         raise SignInRequired(ref, "unsupported", f"{ref.provider} sign-ins are not refreshed by this build")
     places = places or default_places(store)
     with ExitStack() as held_locks:
-        held_locks.enter_context(store.lock(timeout + LOCK_TIMEOUT))
+        held_locks.enter_context(store.lock(seconds(timeout + LOCK_TIMEOUT)))
         holder = store.holder(ref.provider, ref.row_id)
         if holder is not store:
             # A grant a profile borrows is refreshed in the root's store, under the root's lock (held
@@ -518,7 +545,7 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
 
 
 def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Post, force: bool, failed: str,
-                    clock: Callable[[], float], timeout: float, user_agent: str, places: Places,
+                    clock: Callable[[], float], timeout: Seconds, user_agent: str, places: Places,
                     site: FileSite | None, path: Path | None, reason: str) -> Grant:
     held = store.transact(lambda document: read_grant(document, ref, spec, places))
     home = store.transact(lambda document: dict(_home(document, ref) or {}))
@@ -545,11 +572,12 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
             _write_file(site, path, outcome, now)
             if site.other is not None:
                 site.other.mirror(places, outcome, held.refresh_token, now)
-        store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
+        store.transact(lambda document: _commit(document, ref, spec, outcome, now, places.environ), now=now)
         committed = store.transact(lambda document: read_grant(document, ref, spec, places))
         assert committed is not None
-        if spec.after is not None and ref.row_id is None:
-            spec.after("commit", store.transact(lambda document: dict(_home(document, ref) or {})), places, now)
+        if ref.row_id is None:
+            spec.after("commit", store.transact(lambda document: dict(_home(document, ref) or {})), places,
+                       epoch_seconds(now))
         return committed
     if outcome.terminal:
         _declare(store, ref, spec, outcome.code, outcome.message, now, places=places, reason=reason)
@@ -591,7 +619,8 @@ def _write_file(site: FileSite, path: Path, tokens: Tokens, now: float) -> None:
 
 def _declare(store: AuthStore, ref: GrantRef, spec: RefreshSpec, code: str, message: str, now: float,
              cause: BaseException | None = None, *, places: Places | None = None, reason: str) -> NoReturn:
-    store.transact(lambda document: _sign_in_again(document, ref, spec, code, message, now, reason), now=now)
-    if spec.after is not None and ref.row_id is None:
-        spec.after("dead", {}, places or default_places(store), now)
+    environ = (places or default_places(store)).environ
+    store.transact(lambda document: _sign_in_again(document, ref, spec, code, message, now, reason, environ), now=now)
+    if ref.row_id is None:
+        spec.after("dead", {}, places or default_places(store), epoch_seconds(now))
     raise SignInRequired(ref, code, f"{message} Sign in to {ref.provider} again.") from cause

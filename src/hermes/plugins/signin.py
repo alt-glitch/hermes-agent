@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from hermes_plugin.provider import Credential
 
     from hermes.core.home import Home
+    from hermes.model import SignInFlow
     from hermes.plugins.runtime.host import Plugins
 
 REFRESH_DEADLINE = 30.0
@@ -63,8 +64,10 @@ class TerminalSignIn:
     def show(self, text: str) -> None:
         print(text)
 
-    def open(self, url: str) -> None:
+    def open(self, url: str, code: str = "") -> None:
         print(f"Open this address to sign in: {url}")
+        if code:
+            print(f"Then enter this code: {code}")
         with contextlib.suppress(webbrowser.Error):
             webbrowser.open(url)
 
@@ -114,6 +117,15 @@ def refreshed(found: Found, credential: Credential) -> Credential:
         reason = answer.reason if isinstance(answer, Failed) else "no credential returned"
         raise SignInError(f"plugin {found.plugin_id}: refresh failed ({reason})")
     return answer
+
+
+def flow(found: Found) -> SignInFlow:
+    """The plugin's sign-in as a model-layer flow, so every client runs it the same way: a terminal with
+    `hermes.model.sign_in(..., flow=flow(found))`, the desktop or RPC with `begin_sign_in(..., flow=flow(found))`
+    (polled, answered and cancelled like a built-in sign-in). `row_fields` words the row it is stored as."""
+    from hermes.model import plugin_flow
+
+    return plugin_flow(lambda ui: row_fields(found, sign_in(found, ui), ""))
 
 
 def row_fields(found: Found, credential: Credential, label: str) -> dict[str, Any]:

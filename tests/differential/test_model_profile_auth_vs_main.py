@@ -28,7 +28,19 @@ from typing import Any
 
 import pytest
 from main_tree import CHECKOUT, environment, venv
-from test_model_auth_vs_main import CAPTURE, NEW, StandIn, clean, network, requires_main, row, scrub, statuses, write
+from test_model_auth_vs_main import (
+    CAPTURE,
+    NEW,
+    StandIn,
+    clean,
+    network,
+    requires_main,
+    row,
+    same_but_clock,
+    scrub,
+    statuses,
+    write,
+)
 from test_model_auth_vs_main import SCENARIOS as PLAIN_SCENARIOS
 
 from hermes.model import RouteRequest, resolve
@@ -137,7 +149,8 @@ def compare(case: Path, argv: list[str], *, env: dict[str, str] | None = None, s
                                   timeout=180, check=False)
             got[side] = (done.stdout, done.stderr, done.returncode)
     for index, name in enumerate(("stdout", "stderr")):
-        assert scrub(got["new"][index], case, "new") == scrub(got["main"][index], case, "main"), f"{argv} {name}"
+        ours, theirs = scrub(got["new"][index], case, "new"), scrub(got["main"][index], case, "main")
+        assert ours == theirs or same_but_clock(ours, theirs), f"{argv} {name}"
     assert got["new"][2] == got["main"][2], f"{argv} exit code"
     assert stores(case, "new") == stores(case, "main"), f"{argv} auth.json"
 

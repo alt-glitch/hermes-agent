@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.units import EpochSeconds
 from hermes.model.types import ApiMode, ChatRequest, Route
 
 FIVE_MINUTES, ONE_HOUR = "5m", "1h"
@@ -63,8 +64,8 @@ def touched(read_tokens: int, write_tokens: int) -> bool:
     return read_tokens > 0 or write_tokens > 0
 
 
-def next_tier(tier: CacheTier, *, now: float, touched_at: float | None, keepalive_sent_at: float | None = None,
-              remembered: bool = False) -> CacheTier:
+def next_tier(tier: CacheTier, *, now: EpochSeconds, touched_at: EpochSeconds | None,
+              keepalive_sent_at: EpochSeconds | None = None, remembered: bool = False) -> CacheTier:
     """The tier for the user message arriving at *now*. *touched_at*: when the last request whose reply
     touched the cache was sent; *keepalive_sent_at*: a keep-alive still awaiting its reply (a touch);
     *remembered*: this session (or the one it was compacted from) already moved to 1h. Never moves down."""

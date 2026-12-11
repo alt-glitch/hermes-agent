@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from hermes.core import units
+from hermes.core.units import Seconds
 from hermes.model import client, wire
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
@@ -302,7 +304,7 @@ class Caller:
                  config: Mapping[str, Any] | None = None, send: Send = client.complete,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  rng: random.Random | None = None, post: Post = urllib_post,
-                 wait: Callable[[Cancel, float], bool] = Cancel.wait, table: Catalog | None = None) -> None:
+                 wait: Callable[[Cancel, Seconds], bool] = Cancel.wait, table: Catalog | None = None) -> None:
         self.primary = self.route = primary
         self.table = table  # the provider table fallbacks resolve against (plugins' providers included)
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
@@ -315,6 +317,22 @@ class Caller:
         self._backoff_level = 0
         self._probed_at: float | None = None
         self._pools: dict[str, Pool] = {}
+        self._start()
+
+    def _start(self) -> None:
+        """Load the primary's pool as the conversation starts, as `main` loads it while it resolves the route
+        (8d59881a62, `load_pool` in `_resolve_from_pool`): each environment key gets its row and a login its
+        mirror row before the first request, so the bench, the rotation strategy and `hermes auth list` all
+        see every key the conversation may use, and a key gone from the environment loses its row. Not for a
+        key given on the command line (`main`'s explicit path) or an endpoint known only by its URL."""
+        route, credential = self.primary, self.primary.credential
+        if self.store is None or credential is None or route.provider in ("", "custom") \
+                or route.provider != credential.provider or route.quirks.transport is not None:
+            return
+        try:
+            self._load(route.provider)
+        except (OSError, ValueError):  # a lock timeout, a read-only home, a file that does not decode
+            return  # `main` resolves without its pool then (`except Exception: pool = None`)
 
     @property
     def on_fallback(self) -> bool:
@@ -360,7 +378,7 @@ class Caller:
                     attempt.stream_retries = 0
                     step = self._recover(error, attempt, notify)
                 delay = step
-            if delay and self.wait(cancel, delay):
+            if delay and self.wait(cancel, units.seconds(delay)):
                 cancel.check()
 
     def _send(self, request: ChatRequest, delta: Callable[[Delta], None], cancel: Cancel,
@@ -575,6 +593,10 @@ class Caller:
             return False
         if reason in AUTH_REASONS and row.is_oauth:
             if self._refresh(attempt, found, row):
+                # `main` resolves the route again for the resend, and its `load_pool` seeds the mirror row
+                # from the login the refresh just settled (its `tls` block among the rest).
+                self._load(row.provider)
+                pool.reload()
                 pool.revive(row.id)
                 notify(Refreshed(self.route.provider, found.status))
                 return True
@@ -610,11 +632,11 @@ class Caller:
     def _use(self, row: PoolRow) -> None:
         old = self.route.credential
         assert old is not None
-        credential = Credential(CredentialKind.POOL, old.provider, Secret(row.secret), old.origin,
+        credential = Credential(CredentialKind.POOL, old.provider, row.secret, old.origin,
                                 f"pool:{row.id}", row.id, GrantRef(row.provider, row.id) if row.is_oauth else None)
-        self.route = dataclasses.replace(self.route, api_key=Secret(row.secret), credential=credential)
+        self.route = dataclasses.replace(self.route, api_key=row.secret, credential=credential)
         if self.route.provider == self.primary.provider and self.route.endpoint == self.primary.endpoint:
-            self.primary = dataclasses.replace(self.primary, api_key=Secret(row.secret), credential=credential)
+            self.primary = dataclasses.replace(self.primary, api_key=row.secret, credential=credential)
 
     def _refresh(self, attempt: _Attempt, found: Classified, row: PoolRow | None = None) -> bool:
         """Spend the grant's refresh token for a new access token (once per call per grant)."""
