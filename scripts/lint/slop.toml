@@ -20,6 +20,10 @@ allow = [
 # Modules whose strings name modules on purpose: the registry rows that a lazy seam above loads.
 allow = [
     "hermes.gateway.platforms",                      # PlatformSpec.factory, loaded by PlatformSpec.load
+    "hermes.cli.table.*",                            # the command table: each row's handler (and value parser) is
+                                                     # loaded by entry._call (parser.resolve_type) for the chosen path
+                                                     # only; importing handlers here would make `--help` of a command
+                                                     # and `completion` import every handler module
 ]
 
 [broad_except]

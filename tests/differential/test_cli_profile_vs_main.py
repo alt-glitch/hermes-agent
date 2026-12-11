@@ -545,7 +545,8 @@ SKILLS = ("a/one/SKILL.md", "a/one/references/SKILL.md", "b/two/SKILL.md", ".git
 DIST = "name: kit\nversion: 2\nsource: https://example.com/kit.git\n"
 FULL_DIST = ("name: kit\nversion: 1.2.0\ndescription: A kit.\nhermes_requires: '>=0.12'\nauthor: Ann\nlicense: MIT\n"
              "env_requires:\n  - name: KIT_KEY\n    description: the key\n  - name: KIT_MODE\n    required: false\n"
-             "    default: true\n  - {name: KIT_LIST, default: [a, b]}\nsource: /src/kit\ninstalled_at: '2026-12-01T00:00:00Z'\n")
+             "    default: true\n  - {name: KIT_LIST, default: [a, b]}\nsource: /src/kit\n"
+             "installed_at: '2026-12-01T00:00:00Z'\n")
 MANAGE = {
     "delete, confirmed by flag": (home_where(home_with("work", "coder", sticky="work"), wrapper("work", "work"),
                                             skills("work", *SKILLS)), ["profile", "delete", "work", "-y"]),
