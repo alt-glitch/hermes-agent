@@ -7,6 +7,7 @@ import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useReducer } from 'react'
 
+import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
 import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
@@ -215,6 +216,7 @@ const ProfileRail = () => {
 
 export const ClassicSidebar = () => {
   const services = useServices()
+  const { newChat } = useCommands()
   const { t, clock } = services
   return (
     <div className="classic-sidebar">
@@ -231,11 +233,7 @@ export const ClassicSidebar = () => {
       </div>
       <ul className="classic-nav">
         <li>
-          <button
-            className="classic-nav-row"
-            onClick={() => services.navigate({ kind: 'new-chat' })}
-            type="button"
-          >
+          <button className="classic-nav-row" onClick={() => newChat()} type="button">
             <Codicon name="robot" />
             <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
             <kbd>Ctrl</kbd>

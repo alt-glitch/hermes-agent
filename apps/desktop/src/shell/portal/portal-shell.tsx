@@ -10,6 +10,7 @@ import { Stage } from './stage'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
+import { Commands } from '../../commands/commands'
 import './portal-shell.css'
 
 export const PortalShell = () => {
@@ -18,28 +19,30 @@ export const PortalShell = () => {
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   return (
-    <div className="portal-shell" data-shell="portal">
-      <Rail notifications={0} />
-      {overlay === null && (
-        <div className="portal-frame">
-          {chatsShown && <ChatsPanel now={clock()} />}
-          {chatsShown && (
-            <div
-              aria-label="Resize panes"
-              aria-orientation="vertical"
-              className="portal-pane-resize"
-              role="separator"
-              tabIndex={0}
-            />
-          )}
-          <Stage />
-        </div>
-      )}
-      <WindowControls bridge={bridge} t={t} />
-      <SetupLayer />
-      {overlay !== null && <PageHost route={overlay} />}
-      <StatusBar />
-      <section aria-label={t.t('notifications.region')} className="portal-toasts" />
-    </div>
+    <Commands>
+      <div className="portal-shell" data-shell="portal">
+        <Rail />
+        {overlay === null && (
+          <div className="portal-frame">
+            {chatsShown && <ChatsPanel now={clock()} />}
+            {chatsShown && (
+              <div
+                aria-label="Resize panes"
+                aria-orientation="vertical"
+                className="portal-pane-resize"
+                role="separator"
+                tabIndex={0}
+              />
+            )}
+            <Stage />
+          </div>
+        )}
+        <WindowControls bridge={bridge} t={t} />
+        <SetupLayer />
+        {overlay !== null && <PageHost route={overlay} />}
+        <StatusBar />
+        <section aria-label={t.t('notifications.region')} className="portal-toasts" />
+      </div>
+    </Commands>
   )
 }

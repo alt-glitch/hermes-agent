@@ -57,14 +57,21 @@ const sender =
 export const NewChat = ({
   landing,
   composer,
+  profile = null,
 }: {
   readonly landing: ReactNode
   readonly composer: ComposerSlot
+  /** The agent the chat starts with; null: the window's own. */
+  readonly profile?: string | null
 }) => {
   const { conversations, navigate } = useServices()
   const onSend = async (text: string, attachments: readonly Attachment[]): Promise<boolean> => {
-    const live = await conversations.start(null)
-    navigate({ kind: 'session', session: live.id, owner: null })
+    const live = await conversations.start(profile)
+    navigate({
+      kind: 'session',
+      session: live.id,
+      owner: profile === null ? null : { connection: 'local', profile },
+    })
     return sender(live, true)(text, attachments)
   }
   return (

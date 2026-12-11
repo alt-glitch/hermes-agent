@@ -30,6 +30,8 @@ import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
+import { BackendMenu } from '../../menus/backend-menu'
+import { Commands, useCommands } from '../../commands/commands'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -206,10 +208,7 @@ const StatusBar = () => {
       <button className="classic-status-item" type="button">
         <IconTerminal2 size={12} />
       </button>
-      <button className="classic-status-item" type="button">
-        <IconWaveSine size={12} />
-        Backend ready
-      </button>
+      <BackendMenu className="classic-status-item" label="Backend ready" />
       <button aria-label={t.t('sidebar.projects.home')} className="classic-status-item" type="button">
         <IconHome aria-hidden size={12} />
         <span aria-hidden>{t.t('sidebar.projects.home')}</span>
@@ -227,11 +226,18 @@ const StatusBar = () => {
   )
 }
 
-export const ClassicShell = () => {
+export const ClassicShell = () => (
+  <Commands>
+    <ClassicFrame />
+  </Commands>
+)
+
+const ClassicFrame = () => {
   const { t, bridge, route: location } = useServices()
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   const tabTitle = useTabTitle()
+  const draft = useStore(useCommands().draftProfile)
   return (
     <div className="classic-shell" data-shell="classic">
       {overlay === null && <Titlebar />}
@@ -267,6 +273,8 @@ export const ClassicShell = () => {
           <div className="classic-stage">
             <NewChat
               composer={composer}
+              key={draft ?? ''}
+              profile={draft}
               landing={
                 <>
                   <Intro />

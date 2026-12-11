@@ -11,6 +11,7 @@ import { areaOf, type Area, type Route } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { Codicon, MaskIcon } from '../../ui/icon'
+import { NotificationTray } from '../../menus/notification-tray'
 import './rail.css'
 
 interface Destination {
@@ -58,7 +59,7 @@ const RailRow = ({
 const page = (name: Area): Route =>
   name === 'chat' || name === 'extension' ? { kind: 'new-chat' } : { kind: 'page', page: name, query: {} }
 
-export const Rail = ({ notifications }: { readonly notifications: number }) => {
+export const Rail = () => {
   const { t, route, navigate, chatsOpen, bridge } = useServices()
   // A chat's own window has no Inbox: the inbox belongs to the app's main window (main's rail).
   const ownWindow = bridge.boot.window.kind === 'session'
@@ -137,13 +138,7 @@ export const Rail = ({ notifications }: { readonly notifications: number }) => {
         })}
       </div>
       <div className="portal-rail-group portal-rail-foot">
-        <RailRow
-          active={false}
-          count={notifications}
-          icon={<Codicon name="bell" />}
-          label={t.t('features.discovery.tray.title')}
-          onClick={() => undefined}
-        />
+        <NotificationTray />
         <RailRow
           active={area === 'settings'}
           icon={<Codicon name="settings-gear" />}
