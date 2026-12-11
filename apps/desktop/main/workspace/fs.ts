@@ -1,15 +1,14 @@
 /**
  * The file channels (`ipc/features/fs.ts`): list a folder, find a repository's root, read a file
- * as text or as a data URL, write text, rename, move to the trash. Every path goes through the
- * grants (`grants.ts`) first, and the operation runs on the canonical path the grant returned.
+ * as text or as a data URL, write text, rename, move to the trash. Any path on this computer, as
+ * in `main`; each is made canonical first (`paths.ts`) and the operation runs on that path.
  */
 
 import { existsSync } from 'node:fs'
 import { lstat, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
-import { lexical, Outside } from './grants.ts'
-import type { Workspaces } from './grants.ts'
+import { entryPath, lexical, resolvePath } from './paths.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
 const DATA_URL_MAX_BYTES = { preview: 16 * 1024 * 1024, attach: 64 * 1024 * 1024 } as const
@@ -80,7 +79,6 @@ async function attempt<T>(work: () => Promise<T>): Promise<FsResult<T>> {
   try {
     return { ok: true, value: await work() }
   } catch (error) {
-    if (error instanceof Outside) return fail('outside', error.message)
     if (error instanceof Refusal) return fail(error.kind, error.message)
     const code = (error as { code?: unknown }).code
     if (code === 'ENOENT' || code === 'ENOTDIR') return fail('missing', 'That file or folder is gone.')
@@ -97,7 +95,6 @@ class Refusal extends Error {
 }
 
 export interface FileOpsDeps {
-  readonly grants: Workspaces
   readonly home: string
   /** Electron's `shell.trashItem`. */
   readonly trash: (path: string) => Promise<void>
@@ -112,7 +109,7 @@ export class FileOps {
 
   list(input: string): Promise<FsResult<readonly DirEntry[]>> {
     return attempt(async () => {
-      const { path, shown } = await this.#deps.grants.inside(input)
+      const { path, shown } = await resolvePath(input, this.#deps.home)
       if (!(await stat(path)).isDirectory()) throw new Refusal('not-a-directory', 'That is not a folder.')
       const dirents = (await readdir(path, { withFileTypes: true })).filter(d => !HIDDEN.has(d.name))
       const entries = await Promise.all(
@@ -132,7 +129,7 @@ export class FileOps {
     })
   }
 
-  /** Only says where a `.git` is, so it needs no grant. */
+  /** The nearest folder at or above `input` holding `.git`, by name only. */
   async gitRoot(input: string): Promise<string | null> {
     const start = lexical(input, this.#deps.home)
     let dir = (await stat(start).catch(() => null))?.isDirectory() === false ? dirname(start) : start
@@ -146,7 +143,7 @@ export class FileOps {
 
   readText(input: string): Promise<FsResult<TextPreview>> {
     return attempt(async () => {
-      const { path, shown } = await this.#deps.grants.inside(input)
+      const { path, shown } = await resolvePath(input, this.#deps.home)
       const info = await stat(path)
       if (!info.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
       const handle = await open(path, 'r')
@@ -170,7 +167,7 @@ export class FileOps {
 
   readDataUrl(input: string, purpose: 'preview' | 'attach'): Promise<FsResult<DataUrlFile>> {
     return attempt(async () => {
-      const { path, shown } = await this.#deps.grants.inside(input)
+      const { path, shown } = await resolvePath(input, this.#deps.home)
       const info = await stat(path)
       if (!info.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
       const max = DATA_URL_MAX_BYTES[purpose]
@@ -194,7 +191,7 @@ export class FileOps {
    */
   writeText(input: string, text: string): Promise<FsResult<string>> {
     return attempt(async () => {
-      const { path, shown } = await this.#deps.grants.inside(input)
+      const { path, shown } = await resolvePath(input, this.#deps.home)
       if ((await stat(dirname(path)).catch(() => null))?.isDirectory() !== true) {
         throw new Refusal('missing', 'The folder for that file does not exist.')
       }
@@ -216,7 +213,7 @@ export class FileOps {
 
   rename(input: string, name: string): Promise<FsResult<string>> {
     return attempt(async () => {
-      const { path, shown } = await this.#deps.grants.entry(input)
+      const { path, shown } = await entryPath(input, this.#deps.home)
       await lstat(path)
       const target = join(dirname(path), name)
       if (target === path) return shown
@@ -230,7 +227,7 @@ export class FileOps {
 
   trash(input: string): Promise<FsResult<null>> {
     return attempt(async () => {
-      const { path } = await this.#deps.grants.entry(input)
+      const { path } = await entryPath(input, this.#deps.home)
       await lstat(path)
       await this.#deps.trash(path)
       return null

@@ -19,7 +19,7 @@ import { readlink, stat } from 'node:fs/promises'
 import type { TerminalExit, TerminalOutput, TerminalStart } from '@hermes/desktop-ipc'
 import type { Child, ChildRegistry } from '../children.ts'
 import type { Logger } from '../log.ts'
-import type { Workspaces } from './grants.ts'
+import { canonical } from './paths.ts'
 import type { FromHost, ToHost } from './pty-protocol.ts'
 import type { ShellSpec } from './shell.ts'
 
@@ -62,7 +62,6 @@ interface Terminal {
 export interface TerminalsDeps {
   readonly children: ChildRegistry
   readonly launch: LaunchHost
-  readonly grants: Workspaces
   readonly home: string
   readonly shell: () => ShellSpec
   readonly env: () => Record<string, string>
@@ -186,10 +185,10 @@ export class Terminals {
   async #cwd(requested: string | undefined): Promise<string> {
     if (requested === undefined) return this.#deps.home
     try {
-      const inside = await this.#deps.grants.inside(requested)
-      if ((await stat(inside.path)).isDirectory()) return inside.path
+      const cwd = await canonical(requested, this.#deps.home)
+      if ((await stat(cwd)).isDirectory()) return cwd
     } catch {
-      // Outside the workspaces, or gone: the home folder, as a new terminal window would.
+      // Gone: the home folder, as a new terminal window would.
     }
     return this.#deps.home
   }

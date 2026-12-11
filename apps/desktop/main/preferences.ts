@@ -14,6 +14,7 @@ import type { HandlersOf, PreferencesSnapshot, PreferencesWritten } from '@herme
 import type { preferencesChannels } from '../ipc/features/preferences.ts'
 import { readDoc, replaceDoc, withLock } from './shared-file.ts'
 import type { DocRead } from './shared-file.ts'
+import { rebase } from './preferences-merge.ts'
 
 export const PREFERENCES_FILE = 'ui-preferences.json'
 const MAX_KEYS = 512
@@ -23,7 +24,7 @@ const POLL_MS = 1500
 export interface Change {
   readonly key: string
   readonly value: string | null
-  /** The value the writer last saw; absent sets the value whatever it is now. */
+  /** The value the writer last saw, to rebase onto what is stored; absent sets the value outright. */
   readonly base?: string | null
 }
 
@@ -58,23 +59,19 @@ export function applyChanges(
   current: Readonly<Record<string, string>>,
   changes: readonly Change[],
   seed: boolean,
-): { readonly values: Record<string, string>; readonly conflicts: string[] } {
+): Record<string, string> {
   const values: Record<string, string> = { ...current }
-  const conflicts: string[] = []
-  for (const { key, value, base } of changes) {
+  for (const { key, value: wanted, base } of changes) {
     const now = Object.hasOwn(values, key) ? (values[key] ?? null) : null
     if (seed) {
-      if (value !== null && now === null) values[key] = value
+      if (wanted !== null && now === null) values[key] = wanted
       continue
     }
-    if (base !== undefined && base !== now) {
-      conflicts.push(key)
-      continue
-    }
+    const value = base === undefined ? wanted : rebase(base, now, wanted)
     if (value === null) delete values[key]
     else values[key] = value
   }
-  return { values, conflicts }
+  return values
 }
 
 const tooBig = (values: Readonly<Record<string, string>>): boolean =>
@@ -102,17 +99,17 @@ export class Preferences {
     const written = await withLock(this.path, stillOurs => {
       const current = readDoc(this.path)
       const before = snapshotOf(current)
-      const { values, conflicts } = applyChanges(before.values, changes, seed)
+      const values = applyChanges(before.values, changes, seed)
       if (tooBig(values)) throw new RangeError('The preferences would exceed their size limit.')
       if (current.doc !== null && JSON.stringify(values) === JSON.stringify(before.values)) {
-        return { snapshot: before, conflicts, changed: false }
+        return { snapshot: before, changed: false }
       }
       // A store that was missing or unreadable starts a new generation every window rejoins.
       const generation =
         current.doc !== null && before.generation !== '' ? before.generation : randomBytes(8).toString('hex')
       const snapshot = { generation, revision: before.revision + 1, values }
       replaceDoc(this.path, { ...current.doc, version: 1, ...snapshot }, current.corrupt, stillOurs)
-      return { snapshot, conflicts, changed: true }
+      return { snapshot, changed: true }
     })
     this.#last = written.snapshot
     return written

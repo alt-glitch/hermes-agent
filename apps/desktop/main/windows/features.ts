@@ -56,7 +56,7 @@ export function windowFeatures(deps: WindowFeatureDeps): WindowFeatureSet {
     hud,
     quickEntry,
     pet: new PetOverlay(windows),
-    wake: new WakeCue(windows),
+    wake: new WakeCue(windows, platform),
     overlays: new Overlays(platform, () => windows.main),
   })
   return { chords, quickEntry, handlers }

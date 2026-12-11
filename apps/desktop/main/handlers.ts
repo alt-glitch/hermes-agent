@@ -18,7 +18,8 @@ import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { Caller, coreChannels, Handlers, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
-import type { FileGrants } from './files.ts'
+import { resolve } from 'node:path'
+import { pickedFiles, readFileContent, writeFileText } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
@@ -27,13 +28,14 @@ import type { Windows } from './windows.ts'
 
 export interface HandlerContext {
   readonly platform: NodeJS.Platform
+  /** The user's home folder, for `~` in a path. */
+  readonly home: string
   readonly logPath: string
   readonly log: Logger
   readonly lifecycle: Lifecycle
   readonly windows: Windows
   readonly backends: Backends
   readonly deepLinks: DeepLinks
-  readonly files: FileGrants
   readonly settings: Settings
   readonly updater: Updater
   readonly relaunch: () => void
@@ -119,7 +121,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
           ? {}
           : { filters: filters.map(f => ({ name: f.name, extensions: [...f.extensions] })) }),
       })
-      return result.canceled ? [] : ctx.files.picked(result.filePaths)
+      return result.canceled ? [] : pickedFiles(result.filePaths)
     },
     'dialog.save': async ({ defaultName, filters }, caller) => {
       const result = await dialog.showSaveDialog(windowOf(caller), {
@@ -128,10 +130,10 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
           ? {}
           : { filters: filters.map(f => ({ name: f.name, extensions: [...f.extensions] })) }),
       })
-      return result.canceled || result.filePath === undefined ? null : ctx.files.savable(result.filePath)
+      return result.canceled || result.filePath === undefined ? null : resolve(result.filePath)
     },
-    'file.read': ({ path }) => ctx.files.read(path),
-    'file.write': ({ path, text }) => ctx.files.write(path, text),
+    'file.read': ({ path }) => readFileContent(path, ctx.home),
+    'file.write': ({ path, text }) => writeFileText(path, text, ctx.home),
     'clipboard.writeText': ({ text }) => void clipboard.writeText(text),
     'clipboard.readText': () => clipboard.readText(),
     'clipboard.writeImage': async ({ dataUrl }) => {

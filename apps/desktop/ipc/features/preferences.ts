@@ -3,10 +3,11 @@
  * every window and by the web app on this machine. Values are strings (often JSON); keys start
  * with `hermes.desktop.`, `hermes-desktop-` or `hermes-onboarding-`.
  *
- * A change names, per key, the value the window last saw (`base`). When the stored value is no
- * longer that, the change to that key is refused and reported as a conflict, with the current
- * snapshot, so the window re-applies its edit to what is there: an edit made on a stale view can
- * never overwrite another window's (T18). A change without `base` sets the value outright.
+ * A change may name, per key, the value the window last saw (`base`). When another writer stored
+ * something else meanwhile, main rebases the change onto it (`main/preferences-merge.ts`, as
+ * `main` does): items and fields the other writer added to a JSON list or record stay, so an
+ * edit made on a stale view never drops another window's (T18). A scalar is the writer's choice.
+ * A change without `base` sets the value outright; send `base` for every JSON list or record.
  */
 
 import * as s from '../schema.ts'
@@ -21,9 +22,7 @@ export interface PreferencesSnapshot {
 
 export interface PreferencesWritten {
   readonly snapshot: PreferencesSnapshot
-  /** Keys whose `base` no longer matched; their values were left as they are. */
-  readonly conflicts: readonly string[]
-  /** Whether the store changed (a new revision); false when every change was a no-op or refused. */
+  /** Whether the store changed (a new revision); false when every change was a no-op. */
   readonly changed: boolean
 }
 

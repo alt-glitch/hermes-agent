@@ -1,25 +1,14 @@
 /**
- * The user's workspaces on this computer: which folders the renderer may touch, the files in
- * them, and watching a file or folder the preview shows.
- *
- * Every path is checked by main against the folders the user granted (`workspace.grant`): a
- * folder picked in main's own folder chooser, a folder the user confirmed in main's own prompt,
- * or the default project folder from Settings. A path that resolves (through `..` and symlinks)
- * outside all of them is refused with `outside`. Expected outcomes come back as `FsResult`
- * values, so a preview of a file that was deleted is not an exception.
+ * Files and folders on this computer: list, read, write, rename, trash, and watching a file or
+ * folder the preview shows. Any folder opens, as in `main` (pick one with `dialog.open` in
+ * `directory` mode); main makes each path canonical and operates on that. Expected outcomes come
+ * back as `FsResult` values, so a preview of a file that was deleted is not an exception.
  */
 
 import * as s from '../schema.ts'
 import { invoke, out, path, push, send } from '../define.ts'
 
-export type FsErrorKind =
-  | 'outside'
-  | 'missing'
-  | 'not-a-file'
-  | 'not-a-directory'
-  | 'too-large'
-  | 'exists'
-  | 'failed'
+export type FsErrorKind = 'missing' | 'not-a-file' | 'not-a-directory' | 'too-large' | 'exists' | 'failed'
 
 export interface FsError {
   readonly kind: FsErrorKind
@@ -67,14 +56,6 @@ export interface WatchChange {
 export const FILE_NAME = /^(?!\.\.?$)[^/\\\0]{1,255}$/
 
 export const fsChannels = {
-  /**
-   * With `path`, asks the user (in main's own prompt) to let Hermes open that folder, unless a
-   * granted folder already holds it; without, shows main's folder chooser. Resolves with the
-   * granted folder, or null when the user declined.
-   */
-  'workspace.grant': invoke(s.object({ path: s.optional(path) }), out<string | null>()),
-  'workspace.roots': invoke(s.none, out<readonly string[]>()),
-
   'fs.list': invoke(s.object({ path }), out<FsResult<readonly DirEntry[]>>()),
   /** The nearest folder at or above `path` holding `.git`, or null. */
   'fs.gitRoot': invoke(s.object({ path }), out<string | null>()),

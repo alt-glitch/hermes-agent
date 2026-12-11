@@ -24,7 +24,6 @@ import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
-import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
 import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
@@ -176,12 +175,10 @@ export async function start(
     children,
     log,
     env: childEnv,
-    userData: app.getPath('userData'),
     home: homedir(),
     platform,
     appRoot,
     version: app.getVersion(),
-    window: windowId => windows.window(windowId),
     pushTo: (windowId, channel, payload) => windows.pushTo(windowId, channel, payload),
   })
   const resourcesPath = app.isPackaged ? process.resourcesPath : null
@@ -303,13 +300,13 @@ export async function start(
       buildHandlers(
         {
           platform,
+          home: homedir(),
           logPath,
           log,
           lifecycle,
           windows,
           backends,
           deepLinks,
-          files: new FileGrants(),
           settings,
           updater,
           relaunch: () => {

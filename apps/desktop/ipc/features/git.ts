@@ -6,8 +6,8 @@
  * Reads run with the repository's own programs pinned off (hooks, filters, fsmonitor, pager),
  * because they run on whatever project is open without the user asking. Anything that changes
  * the repository is a channel of its own that the renderer calls on a user's click, and keeps
- * the repository's hooks, as a terminal git would. Every repository path must lie in a granted
- * workspace (`fs.ts`). Reads answer empty on failure; changes reject with git's own message.
+ * the repository's hooks, as a terminal git would. Any folder may be a repository (as in `main`);
+ * reads answer empty on failure; changes reject with git's own message.
  */
 
 import * as s from '../schema.ts'
