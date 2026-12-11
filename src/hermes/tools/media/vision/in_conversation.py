@@ -19,7 +19,7 @@ from pathlib import Path
 
 from hermes.tools.media.vision import pixels
 from hermes.tools.media.vision import source as _source
-from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
+from hermes.tools.registry.types import DONE, ImagePart, TextPart, ToolContext, ToolOutcome
 from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ def _load(source: str, question: object, region: object, ctx: ToolContext) -> To
     if note := pixels.scale_note(scale, offset):
         text += f"\n\nNote: {note}"
     summary = f"Image attached natively for the main model ({len(data) / 1024:.1f} KB). Answer using built-in vision."
-    return ToolOutcome(summary, Status.OK, (TextPart(text), ImagePart(url)))
+    return ToolOutcome(summary, DONE, (TextPart(text), ImagePart(url)))
 
 
 def embed(data: bytes, mime: str, ctx: ToolContext) -> tuple[str, pixels.Scale | None]:

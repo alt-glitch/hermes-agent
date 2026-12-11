@@ -29,7 +29,7 @@ from hermes.tools.media.vision.in_conversation import embed
 from hermes.tools.media.vision.pixels import unreadable
 from hermes.tools.media.vision.source import sniff
 from hermes.tools.net import UrlPolicy, WebsitePolicy
-from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
+from hermes.tools.registry.types import DONE, ImagePart, TextPart, ToolContext, ToolOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -273,7 +273,7 @@ def _with_screenshot(ctx: ToolContext, result: Mapping[str, object]) -> ToolOutc
         return None
     text = json.dumps(result, ensure_ascii=False)
     attached = f"{text}\n\nThe screenshot from this call is attached — inspect it with your native vision."
-    return ToolOutcome(text, Status.OK, (TextPart(attached), ImagePart(url)))
+    return ToolOutcome(text, DONE, (TextPart(attached), ImagePart(url)))
 
 
 def _result(ctx: ToolContext, state: BrowserState, scrub: Redactor, route: Route, code: int, stdout: str,

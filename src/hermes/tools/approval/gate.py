@@ -22,7 +22,7 @@ from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
 from hermes.tools.approval.policy import Policy
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome
-from hermes.tools.registry.types import ApprovalState, ToolContext
+from hermes.tools.registry.types import ApprovalState, DeniedBy, ToolContext
 
 logger = logging.getLogger(__name__)
 Verdict = Allow | Block
@@ -188,7 +188,9 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
 
     def refuse(template: str, outcome: str, **fmt: str) -> None:
         message = template.format(description=ask.description, breaker=breaker, **fmt)
-        run.fire(Event.REFUSED, Block(message, outcome))
+        # the reviewer said no and the person, offered the override, did not take it
+        by = DeniedBy.GUARDIAN if run.smart_denied and outcome != "denied" else DeniedBy.PERSON
+        run.fire(Event.REFUSED, Block(message, outcome, by=by))
 
     if isinstance(reply, NoReply):
         if reply.outcome is Outcome.TIMED_OUT:
@@ -202,7 +204,7 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
         refuse(gate.denied, "denied")
         return
     if decision not in ("once", "session", "always"):
-        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer"))
+        run.fire(Event.REFUSED, Block(text.UNRECOGNIZED, "unrecognized_answer", by=DeniedBy.PERSON))
         return
     if not one_shot and decision in ("session", "always"):
         state.session_keys.update(ask.keys)

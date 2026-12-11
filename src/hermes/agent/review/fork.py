@@ -19,7 +19,7 @@ from hermes.agent.review.cadence import Due
 from hermes.agent.review.texts import text
 from hermes.agent.transcript import Transcript
 from hermes.model import AssistantTurn, Cancel, Cancelled, ChatRequest, ModelError, ToolCall
-from hermes.tools import ConversationState, Status, ToolContext, ToolOutcome
+from hermes.tools import ConversationState, ToolContext, ToolOutcome
 from hermes.tools.registry.dispatch import normalize
 from hermes.tools.registry.dispatch import run as run_tool
 from hermes.tools.registry.surface import ToolSurface
@@ -107,10 +107,9 @@ def run(snapshot: Sequence[Mapping[str, Any]], plan: Plan, *, surface: ToolSurfa
 
 def _dispatch(call: ToolCall, plan: Plan, surface: ToolSurface, context: ToolContext) -> ToolOutcome:
     if call.name not in plan.allowed:
-        return ToolOutcome(json.dumps({"error": plan.refusal(call.name)}, ensure_ascii=False), Status.ERROR)
+        return ToolOutcome.failed(json.dumps({"error": plan.refusal(call.name)}, ensure_ascii=False))
     if call.name == "memory" and _deletes(call.arguments):
-        return ToolOutcome(json.dumps({"error": text("no_deletes"), "success": False}, ensure_ascii=False),
-                           Status.ERROR)
+        return ToolOutcome.failed(json.dumps({"error": text("no_deletes"), "success": False}, ensure_ascii=False))
     return run_tool(call, surface, context)
 
 

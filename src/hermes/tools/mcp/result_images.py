@@ -14,7 +14,7 @@ from pathlib import Path
 from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, embed_target, reserve
 from hermes.tools.media.vision.pixels import MAX_BASE64, ImageError, decodes, longest_side, normalize, scale_note
 from hermes.tools.media.vision.source import sniff
-from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
+from hermes.tools.registry.types import DONE, ImagePart, TextPart, ToolContext, ToolOutcome
 
 MAX_ATTACHED = 4
 CANDIDATES = 16
@@ -40,7 +40,7 @@ def attach(text: str, paths: list[str], ctx: ToolContext) -> str | ToolOutcome:
             notes += f"\n- MEDIA:{path}: {note}"
     if not attached:
         return _noted(text, notes) if notes else text
-    return ToolOutcome(text, Status.OK, (TextPart(text), TextPart(HEADER + notes), *attached))
+    return ToolOutcome(text, DONE, (TextPart(text), TextPart(HEADER + notes), *attached))
 
 
 def _part(saved: Path, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str, str | None] | None:

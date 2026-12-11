@@ -9,7 +9,7 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol, assert_never
 
 if TYPE_CHECKING:
     from hermes.core.background import Process
@@ -164,24 +164,101 @@ class ImagePart:
 Part = TextPart | ImagePart
 
 
+class ErrorKind(enum.StrEnum):
+    """Why a call failed."""
+
+    HANDLER = "handler"                # the handler ran and failed (or is not in this build)
+    INVALID = "invalid"                # refused before the handler: bad JSON, arguments the schema refuses
+    UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
+
+
+@dataclass(frozen=True, slots=True)
+class ToolError:
+    kind: ErrorKind
+    message: str                       # what the model reads (the result's text)
+
+
+class DeniedBy(enum.StrEnum):
+    """Who refused a call that needed consent."""
+
+    PERSON = "person"                  # the person said no, did not answer in time, or the question went away
+    GUARDIAN = "guardian"              # the smart-approval reviewer said no and nobody overrode it
+    POLICY = "policy"                  # a rule: `approvals.deny`, an unattended context, sudo without a password
+    HARD_BLOCK = "hard_block"          # a command no approval can allow
+
+
+@dataclass(frozen=True, slots=True)
+class Done:
+    """The handler ran and returned."""
+
+
+@dataclass(frozen=True, slots=True)
+class Failed:
+    error: ToolError
+
+
+@dataclass(frozen=True, slots=True)
+class Denied:
+    """Refused before it ran. *pending*: the decision was still open when the call was answered (`main`'s
+    `pending_approval` rows; this build answers only after a decision)."""
+
+    by: DeniedBy
+    reason: str
+    pending: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Cancelled:
+    """Stopped by the turn: never *started* (a stop before it ran, a failed save), or started and its result lost."""
+
+    started: bool
+    reason: str
+
+
+End = Done | Failed | Denied | Cancelled
+"""How a call ended: one value from the tool to the transcript, the store, the wire and every surface."""
+
+DONE: Final = Done()
+
+
 @dataclass(frozen=True, slots=True)
 class ToolOutcome:
-    """The one result a call gets: the text the model sees, and how it was produced.
+    """The one result a call gets: the text the model sees, and how the call ended (*end*).
 
     *parts*, when a tool captured a picture (a screenshot, the vision tool's image, an image an MCP server
     returned): the result as text and picture parts, which the conversation sends instead of *content* on a
     route that takes images in a tool result (`hermes.agent.conversation.wire.tool_sent` is the one place they
-    become a provider's content). *content* stays the
-    text every text-only reader and route uses (`main`'s `text_summary`). Only a tool told it may
-    (`ToolContext.pictures`) returns parts."""
+    become a provider's content). *content* stays the text every text-only reader and route uses (`main`'s
+    `text_summary`). Only a tool told it may (`ToolContext.pictures`) returns parts."""
 
     content: str
-    status: Status
+    end: End = DONE
     parts: tuple[Part, ...] = ()
+
+    @classmethod
+    def failed(cls, content: str, kind: ErrorKind = ErrorKind.HANDLER) -> ToolOutcome:
+        return cls(content, Failed(ToolError(kind, content)))
+
+    @property
+    def status(self) -> Status:
+        """The coarse classification the transcript shapes a row by (`main`'s six), read from *end*."""
+        match self.end:
+            case Done() | Denied():
+                return Status.OK
+            case Failed(error=ToolError(kind=kind)):
+                return _FAILED[kind]
+            case Cancelled(started=started):
+                return Status.OUTCOME_UNKNOWN if started else Status.NOT_RUN
+            case _:
+                assert_never(self.end)
 
     @property
     def pictures(self) -> bool:
         return any(isinstance(p, ImagePart) for p in self.parts)
+
+
+_FAILED: Final = {ErrorKind.HANDLER: Status.ERROR, ErrorKind.INVALID: Status.INVALID,
+                  ErrorKind.UNKNOWN_TOOL: Status.UNKNOWN_TOOL}
 
 
 @dataclass(slots=True)

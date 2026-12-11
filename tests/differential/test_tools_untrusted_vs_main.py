@@ -12,7 +12,7 @@ import subprocess
 from tests.differential.main_tree import environment, requires_main, venv
 
 from hermes.tools import untrusted
-from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolOutcome
+from hermes.tools.registry.types import DONE, ImagePart, TextPart, ToolOutcome
 
 NAMES = ("web_search", "web_extract", "browser_navigate", "browser_exec", "mcp__srv__tool", "mcp_x", "terminal",
          "read_file", "tool_call", "browser", "webextract", "")
@@ -50,10 +50,10 @@ def test_wrapping_is_mains(tmp_path) -> None:
     differ = []
     for (name, content), want in zip(cases, theirs, strict=True):
         if isinstance(content, str):
-            got: object = untrusted.wrap(name, ToolOutcome(content, Status.OK)).content
+            got: object = untrusted.wrap(name, ToolOutcome(content)).content
         else:
             text = content[0]["text"]
-            outcome = untrusted.wrap(name, ToolOutcome(text, Status.OK,
+            outcome = untrusted.wrap(name, ToolOutcome(text, DONE,
                                                        (TextPart(text), ImagePart("data:image/png;base64,AA"))))
             got = [{"type": "text", "text": outcome.parts[0].text}, content[1]]  # type: ignore[union-attr]
         if got != want:

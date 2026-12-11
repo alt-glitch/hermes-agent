@@ -7,6 +7,7 @@ The cli lead measured bare `hermes` to first prompt 15 ms over its 250 ms budget
 fresh interpreter holds after each import, which a loaded machine cannot move, rather than timing it.
 """
 
+import importlib
 import json
 import subprocess
 import sys
@@ -54,10 +55,12 @@ def test_the_mcp_package_loads_the_sdk_only_to_connect(statement: str) -> None:
 
 
 def test_every_root_name_still_resolves() -> None:
+    """Each name in the root's `__all__` is either held by the root or a submodule other packages may import."""
     import hermes.tools as tools
 
     for name in tools.__all__:
-        assert getattr(tools, name) is not None, name
+        held = getattr(tools, name, None)
+        assert held is not None or importlib.import_module(f"hermes.tools.{name}") is not None, name
 
 
 @pytest.mark.parametrize("statement", ["import hermes.tools.mcp", "import hermes.tools.mcp.config",

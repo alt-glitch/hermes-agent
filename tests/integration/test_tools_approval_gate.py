@@ -17,12 +17,17 @@ from hermes.tools import (
     Approval,
     ApprovalReply,
     ConversationState,
+    Denied,
+    DeniedBy,
+    Done,
     NoReply,
     Outcome,
     Question,
     Reply,
+    Status,
     SurfaceContext,
     ToolContext,
+    ToolOutcome,
 )
 from hermes.tools.registry.dispatch import run as run_tool
 from hermes.tools.registry.surface import build as build_surface
@@ -65,14 +70,17 @@ class World:
 
     def call(self, command: str, *, ask: Callable[[Question], Reply] | None = None, platform: str = "cli",
              oneshot: bool = False, guardian: Callable[[str, str], str] | None = None) -> dict:
+        return json.loads(self.outcome(command, ask=ask, platform=platform, oneshot=oneshot, guardian=guardian).content)
+
+    def outcome(self, command: str, *, ask: Callable[[Question], Reply] | None = None, platform: str = "cli",
+                oneshot: bool = False, guardian: Callable[[str, str], str] | None = None) -> ToolOutcome:
         config = ConfigStore(self.home_dir).load(lookup=self.environ.get)
         surface = build_surface(SurfaceContext(platform=platform, model="m", provider="p", oneshot=oneshot,
                                                config=config, environ=self.environ, enabled_toolsets=("terminal",)))
         ctx = ToolContext(home=Home.at(self.home_dir), cwd=self.work, environ=self.environ, config=config,
                           session_id="s", platform=platform, state=self.state, ask=ask, oneshot=oneshot,
                           guardian=guardian)
-        outcome = run_tool(ToolCall("c1", "terminal", json.dumps({"command": command})), surface, ctx)
-        return json.loads(outcome.content)
+        return run_tool(ToolCall("c1", "terminal", json.dumps({"command": command})), surface, ctx)
 
 
 FLAGGED = "rm -rf ./build-output"
@@ -134,6 +142,26 @@ def test_silence_and_withdrawal_are_not_consent_and_not_the_user_s_denial(tmp_pa
     assert withdrawn["error"].startswith("BLOCKED: Command was not approved: the approval prompt could not be "
                                          "delivered or was not answered (the turn was interrupted).")
     assert "User denied" not in withdrawn["error"]
+
+
+@pytest.mark.parametrize(("case", "by"), [("deny", DeniedBy.PERSON), ("silence", DeniedBy.PERSON),
+                                         ("guardian", DeniedBy.GUARDIAN), ("hardline", DeniedBy.HARD_BLOCK),
+                                         ("rule", DeniedBy.POLICY), ("oneshot", DeniedBy.POLICY)])
+def test_a_refusal_says_who_refused_in_the_outcome(tmp_path: Path, case: str, by: DeniedBy) -> None:
+    """How a refused call ended is a value (`Denied(by, reason)`), not a `"status": "blocked"` read back from the
+    result's text: compaction and the surfaces read `end`."""
+    world = World(tmp_path, "approvals:\n  mode: smart\n  deny:\n  - 'git push*'\n")
+    calls = {"deny": lambda: world.outcome(FLAGGED, ask=Person(ApprovalReply("deny"))),
+             "silence": lambda: world.outcome(FLAGGED, ask=Person(NoReply(Outcome.TIMED_OUT))),
+             "guardian": lambda: world.outcome(FLAGGED, ask=Person(NoReply(Outcome.TIMED_OUT)),
+                                               guardian=lambda _s, _u: "DENY"),
+             "hardline": lambda: world.outcome("rm -rf /", ask=Person()),
+             "rule": lambda: world.outcome("git push origin main", ask=Person()),
+             "oneshot": lambda: world.outcome(FLAGGED, oneshot=True)}
+    outcome = calls[case]()
+    assert isinstance(outcome.end, Denied) and outcome.end.by is by, outcome.end
+    assert outcome.end.reason == json.loads(outcome.content)["error"] and outcome.status is Status.OK
+    assert isinstance(world.outcome("echo fine").end, Done)
 
 
 def test_an_unrecognized_answer_is_refused(tmp_path: Path) -> None:

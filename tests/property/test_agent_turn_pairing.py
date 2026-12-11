@@ -16,7 +16,7 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, 
 
 from hermes.agent import IllegalAppend, Transcript, UserMessage
 from hermes.model import AssistantTurn, Finish, ToolCall
-from hermes.tools import Status, ToolOutcome
+from hermes.tools import ToolOutcome
 
 
 class StoreDown(Exception):
@@ -87,7 +87,7 @@ class Pairing(RuleBasedStateMachine):
             return
         call = data.draw(st.sampled_from(sorted(self.started)))
         try:
-            self.transcript.add_result(call, ToolOutcome(f"REAL {call}", Status.OK))
+            self.transcript.add_result(call, ToolOutcome(f"REAL {call}"))
         except StoreDown:
             self.stop("store failed")
 
@@ -140,7 +140,7 @@ def test_stop_during_concurrent_batch_marks_started_call_unknown() -> None:
     assert [call.id for call, _ in transcript.close_open("interrupted")] == ["c1", "c2"]
     rows = {row["tool_call_id"]: row["content"] for row in transcript.messages if row["role"] == "tool"}
     assert rows["c1"].startswith("[Tool outcome unknown") and rows["c2"].startswith("[Tool not run")
-    assert transcript.add_result("c1", ToolOutcome("REAL", Status.OK)) is False
+    assert transcript.add_result("c1", ToolOutcome("REAL")) is False
     assert not valid_request([*transcript.messages, {"role": "user", "content": "next"}])
 
 

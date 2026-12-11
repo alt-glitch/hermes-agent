@@ -24,7 +24,16 @@ from hermes.tools import registry
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
-from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.registry.types import (
+    Denied,
+    ErrorKind,
+    Part,
+    TextPart,
+    ToolContext,
+    ToolOutcome,
+    ToolSpec,
+    resolve_ref,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -149,8 +158,8 @@ def parse_arguments(text: str) -> dict[str, Any] | ToolOutcome:
     try:
         value = json.loads(text)
     except json.JSONDecodeError as e:
-        return ToolOutcome(f"Error: Invalid JSON arguments. {e}. For tools with no required parameters, use an empty "
-                           "object: {}. Please retry with valid JSON.", Status.INVALID)
+        return ToolOutcome.failed(f"Error: Invalid JSON arguments. {e}. For tools with no required parameters, use an "
+                                  "empty object: {}. Please retry with valid JSON.", ErrorKind.INVALID)
     return value if isinstance(value, dict) else {}
 
 
@@ -233,22 +242,20 @@ def _bound_json_error(result: str) -> str:
 
 def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
     if spec.handler is None:
-        return ToolOutcome(tool_error(f"{spec.name} is not available in this build. The tool was NOT invoked."),
-                           Status.ERROR)
+        return ToolOutcome.failed(tool_error(f"{spec.name} is not available in this build. The tool was NOT invoked."))
     try:
         result = resolve_ref(spec.handler)(args, ctx)
     except (Exception, SystemExit) as e:  # a handler's sys.exit() ends its call, not the host
         logger.exception("Tool %s dispatch error: %s", spec.name, _bound(str(e)))
-        return ToolOutcome(tool_error(_sanitize_error(f"Tool execution failed: {type(e).__name__}: {e}")),
-                           Status.ERROR)
+        return ToolOutcome.failed(tool_error(_sanitize_error(f"Tool execution failed: {type(e).__name__}: {e}")))
     if isinstance(result, ToolOutcome):  # a picture: its parts ride beside the text
         return replace(result, content=_bound_json_error(result.content))
     if not isinstance(result, str):
         kind = type(result).__name__
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
                           error_type="tool_result_contract", tool=spec.name, result_type=kind)
-        return ToolOutcome(text, Status.ERROR)
-    return ToolOutcome(_bound_json_error(result), Status.OK)
+        return ToolOutcome.failed(text)
+    return ToolOutcome(_bound_json_error(result))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
@@ -258,12 +265,11 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     args = coerce_value(args, spec.schema.get("parameters"))
     refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
     if refusal is not None:
-        return ToolOutcome(refusal, Status.INVALID)
+        return ToolOutcome.failed(refusal, ErrorKind.INVALID)
     if ctx.hooks is not None:  # plugin hooks see the tool that runs (a deferred one too, not `tool_call`)
         rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
         if blocked:
-            return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
-                               Status.ERROR)
+            return ToolOutcome.failed(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."))
         args = dict(rewritten) if rewritten is not None else args
     if spec.guard is not None:  # after the hooks, as in main: the gate judges the arguments that will run
         cleared = _guard(spec, args, ctx)
@@ -275,10 +281,10 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if ctx.hooks is not None:
         replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
                                    outcome.status.value, int((time.monotonic() - started) * 1000))
-        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.end)   # text replaces all
     if outcome.parts:  # as `main`: only a text result is flagged
         return outcome
-    return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
+    return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.end)
 
 
 def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContext | ToolOutcome:
@@ -295,29 +301,30 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
     summary = approval.blocked_summary(verdict, request.kind, approval.Policy.read(
         ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
     extra = {"user_summary": summary} if summary else {}
+    denied = Denied(verdict.by, verdict.message)
     if request.kind is approval.Kind.CODE:
         body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
-        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), denied)
     body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
-    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), denied)
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
     if name == tool_search.SEARCH:
-        return ToolOutcome(tool_search.tool_search(args, surface), Status.OK)
+        return ToolOutcome(tool_search.tool_search(args, surface))
     if name == tool_search.DESCRIBE:
-        return ToolOutcome(tool_search.tool_describe(args, surface), Status.OK)
+        return ToolOutcome(tool_search.tool_describe(args, surface))
     resolved = tool_search.resolve_call(args, surface)
     if isinstance(resolved, str):
-        return ToolOutcome(resolved, Status.INVALID)
+        return ToolOutcome.failed(resolved, ErrorKind.INVALID)
     target, target_args = resolved
     spec = surface.lookup(target)
     served = surface.served(target)
     if spec is None or served is None:
-        return ToolOutcome(tool_error(f"'{target}' is not available in this session. "
-                                      "Use tool_search to find tools you can call."), Status.INVALID)
+        return ToolOutcome.failed(tool_error(f"'{target}' is not available in this session. "
+                                      "Use tool_search to find tools you can call."), ErrorKind.INVALID)
     if problem := tool_search.validate(target, target_args, served, spec.schema.get("parameters")):
-        return ToolOutcome(problem, Status.INVALID)
+        return ToolOutcome.failed(problem, ErrorKind.INVALID)
     return _invoke(spec, target_args, surface, ctx, call_id)
 
 
@@ -327,21 +334,20 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     if name not in surface.names:
         normalized = normalize(call, surface)
         if normalized.name not in surface.names:
-            return ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL)
+            return ToolOutcome.failed(unknown_tool_text(name, surface), ErrorKind.UNKNOWN_TOOL)
         call = normalized
     args = parse_arguments(call.arguments)
     if isinstance(args, ToolOutcome):
         return args
     spec = surface.lookup(call.name)
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
-        return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
-                           Status.ERROR)
+        return ToolOutcome.failed(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."))
     outcome = _invoke(spec, args, surface, ctx, call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
                                                                  spillover.DEFAULT_RESULT_CHARS)
     if outcome.parts:
         return _capped_parts(outcome, call, threshold, ctx)
-    return ToolOutcome(spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.status)
+    return ToolOutcome(spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.end)
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:

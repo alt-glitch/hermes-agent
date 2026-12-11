@@ -18,7 +18,7 @@ from hermes.agent.conversation.codec import encode
 from hermes.agent.conversation.parts import UserMessage
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
-from hermes.tools import Status, ToolOutcome
+from hermes.tools import Cancelled, Status, ToolOutcome
 from hermes.tools.untrusted import wrap as wrap_untrusted
 
 
@@ -47,8 +47,8 @@ class _Round:
 # What the model is told about a call the turn closed. Chosen by the call's state, never by
 # the exit path: "not run" is true only for a tool that never started.
 SYNTHETIC = {
-    CallState.PENDING: (Status.NOT_RUN, "[Tool not run: the turn ended before {name} started ({reason})]"),
-    CallState.STARTED: (Status.OUTCOME_UNKNOWN,
+    CallState.PENDING: (False, "[Tool not run: the turn ended before {name} started ({reason})]"),
+    CallState.STARTED: (True,
                         "[Tool outcome unknown: {name} started but the turn ended before it returned ({reason})]"),
 }
 
@@ -300,8 +300,8 @@ class Transcript:
             state = open_round.state[call.id]
             if state is CallState.ANSWERED:
                 continue
-            status, template = SYNTHETIC[state]
-            outcome = ToolOutcome(template.format(name=call.name, reason=reason), status)
+            started, template = SYNTHETIC[state]
+            outcome = ToolOutcome(template.format(name=call.name, reason=reason), Cancelled(started, reason))
             try:
                 self.add_result(call.id, outcome)
             except Exception as error:  # the row is in memory; storing it failed. Close the rest first.

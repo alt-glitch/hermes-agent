@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from hermes.tools.approval import detect
 from hermes.tools.approval import texts as text
 from hermes.tools.approval.policy import Mode, Policy
+from hermes.tools.registry.types import DeniedBy
 
 
 class Kind(enum.Enum):
@@ -44,6 +45,7 @@ class Block:
     message: str
     outcome: str | None = None         # denied | timeout | cancelled | blocked: adds a summary for the user
     hardline: bool = False
+    by: DeniedBy = DeniedBy.POLICY     # who refused (the result's `Denied.by`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +90,7 @@ def decide(request: Request, policy: Policy, session_keys: frozenset[str], *, pl
 
 def _floor(command: str, scan: detect.Scan, policy: Policy) -> Block | None:
     if (hit := scan.hardline) is not None:
-        return Block(_hardline_message(hit.key), hardline=True)
+        return Block(_hardline_message(hit.key), hardline=True, by=DeniedBy.HARD_BLOCK)
     if not policy.sudo_password and detect.sudo_reads_stdin(command, context=policy.context):
         return Block(text.SUDO_STDIN.format(description="sudo password piped via stdin (sudo -S) "
                                             "without SUDO_PASSWORD configured"))
