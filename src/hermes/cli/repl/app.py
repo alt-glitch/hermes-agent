@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hermes.cli.repl import chrome, markdown
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.paste import Pastes, expand, normalize
+from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.toolrows import Tally, rows
 from hermes.slash.reply import Confirm, Effect, Reply
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.key_binding import KeyPressEvent
     from prompt_toolkit.layout import Container
 
-    from hermes.agent import Event, Session, ToolFinished, TurnEnded, UsageReported
+    from hermes.agent import Event, OpenQuestion, Session, ToolFinished, TurnEnded, UsageReported
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Launch
 
@@ -85,7 +86,7 @@ class Repl:
         self.example = random_placeholder(self.strings)
         self._turn = _Turn(started=clock())
         self._meter = _Meter()
-        self._confirm: Confirm | None = None
+        self.prompts = Prompts(self.strings, self.view.skin, conversation.config, clock=clock)
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
         self._window: int | None = None
@@ -102,9 +103,11 @@ class Repl:
         reads the prompt's files and probes the toolchain), and the first message waits for it."""
         from prompt_toolkit.patch_stdout import patch_stdout
 
+        from hermes.cli.repl.consent import offer_before_chat
         from hermes.cli.repl.tips import random_tip
 
-        session = self.conversation.open() if self.conversation.resumed else None
+        offer_before_chat(self.conversation, query=self.launch.query)
+        session = self.conversation.open(ask=_on_screen) if self.conversation.resumed else None
         if session is not None:
             self._adopt(session)
         else:
@@ -144,7 +147,7 @@ class Repl:
 
     def _open(self) -> None:
         try:
-            self._opened = self.conversation.open(self.session_id)
+            self._opened = self.conversation.open(self.session_id, ask=_on_screen)
         except Exception as error:  # shown in the transcript; the chat cannot start without it
             self._open_error = f"{type(error).__name__}: {error}"
 
@@ -196,17 +199,29 @@ class Repl:
 
     def _build(self) -> Application[int]:
         from prompt_toolkit.application import Application
+        from prompt_toolkit.filters import Condition, to_filter
         from prompt_toolkit.key_binding import KeyBindings
         from prompt_toolkit.keys import Keys
         from prompt_toolkit.layout import Layout
         from prompt_toolkit.styles import Style
 
+        from hermes.cli.repl.modals import KEYS
+
         kb = KeyBindings()
+        free = Condition(lambda: not self.prompts.shown)
         for keys, handler, condition in self._bindings():
-            kb.add(*keys, filter=condition)(handler)
-        kb.add(Keys.BracketedPaste, eager=True)(self._on_paste)
+            kb.add(*keys, filter=to_filter(condition) & free if keys != ("c-c",) else condition)(handler)
+        kb.add(Keys.BracketedPaste, eager=True, filter=~Condition(lambda: self.prompts.asking))(self._on_paste)
+        for keys, handler, condition in self._confirm_bindings():
+            kb.add(*keys, filter=condition, eager=True)(handler)
+        asking = Condition(lambda: self.prompts.asking)
+        for key in KEYS:   # every key an open question uses goes to it (Ctrl+C still interrupts)
+            kb.add(key, filter=asking, eager=key != "<any>")(self._on_modal_key)
+        from hermes.cli.repl.modals import style
+
+        styles = {**style(self.view.skin), **self.view.prompt_style()}
         return Application(layout=Layout(self._layout(), focused_element=self.input), key_bindings=kb,
-                           style=Style.from_dict(self.view.prompt_style()), full_screen=False,
+                           style=Style.from_dict(styles), full_screen=False,
                            mouse_support=False, erase_when_done=True)
 
     def _layout(self) -> Container:
@@ -238,9 +253,16 @@ class Repl:
                                            dont_extend_height=True), filter=queued)
         bottom = Window(char="─", height=1, style=rule)
         menu = CompletionsMenu(max_height=12, scroll_offset=1)
+        shown, asking = Condition(lambda: self.prompts.shown), Condition(lambda: self.prompts.asking)
+        panel = ConditionalContainer(Window(FormattedTextControl(self._panel), wrap_lines=True), filter=shown)
+        hint = ConditionalContainer(Window(FormattedTextControl(self.prompts.hint), height=1), filter=shown)
+        self.answer_box = Window(FormattedTextControl(self.prompts.modals.composer, focusable=True, show_cursor=True),
+                                 height=1, dont_extend_height=True)
+        composer = HSplit([ConditionalContainer(self.input, filter=~asking),
+                           ConditionalContainer(self.answer_box, filter=asking)])
         if self.view.classic:
-            return HSplit([dock, status, Window(char="─", height=1, style=rule), self.input, bottom, menu])
-        return HSplit([dock, top, self.input, bottom, menu, status])
+            return HSplit([panel, hint, dock, status, Window(char="─", height=1, style=rule), composer, bottom, menu])
+        return HSplit([panel, hint, dock, top, composer, bottom, menu, status])
 
     def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
         """The key table: Enter sends, Alt+Enter and Ctrl+J add a line, Tab queues while a turn runs,
@@ -263,12 +285,43 @@ class Repl:
             (("c-l",), lambda event: event.app.renderer.clear(), True),
         ]
 
+    def _confirm_bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
+        """While a destructive command asks: ↑/↓ move, 1-3 answer at once, Enter answers with what
+        was typed or the highlighted row, Esc cancels (Ctrl+C too, in `_on_ctrl_c`)."""
+        from prompt_toolkit.filters import Condition
+
+        confirming = Condition(lambda: self.prompts.confirming is not None)
+
+        def number(index: int) -> Callable[[KeyPressEvent], None]:
+            return lambda event: self._close_confirm(event, self.prompts.choose(index=index))
+
+        def counted(index: int) -> Condition:
+            return Condition(lambda: self.prompts.confirming is not None
+                             and index < len(self.prompts.confirming.confirm.choices))
+
+        return [
+            (("up",), lambda event: self.prompts.move(-1), confirming),
+            (("down",), lambda event: self.prompts.move(1), confirming),
+            (("enter",), lambda event: self._close_confirm(event, self.prompts.choose(event.current_buffer.text)),
+             confirming),
+            (("escape",), lambda event: self._close_confirm(event, self.prompts.cancel()), confirming),
+            *(((str(n + 1),), number(n), counted(n)) for n in range(9)),
+        ]
+
     # -- chrome ---------------------------------------------------------------------------------
 
     def _prompt(self) -> StyleAndTextTuples:
+        if self.prompts.confirming is not None:
+            return _formatted(self.prompts.mark(self.view.glyph()))
         return _formatted(self.view.prompt_fragments(busy=bool(self.host and self.host.busy)))
 
+    def _panel(self) -> StyleAndTextTuples:
+        size = self.app.output.get_size() if self.app else None
+        return self.prompts.panel(size.columns if size else 80, size.rows if size else 24)
+
     def _placeholder(self) -> str:
+        if self.prompts.confirming is not None:
+            return self.prompts.placeholder()
         busy = bool(self.host and self.host.busy)
         return chrome.placeholder(busy, self.settings.busy_input_mode, self.example, self.strings, self.view.classic)
 
@@ -341,6 +394,13 @@ class Repl:
         self._busy_input(text, BusyInput.QUEUE)
 
     def _on_ctrl_c(self, event: KeyPressEvent) -> None:
+        """Ctrl+C closes a confirmation; else an open question goes with the turn it belongs to
+        (the agent cancels it); else it stops the turn, clears the draft, or leaves."""
+        if self.prompts.confirming is not None:
+            self._close_confirm(event, self.prompts.cancel())
+            return
+        if self.prompts.asking:
+            event.app.current_buffer.reset()
         host = self.host
         now = self._clock()
         if host is not None and host.busy and not event.current_buffer.text:
@@ -357,6 +417,28 @@ class Repl:
             event.current_buffer.reset()
             return
         event.app.exit(result=0)
+
+    def _on_modal_key(self, event: KeyPressEvent) -> None:
+        """A key for the question on screen; the summary lines it leaves are printed."""
+        for line in self.prompts.modals.key(event.key_sequence[0].key, event.data):
+            self.view.write(line)
+        self._sync_focus()
+
+    def _close_confirm(self, event: KeyPressEvent, chosen: tuple[Confirm, str | None] | None) -> None:
+        event.current_buffer.reset()
+        if chosen is not None:
+            self._answer_confirm(*chosen)
+        self._invalidate()
+
+    def _sync_focus(self) -> None:
+        """The answer row has the keyboard while a question is on screen, the composer otherwise."""
+        app = self.app
+        if app is None:
+            return
+        target = self.answer_box if self.prompts.asking else self.input.window
+        if app.layout.current_window is not target:
+            app.layout.focus(target)
+        app.invalidate()
 
     def _on_ctrl_d(self, event: KeyPressEvent) -> None:
         if not event.current_buffer.text:
@@ -379,9 +461,6 @@ class Repl:
     def _handle_input(self, text: str) -> None:
         host = self._ready(wait=True)
         if host is None:
-            return
-        if self._confirm is not None:  # the answer to a destructive command's question
-            self._answer_confirm(text)
             return
         if text.lstrip().startswith("/") and not text.lstrip().startswith("//"):
             self._slash(text.strip())
@@ -440,8 +519,7 @@ class Repl:
             if effect is Effect.SUBMIT and reply.lines:  # what /retry says follows the message it sends again
                 self.view.write(self.view.reply(reply))
         elif effect is Effect.CONFIRM and reply.confirm is not None:
-            self._confirm = reply.confirm
-            self.view.write(self.view.reply(_confirm_lines(reply.confirm)))
+            self.prompts.confirm(reply.confirm)
         elif effect is Effect.RESUME:
             self._switch(reply.payload)
         elif effect is Effect.STEER:
@@ -457,14 +535,12 @@ class Repl:
             self.input.buffer.text = reply.payload
             self.input.buffer.cursor_position = len(reply.payload)
 
-    def _answer_confirm(self, text: str) -> None:
+    def _answer_confirm(self, confirm: Confirm, raw: str | None) -> None:
         from hermes.cli.repl.slash_host import SlashHost
         from hermes.cli.slash import HANDLERS
         from hermes.slash import answer
 
-        confirm, self._confirm = self._confirm, None
-        assert confirm is not None
-        reply = answer(confirm, text, SlashHost(self), HANDLERS)
+        reply = answer(confirm, raw, SlashHost(self), HANDLERS)
         if reply.lines:
             self.view.write(self.view.reply(reply))
         self._apply(reply)
@@ -479,7 +555,7 @@ class Repl:
             host.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.FOUND, session_id)
-        self.host = Host(self.conversation.open(), clock=self._clock)
+        self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
         self.session_id = self.host.session.id
         self._meter = _Meter()
         if (line := self.conversation.resumed_line()) is not None:
@@ -496,7 +572,7 @@ class Repl:
             host.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
-        self.host = Host(self.conversation.open(), clock=self._clock)
+        self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
         self.session_id = self.host.session.id
         self._meter = _Meter()
         if clear and self.app is not None:
@@ -516,10 +592,23 @@ class Repl:
                 changed = True
                 if _ended(event) and host.pending and self.app is not None:
                     self._next_pending(host)
+            changed = self._tick_prompts() or changed
             spinning = self._spinning()
-            if changed or spinning:
+            if changed or spinning or self.prompts.repaint_due():   # a shown prompt counts its seconds down
                 self._invalidate()
             await asyncio.sleep(_PUMP_INTERVAL if spinning or changed else 0.2)
+
+    def _tick_prompts(self) -> bool:
+        """Time out the question or confirmation on screen once its deadline passes."""
+        lines = self.prompts.modals.tick()
+        for line in lines:
+            self.view.write(line)
+        if lines:
+            self._sync_focus()
+        if (confirm := self.prompts.expired()) is not None:
+            self._answer_confirm(confirm, None)
+            return True
+        return bool(lines)
 
     def _next_pending(self, host: Host) -> None:
         text = host.pending.popleft()
@@ -539,10 +628,27 @@ class Repl:
         self.view.write(text)
 
     def _render(self, event: Event) -> None:
-        from hermes.agent import RowStored, TextDelta, ToolFinished, ToolStarted, TurnEnded, UsageReported
+        from hermes.agent import (
+            QuestionClosed,
+            QuestionOpened,
+            RowStored,
+            TextDelta,
+            ToolFinished,
+            ToolStarted,
+            TurnEnded,
+            UsageReported,
+        )
 
         turn = self._turn
-        if isinstance(event, TextDelta):
+        if isinstance(event, QuestionOpened):
+            self._close_answer()
+            self.prompts.modals.opened(event.question)
+            self._sync_focus()
+        elif isinstance(event, QuestionClosed):
+            for line in self.prompts.modals.closed(event.id, event.outcome):
+                self.view.write(line)
+            self._sync_focus()
+        elif isinstance(event, TextDelta):
             self._stream_text(event.text)
         elif isinstance(event, ToolStarted):
             self._close_answer()
@@ -554,6 +660,8 @@ class Repl:
         elif isinstance(event, RowStored):
             turn.rows.append(event.row)
         elif isinstance(event, TurnEnded):
+            self.prompts.modals.clear()
+            self._sync_focus()
             self._turn_ended(event)
 
     def _stream_text(self, text: str) -> None:
@@ -658,6 +766,11 @@ class Repl:
             self.app.invalidate()
 
 
+def _on_screen(question: OpenQuestion) -> None:
+    """The REPL's `ask`: the question reaches the screen as the `QuestionOpened` event the turn's
+    sink already carries, and the user's keys answer it there, so nothing is done here."""
+
+
 def _ended(event: Event) -> bool:
     from hermes.agent import TurnEnded
 
@@ -705,18 +818,6 @@ def recap_entries(messages: Any, config: Mapping[str, Any]) -> tuple[list[tuple[
 
 def run(conversation: Conversation, launch: Launch) -> int:
     return Repl(conversation, launch).run()
-
-
-def _confirm_lines(confirm: Confirm) -> Reply:
-    """A destructive command's question as lines; the next line typed answers it (a choice's number
-    or key; anything else cancels)."""
-    from hermes.slash.reply import Span, Tone
-
-    lines: list[tuple[Span, ...]] = [(), (Span("  "), Span(confirm.title, Tone.ACCENT)),
-             *((Span("  "), Span(row)) for row in confirm.detail.split("\n")), ()]
-    lines += [(Span(f"    {n}. "), Span(choice.label, Tone.BOLD), Span(f"  {choice.detail}", Tone.DIM))
-              for n, choice in enumerate(confirm.choices, 1)]
-    return Reply(tuple(lines))
 
 
 __all__ = ["Repl", "run"]
