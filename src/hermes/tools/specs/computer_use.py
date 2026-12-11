@@ -3,8 +3,8 @@
 import sys
 from typing import Any
 
-from hermes.tools.specs import availability
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import availability
 
 _M = "hermes.tools.specs.computer_use"
 _STREAM_BACKENDS = frozenset({"docker", "ssh"})  # backends whose sandbox can host the screen

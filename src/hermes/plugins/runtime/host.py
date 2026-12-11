@@ -14,10 +14,10 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.plugins.runtime import discover
 from hermes.plugins.installation import records as _records
-from hermes.plugins.runtime.discover import Found, Origin
 from hermes.plugins.installation.records import Record
+from hermes.plugins.runtime import discover
+from hermes.plugins.runtime.discover import Found, Origin
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest

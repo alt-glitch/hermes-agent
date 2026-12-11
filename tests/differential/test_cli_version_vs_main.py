@@ -306,8 +306,19 @@ def run_old(root: Path, home: Path, world: World, case: Case) -> subprocess.Comp
 
 def run_new(root: Path, home: Path, world: World, case: Case) -> subprocess.CompletedProcess[str]:
     argv = [sys.executable, "-c", NEW_DRIVER, root, case.profile, ",".join(OLD_TOPS)]
-    env = _env(home, world.base / "user", case.env)
+    # The rewrite installs no OpenAI SDK (its own HTTP client; REASONS.md "OpenAI SDK: Not installed"): both
+    # sides read the same `openai` package, main's, so the line's reading is compared, not the two installs.
+    env = _env(home, world.base / "user", {"PYTHONPATH": str(_sdk_only(world.base)), **case.env})
     return subprocess.run(argv, env=env, cwd=ROOT, capture_output=True, text=True, timeout=300, check=False)
+
+
+def _sdk_only(base: Path) -> Path:
+    """A directory holding only main's `openai` package (a link), for the rewrite's sys.path."""
+    where = base / "sdk-only"
+    if not where.exists():
+        where.mkdir()
+        (where / "openai").symlink_to(VENV / "lib/python3.14/site-packages/openai")
+    return where
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.name for c in CASES])
@@ -330,7 +341,8 @@ def test_warm_stamp_runs_no_git_and_matches(world: World) -> None:
     cold = run_new(root, home, world, case)
     audit = ("import sys\nsys.addaudithook(lambda e, a: e == 'subprocess.Popen' and sys.exit(f'spawned {a[1]}'))\n")
     warm = subprocess.run([sys.executable, "-c", audit + NEW_DRIVER, root, "", ",".join(OLD_TOPS)], cwd=ROOT,
-                          env=_env(home, world.base / "user", {}), capture_output=True, text=True, timeout=60,
+                          env=_env(home, world.base / "user", {"PYTHONPATH": str(_sdk_only(world.base))}),
+                          capture_output=True, text=True, timeout=60,
                           check=False)
     assert (warm.returncode, warm.stdout) == (0, cold.stdout), warm.stderr
     assert (home / "installs" / install_id(str(root)) / "version-stamp.json").is_file()

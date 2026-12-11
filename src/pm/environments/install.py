@@ -12,19 +12,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pm.errors import InstallError
-from pm.environments.generation import Family, Generation
-from pm.layout import Layout
-from pm.disk.lease import Lease, LeaseRecord
 from pm.artifacts.lockfile import Lock, LockError, Pin
 from pm.artifacts.packages import PACKAGES, Package, Role, closure, get, lookup
-from pm.environments.project import Project
-from pm.disk.receipt import Receipt
-from pm.environments.state import InstallState, StateDir
-from pm.disk.store import EntryRecord, Store, StoreState, unpackable
 from pm.artifacts.target import Target
+from pm.disk.lease import Lease, LeaseRecord
+from pm.disk.receipt import Receipt
+from pm.disk.store import EntryRecord, Store, StoreState, unpackable
+from pm.environments.generation import Family, Generation
+from pm.environments.project import Project
+from pm.environments.state import InstallState, StateDir
 from pm.environments.venv import build as build_venv
 from pm.environments.venv import child_env, inputs_digest
+from pm.errors import InstallError
+from pm.layout import Layout
 
 if TYPE_CHECKING:
     from pm.artifacts.download import Progress

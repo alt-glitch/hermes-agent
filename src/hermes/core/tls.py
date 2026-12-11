@@ -14,6 +14,9 @@ import ssl
 from collections.abc import Mapping
 from functools import cache
 
+import truststore
+from truststore._ssl_constants import _original_SSLContext
+
 log = logging.getLogger("hermes.core.tls")
 
 
@@ -26,8 +29,6 @@ def install() -> bool:
 @cache
 def _installed() -> bool:
     try:
-        import truststore
-
         truststore.inject_into_ssl()
     except Exception as error:  # an unsupported platform or a stripped install: TLS still works, with less trust
         log.warning("truststore unavailable (%s); using OpenSSL's default trust paths. Certificates trusted only "
@@ -105,6 +106,4 @@ def _stdlib_class() -> type[ssl.SSLContext]:
     private name; its pin in pyproject.toml is exact for this reason, as in `main`."""
     if ssl.SSLContext.__module__ == "ssl":
         return ssl.SSLContext
-    from truststore._ssl_constants import _original_SSLContext
-
     return _original_SSLContext

@@ -12,10 +12,10 @@
 - `shapes`: result shapes and origin-status reading.
 """
 
+from hermes.tools.web.handlers import extract_with, search_with, web_extract, web_search
 from hermes.tools.web.keyless import Ring
 from hermes.tools.web.selection import extract_vendor, search_vendor
 from hermes.tools.web.settings import Endpoints, WebSettings
-from hermes.tools.web.handlers import extract_with, search_with, web_extract, web_search
 from hermes.tools.web.vendors import ORIGINS
 
 __all__ = ["ORIGINS", "Endpoints", "Ring", "WebSettings", "extract_vendor", "extract_with", "search_vendor",

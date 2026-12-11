@@ -7,6 +7,7 @@ __all__ = [
     "completion",
     "config",
     "cron",
+    "dashboard",
     "doctor",
     "dump",
     "group_help",

@@ -26,8 +26,8 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
-from hermes.rpc.transport import media
 from hermes.rpc.server import Connection, Dispatcher
+from hermes.rpc.transport import media
 
 SUBPROTOCOL = "hermes.wire.v1"
 TOKEN_PREFIX = "hermes.token."

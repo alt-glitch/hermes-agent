@@ -4,9 +4,9 @@ around a quote, and invisible characters."""
 
 import re
 
-from hermes.tools.approval.detect.rules.launch import READ_TOOLS, read_tool_payload
 from hermes.tools.approval.detect.matchers import Hit, has, in_streams, later, starts
 from hermes.tools.approval.detect.patterns import lazy
+from hermes.tools.approval.detect.rules.launch import READ_TOOLS, read_tool_payload
 from hermes.tools.approval.detect.view import SHELLS, Exec, Stream, View
 
 OSA_RISKY = ("AppleScript can close or quit apps without saving, delete or move files, "

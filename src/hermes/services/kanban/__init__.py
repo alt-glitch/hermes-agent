@@ -3,7 +3,7 @@
 
 - ``boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
-- ``listing``: `kanban list`, `kanban boards list`, as `main` prints them.
+- ``listing``: `kanban list`, `kanban stats`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
 - ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
@@ -43,6 +43,13 @@ def list_command(ctx: Invocation) -> int:
     from hermes.services.kanban.listing import list_tasks
 
     return list_tasks(_request(ctx), print)
+
+
+def stats_command(ctx: Invocation) -> int:
+    """`hermes kanban stats`."""
+    from hermes.services.kanban.listing import stats
+
+    return stats(_request(ctx), print)
 
 
 def boards_list_command(ctx: Invocation) -> int:
@@ -139,6 +146,7 @@ __all__ = [
     "reassign_command",
     "reclaim_command",
     "runs_command",
+    "stats_command",
     "unblock_command",
     "unlink_command",
 ]

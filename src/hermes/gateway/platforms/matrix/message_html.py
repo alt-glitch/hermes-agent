@@ -2,7 +2,7 @@
 
 `body` is the model's Markdown with images reduced to their address (the file itself goes out
 separately). `m.mentions` lists every `@user:server` outside code and links (and `@room` only
-where the profile allows waking a room). `formatted_body` is the Markdown as HTML (`markdown`)
+where the profile allows waking a room). `formatted_body` is the Markdown as HTML (Python-Markdown, as `main`)
 after three steps `main` took: mentions become `matrix.to` links, `$tex$` becomes Element's
 `data-mx-maths` markup, and script, style, event handlers and script URLs are cut before the
 conversion; the HTML then passes an allowlist of tags and attributes. It is left out when it says
@@ -15,8 +15,6 @@ import json
 import re
 from html.parser import HTMLParser
 from typing import Any
-
-from hermes.gateway.platforms.matrix.markdown import to_html
 
 CONTENT_BUDGET = 45_000
 _IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
@@ -84,6 +82,17 @@ def formatted_body(body: str) -> str:
     return sanitize(converted, maths)
 
 
+def to_html(text: str) -> str:
+    """*text* as Python-Markdown makes it HTML with `main`'s extensions and raw HTML blocks off (before
+    sanitizing). Imported here: only a Matrix message with text pays for it."""
+    import markdown
+
+    converter = markdown.Markdown(extensions=["fenced_code", "tables", "nl2br", "sane_lists"])
+    if "html_block" in converter.preprocessors:
+        converter.preprocessors.deregister("html_block")
+    return converter.convert(text)
+
+
 def _hide_literals(text: str) -> tuple[str, list[str], str]:
     """*text* with its literal spans set aside behind keys, the spans, and the key mark (a
     private-use character the text does not hold, so no input can forge a key)."""
@@ -115,7 +124,10 @@ def _tex_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     """`$$tex$$` and `$tex$` as letter tokens Markdown passes through untouched."""
     if "$" not in text:
         return text, []
-    maths: list[tuple[str, str]] = []
+    # Numbers a token in the text already uses stay free (a reply quoting a token, GD-02): those
+    # slots hold ("", "") and their tokens stay text.
+    taken = [int(m.group(1)) for m in _TEX_TOKEN.finditer(text)]
+    maths: list[tuple[str, str]] = [("", "")] * (max(taken) + 1 if taken else 0)
 
     def token(kind: str, tag: str) -> Any:
         def put(m: re.Match[str]) -> str:
@@ -178,7 +190,7 @@ class _Allowlist(HTMLParser):
 
     def _maths(self, m: re.Match[str]) -> str:
         index = int(m.group(1))
-        if index >= len(self.maths):
+        if index >= len(self.maths) or not self.maths[index][0]:
             return m.group(0)
         tag, tex = self.maths[index]
         escaped = html.escape(tex, quote=True)
@@ -186,7 +198,7 @@ class _Allowlist(HTMLParser):
 
     def _source(self, m: re.Match[str]) -> str:
         index = int(m.group(1))
-        if index >= len(self.maths):
+        if index >= len(self.maths) or not self.maths[index][0]:
             return m.group(0)
         tag, tex = self.maths[index]
         return f"$${tex}$$" if tag == "div" else f"${tex}$"

@@ -35,6 +35,9 @@ def main(ctx: Context) -> int:
         ignore_user_config=safe or bool(args.ignore_user_config) or ctx.environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
         ignore_rules=safe or bool(args.ignore_rules))
     initialize(ctx.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
+    from hermes.cli.gateway_demand import ensure_behind
+
+    ensure_behind(ctx.home, ctx.environ)   # main's `-z` ensures its gateway before the turn
     return run_oneshot(args.oneshot, ctx.home, options, environ=ctx.environ, cwd=Path.cwd())
 
 

@@ -12,6 +12,9 @@ license-files = ["LICENSE"]
 # exact pins a new version arrives only when this file and uv.lock change.
 # A dependency is added here when the code that needs it lands, not before.
 dependencies = [
+  # The gateway's HTTP server (API server, webhooks), as main serves them with aiohttp.web; catalog
+  # plugins (weixin, qqbot, nextcloud-talk, ...) count on it being in the base environment.
+  "aiohttp==3.14.5",  # main's pin: prior CVEs + the GHSA-9xw5-w5jj-pvcg / GHSA-2g87-pp6c-29x5 / GHSA-5wr8-gcqf-gqf3 family
   # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
@@ -29,6 +32,8 @@ dependencies = [
   "mcp==2.3.0",
   "httpx2==2.15.1",
   "starlette==1.9.0",
+  # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
+  "Markdown==3.11.2",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
@@ -62,12 +67,12 @@ hermes = "hermes.cli.entry:main"
 [dependency-groups]
 dev = [
   "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
-  "hypothesis==6.170.40",
+  "hypothesis==6.173.0",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",
-  "pytest==9.1.1",
-  "ruff==0.15.22",
-  "ty==1.1.0",
+  "pytest==9.2.0",
+  "ruff==0.17.7",
+  "ty==1.4.0",
 ]
 
 [build-system]
@@ -104,6 +109,8 @@ addopts = "-q -p no:cacheprovider --import-mode=importlib"
 pythonpath = [".", "tests/differential"]
 
 [tool.ruff]
+# Shipped skills are content, byte-equal to main's and run on the user's own Python: never linted or rewritten.
+extend-exclude = ["skills", "optional-skills"]
 line-length = 120
 target-version = "py314"
 src = ["src", "tests"]
@@ -116,9 +123,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
 "__future__.annotations".msg = "banned in this tree: Python 3.14 needs no `from __future__ import annotations`"
 
 [tool.ruff.lint.per-file-ignores]
-# Shipped skill scripts run on the user's own Python, whatever its version.
-"skills/*" = ["TID251"]
-"optional-skills/*" = ["TID251"]
 # The command table is data: each help text is one literal, as users read it.
 "src/hermes/cli/table/*" = ["E501"]
 # The config schema is data too: each key's doc is one literal, as `hermes config` shows it.

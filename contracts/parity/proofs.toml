@@ -1,0 +1,38 @@
+# Feature -> comparison test, where the ledger cannot find the link mechanically (the test reads its argv from
+# data, or spells a verb without its command). Keys are row ids or globs of `main`'s inventory; values are test
+# ids (`tests/...py` or `tests/...py::name`). The ledger fails `--check` when a test named here is gone or a
+# key matches no row of `main`. Mechanical links (argv literals and docstring summaries of comparison tests,
+# fixture snapshots) are not repeated here: see scripts/parity/surfaces/*.py.
+
+[cli]
+# `main`'s transcripts under _refs/tmp/cron/main-outputs/*.txt, replayed command by command.
+"hermes cron cancel" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron create" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron edit" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron notepad" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron pause" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron remove" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron resume" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron run" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron runs" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+"hermes cron status" = ["tests/differential/test_cron_cli_vs_main.py::test_transcript"]
+# `config set` / `unset` / `check` on generated homes.
+"hermes config unset" = ["tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main"]
+"hermes config check" = ["tests/differential/test_cli_config_write_vs_main.py::test_config_writes_match_main"]
+"hermes tools enable" = ["tests/differential/test_tools_toolsets_vs_main.py::test_tools_commands_equal_main"]
+"hermes tools disable" = ["tests/differential/test_tools_toolsets_vs_main.py::test_tools_commands_equal_main"]
+# The board verbs the test runs as `[verb, id, ...]` after one `kanban create`.
+"hermes kanban archive" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban assign" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban block" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban comment" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban complete" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban link" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban reclaim" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban unblock" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+"hermes kanban unlink" = ["tests/differential/test_services_kanban_verbs_vs_main.py::test_verbs_as_main"]
+
+[cli-flags]
+"hermes --version" = ["tests/differential/test_cli_version_vs_main.py"]
+"hermes tools --summary" = ["tests/differential/test_tools_toolsets_vs_main.py::test_summary_equals_main"]
+"hermes sessions export --format" = ["tests/differential/test_cli_sessions_export_vs_main.py"]

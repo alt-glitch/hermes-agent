@@ -35,8 +35,8 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.signal.markup import plain, to_signal
 from hermes.gateway.platforms.signal.inbound import MAX_FILE, Memory, Policy, as_map, translate
+from hermes.gateway.platforms.signal.markup import plain, to_signal
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -45,6 +45,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
     Wait,
@@ -229,7 +230,7 @@ class SignalAdapter:
     async def typing(self, chat: ChatRef) -> None:
         await self._call("sendTyping", await self._target(chat, {"account": self.account}), timeout=10.0)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         author = self.memory.authors.get(message_id) or (None if chat.chat_id.startswith("group:") else chat.chat_id)
         if not self.reactions or not author or not message_id.isdigit():
             return
@@ -260,10 +261,10 @@ class SignalAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Signal shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("Signal messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def resolve(self, out: Outbound) -> SendResult:
