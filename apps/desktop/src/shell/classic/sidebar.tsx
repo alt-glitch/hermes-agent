@@ -12,7 +12,10 @@ import { useServices } from '../../app/services'
 import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
-import { useOpenSession } from '../../sessions/open'
+import { useOpenSession, useRowLive } from '../../sessions/open'
+import { useListed } from '../../sessions/listed'
+import { showsState } from '../../sessions/view'
+import { FilterMenu } from '../../menus/filter-menu'
 import { useSessionSearch } from '../../sessions/search'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
@@ -58,9 +61,12 @@ const SessionRow = ({
   readonly now: number
   readonly reorder: boolean
 }) => {
-  const { t, backends } = useServices()
+  const { t, backends, sessionView } = useServices()
   const title = sessionTitle(session)
   const open = useOpenSession(backends.home(), session.id)
+  const live = useRowLive(backends.home(), session.id)
+  const shown = useStore(sessionView, view => showsState(view, live.state))
+  if (!shown) return null
   return (
     <div
       aria-current={open.selected ? 'page' : undefined}
@@ -136,8 +142,9 @@ const Results = ({ now, query }: { readonly now: number; readonly query: string 
 const Sessions = ({ now }: { readonly now: number }) => {
   const services = useServices()
   const { t } = services
+  const { newChat } = useCommands()
   const home = services.backends.home()
-  const sessions = useAllSessions([home])
+  const sessions = useListed(home)
   const pinned = sessions.filter(session => session.pinned)
   const rest = sessions.filter(session => !session.pinned)
   const grouped = groupByRecency(rest, session => session.last_active_at * 1000, now, weekStart())
@@ -160,12 +167,17 @@ const Sessions = ({ now }: { readonly now: number }) => {
             <Codicon name="list-flat" />
             {t.t('sidebar.sessions')}
           </button>
-          <button aria-label={t.t('sidebar.nav.new-session')} className="classic-section-tool" type="button">
+          <button
+            aria-label={t.t('sidebar.nav.new-session')}
+            className="classic-section-tool"
+            onClick={() => newChat()}
+            type="button"
+          >
             <Codicon name="add" />
           </button>
-          <button aria-label={t.t('sidebar.filter.filters')} className="classic-section-tool" type="button">
+          <FilterMenu className="classic-section-tool">
             <Codicon name="filter" />
-          </button>
+          </FilterMenu>
         </div>
         {grouped.map(row =>
           row.kind === 'row' ? (
@@ -183,6 +195,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
               <button
                 aria-label={t.t('sidebar.nav.new-session')}
                 className="classic-section-tool"
+                onClick={() => newChat()}
                 type="button"
               >
                 <Codicon name="add" />

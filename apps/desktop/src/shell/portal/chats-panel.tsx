@@ -11,9 +11,12 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useSessionSearch, type Found } from '../../sessions/search'
+import { useListed } from '../../sessions/listed'
+import { showsState } from '../../sessions/view'
+import { FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive } from '../../sessions/open'
-import type { Resource, ResourceState } from '../../core/latest'
+import type { ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
@@ -51,6 +54,7 @@ const ChatRow = ({
 }) => {
   const open = useOpenSession(profile, session.id)
   const live = useRowLive(profile, session.id)
+  const shown = useStore(useServices().sessionView, view => showsState(view, live.state))
   const announce = useContext(Announce)
   const stored = sessionTitle(session)
   const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
@@ -61,6 +65,7 @@ const ChatRow = ({
       announce(`${title}: ${t.t('sidebar.row.needsInput')}`)
     previous.current = live.state
   }, [announce, live.state, t, title])
+  if (!shown) return null
   const stateLabel =
     live.state === 'working'
       ? t.t('sidebar.row.statusWorking')
@@ -120,7 +125,6 @@ const ChatRow = ({
 const AgentGroup = ({
   profile,
   machine,
-  resource,
   openDraft,
   now,
   first,
@@ -131,14 +135,13 @@ const AgentGroup = ({
   readonly last: boolean
   readonly profile: string
   readonly machine: string
-  readonly resource: Resource<{ readonly sessions: readonly Session[] }>
   readonly openDraft: boolean
   readonly now: number
   /** While searching: this agent's chats the search found (the group hides when there are none). */
   readonly found: readonly Session[] | null
 }) => {
   const { t } = useServices()
-  const listed = useStore(resource.state, rows)
+  const listed = useListed(profile)
   const searching = found !== null
   const sessions = found ?? listed.filter(session => !session.pinned)
   const name = agentName(profile)
@@ -268,9 +271,9 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
       <section className="portal-chats-panel">
         <div className="portal-chats-header">
           <span className="portal-chats-title">{t.t('simplifiedAgents.chats')}</span>
-          <button aria-label={t.t('sidebar.filter.filters')} className="portal-icon-button" type="button">
+          <FilterMenu className="portal-icon-button">
             <Codicon name="filter" />
-          </button>
+          </FilterMenu>
           <button
             aria-expanded={searchOpen}
             aria-label={t.t('sidebar.searchAria')}
@@ -400,7 +403,6 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               openDraft={route.kind === 'new-chat' && profile.name === draft}
               profile={profile.name}
               found={foundFor(profile.name)}
-              resource={services.sessions(profile.name)}
             />
           ))}
         </section>
