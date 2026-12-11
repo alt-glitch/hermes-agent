@@ -1,0 +1,319 @@
+"""`Session` against a real home, real `state.db` and the scripted provider over real HTTP: the
+events a host hears, interrupting a turn from another thread, and resuming a stored session so
+its next request extends the last one it sent."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from tests.e2e.fake_provider import serve
+
+from hermes.agent import (
+    Compacted,
+    CompactionStarted,
+    EndReason,
+    Event,
+    MessageStarted,
+    RowStored,
+    Session,
+    SessionOptions,
+    TextDelta,
+    ToolFinished,
+    ToolStarted,
+    TurnEnded,
+    UsageReported,
+)
+from hermes.core.home import Home
+from hermes.tools import Status
+
+
+@contextmanager
+def provider(tmp_path: Path, steps: list[dict], config: str = "", *, measured: bool = False,
+             aux_text: str = "Fake title") -> Iterator[tuple[Home, dict[str, str], Path]]:
+    """A home pointed at the scripted provider; yields (home, environ, request log)."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
+    server = serve(steps, log, aux_text, measured=measured, prefix_tokens=2_000 if measured else None)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n" + config)
+        environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+                   "TZ": "UTC"}
+        yield Home.at(home_dir), environ, log
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def bodies(log: Path) -> list[dict]:
+    return [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+
+
+def test_events_arrive_in_order_and_end_once(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "All done here."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="client-minted-1") as session:
+            result = session.run_turn("go", events.append)
+            stored_ids = [row_id for (row_id,) in sqlite3.connect(home.path / "state.db").execute(
+                "SELECT id FROM messages WHERE session_id = 'client-minted-1' ORDER BY id")]
+    assert result.reason is EndReason.ANSWER and result.text == "All done here." and result.api_calls == 2
+    assert [e.message_id for e in events if isinstance(e, RowStored)] == stored_ids and len(stored_ids) == 4
+    kinds = [type(e) for e in events]
+    assert kinds.index(ToolStarted) < kinds.index(ToolFinished) < kinds.index(TextDelta)
+    assert kinds.count(UsageReported) == 2 and kinds[-1] is TurnEnded and kinds.count(TurnEnded) == 1
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "All done here."
+    finished = next(e for e in events if isinstance(e, ToolFinished))
+    assert finished.status is Status.OK and '"output": "hi"' in finished.content
+
+
+def test_each_reply_is_stored_under_the_uid_announced_before_it(tmp_path: Path) -> None:
+    """A host keys streamed text by `MessageStarted.uid`; the stored row must carry the same uid,
+    and the user row the uid the host gave."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "ok"}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="uids-1") as session:
+            session.run_turn("go", events.append, uid="user-row-1")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT role, message_uid FROM messages WHERE session_id = 'uids-1' ORDER BY id").fetchall()
+    announced = [e.uid for e in events if isinstance(e, MessageStarted)]
+    assert [uid for role, uid in stored if role == "assistant"] == announced and len(announced) == 2
+    assert stored[0] == ("user", "user-row-1")
+    assert [e.uid for e in events if isinstance(e, RowStored)] == [uid for _role, uid in stored]
+
+
+def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:
+    with (provider(tmp_path, [{"text": "too late", "delay": 30}]) as (home, environ, _log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        threading.Timer(0.5, session.interrupt).start()
+        started = time.monotonic()
+        result = session.run_turn("go")
+        elapsed = time.monotonic() - started
+        assert result.reason is EndReason.INTERRUPTED and elapsed < 5
+        assert [m["role"] for m in session.transcript.messages] == ["user"]
+
+
+def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            def stop_when_running(event: Event) -> None:
+                events.append(event)
+                if isinstance(event, ToolStarted):
+                    threading.Timer(0.5, session.interrupt).start()
+
+            started = time.monotonic()
+            result = session.run_turn("go", stop_when_running)
+            assert result.reason is EndReason.INTERRUPTED and time.monotonic() - started < 10
+            roles = [m["role"] for m in session.transcript.messages]
+    assert roles == ["user", "assistant", "tool"]
+    assert sum(isinstance(e, ToolStarted) for e in events) == sum(isinstance(e, ToolFinished) for e in events) == 1
+
+
+def test_resumed_session_extends_its_last_request(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf one"}}]}, {"text": "First."},
+             {"text": "Second."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", options=SessionOptions(source="cli")) as first:
+            assert first.run_turn("one").text == "First."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("two").text == "Second."
+        sent = bodies(log)
+    before, after = sent[-2], sent[-1]
+    assert json.dumps(after["tools"]) == json.dumps(before["tools"])
+    assert after["messages"][:len(before["messages"]) + 1] == [*before["messages"], {"role": "assistant",
+                                                                                    "content": "First."}]
+    assert after["messages"][-1] == {"role": "user", "content": "two"}
+
+
+def test_resume_answers_a_round_a_crash_left_open(tmp_path: Path) -> None:
+    """A process killed while its tool runs leaves the call unanswered in `state.db`; the resumed
+    session answers it ("outcome unknown") before the next user message."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 60"}}]}, {"text": "Fine."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        script = ("import os; from pathlib import Path\n"
+                  "from hermes.agent import Session; from hermes.core.home import Home\n"
+                  f"s = Session.open(Home.at(Path({str(home.path)!r})), environ=dict(os.environ), "
+                  f"cwd=Path({str(tmp_path)!r}))\nprint(s.id, flush=True); s.run_turn('start')")
+        child = subprocess.Popen([sys.executable, "-c", script], env={**os.environ, **environ},
+                                 stdout=subprocess.PIPE, text=True)
+        assert child.stdout is not None
+        session_id = child.stdout.readline().strip()
+        _until(lambda: _rows(home.path / "state.db", session_id) == ["user", "assistant"])
+        child.kill()
+        child.wait()
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("again").reason is EndReason.ANSWER
+        messages = bodies(log)[-1]["messages"]
+        assert _rows(home.path / "state.db", session_id) == ["user", "assistant", "user", "assistant"]
+    assert [m["role"] for m in messages[1:]] == ["user", "assistant", "tool", "user"]
+    assert "outcome unknown" in messages[3]["content"]
+
+
+def _rows(db: Path, session_id: str) -> list[str]:
+    if not db.exists():
+        return []
+    con = sqlite3.connect(db)
+    try:
+        return [role for (role,) in con.execute("SELECT role FROM messages WHERE session_id = ? ORDER BY id",
+                                                (session_id,))]
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        con.close()
+
+
+def _until(check: Callable[[], bool], timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def _reading(tmp_path: Path, turns: int) -> list[dict]:
+    """Each turn reads a ~16 KB file with `terminal`, then answers."""
+    (tmp_path / "work").mkdir(exist_ok=True)
+    for n in range(turns):
+        (tmp_path / "work" / f"f{n}.txt").write_text(f"line {n} of the file\n" * 800)
+    return [step for n in range(turns) for step in (
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{n}.txt"}}]}, {"text": f"reply {n}"})]
+
+
+def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: Path) -> None:
+    """Past the trigger, compaction summarizes the older rows in place: the summarizer gets the rows
+    in their own roles (a request without tools), the old tool results become stubs naming their
+    archived originals, the replaced rows stay in `state.db` as compacted, and a resumed session
+    continues from the compacted rows."""
+    turns = 8
+    config = "compression:\n  threshold_tokens: 20000\n"
+    with provider(tmp_path, _reading(tmp_path, turns), config, measured=True,
+                  aux_text="## Goal\nRead the files.") as (home, environ, log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            for n in range(turns):
+                assert session.run_turn(f"read f{n}.txt", events.append).text == f"reply {n}"
+            session_id, kept = session.id, list(session.transcript.messages)
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert list(again.transcript.messages) == kept
+        sent = [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+        con = sqlite3.connect(home.path / "state.db")
+        archived, = con.execute("SELECT COUNT(*) FROM messages WHERE compacted = 1").fetchone()
+        active, = con.execute("SELECT COUNT(*) FROM messages WHERE active = 1").fetchone()
+        carriers, = con.execute("SELECT COUNT(*) FROM messages WHERE active = 1 AND _compressed_summary = 1").fetchone()
+        con.close()
+        archives = list((home.path / "cache" / "pruned").iterdir())
+    compactions = [e for e in events if isinstance(e, Compacted)]
+    started = [e for e in events if isinstance(e, CompactionStarted)]
+    assert compactions and all(c.rows_summarized > 0 and c.tokens_after < c.tokens_before for c in compactions)
+    assert len(started) == len(compactions)
+    summarizer = [b for b in sent if not b.get("tools")]
+    assert len(summarizer) == len(compactions)
+    first = summarizer[0]["messages"]
+    assert first[0]["role"] == "system" and first[-1]["content"].startswith("TURNS TO SUMMARIZE:")
+    assert any(m["role"] == "tool" for m in first) and "tools" not in summarizer[0]
+    after = [b for b in sent if b.get("tools")][-1]["messages"]
+    assert any(str(m.get("content")).startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT")) for m in after)
+    assert any(" — full result: " in str(m.get("content")) for b in sent if b.get("tools") for m in b["messages"]
+               if m["role"] == "tool")
+    assert archived > 0 and active == len(kept) and carriers == 1 and archives
+
+
+def test_compress_by_hand_keeps_the_users_focus(tmp_path: Path) -> None:
+    """`Session.compact(focus)` (`/compress <topic>`) runs below the trigger, puts the topic
+    verbatim in the summarizer's instructions, and refuses a conversation under four messages."""
+    with provider(tmp_path, _reading(tmp_path, 4), measured=True, aux_text="## Goal\nRead.") as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            assert session.compact("anything").outcome == "nothing"
+            for n in range(4):
+                session.run_turn(f"read f{n}.txt")
+            report = session.compact("the second file")
+        sent = [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+    assert report.outcome == "compacted" and report.rows_after < report.rows_before
+    assert report.tokens_after < report.tokens_before
+    system = next(b for b in sent if not b.get("tools"))["messages"][0]["content"]
+    assert '\n\nFOCUS TOPIC: "the second file"\n' in system
+
+
+def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
+    """todo_list is deferred on the stock surface: called by its own name it runs through the
+    tool_call bridge; a resumed session reads back the list the first one wrote."""
+    todos = [{"id": "1", "content": "write the tests", "status": "in_progress"}]
+    steps = [{"tool_calls": [{"name": "todo_list", "arguments": {"todos": todos}}]}, {"text": "Planned."},
+             {"tool_calls": [{"name": "todo_list", "arguments": {}}]}, {"text": "Still planned."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as first:
+            assert first.run_turn("plan").text == "Planned."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("what is left?").text == "Still planned."
+            last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
+    assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]
+
+
+def test_a_personality_rides_on_each_request_and_is_never_stored(tmp_path: Path) -> None:
+    """`display.personality` (and `/personality`) append to the system message sent, not to the
+    stored prompt: switching it changes no stored byte."""
+    from hermes.agent import personalities
+
+    config = ("display:\n  personality: pirate\n"
+              "agent:\n  personalities:\n    terse: {system_prompt: Be terse., tone: dry}\n")
+    with provider(tmp_path, [{"text": "Arr."}, {"text": "Ok."}, {"text": "Plain."}], config) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="persona-1") as session:
+            session.run_turn("hi")
+            assert session.set_personality("terse") == "terse"
+            session.run_turn("again")
+            session.set_personality("none")
+            session.run_turn("plain")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT p.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+            " WHERE s.id = 'persona-1'").fetchone()[0]
+        systems = [body["messages"][0]["content"] for body in bodies(log)]
+    pirate = personalities(type("C", (), {"get": lambda self, k, d=None: None})())["pirate"]
+    assert systems == [f"{stored}\n\n{pirate}", f"{stored}\n\nBe terse.\nTone: dry", stored]
+
+
+def test_an_ended_session_is_live_again_once_resumed(tmp_path: Path) -> None:
+    """`main` marks a closed CLI session `cli_close` and clears the mark when it is resumed."""
+    with provider(tmp_path, [{"text": "One."}, {"text": "Two."}]) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="ends-1") as session:
+            session.run_turn("hi")
+            assert session.end("cli_close") and not session.end("user_exit")
+        db = sqlite3.connect(home.path / "state.db")
+        assert db.execute("SELECT end_reason FROM sessions WHERE id = 'ends-1'").fetchone() == ("cli_close",)
+        with Session.resume(home, "ends-1", environ=environ) as session:
+            row = db.execute("SELECT end_reason, ended_at FROM sessions WHERE id = 'ends-1'").fetchone()
+            assert row == (None, None)
+            session.run_turn("again")
+
+
+def test_undo_takes_back_whole_user_turns_and_the_next_request_forgets_them(tmp_path: Path) -> None:
+    """`/undo N`: the newest N user turns leave the conversation (inactive in the store, gone from the
+    next request, also after a resume); the oldest removed message comes back for the composer."""
+    steps = [{"text": "A."}, {"tool_calls": [{"name": "terminal", "arguments": {"command": "printf b"}}]},
+             {"text": "B."}, {"text": "C."}, {"text": "D."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="undo-1") as session:
+            for text in ("first", "second", "third"):
+                session.run_turn(text)
+            assert session.undo(2) == ("second", 6)
+            assert session.undo(5) is None
+        with Session.resume(home, "undo-1", environ=environ) as session:
+            session.run_turn("fourth")
+        db = sqlite3.connect(home.path / "state.db")
+        counts = db.execute("SELECT message_count, rewind_count FROM sessions WHERE id = 'undo-1'").fetchone()
+        last = bodies(log)[-1]["messages"]
+    assert [(m["role"], m["content"]) for m in last[1:]] == [("user", "first"), ("assistant", "A."), ("user", "fourth")]
+    assert counts == (4, 1)

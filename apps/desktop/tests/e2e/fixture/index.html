@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Hermes stand-in renderer</title>
+  </head>
+  <body>
+    <p id="kind"></p>
+    <script src="pushes.js"></script>
+    <script>
+      // A stand-in for the real renderer: shows which window it is and records every push.
+      window.received = []
+      document.getElementById('kind').textContent = window.hermes.boot.window.kind
+      // pushes.js lists every push channel of the table; the harness writes it before each run.
+      for (const channel of window.PUSH_CHANNELS) {
+        window.hermes.on(channel, payload => window.received.push({ channel, payload }))
+      }
+    </script>
+  </body>
+</html>

@@ -13,14 +13,14 @@ _FILE_TOOLS = frozenset({"read_file", "search_files", "patch", "write_file"})
 def terminal_available(ctx: SurfaceContext) -> bool:
     """The configured backend can run commands. Only the local backend exists in this build, so a
     session configured for another backend gets no terminal rather than one that runs on the host it
-    meant to sandbox (the old ssh check needed only host and user; its executor is not ported)."""
+    meant to sandbox."""
     return _host.terminal_backend(ctx) == "local"
 
 
 def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     """Steer file work to the file tools only when the session has all of them, and name execute_code
     only when it is there: a terminal-only session keeps the shell as its file route."""
-    if not _FILE_TOOLS <= rctx.available:
+    if not rctx.available >= _FILE_TOOLS:
         return fn
     text = fragments()["terminal"]
     hint = text["file_tools_hint"] + (text["execute_code_hint"] if "execute_code" in rctx.available else "") + "."

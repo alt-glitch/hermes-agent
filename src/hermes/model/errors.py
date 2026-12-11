@@ -1,15 +1,20 @@
-"""Why a model call failed (`Reason`) and the first recovery step for it (`Action`).
+"""Why a model call failed (`Reason`) and what to do about it (`Action`), from one table.
 
-One table maps a reason to its action, for the main loop and auxiliary calls alike. `classify`
-is ordered: transport failure, then HTTP status, then wording. This slice carries the status
-rules and the overflow wording; the full wording table (`providers/errors.py` in the old tree,
-checked against a 791-case corpus) moves in behind the same `classify` signature.
+`classify` reads a failure once: a structured error code first (OpenAI `error.code`, Anthropic
+`error.type`), then the provider's wording (`errors.toml`, ordered rules), then the HTTP status
+alone. It is total and deterministic: every input yields one reason, the same input the same one.
+`REASON_LADDERS` says what to try, in order; the caller skips a step it cannot take (no other key
+to rotate to, no fallback configured).
 """
 from __future__ import annotations
 
 import enum
+import functools
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import resources
+from types import MappingProxyType
 
 
 class Reason(enum.Enum):
@@ -49,28 +54,36 @@ class Reason(enum.Enum):
 
 
 class Action(enum.Enum):
-    RETRY = "retry"
-    ROTATE = "rotate"
-    COMPRESS = "compress"
-    REPAIR = "repair"
-    FALLBACK = "fallback"
-    ABORT = "abort"
+    RETRY = "retry"          # the same request again, after a backoff (or the server's retry-after)
+    REFRESH = "refresh"      # renew the OAuth access token, then retry
+    ROTATE = "rotate"        # the next key in the provider's pool
+    COMPRESS = "compress"    # compact the conversation, then retry
+    REPAIR = "repair"        # reshape the request (strip what the route rejected), then retry once
+    FALLBACK = "fallback"    # the next route in the fallback chain
+    ABORT = "abort"          # stop and tell the user
 
 
-R = Reason
-REASON_ACTIONS: Mapping[Reason, Action] = {
-    **dict.fromkeys((R.timeout, R.overloaded, R.server_error, R.rate_limit, R.unknown), Action.RETRY),
-    **dict.fromkeys((R.auth, R.billing, R.model_entitlement), Action.ROTATE),
-    **dict.fromkeys((R.context_overflow, R.payload_too_large, R.long_context_tier), Action.COMPRESS),
+R, A = Reason, Action
+_TRANSIENT = (A.RETRY, A.FALLBACK)
+_REPAIR = (A.REPAIR, A.FALLBACK)
+_ELSEWHERE = (A.FALLBACK, A.ABORT)
+REASON_LADDERS: Mapping[Reason, tuple[Action, ...]] = MappingProxyType({
+    **dict.fromkeys((R.timeout, R.overloaded, R.server_error, R.unknown, R.incomplete_response), _TRANSIENT),
+    R.rate_limit: (A.RETRY, A.ROTATE, A.FALLBACK),
+    R.upstream_rate_limit: (A.FALLBACK, A.RETRY),
+    R.auth: (A.REFRESH, A.ROTATE, A.FALLBACK, A.ABORT),
+    **dict.fromkeys((R.billing, R.model_entitlement), (A.ROTATE, A.FALLBACK, A.ABORT)),
+    **dict.fromkeys((R.context_overflow, R.payload_too_large, R.long_context_tier), (A.COMPRESS, A.ABORT)),
     **dict.fromkeys((R.format_error, R.role_alternation, R.image_too_large, R.image_corrupt,
                      R.multimodal_tool_content_unsupported, R.invalid_encrypted_content, R.reasoning_mandatory,
-                     R.thinking_signature, R.oauth_long_context_beta_forbidden, R.llama_cpp_grammar_pattern),
-                    Action.REPAIR),
-    **dict.fromkeys((R.upstream_rate_limit, R.upstream_blocked, R.region_blocked, R.model_not_found,
-                     R.provider_policy_blocked, R.content_policy_blocked, R.guardrail_blocked,
-                     R.ssl_cert_verification, R.incomplete_response, R.auth_permanent), Action.FALLBACK),
-    **dict.fromkeys((R.data_policy_denied, R.reasoning_configuration), Action.ABORT),
-}
+                     R.thinking_signature, R.oauth_long_context_beta_forbidden, R.llama_cpp_grammar_pattern), _REPAIR),
+    **dict.fromkeys((R.upstream_blocked, R.region_blocked, R.model_not_found, R.provider_policy_blocked,
+                     R.content_policy_blocked, R.guardrail_blocked, R.ssl_cert_verification, R.auth_permanent),
+                    _ELSEWHERE),
+    **dict.fromkeys((R.data_policy_denied, R.reasoning_configuration), (A.ABORT,)),
+})
+REASON_ACTIONS: Mapping[Reason, Action] = MappingProxyType(
+    {reason: ladder[0] for reason, ladder in REASON_LADDERS.items()})
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +97,10 @@ class Classified:
     def action(self) -> Action:
         return REASON_ACTIONS[self.reason]
 
+    @property
+    def ladder(self) -> tuple[Action, ...]:
+        return REASON_LADDERS[self.reason]
+
 
 class ModelError(Exception):
     """A failed model call, already classified."""
@@ -93,23 +110,50 @@ class ModelError(Exception):
         self.classified = classified
 
 
-_STATUS: Mapping[int, Reason] = {
-    401: R.auth, 403: R.auth, 402: R.billing, 404: R.model_not_found, 408: R.timeout, 413: R.payload_too_large,
-    429: R.rate_limit, 500: R.server_error, 502: R.server_error, 503: R.overloaded, 504: R.timeout,
-    529: R.overloaded,
-}
-_OVERFLOW_WORDS = ("context length", "context_length", "maximum context", "too many tokens", "prompt is too long",
-                   "context window", "reduce the length")
+@dataclass(frozen=True, slots=True)
+class _Rule:
+    reason: Reason
+    phrases: tuple[str, ...]
+    statuses: frozenset[int] = frozenset()
 
 
-def classify(status: int | None, message: str = "", retry_after: float | None = None) -> Classified:
-    """`status` None means the request never got an HTTP answer (connect or read failure)."""
-    if status is None:
-        reason = R.ssl_cert_verification if "certificate verify failed" in message.lower() else R.timeout
-    elif status in (400, 413) and any(word in message.lower() for word in _OVERFLOW_WORDS):
-        reason = R.context_overflow
-    elif status == 400:
-        reason = R.format_error
-    else:
-        reason = _STATUS.get(status, R.server_error if status >= 500 else R.unknown)
+@dataclass(frozen=True, slots=True)
+class _Table:
+    codes: Mapping[str, Reason]
+    rules: tuple[_Rule, ...]
+
+
+@functools.cache
+def _table() -> _Table:
+    data = tomllib.loads(resources.files("hermes.model").joinpath("errors.toml").read_text(encoding="utf-8"))
+    codes = MappingProxyType({code.lower(): Reason(reason) for code, reason in data["codes"].items()})
+    rules = tuple(_Rule(Reason(rule["reason"]), tuple(p.lower() for p in rule["phrases"]),
+                        frozenset(rule.get("statuses", ()))) for rule in data["rule"])
+    return _Table(codes, rules)
+
+
+_STATUS: Mapping[int, Reason] = MappingProxyType({
+    401: R.auth, 403: R.auth, 402: R.billing, 404: R.model_not_found, 408: R.timeout, 409: R.server_error,
+    413: R.payload_too_large, 422: R.format_error, 429: R.rate_limit, 500: R.server_error, 502: R.server_error,
+    503: R.overloaded, 504: R.timeout, 529: R.overloaded,
+})
+
+
+def classify(status: int | None, message: str = "", retry_after: float | None = None, *, code: str = ""
+             ) -> Classified:
+    """`status` None means the request never got an HTTP answer, or the stream broke after it began."""
+    table = _table()
+    reason = table.codes.get(code.strip().lower()) if code else None
+    lowered = message.lower()
+    if reason is None:
+        reason = next((rule.reason for rule in table.rules
+                       if (status is None or not rule.statuses or status in rule.statuses)
+                       and any(phrase in lowered for phrase in rule.phrases)), None)
+    if reason is None:
+        if status is None:
+            reason = R.timeout
+        elif status == 400:
+            reason = R.format_error
+        else:
+            reason = _STATUS.get(status, R.server_error if status >= 500 else R.unknown)
     return Classified(reason, status, message, retry_after)

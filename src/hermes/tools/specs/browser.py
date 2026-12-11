@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-
 from hermes.tools.specs import RenderContext, _host, fragments
 from hermes.tools.types import SurfaceContext, ToolSpec
 

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
-from hypothesis import HealthCheck, example, given, settings
+from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core import fs
@@ -72,6 +72,9 @@ def test_read_json_maps_every_byte_string_to_a_defined_outcome(raw: bytes) -> No
 @given(st.text(max_size=40), st.sampled_from([b"", b"\xef\xbb\xbf", b"\xff\xfe"]), st.booleans())
 def test_text_means_the_same_with_any_bom_or_line_ending(text: str, bom: bytes, crlf: bool) -> None:
     plain = text.replace("\r\n", "\n").replace("\r", "\n")
+    # FF FE 00 00 is the UTF-32-LE mark, so UTF-16 text that starts with NUL is those same bytes:
+    # no reader can tell the two apart, and the decoder takes the longer mark.
+    assume(not (bom == b"\xff\xfe" and plain.startswith("\x00")))
     body = plain.replace("\n", "\r\n") if crlf else plain
     raw = bom + body.encode("utf-16-le" if bom == b"\xff\xfe" else "utf-8", "surrogatepass")
     assert fs.decode_text(raw) == plain

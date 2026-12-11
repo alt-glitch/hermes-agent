@@ -1,0 +1,171 @@
+/**
+ * The one table of IPC channels between the renderer and the main process.
+ *
+ * Each row is a name, a direction, a schema for what the renderer sends, and the type of what main
+ * answers or pushes. The preload bridge, main's handler registration and the renderer's types are
+ * all derived from this table, so a channel cannot exist on one side only.
+ *
+ * - `invoke`: renderer asks, main answers (a promise in the renderer).
+ * - `send`: renderer tells main, no answer.
+ * - `push`: main tells the renderer.
+ */
+
+import * as s from './schema.ts'
+import type {
+  BackendStatus,
+  ConnectResult,
+  DeepLink,
+  DesktopSettings,
+  FileContent,
+  FindResult,
+  AppCommand,
+  NotificationClick,
+  PickedFile,
+  UpdateStatus,
+  WindowState,
+} from './types.ts'
+import { invoke, out, path, profileId, push, send } from './define.ts'
+import { editChannels } from './features/edit.ts'
+import { powerChannels } from './features/power.ts'
+import { fsChannels } from './features/fs.ts'
+import { gitChannels } from './features/git.ts'
+import { preferencesChannels } from './features/preferences.ts'
+import { connectionsChannels } from './features/connections.ts'
+import { runtimeChannels } from './features/runtime.ts'
+import { terminalChannels } from './features/terminal.ts'
+import { windowChannels } from './features/windows.ts'
+
+const fileFilters = s.optional(
+  s.array(
+    s.object({ name: s.string({ max: 200 }), extensions: s.array(s.string({ max: 32 }), { max: 64 }) }),
+    {
+      max: 32,
+    },
+  ),
+)
+
+export const coreChannels = {
+  // The backend: main finds or starts it; the renderer dials it with what `backend.connect` returns.
+  'backend.status': invoke(s.none, out<BackendStatus>()),
+  'backend.connect': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
+  'backend.retry': invoke(s.none, out<BackendStatus>()),
+  'backend.changed': push(out<BackendStatus>()),
+
+  // The app as a whole.
+  'app.activeWork': send(
+    s.object({
+      count: s.number({ int: true, min: 0, max: 10_000 }),
+      titles: s.array(s.string({ max: 500 }), { max: 50 }),
+    }),
+  ),
+  'app.quit': send(s.none),
+  'app.relaunch': send(s.none),
+  'app.deepLinkReady': send(s.none),
+  'app.deepLink': push(out<DeepLink>()),
+  'app.command': push(out<AppCommand>()),
+
+  // The window the call comes from, and other windows.
+  'window.control': send(
+    s.object({ action: s.literal('minimize', 'maximize', 'unmaximize', 'close', 'fullscreen', 'devtools') }),
+  ),
+  'window.openSession': invoke(
+    s.object({ sessionId: s.string({ min: 1, max: 200 }), profile: s.optional(profileId) }),
+    out<void>(),
+  ),
+  'window.setAppearance': send(
+    s.object({
+      theme: s.literal('system', 'light', 'dark'),
+      titleBarColor: s.optional(s.string({ max: 32 })),
+      symbolColor: s.optional(s.string({ max: 32 })),
+    }),
+  ),
+  'window.find': send(
+    s.object({ text: s.string({ min: 1, max: 1000 }), forward: s.boolean, next: s.boolean }),
+  ),
+  'window.stopFind': send(s.none),
+  'window.changed': push(out<WindowState>()),
+  'window.found': push(out<FindResult>()),
+
+  // The operating system around the app.
+  'shell.openExternal': invoke(s.object({ url: s.string({ min: 1, max: 8192 }) }), out<boolean>()),
+  'shell.reveal': send(s.object({ path })),
+  'dialog.open': invoke(
+    s.object({
+      mode: s.literal('files', 'directory'),
+      multiple: s.boolean,
+      title: s.optional(s.string({ max: 200 })),
+      filters: fileFilters,
+    }),
+    out<readonly PickedFile[]>(),
+  ),
+  'dialog.save': invoke(
+    s.object({ defaultName: s.string({ max: 255 }), filters: fileFilters }),
+    out<string | null>(),
+  ),
+  'file.read': invoke(s.object({ path }), out<FileContent>()),
+  'file.write': invoke(s.object({ path, text: s.string({ max: 64 << 20 }) }), out<void>()),
+  'clipboard.writeText': send(s.object({ text: s.string({ max: 16 << 20 }) })),
+  'clipboard.readText': invoke(s.none, out<string>()),
+  'clipboard.writeImage': invoke(
+    s.object({ dataUrl: s.string({ max: 64 << 20, pattern: /^data:image\/(png|jpeg|webp|gif);base64,/ }) }),
+    out<void>(),
+  ),
+  'notify.show': invoke(
+    s.object({
+      id: s.string({ min: 1, max: 200 }),
+      title: s.string({ max: 500 }),
+      body: s.string({ max: 5000 }),
+      sessionId: s.optional(s.string({ max: 200 })),
+      silent: s.optional(s.boolean),
+    }),
+    out<boolean>(),
+  ),
+  'notify.clicked': push(out<NotificationClick>()),
+  'permission.microphone': invoke(s.none, out<boolean>()),
+
+  // Preferences main applies itself.
+  'settings.get': invoke(s.none, out<DesktopSettings>()),
+  'settings.set': invoke(
+    s.object({
+      minimizeToTray: s.optional(s.boolean),
+      keepAwake: s.optional(s.literal('off', 'while-working', 'always')),
+      zoomLevel: s.optional(s.number({ min: -9, max: 9 })),
+      backgroundPrestage: s.optional(s.boolean),
+      disableF12: s.optional(s.boolean),
+    }),
+    out<DesktopSettings>(),
+  ),
+  'settings.changed': push(out<DesktopSettings>()),
+
+  // The app updating itself.
+  'updates.status': invoke(s.none, out<UpdateStatus>()),
+  'updates.check': invoke(s.object({ force: s.boolean }), out<UpdateStatus>()),
+  'updates.apply': invoke(s.none, out<UpdateStatus>()),
+  'updates.changed': push(out<UpdateStatus>()),
+
+  // The desktop log.
+  'log.write': send(
+    s.object({
+      level: s.literal('debug', 'info', 'warn', 'error'),
+      message: s.string({ max: 20_000 }),
+      source: s.optional(s.string({ max: 200 })),
+    }),
+  ),
+  'log.reveal': send(s.none),
+} as const
+
+/** Every channel: the core rows above and each feature's own table. */
+export const channels = {
+  ...coreChannels,
+  ...runtimeChannels,
+  ...preferencesChannels,
+  ...editChannels,
+  ...powerChannels,
+  ...windowChannels,
+  ...connectionsChannels,
+  ...terminalChannels,
+  ...gitChannels,
+  ...fsChannels,
+} as const
+
+export type Channels = typeof channels

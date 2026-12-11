@@ -20,6 +20,7 @@ class SessionRecord:
     billing_provider: str
     billing_base_url: str
     model_config: Mapping[str, Any] = field(default_factory=dict)
+    parent_session_id: str | None = None   # the session this one continues (compression)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,9 @@ class MessageRecord:
     tool_name: str | None = None
     finish_reason: str | None = None
     reasoning: str | None = None
+    uid: str | None = None             # stable message id; the store mints one when None
+    token_count: int | None = None     # on a reply: the prompt + completion tokens of the call that made it
+    summary: bool = False              # the row carries a compaction summary (`_compressed_summary`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,3 +49,27 @@ class UsageDelta:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     reasoning_tokens: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class StoredSession:
+    """A session as stored: what it was opened with, its pinned prompt and tools[], its rows."""
+
+    id: str
+    source: str
+    model: str | None
+    cwd: str | None
+    system_prompt: str
+    tool_surface: str                  # the pinned tools[] document
+    messages: tuple[MessageRecord, ...]
+    started_at: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionGuard:
+    """What holds automatic compaction back, kept on the session row so a new process honours it."""
+
+    cooldown_until: float = 0.0        # unix seconds; no summary is asked for before then
+    cooldown_error: str = ""
+    ineffective: int = 0               # compactions the provider said did not get under the trigger
+    recovery_deadline: float = 0.0     # unix seconds; when the tripped breaker allows one probe

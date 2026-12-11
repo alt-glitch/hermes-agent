@@ -1,0 +1,380 @@
+"""A conversation through the real server, end to end: `python -m hermes.rpc` over stdio and over
+WebSocket, a temp `HERMES_HOME`, `tests/e2e/fake_provider.py` as the model. What a client can
+observe: event order and identity, the stored transcript, the provider's request count (a resent
+request id runs nothing), interrupt, a queued follow-up, a disconnect mid-turn and the replay
+from the client's cursor."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from websockets.sync.client import ClientConnection, connect
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_rpc", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+
+Dial = Callable[[], tuple["Peer", ClientConnection]]
+TOOL_TURN = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hello-from-tool"}}]},
+             {"text": "The tool printed hello-from-tool."}]
+
+
+class Peer:
+    """One client connection: calls by id, events collected in arrival order."""
+
+    def __init__(self, send: Callable[[str], None], recv: Callable[[float], str]) -> None:
+        self._send, self._recv = send, recv
+        self.next_id = 0
+        self.events: list[dict[str, Any]] = []
+        self.replies: dict[int, dict[str, Any]] = {}
+
+    def request(self, method: str, params: dict[str, Any] | None = None) -> int:
+        self.next_id += 1
+        self._send(json.dumps({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params or {}}))
+        return self.next_id
+
+    def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = 30) -> dict[str, Any]:
+        ident = self.request(method, params)
+        self.pump(lambda: ident in self.replies, timeout)
+        reply = self.replies.pop(ident)
+        assert "result" in reply, reply
+        return reply["result"]
+
+    def pump(self, done: Callable[[], bool], timeout: float = 30) -> None:
+        deadline = time.monotonic() + timeout
+        while not done():
+            assert time.monotonic() < deadline, f"timed out; last events {self.kinds()[-5:]}"
+            message = json.loads(self._recv(max(0.1, deadline - time.monotonic())))
+            if message.get("method") == "event":
+                self.events.append(message["params"])
+            else:
+                self.replies[message["id"]] = message
+
+    def until(self, kind: str, timeout: float = 30, since: int | None = None) -> dict[str, Any]:
+        """The first `kind` event after *since* (default: from now), waiting for it."""
+        start = len(self.events) if since is None else since
+        self.pump(lambda: any(e["event"]["kind"] == kind for e in self.events[start:]), timeout)
+        return next(e for e in self.events[start:] if e["event"]["kind"] == kind)
+
+    def kinds(self) -> list[str]:
+        return [e["event"]["kind"] for e in self.events]
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Path, Path]]]:
+    servers = []
+
+    def make(steps: list[dict[str, Any]]) -> tuple[Path, Path]:
+        home, log = tmp_path / "home", tmp_path / "requests.jsonl"
+        home.mkdir(exist_ok=True)
+        server = fake_provider.serve(steps, log)
+        servers.append(server)
+        (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                          f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        return home, log
+
+    yield make
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def environ(home: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    return env | {"HERMES_HOME": str(home), "TZ": "UTC", "NO_COLOR": "1"}
+
+
+def chat_requests(log: Path) -> int:
+    if not log.exists():
+        return 0
+    return sum(1 for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools"))
+
+
+@pytest.fixture
+def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Peer, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def start(steps: list[dict[str, Any]]) -> tuple[Peer, Path]:
+        home, log = world(steps)
+        proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+        procs.append(proc)
+        assert proc.stdin is not None and proc.stdout is not None
+        stdin, stdout = proc.stdin, proc.stdout
+
+        def send(text: str) -> None:
+            stdin.write(text.encode() + b"\n")
+            stdin.flush()
+
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        return peer, log
+
+    yield start
+    for proc in procs:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_a_tool_turn_streams_in_order_with_carried_ids_and_a_resend_runs_nothing(stdio: Any) -> None:
+    peer, log = stdio(TOOL_TURN)
+    peer.call("session.follow", {"session": "chat-1"})
+    receipt = peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Run echo.",
+                                      "create": {"source": "tui"}})
+    assert receipt["status"] == "started" and not receipt["duplicate"]
+    finished = peer.until("turn.finished")["event"]
+    assert finished["outcome"] == "answered" and finished["usage"]["api_calls"] == 2
+
+    frames = peer.events
+    assert [f["seq"] for f in frames] == list(range(0, len(frames)))  # reset at 0, then 1, 2, 3 ...
+    events = [f["event"] for f in frames]
+    started = next(e for e in events if e["kind"] == "turn.started")
+    assert started["message"]["id"] == "req-1" and started["request"] == "req-1"
+    committed = [e["message"] for e in events if e["kind"] == "message.committed"]
+    assert [m["role"] for m in committed] == ["assistant", "tool", "assistant"]
+    call = committed[0]["parts"][0]
+    tool = next(e for e in events if e["kind"] == "tool.started")
+    done = next(e for e in events if e["kind"] == "tool.finished")
+    assert tool["call"] == call["call"] == done["call"] and done["result"] == committed[1]["id"]
+    deltas = [e for e in events if e["kind"] == "text.delta" and e["message"] == committed[2]["id"]]
+    assert "".join(d["text"] for d in deltas) == committed[2]["parts"][0]["text"] == "The tool printed hello-from-tool."
+    assert [d["offset"] for d in deltas] == [sum(len(x["text"]) for x in deltas[:i]) for i in range(len(deltas))]
+
+    stored = peer.call("sessions.messages", {"session": "chat-1"})["messages"]
+    assert [m["id"] for m in stored] == ["req-1", *[m["id"] for m in committed]]
+    listed = peer.call("sessions.list")["sessions"]
+    assert [s["id"] for s in listed] == ["chat-1"] and listed[0]["source"] == "tui"
+
+    again = peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Run echo."})
+    assert again == {"request": "req-1", "status": "done", "turn": None, "duplicate": True}
+    reused = peer.request("turn.send", {"session": "chat-1", "request": "req-1", "text": "Something else."})
+    peer.pump(lambda: reused in peer.replies)
+    assert peer.replies[reused]["error"]["data"]["kind"] == "conflict"
+    assert chat_requests(log) == 2
+
+
+def test_interrupt_stops_the_turn_and_a_queued_follow_up_runs_next(stdio: Any) -> None:
+    peer, _log = stdio([{"delay": 2.0, "text": "A long answer that never arrives."}, {"text": "Second answer."}])
+    peer.call("session.follow", {"session": "chat-2"})
+    first = peer.call("turn.send", {"session": "chat-2", "request": "a", "text": "first", "create": {}})
+    peer.until("turn.started")
+    mark = len(peer.events)
+    queued = peer.call("turn.send", {"session": "chat-2", "request": "b", "text": "second", "mode": "queue"})
+    assert queued["status"] == "queued"
+    assert peer.until("queue.changed", since=mark)["event"]["queue"][0]["request"] == "b"
+    assert peer.call("turn.interrupt", {"session": "chat-2"})["turn"] == first["turn"]
+    assert peer.until("turn.finished")["event"]["outcome"] == "interrupted"
+    second = peer.until("turn.started")["event"]
+    assert second["request"] == "b"
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    assert "turn.stopping" in peer.kinds()
+    assert not any(e["event"]["kind"] == "text.delta" and "never" in e["event"]["text"] for e in peer.events)
+    stored = peer.call("sessions.messages", {"session": "chat-2"})["messages"]
+    assert [m["id"] for m in stored if m["role"] == "user"] == ["a", "b"]
+
+
+@pytest.fixture
+def websocket(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Dial, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def start(steps: list[dict[str, Any]]) -> tuple[Dial, Path]:
+        home, log = world(steps)
+        proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--ws", "127.0.0.1:0"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+        procs.append(proc)
+        assert proc.stdout is not None
+        ready = json.loads(proc.stdout.readline())
+
+        def dial() -> tuple[Peer, ClientConnection]:
+            socket = connect(ready["url"], subprotocols=["hermes.wire.v1", f"hermes.token.{ready['token']}"],  # type: ignore[list-item]
+                             open_timeout=5)
+            peer = Peer(socket.send, lambda timeout: str(socket.recv(timeout=timeout)))
+            peer.call("hello", {"protocol": 1, "client": "e2e"})
+            return peer, socket
+
+        return dial, log
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_a_client_that_drops_mid_turn_resumes_from_its_cursor_with_nothing_lost_or_doubled(websocket: Any) -> None:
+    dial, log = websocket([{"delay": 1.5, "text": "Written while you were away."}])
+    peer, socket = dial()
+    peer.call("session.follow", {"session": "chat-3"})
+    peer.call("turn.send", {"session": "chat-3", "request": "q", "text": "hi", "create": {}})
+    peer.until("turn.started")
+    epoch, cursor = peer.events[-1]["epoch"], peer.events[-1]["seq"]
+    seen = list(peer.events)
+    socket.close()
+
+    watcher, watcher_socket = dial()  # a second client watches the turn finish while the first is away
+    watcher.call("session.follow", {"session": "chat-3", "epoch": epoch, "after": cursor})
+    watcher.until("turn.finished", since=0)
+    watcher_socket.close()
+
+    back, back_socket = dial()
+    back.call("session.follow", {"session": "chat-3", "epoch": epoch, "after": cursor})
+    back.until("turn.finished", since=0)
+    resumed = [f["seq"] for f in back.events]
+    assert resumed == list(range(cursor + 1, cursor + 1 + len(resumed)))
+    assert not set(resumed) & {f["seq"] for f in seen}
+    text = "".join(f["event"]["text"] for f in seen + back.events if f["event"]["kind"] == "text.delta")
+    assert text == "Written while you were away."
+
+    stale, stale_socket = dial()
+    stale.call("session.follow", {"session": "chat-3", "epoch": "another-process", "after": 3})
+    reset = stale.events[0]
+    assert reset["event"]["kind"] == "reset" and reset["event"]["state"]["turn"] is None
+    assert reset["event"]["state"]["last_message"] == back.events[-2]["event"]["message"]["id"]
+    for closing in (back_socket, stale_socket):
+        closing.close()
+    assert chat_requests(log) == 1
+
+
+CLARIFY_TURN = [{"tool_calls": [{"name": "clarify", "arguments": {"questions": [
+    {"question": "Which colour?", "choices": ["red", "blue"]}, {"question": "Why?"}]}}]},
+    {"text": "Red it is."}]
+
+
+def _requests(log: Path) -> list[dict[str, Any]]:
+    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+
+
+def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: Any) -> None:
+    peer, log = stdio(CLARIFY_TURN)
+    peer.call("session.follow", {"session": "chat-q"})
+    peer.call("turn.send", {"session": "chat-q", "request": "q-1", "text": "Pick a colour.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    assert prompt["kind"] == "clarify" and prompt["call"] == peer.until("tool.started", since=0)["event"]["call"]
+    assert [(q["id"], q["question"], q["choices"]) for q in prompt["questions"]] == [
+        ("q0", "Which colour?", ["red (Recommended)", "blue"]), ("q1", "Why?", [])]
+    state = peer.call("session.follow", {"session": "chat-q", "epoch": "stale"})  # a late client sees it open
+    assert state["head"] >= 1 and peer.events[-1]["event"]["state"]["prompts"][0]["id"] == prompt["id"]
+
+    answer = {"kind": "clarify", "answers": {"q0": "red (Recommended)", "q1": None}}
+    assert peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})["accepted"]
+    again = peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})
+    assert again == {"accepted": False}
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered"}]
+
+    result = json.loads(_requests(log)[1]["messages"][-1]["content"])
+    assert [(r["status"], r["user_response"]) for r in result["responses"]] == [("answered", "red"), ("skipped", None)]
+
+
+def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_cancelled(stdio: Any) -> None:
+    peer, _log = stdio(CLARIFY_TURN[:1])
+    peer.call("session.follow", {"session": "chat-w"})
+    peer.call("turn.send", {"session": "chat-w", "request": "w-1", "text": "Ask me.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    peer.call("turn.interrupt", {"session": "chat-w"})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn"}]
+    late = peer.call("turn.respond", {"session": "chat-w", "prompt": prompt["id"],
+                                      "answer": {"kind": "clarify", "answers": {"q0": "red"}}})
+    assert late == {"accepted": False}
+    rows = peer.call("sessions.messages", {"session": "chat-w"})["messages"]
+    tool = next(m for m in rows if m["role"] == "tool")
+    assert json.loads(tool["parts"][0]["content"])["outcome"] == "cancelled"
+
+
+def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: Any) -> None:
+    """`formal/gateway_session` OneBusyOwner across processes: while one server runs a turn in a
+    session, the other refuses a send to it as `busy` and admits nothing; once the turn ends (or its
+    server dies) the other runs it, and the first server's next turn sees the rows the second wrote."""
+    home, log = world([{"delay": 2.0, "text": "First, slowly."}, {"text": "Second, from B."},
+                       {"text": "Third, back in A."}, {"delay": 30.0, "text": "Never finished."}, {"text": "Rescued."}])
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def server() -> Peer:
+        proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+        procs.append(proc)
+        assert proc.stdin is not None and proc.stdout is not None
+        stdin, stdout = proc.stdin, proc.stdout
+
+        def send(text: str) -> None:
+            stdin.write(text.encode() + b"\n")
+            stdin.flush()
+
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        return peer
+
+    def refused(peer: Peer, params: dict[str, Any]) -> dict[str, Any]:
+        ident = peer.request("turn.send", params)
+        peer.pump(lambda: ident in peer.replies)
+        return peer.replies.pop(ident)["error"]
+
+    try:
+        a, b = server(), server()
+        a.call("session.follow", {"session": "shared"})
+        b.call("session.follow", {"session": "shared"})
+        a.call("turn.send", {"session": "shared", "request": "a1", "text": "one", "create": {}})
+        a.until("turn.started")
+        error = refused(b, {"session": "shared", "request": "b1", "text": "two"})
+        assert error["data"]["kind"] == "busy" and f"pid {procs[0].pid}" in error["message"]
+        assert refused(b, {"session": "shared", "request": "b1", "text": "two", "create": {}})["data"]["kind"] == "busy"
+        assert a.until("turn.finished")["event"]["outcome"] == "answered"
+
+        assert b.call("turn.send", {"session": "shared", "request": "b1", "text": "two"})["status"] == "started"
+        assert b.until("turn.finished")["event"]["outcome"] == "answered"
+        a.call("turn.send", {"session": "shared", "request": "a2", "text": "three"})
+        assert a.until("turn.finished", since=len(a.events))["event"]["outcome"] == "answered"
+        sent = [m.get("content") for m in _requests(log)[2]["messages"]]
+        assert sent[-3:] == ["two", "Second, from B.", "three"]  # A resumed what B wrote
+
+        a.call("turn.send", {"session": "shared", "request": "a3", "text": "four"})
+        a.until("turn.started", since=len(a.events))
+        assert refused(b, {"session": "shared", "request": "b2", "text": "five"})["data"]["kind"] == "busy"
+        procs[0].kill()  # the holder dies mid-turn: the kernel frees its lease at once
+        procs[0].wait(timeout=10)
+        mark = len(b.events)
+        assert b.call("turn.send", {"session": "shared", "request": "b2", "text": "five"})["status"] == "started"
+        finished = b.until("turn.finished", since=mark)["event"]
+        assert finished["outcome"] == "answered", (finished, [e["event"] for e in b.events[mark:]])
+        users = [m["id"] for m in b.call("sessions.messages", {"session": "shared"})["messages"] if m["role"] == "user"]
+        assert users == ["a1", "b1", "a2", "a3", "b2"]
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_a_steer_sent_during_a_tool_joins_the_running_turn_under_its_request_id(stdio: Any) -> None:
+    peer, log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 1; echo slept"}}]},
+                       {"text": "Done, and noted."}])
+    peer.call("session.follow", {"session": "chat-s"})
+    first = peer.call("turn.send", {"session": "chat-s", "request": "s-1", "text": "Sleep.", "create": {}})
+    peer.until("tool.started")
+    steered = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                      "mode": "steer"})
+    assert steered["status"] == "steered"
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    assert [e["event"]["turn"] for e in peer.events if e["event"]["kind"] == "turn.started"] == [first["turn"]]
+    committed = [e["event"]["message"] for e in peer.events if e["event"]["kind"] == "message.committed"]
+    assert [m["role"] for m in committed] == ["assistant", "tool", "user", "assistant"]
+    assert committed[2]["id"] == "s-2" and "Also say noted." in committed[2]["parts"][0]["text"]
+    sent = _requests(log)[1]["messages"]
+    assert sent[-1]["role"] == "user" and "Also say noted." in sent[-1]["content"]
+    again = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                    "mode": "steer"})
+    assert again["duplicate"] and chat_requests(log) == 2

@@ -1,0 +1,630 @@
+#!/bin/sh
+# shellcheck disable=SC2015,SC2016  # `a && b || fail` and literal $VARs in rc lines are meant
+# Hermes Agent installer for Linux, macOS and Termux.
+#
+#   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh
+#   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh -s -- --skip-browser
+#
+# Clones Hermes into $HERMES_HOME/hermes-agent, finds or downloads a Python >= 3.12 to run pm,
+# lets pm install the pinned tools and the Python environment, links ~/.local/bin/hermes, and
+# prepares the data directory. Re-running converges: it moves a clean checkout forward, and when
+# pm fails after the move it puts the checkout back, so the install that worked keeps working.
+# `hermes` lands on PATH only once it runs.
+#
+# Options (PowerShell spellings such as -NonInteractive are accepted too):
+#   --channel stable|main  stable (default for the official repository's main branch): the latest
+#                          vX.Y.Z release; main: every commit. Also HERMES_INSTALL_CHANNEL.
+#   --branch NAME          follow branch NAME (default main)
+#   --commit SHA           install exactly SHA (must be on --branch)
+#   --dir PATH             the checkout (default $HERMES_HOME/hermes-agent; HERMES_INSTALL_DIR)
+#   --hermes-home PATH     the data directory (default ~/.hermes; HERMES_HOME)
+#   --skip-browser         leave the browser (Chromium) out, now and on later updates; undo with
+#                          `hermes pm install chromium`. Alias: --no-playwright
+#   --skip-computer-use    leave the computer-use driver out; undo with `hermes pm install cua-driver`
+#   --non-interactive      skip the stages that ask questions (setup, gateway). Alias: --skip-setup
+#   --install-gateway-service | --no-gateway-service
+#                          run the gateway at login (best effort), or record that you do not want it
+#   --print-python         print a Python that can run pm for --dir, downloading it if needed
+#   --manifest             print the stage list as JSON (Hermes-Setup)
+#   --stage NAME [--json]  run one stage; --json ends with one result line (Hermes-Setup)
+#
+# Environment: HERMES_REPO_URL is the git URL to clone, and may be a local path or file:// URL
+# (an offline install from a local repository). HERMES_INSTALL_SYSTEM_PYTHON=0 ignores the
+# Pythons on PATH and uses the pinned build from src/pm/lock.json.
+# Sourcing with HERMES_INSTALL_LIB=1 defines the functions (detect_libc_of FILE, ...) and runs nothing.
+
+set -u
+
+say() { printf '%s %s\n' "→" "$*"; }
+ok() { printf '%s %s\n' "✓" "$*"; }
+warn() { printf '%s %s\n' "⚠" "$*" >&2; }
+fail() { STAGE_REASON=$1; printf '%s %s\n' "✗" "$1" >&2; exit 1; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# The libc of FILE from the first dynamic loader name in its first 64 KiB: `musl` when ld-musl-
+# comes first, `glibc` when ld-linux does, nothing when neither appears. The same rule as pm's
+# `libc_of_loader_bytes` (src/pm/_target.py), so the installer and pm agree on the target. Both
+# names use only [a-z-], so mapping every other byte to a newline keeps their offsets and order.
+detect_libc_of() {
+    dd if="$1" bs=65536 count=1 2>/dev/null | LC_ALL=C tr -c 'a-z-' '\n' \
+        | LC_ALL=C grep -o -e 'ld-musl-' -e 'ld-linux' | head -n 1 \
+        | sed -e 's/^ld-musl-$/musl/' -e 's/^ld-linux$/glibc/'
+}
+
+detect_libc() {
+    if [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null)" = Android ]; then
+        echo bionic
+        return
+    fi
+    libc=$(detect_libc_of /bin/sh)
+    echo "${libc:-glibc}"
+}
+
+# This host as a src/pm/lock.json target, the way pm's `_target.detect` names it.
+detect_target() {
+    case "$(uname -m)" in
+        x86_64 | amd64) arch=x64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        *) return 1 ;;
+    esac
+    case "$(uname -s)" in
+        Darwin)
+            # Under Rosetta uname reports x86_64; the native build is the one to install.
+            [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ] && arch=arm64
+            echo "darwin-$arch" ;;
+        Linux)
+            case "$(detect_libc)" in
+                bionic) if [ "$arch" = arm64 ]; then echo linux-arm64-bionic; else echo linux-x64; fi ;;
+                musl) echo "linux-$arch-musl" ;;
+                *) echo "linux-$arch" ;;
+            esac ;;
+        *) return 1 ;;
+    esac
+}
+
+# json_get FILE A/B/C: the scalar at that key path (array items are numbered from 0). A small
+# tokenizer rather than line matching, so it does not depend on how the JSON is laid out.
+json_get() {
+    awk -v want="$2" '
+        { text = text $0 "\n" }
+        function found(v,   path, d) {
+            path = key[1]
+            for (d = 2; d <= depth; d++) path = path "/" key[d]
+            if (path == want) { print v; exit }
+        }
+        END {
+            n = length(text); i = 1; depth = 0
+            while (i <= n) {
+                c = substr(text, i, 1)
+                if (c == "{") { depth++; kind[depth] = "o"; key[depth] = ""; want_key[depth] = 1; i++ }
+                else if (c == "[") { depth++; kind[depth] = "a"; key[depth] = 0; i++ }
+                else if (c == "}" || c == "]") { depth--; i++ }
+                else if (c == ",") { if (kind[depth] == "a") key[depth]++; else want_key[depth] = 1; i++ }
+                else if (c == ":") { want_key[depth] = 0; i++ }
+                else if (c == "\"") {
+                    s = ""; i++
+                    while (i <= n && (c = substr(text, i, 1)) != "\"") {
+                        if (c == "\\") { i++; c = substr(text, i, 1) }
+                        s = s c; i++
+                    }
+                    i++
+                    if (kind[depth] == "o" && want_key[depth]) key[depth] = s; else found(s)
+                }
+                else if (c ~ /[-0-9a-z]/) {
+                    s = ""
+                    while (i <= n && (c = substr(text, i, 1)) ~ /[-+.0-9a-zA-Z]/) { s = s c; i++ }
+                    found(s)
+                }
+                else i++
+            }
+        }' "$1"
+}
+
+sha256_of() {
+    if has sha256sum; then sha256sum "$1" | cut -d' ' -f1
+    elif has shasum; then shasum -a 256 "$1" | cut -d' ' -f1
+    else openssl dgst -sha256 "$1" | sed 's/.*= *//'
+    fi
+}
+
+download() { # URL FILE
+    if has curl; then curl -fL --retry 3 --connect-timeout 20 -sS -o "$2" "$1"
+    elif has wget; then wget -q -O "$2" "$1"
+    else fail "curl or wget is required to download $1"
+    fi
+}
+
+# The data root above a profile home, and the tool store pm uses (src/pm/_layout.py).
+data_root() {
+    parent=$(dirname "$HERMES_HOME")
+    if [ "$(basename "$parent")" = profiles ]; then dirname "$parent"; else printf '%s\n' "$HERMES_HOME"; fi
+}
+store_dir() { printf '%s\n' "${HERMES_RUNTIME_DIR:-$(data_root)/tools}"; }
+
+# fetch_pinned URL SHA256 MIRROR_FILE: the verified file, in pm's own download cache
+# (<store>/.downloads/<sha256>, where a file under its final name is complete), so pm reuses it.
+fetch_pinned() {
+    downloads="$(store_dir)/.downloads"
+    FETCHED="$downloads/$2"
+    [ -f "$FETCHED" ] && return 0
+    mkdir -p "$downloads" || fail "cannot create $downloads"
+    part="$downloads/.$2.installer-$$"
+    mirror=""
+    if [ -f "$3" ]; then
+        mirror="$(json_get "$3" origin)/$(json_get "$3" prefix)$2"
+    fi
+    say "Downloading $1"
+    if ! download "$1" "$part"; then
+        rm -f "$part"
+        { [ -n "$mirror" ] && download "$mirror" "$part"; } || { rm -f "$part"; fail "could not download $1"; }
+    fi
+    got=$(sha256_of "$part")
+    [ "$got" = "$2" ] || { rm -f "$part"; fail "sha256 mismatch for $1: got $got, pinned $2"; }
+    mv -f "$part" "$FETCHED" || fail "cannot write $FETCHED"
+}
+
+python_ok() { # a Python >= 3.12 that runs
+    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1
+}
+
+# Sets BOOT_PY to a Python that can run pm for the checkout $1: one on PATH, else pm's own store
+# Python from an earlier install, else the pinned python-build-standalone build named in the
+# checkout's src/pm/lock.json, downloaded, verified and unpacked beside the store.
+bootstrap_python() {
+    BOOT_PY=""
+    if [ "${HERMES_INSTALL_SYSTEM_PYTHON:-1}" != 0 ]; then
+        for name in python3.14 python3.13 python3.12 python3 python; do
+            candidate=$(command -v "$name" 2>/dev/null) || continue
+            # macOS's /usr/bin/python3 is a stub that opens an install dialog without the CLT.
+            [ "$(uname -s)" = Darwin ] && [ "$candidate" = /usr/bin/python3 ] && continue
+            if python_ok "$candidate"; then BOOT_PY=$candidate; return 0; fi
+        done
+    fi
+    for candidate in "$(store_dir)"/python-*/bin/python3; do
+        if [ -x "$candidate" ] && python_ok "$candidate"; then BOOT_PY=$candidate; return 0; fi
+    done
+    if [ -n "${TERMUX_VERSION:-}" ]; then
+        say "Installing Python with pkg"
+        pkg install -y python >&2 || fail "pkg install python failed"
+        python_ok "$PREFIX/bin/python3" || fail "Termux's python3 is older than 3.12; run pkg upgrade"
+        BOOT_PY="$PREFIX/bin/python3"
+        return 0
+    fi
+    target=$(detect_target) || fail "unsupported platform: $(uname -s) $(uname -m)"
+    lock="$1/src/pm/lock.json"
+    [ -f "$lock" ] || fail "$lock is missing: $1 is not a Hermes checkout this installer understands"
+    url=$(json_get "$lock" "packages/python/artifacts/$target/url")
+    sha=$(json_get "$lock" "packages/python/artifacts/$target/sha256")
+    [ -n "$url" ] && [ -n "$sha" ] || fail "src/pm/lock.json pins no Python for $target"
+    dest="$(data_root)/cache/bootstrap/python-$(printf '%.12s' "$sha")"
+    if ! python_ok "$dest/python/bin/python3"; then
+        fetch_pinned "$url" "$sha" "$1/src/pm/artifact-mirror.json"
+        staging="$dest.staging-$$"
+        rm -rf "$staging" && mkdir -p "$staging" || fail "cannot create $staging"
+        # -o: never restore the archive's owner (as root that would hand the tree to its builder).
+        tar -o -xzf "$FETCHED" -C "$staging" || { rm -rf "$staging"; fail "cannot unpack $FETCHED"; }
+        rm -rf "$dest" && mv "$staging" "$dest" || fail "cannot publish $dest"
+        python_ok "$dest/python/bin/python3" || fail "the pinned Python does not run on this host"
+    fi
+    BOOT_PY="$dest/python/bin/python3"
+}
+
+# pm, run by the bootstrap Python from the checkout's own source, as `hermes pm` would run it.
+run_pm() {
+    bootstrap_python "$INSTALL_DIR"
+    (cd "$INSTALL_DIR/src" && env -u PYTHONHOME PYTHONPATH="$INSTALL_DIR/src" "$BOOT_PY" -s -m pm "$@")
+}
+
+# --- the stages -------------------------------------------------------------------------------
+
+# config comes before python-deps, so the new `hermes` is tried against the files it will read.
+STAGES="prerequisites repository config python-deps command setup gateway complete"
+
+stage_title() {
+    case "$1" in
+        prerequisites) echo "System prerequisites|runtime|false" ;;
+        repository) echo "Download Hermes Agent|runtime|false" ;;
+        python-deps) echo "Install tools and Python dependencies|runtime|false" ;;
+        config) echo "Prepare config and skills|configuration|false" ;;
+        command) echo "Install the hermes command|runtime|false" ;;
+        setup) echo "Configure API keys and settings|configuration|true" ;;
+        gateway) echo "Configure gateway service|configuration|true" ;;
+        complete) echo "Finish install|runtime|false" ;;
+    esac
+}
+
+print_manifest() {
+    printf '{"protocol_version":1,"stages":['
+    sep=""
+    for name in $STAGES; do
+        IFS='|' read -r title category needs <<EOF
+$(stage_title "$name")
+EOF
+        printf '%s{"name":"%s","title":"%s","category":"%s","needs_user_input":%s}' \
+            "$sep" "$name" "$title" "$category" "$needs"
+        sep=","
+    done
+    printf ']}\n'
+}
+
+# A system library the pinned Node.js links against: present, installed, or a precise remedy.
+ensure_system_lib() { # FILE PACKAGE-per-manager...
+    for dir in /lib /lib64 /usr/lib /usr/lib64 /lib/*-linux-* /usr/lib/*-linux-*; do
+        [ -e "$dir/$1" ] && return 0
+    done
+    if has apt-get; then cmd="apt-get install -y $2"
+    elif has dnf; then cmd="dnf install -y $3"
+    elif has yum; then cmd="yum install -y $3"
+    elif has zypper; then cmd="zypper install -y $2"
+    elif has pacman; then cmd="pacman -S --noconfirm $4"
+    elif has apk; then cmd="apk add $5"
+    else fail "Node.js needs $1; install it with your package manager and re-run"
+    fi
+    if [ "$(id -u)" = 0 ]; then
+        say "Installing $1: $cmd"
+        $cmd || fail "could not install $1: $cmd"
+    elif has sudo && [ "$NON_INTERACTIVE" = false ] && has_terminal; then
+        say "Node.js needs $1; sudo may ask for your password"
+        # shellcheck disable=SC2086,SC2024  # word splitting is meant; the tty is for sudo's prompt
+        sudo $cmd </dev/tty || fail "could not install $1: sudo $cmd"
+    else
+        fail "Node.js needs $1. Install it (sudo $cmd) and re-run"
+    fi
+}
+
+has_terminal() { (: </dev/tty) 2>/dev/null; }
+
+stage_prerequisites() {
+    case "$(uname -s)" in
+        Linux | Darwin) ;;
+        *) fail "unsupported platform: $(uname -s). On Windows use install.ps1" ;;
+    esac
+    target=$(detect_target) || fail "unsupported architecture: $(uname -m)"
+    if [ -n "${TERMUX_VERSION:-}" ] && ! has git; then
+        pkg install -y git || fail "pkg install git failed"
+    fi
+    if [ "$(uname -s)" = Darwin ] && has git && ! git --version >/dev/null 2>&1; then
+        # /usr/bin/git is a stub until Apple's Command Line Tools are installed.
+        xcode-select --install >/dev/null 2>&1
+        fail "git needs Apple's Command Line Tools: finish the install dialog (or run xcode-select --install), then re-run"
+    fi
+    has git || fail "git is required; install it with your system package manager"
+    has tar || fail "tar is required"
+    has curl || has wget || fail "curl or wget is required"
+    case "$target" in
+        linux-*-musl) ensure_system_lib libstdc++.so.6 libstdc++6 libstdc++ gcc-libs libstdc++ ;;
+        linux-x64 | linux-arm64) ensure_system_lib libatomic.so.1 libatomic1 libatomic gcc-libs libatomic ;;
+    esac
+    ok "prerequisites ($target)"
+}
+
+official_repo() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+        | grep -Eq '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)nousresearch/hermes-agent(\.git)?/?$'
+}
+
+# The release to install, empty to follow the branch, or "-" when stable applies but no release
+# answered. $1 is the repository URL.
+stable_release() {
+    [ -z "$COMMIT" ] || return 0
+    case "$CHANNEL" in
+        main) return 0 ;;
+        stable) ;;
+        *) [ "$BRANCH" = main ] && official_repo "$1" || return 0 ;;
+    esac
+    tag=$(git ls-remote --tags --refs "$1" 'refs/tags/v*' 2>/dev/null | sed 's#.*refs/tags/##' \
+        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+    printf '%s' "${tag:+v$tag}"
+    [ -n "$tag" ] || printf -- '-'
+}
+
+git_in() { git -C "$INSTALL_DIR" "$@"; }
+
+stage_repository() {
+    # A GIT_DIR exported by a dotfiles alias or a hook would point every command at another repo.
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+    if [ -e "$INSTALL_DIR/.git" ] && ! GIT_CEILING_DIRECTORIES=$(dirname "$INSTALL_DIR") \
+            git_in rev-parse --verify -q HEAD >/dev/null 2>&1; then
+        aside="$INSTALL_DIR.broken-$(date -u +%Y%m%d-%H%M%S)"
+        warn "$INSTALL_DIR is not a usable git checkout; moving it aside to $aside"
+        mv "$INSTALL_DIR" "$aside" || fail "cannot move $INSTALL_DIR aside"
+    fi
+    if [ -d "$INSTALL_DIR/.git" ]; then update_checkout; else clone_checkout; fi
+}
+
+clone_checkout() {
+    if [ -e "$INSTALL_DIR" ]; then
+        [ -d "$INSTALL_DIR" ] && [ -z "$(ls -A "$INSTALL_DIR")" ] \
+            || fail "$INSTALL_DIR exists and is not a Hermes checkout; move it aside or pass --dir"
+        rmdir "$INSTALL_DIR"
+    fi
+    release=$(stable_release "$REPO_URL")
+    [ "$release" != - ] || fail "could not look up the latest stable release; re-run, or pass --channel main"
+    parent=$(dirname "$INSTALL_DIR")
+    mkdir -p "$parent" || fail "cannot create $parent"
+    # Cloned beside the destination and renamed into place: an interrupted clone is never mistaken
+    # for a checkout.
+    staged=$(mktemp -d "$parent/.hermes-clone.XXXXXX") || fail "cannot create a directory in $parent"
+    tree="$staged/tree"
+    for attempt in 1 2 3; do
+        say "Cloning $REPO_URL ($BRANCH)"
+        git clone -q --filter=blob:none --no-checkout --branch "$BRANCH" "$REPO_URL" "$tree" 2>&1 && break
+        rm -rf "$tree"
+        [ "$attempt" = 3 ] && { rm -rf "$staged"; fail "git clone of $REPO_URL failed"; }
+        sleep $((attempt * 5))
+    done
+    ref="origin/$BRANCH"
+    if [ -n "$COMMIT" ]; then
+        git -C "$tree" merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" 2>/dev/null \
+            || { rm -rf "$staged"; fail "commit $COMMIT is not on branch $BRANCH"; }
+        ref=$COMMIT
+    elif [ -n "$release" ]; then
+        git -C "$tree" fetch -q origin "+refs/tags/$release:refs/tags/$release" \
+            || { rm -rf "$staged"; fail "could not fetch $release"; }
+        ref=$release
+        say "Installing the latest stable release ($release); --channel main follows every commit"
+    fi
+    if [ "$ref" = "origin/$BRANCH" ]; then
+        git -C "$tree" reset -q --hard HEAD
+    else
+        git -C "$tree" checkout -q --detach "$ref"
+    fi || { rm -rf "$staged"; fail "could not check out $ref"; }
+    mv "$tree" "$INSTALL_DIR" || { rm -rf "$staged"; fail "cannot move the clone to $INSTALL_DIR"; }
+    rmdir "$staged"
+    ok "Hermes Agent cloned into $INSTALL_DIR"
+}
+
+# Move a clean checkout forward (never back, never over local work), remembering where it was so
+# python-deps can put it back if the new code does not install.
+update_checkout() {
+    [ -z "${HERMES_REPO_URL:-}" ] || git_in remote set-url origin "$REPO_URL" || fail "cannot set origin"
+    if [ -n "$(git_in status --porcelain --untracked-files=no)" ]; then
+        warn "$INSTALL_DIR has local changes; leaving its code as it is (\`hermes update\` moves it)"
+        return 0
+    fi
+    before=$(git_in rev-parse HEAD)
+    branch_before=$(git_in symbolic-ref -q --short HEAD) || branch_before=""
+    release=$(stable_release "$(git_in config --get remote.origin.url)")
+    if [ "$release" = - ]; then
+        warn "could not look up the latest stable release; keeping the checkout where it is"
+        return 0
+    elif [ -n "$release" ]; then
+        git_in fetch -q origin "+refs/tags/$release:refs/tags/$release" || fail "could not fetch $release"
+        if git_in merge-base --is-ancestor HEAD "$release"; then
+            git_in checkout -q --detach "$release" || fail "could not check out $release"
+        else
+            say "Keeping the checkout: it is not behind $release"
+        fi
+    else
+        git_in fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || fail "git fetch failed"
+        if [ -n "$COMMIT" ]; then
+            git_in merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" || fail "commit $COMMIT is not on branch $BRANCH"
+            git_in checkout -q --detach "$COMMIT" || fail "could not check out $COMMIT"
+        elif [ "$branch_before" = "$BRANCH" ]; then
+            git_in merge --ff-only -q "origin/$BRANCH" \
+                || warn "$BRANCH has diverged from origin/$BRANCH; keeping it (\`hermes update\` decides)"
+        elif git_in show-ref --verify -q "refs/heads/$BRANCH"; then
+            git_in checkout -q "$BRANCH" && git_in merge --ff-only -q "origin/$BRANCH" \
+                || fail "could not move to $BRANCH"
+        else
+            git_in checkout -q -b "$BRANCH" "origin/$BRANCH" || fail "could not check out $BRANCH"
+        fi
+    fi
+    if [ "$(git_in rev-parse HEAD)" != "$before" ]; then
+        mkdir -p "$INSTALL_DIR/.hermes"
+        printf '%s %s\n' "$before" "$branch_before" > "$INSTALL_DIR/.hermes/install-rollback"
+        ok "checkout moved to $(git_in rev-parse --short HEAD)"
+    else
+        ok "checkout is current"
+    fi
+}
+
+rollback_checkout() {
+    file="$INSTALL_DIR/.hermes/install-rollback"
+    [ -f "$file" ] || return 0
+    read -r before branch_before < "$file"
+    if [ -n "$branch_before" ]; then
+        git_in checkout -q -B "$branch_before" "$before"
+    else
+        git_in checkout -q --detach "$before"
+    fi && rm -f "$file" && warn "the checkout is back at $(git_in rev-parse --short HEAD), the code that was installed"
+}
+
+stage_python_deps() {
+    [ -f "$INSTALL_DIR/src/pm/lock.json" ] || fail "$INSTALL_DIR has no src/pm: not a checkout this installer can set up"
+    set -- install
+    [ "$SKIP_BROWSER" = false ] || set -- "$@" --without chromium
+    [ "$SKIP_COMPUTER_USE" = false ] || set -- "$@" --without cua-driver
+    launcher="$INSTALL_DIR/.hermes/bin/hermes"
+    # In a subshell, so a failure anywhere (no Python, pm, the new launcher) reaches the rollback.
+    if (run_pm "$@") && "$launcher" --version >/dev/null; then
+        rm -f "$INSTALL_DIR/.hermes/install-rollback"
+        # pm's store Python runs pm from now on; a downloaded bootstrap copy is not needed.
+        rm -rf "$(data_root)/cache/bootstrap"
+        ok "tools and Python environment installed"
+    else
+        rollback_checkout
+        fail "pm install failed; re-run the installer to retry"
+    fi
+}
+
+stage_config() {
+    for dir in cron sessions logs pairing hooks image_cache audio_cache memories skills; do
+        mkdir -p "$HERMES_HOME/$dir" || fail "cannot create $HERMES_HOME/$dir"
+    done
+    if [ ! -f "$HERMES_HOME/.env" ]; then
+        (umask 077 && { cp "$INSTALL_DIR/.env.example" "$HERMES_HOME/.env" 2>/dev/null || : > "$HERMES_HOME/.env"; })
+    fi
+    chmod 600 "$HERMES_HOME/.env"
+    if [ ! -f "$HERMES_HOME/config.yaml" ] && [ -f "$INSTALL_DIR/cli-config.yaml.example" ]; then
+        cp "$INSTALL_DIR/cli-config.yaml.example" "$HERMES_HOME/config.yaml"
+    fi
+    ok "config prepared in $HERMES_HOME"
+}
+
+# The guarded line keeps a login shell that reads two rc files from adding ~/.local/bin twice.
+PATH_LINE='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+
+add_path_line() { # RC LINE
+    if [ -f "$1" ] && grep -q '\.local/bin' "$1"; then return 0; fi
+    mkdir -p "$(dirname "$1")" && printf '\n# Hermes Agent command\n%s\n' "$2" >> "$1" \
+        && ok "added ~/.local/bin to PATH in $1"
+}
+
+stage_command() {
+    launcher="$INSTALL_DIR/.hermes/bin/hermes"
+    # python-deps ran it; a launcher that is not there means that stage did not finish.
+    [ -x "$launcher" ] || fail "$launcher is missing; run the python-deps stage first"
+    if [ -n "${TERMUX_VERSION:-}" ]; then bin="$PREFIX/bin"; else bin="$HOME/.local/bin"; fi
+    if [ "$(readlink "$bin/hermes" 2>/dev/null)" != "$launcher" ]; then
+        mkdir -p "$bin" || fail "cannot create $bin"
+        # A new link renamed over the old one: `hermes` is never missing, even for a moment.
+        ln -sf "$launcher" "$bin/.hermes.$$" && mv -f "$bin/.hermes.$$" "$bin/hermes" || fail "cannot link $bin/hermes"
+    fi
+    ok "linked $bin/hermes"
+    [ -z "${TERMUX_VERSION:-}" ] || return 0
+    case "${SHELL:-}" in
+        */zsh) add_path_line "$HOME/.zshrc" "$PATH_LINE"; add_path_line "$HOME/.zprofile" "$PATH_LINE" ;;
+        */fish) add_path_line "$HOME/.config/fish/config.fish" 'fish_add_path "$HOME/.local/bin"' ;;
+        *)
+            add_path_line "$HOME/.bashrc" "$PATH_LINE"
+            add_path_line "$HOME/.profile" "$PATH_LINE"
+            # A login bash reads only the first of these, and an existing one hides .profile.
+            for rc in "$HOME/.bash_profile" "$HOME/.bash_login"; do
+                [ ! -f "$rc" ] || add_path_line "$rc" "$PATH_LINE"
+            done ;;
+    esac
+}
+
+stage_setup() {
+    [ "$GATEWAY_SERVICE" != decline ] || "$INSTALL_DIR/.hermes/bin/hermes" gateway install --decline </dev/null \
+        || warn "could not save the gateway service choice"
+    if ! has_terminal; then say "no terminal: run 'hermes setup' to configure Hermes"; return 0; fi
+    "$INSTALL_DIR/.hermes/bin/hermes" setup </dev/tty || warn "setup did not finish; run 'hermes setup' later"
+}
+
+stage_gateway() {
+    hermes="$INSTALL_DIR/.hermes/bin/hermes"
+    case "$GATEWAY_SERVICE" in
+        decline) "$hermes" gateway install --decline </dev/null || warn "could not save the gateway choice" ;;
+        install)
+            # Best effort: a container or a host without a service manager still finishes.
+            "$hermes" gateway install --if-missing --start-on-login --no-start-now </dev/null || {
+                STAGE_REASON="gateway service not enabled"
+                warn "gateway service not installed; run 'hermes gateway install' later"
+            } ;;
+        *)
+            if ! has_terminal; then say "no terminal: run 'hermes gateway install' to set up the gateway"; return 0; fi
+            "$hermes" gateway install --if-missing </dev/tty || warn "run 'hermes gateway install' later" ;;
+    esac
+}
+
+stage_complete() {
+    commit=$(git_in rev-parse HEAD 2>/dev/null) || commit=""
+    marker="$INSTALL_DIR/.hermes-bootstrap-complete"
+    # Read by Hermes-Setup and the desktop app; rewritten only when the install changed.
+    if [ -n "$commit" ] && ! { grep -q "\"pinnedCommit\": \"$commit\"" "$marker" 2>/dev/null \
+            && grep -q "\"pinnedBranch\": \"$BRANCH\"" "$marker"; }; then
+        printf '{\n  "schemaVersion": 1,\n  "pinnedCommit": "%s",\n  "pinnedBranch": "%s",\n  "completedAt": "%s"\n}\n' \
+            "$commit" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$marker.tmp" && mv -f "$marker.tmp" "$marker"
+    fi
+    if [ -n "$CHANNEL" ]; then
+        "$INSTALL_DIR/.hermes/bin/hermes" update --set-channel "$CHANNEL" </dev/null \
+            || warn "could not save the $CHANNEL update channel"
+    fi
+    ok "Hermes Agent is installed. Run: hermes"
+}
+
+json_str() {
+    printf '"%s"' "$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+stage_end() { # EXIT-STATUS, in the stage's subshell
+    [ "$JSON" = true ] || return 0
+    ok=true
+    if [ "$1" -ne 0 ]; then ok=false; STAGE_REASON=${STAGE_REASON:-"stage failed (exit $1)"}; fi
+    printf '{"ok":%s,"stage":%s,"skipped":%s' "$ok" "$(json_str "$STAGE")" "$STAGE_SKIPPED"
+    [ -z "$STAGE_REASON" ] || printf ',"reason":%s' "$(json_str "$STAGE_REASON")"
+    printf '}\n'
+}
+
+run_stage() (
+    STAGE=$1 STAGE_REASON="" STAGE_SKIPPED=false
+    trap 'stage_end $?' EXIT
+    case "$STAGE" in
+        setup | gateway)
+            # Hermes-Setup runs with --non-interactive; an explicit service choice needs no input.
+            if [ "$NON_INTERACTIVE" = true ] && { [ "$STAGE" = setup ] || [ -z "$GATEWAY_SERVICE" ]; }; then
+                STAGE_SKIPPED=true STAGE_REASON="needs user input"
+                exit 0
+            fi ;;
+    esac
+    case " $STAGES " in
+        *" $STAGE "*) "stage_$(printf '%s' "$STAGE" | tr - _)" ;;
+        *) fail "unknown stage: $STAGE" ;;
+    esac
+)
+
+usage() {
+    if [ -f "$0" ]; then sed -n '3,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+    else echo "Options: https://hermes-agent.nousresearch.com/docs/getting-started/installation"; fi
+}
+
+main() {
+    REPO_URL=${HERMES_REPO_URL:-https://github.com/NousResearch/hermes-agent.git}
+    BRANCH=main COMMIT="" CHANNEL=${HERMES_INSTALL_CHANNEL:-} HERMES_HOME=${HERMES_HOME:-$HOME/.hermes}
+    INSTALL_DIR=${HERMES_INSTALL_DIR:-} STAGE="" ACTION=install JSON=false NON_INTERACTIVE=false
+    GATEWAY_SERVICE="" SKIP_BROWSER=false SKIP_COMPUTER_USE=false
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --branch | -Branch | --commit | -Commit | --channel | -Channel | --dir | -InstallDir \
+                | --hermes-home | -HermesHome | --stage | -Stage)
+                [ $# -ge 2 ] && [ -n "$2" ] || { printf '%s needs a value\n' "$1" >&2; exit 2; }
+                case "$1" in
+                    --branch | -Branch) BRANCH=$2 ;;
+                    --commit | -Commit) COMMIT=$2 ;;
+                    --channel | -Channel) CHANNEL=$2 ;;
+                    --dir | -InstallDir) INSTALL_DIR=$2 ;;
+                    --hermes-home | -HermesHome) HERMES_HOME=$2 ;;
+                    *) STAGE=$2 ACTION=stage ;;
+                esac
+                shift ;;
+            --manifest | -Manifest) ACTION=manifest ;;
+            --print-python) ACTION=python ;;
+            --json | -Json) JSON=true ;;
+            --non-interactive | -NonInteractive | --skip-setup | -SkipSetup) NON_INTERACTIVE=true ;;
+            --skip-browser | --no-playwright | -SkipBrowser) SKIP_BROWSER=true ;;
+            --skip-computer-use | -SkipComputerUse) SKIP_COMPUTER_USE=true ;;
+            --install-gateway-service | -InstallGatewayService) GATEWAY_SERVICE=install ;;
+            --no-gateway-service | -NoGatewayService) GATEWAY_SERVICE=decline ;;
+            --include-desktop | -IncludeDesktop)
+                warn "--include-desktop: building the desktop app from source is not part of this installer" ;;
+            --verbose | -Verbose) ;;
+            -h | --help) usage; exit 0 ;;
+            *) printf 'unknown option: %s (see --help)\n' "$1" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    case "$CHANNEL" in "" | stable | main) ;; *) echo "--channel must be stable or main" >&2; exit 2 ;; esac
+    INSTALL_DIR=${INSTALL_DIR:-$HERMES_HOME/hermes-agent}
+    # Absolute paths: the stages run git -C and pm from other directories.
+    case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;; esac
+    case "$HERMES_HOME" in /*) ;; *) HERMES_HOME="$PWD/$HERMES_HOME" ;; esac
+    export HERMES_HOME
+    # uv must not read a uv.toml or pyproject.toml from another user's home under sudo -u.
+    export UV_NO_CONFIG=1
+    case "$ACTION" in
+        manifest) print_manifest ;;
+        python) bootstrap_python "$INSTALL_DIR" >&2 && printf '%s\n' "$BOOT_PY" ;;
+        stage) run_stage "$STAGE" ;;
+        install)
+            printf '\n  Hermes Agent installer\n\n'
+            for name in $STAGES; do run_stage "$name" || exit $?; done
+            case ":$PATH:" in
+                *":$HOME/.local/bin:"*) ;;
+                *) [ -n "${TERMUX_VERSION:-}" ] || say "Open a new terminal (or reload your shell rc file) to use hermes" ;;
+            esac ;;
+    esac
+}
+
+if [ "${HERMES_INSTALL_LIB:-}" != 1 ]; then main "$@"; fi

@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn"
+  },
+  "rules": {
+    "no-console": "error",
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/consistent-type-imports": "error",
+    "import/no-cycle": "error",
+    "import/no-default-export": "error",
+    "unicorn/no-null": "off",
+    "import/no-named-as-default-member": "off",
+    "promise/no-callback-in-promise": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/tests/**", "**/*.test.ts"],
+      "rules": {
+        "no-console": "off",
+        "no-await-in-loop": "off",
+        "oxc/no-map-spread": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["**/dist/**", "**/release/**", "**/node_modules/**"]
+}

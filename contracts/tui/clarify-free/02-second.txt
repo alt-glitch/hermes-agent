@@ -1,0 +1,30 @@
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      delegation: delegate_task                               │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      file: patch, read_file, search_files, write_file        │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      memory: memory                                          │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      other: tool_call, tool_describe, tool_search            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      ▸ Available Skills (39) in 10 categories                │  │
+ │  fake-model · Nous Research          20 tools · 39 skills · /help for commands               │  │
+ │  /home/dev/workspaces/_refs/tmp/tj…                                                          │  ┃
+ │  Session: <id>                                                                           │  ┃
+ │                                                                                              │  ┃
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  ┃
+                                                                                                   ┃
+                                                                                                   ┃
+ ❯ ask me twice                                                                                    ┃
+                                                                                                   ┃
+ └─ ▾ Tool calls (1)                                                                               ┃
+   └─ ● <spin> Clarify("Which colour?") (<dur>)                                                          ┃
+
+ ask 2 questions
+ ✓ Which colour?
+   red (Recommended)
+ ▸ Why?
+   >
+ 1/2 answered · ↑/↓ select · Enter confirm and continue · Tab/Shift+Tab switch question ·
+ Esc/Ctrl+C cancel
+
+
+
+ ─ <busy>… · <dur> │ fake model │ <dur> │ voice off ─ ask me twice

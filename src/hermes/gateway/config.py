@@ -1,0 +1,190 @@
+"""Gateway and per-platform settings, parsed once from a profile's effective config and secrets.
+
+A platform is configured by a block under any of the spellings users have (`<name>:`,
+`platforms.<name>`, `gateway.<name>`, `gateway.platforms.<name>`; later ones win key by key) or by
+one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block that
+are not typed fields are the adapter's own (`extra`), as `main` promotes them.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from hermes.core.scalars import parse_bool
+from hermes.gateway._burst import Busy
+
+type ReplyMode = Literal["off", "first", "all"]
+_TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
+                    "gateway_restart_notification", "typing_indicator", "typing_status_text", "channel_overrides"})
+
+
+@dataclass(frozen=True, slots=True)
+class HomeChannel:
+    """Where notices for a platform go when no chat asked (restart notices, cron deliveries)."""
+
+    chat_id: str
+    thread_id: str | None = None
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformSettings:
+    """One platform's settings for one profile. `secrets` is the profile's environment (its
+    `.env` over the process environment), so an adapter reads its own variables from a value,
+    never from `os.environ`."""
+
+    name: str
+    enabled: bool = True
+    token: str | None = None
+    api_key: str | None = None
+    home_channel: HomeChannel | None = None
+    reply_to_mode: ReplyMode = "first"
+    restart_notice: bool = True
+    typing: bool = True
+    typing_text: str | None = None
+    extra: Mapping[str, Any] = field(default_factory=dict)
+    secrets: Mapping[str, str] = field(default_factory=dict)
+
+    def env(self, name: str, default: str | None = None) -> str | None:
+        value = self.secrets.get(name)
+        return value if value not in (None, "") else default
+
+
+def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
+    """The platform's block merged over every spelling, or None when none is present."""
+    found: dict[str, Any] | None = None
+    gateway = _mapping(tree.get("gateway"))
+    for source in (tree, _mapping(tree.get("platforms")), gateway, _mapping(gateway.get("platforms"))):
+        block = source.get(name)
+        if isinstance(block, Mapping):
+            found = {**(found or {}), **block}
+        elif block is True:
+            found = found or {}
+    return found
+
+
+def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
+                      env_names: tuple[str, ...], env_prefix: str) -> PlatformSettings | None:
+    """The settings of platform *name*, or None when nothing configures it. Only the user's own
+    file (*user*) or a variable configures a platform; the defaults every profile has (a
+    `telegram:` block of display options) do not."""
+    if _block(user, name) is None and not any(secrets.get(variable) for variable in env_names):
+        return None
+    block = _block(tree, name) or {}
+    if not parse_bool(block.get("enabled"), default=True):
+        return None
+    extra = {key: value for key, value in block.items() if key not in _TYPED}
+    if isinstance(block.get("extra"), Mapping):
+        extra.update(block["extra"])
+    return PlatformSettings(
+        name=name,
+        token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
+        api_key=_text(block.get("api_key")),
+        home_channel=_home(block.get("home_channel"), secrets.get(f"{env_prefix}_HOME_CHANNEL")),
+        reply_to_mode=_reply_mode(block.get("reply_to_mode")),
+        restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
+        typing=parse_bool(block.get("typing_indicator"), default=True),
+        typing_text=_text(block.get("typing_status_text")),
+        extra=extra,
+        secrets=secrets,
+    )
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _text(value: Any) -> str | None:
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _reply_mode(value: Any) -> ReplyMode:
+    text = (_text(value) or "first").lower()
+    return text if text in ("off", "first", "all") else "first"  # type: ignore[return-value]
+
+
+def _home(value: Any, env_value: str | None) -> HomeChannel | None:
+    if isinstance(value, Mapping) and _text(value.get("chat_id")):
+        return HomeChannel(chat_id=str(value["chat_id"]).strip(), thread_id=_text(value.get("thread_id")),
+                           name=_text(value.get("name")))
+    raw = _text(value) or _text(env_value)
+    if raw is None:
+        return None
+    chat, _, thread = raw.partition(":")
+    return HomeChannel(chat_id=chat, thread_id=thread or None)
+
+
+type BusyMode = Literal["interrupt", "queue", "steer"]
+
+
+@dataclass(frozen=True, slots=True)
+class Streaming:
+    """`streaming.*`: off by default, so a reply is one final message."""
+
+    enabled: bool = False
+    edit_interval: float = 0.8
+    buffer_threshold: int = 24
+    cursor: str = " ▉"
+    transport: Literal["auto", "draft", "edit"] = "auto"   # auto: a draft where the chat shows one, else edits
+
+
+@dataclass(frozen=True, slots=True)
+class GatewaySettings:
+    """The gateway's own settings for one profile (`gateway.*`, `display.*`, `streaming.*` and the
+    top-level keys `main` read)."""
+
+    group_sessions_per_user: bool = True
+    thread_sessions_per_user: bool = False
+    busy_mode: BusyMode = "interrupt"
+    busy_ack: bool = True
+    streaming: Streaming = field(default_factory=Streaming)
+    write_sessions_json: bool = True
+    busy_window: Busy = field(default_factory=Busy)
+    stt: bool = True
+
+    @classmethod
+    def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
+        gateway = _mapping(tree.get("gateway"))
+        display = _mapping(tree.get("display"))
+        streaming = _mapping(tree.get("streaming"))
+
+        def top(key: str, default: bool) -> bool:
+            return parse_bool(tree.get(key, gateway.get(key)), default=default)
+
+        mode = (secrets.get("HERMES_GATEWAY_BUSY_INPUT_MODE") or _text(display.get("busy_input_mode")) or "").lower()
+        busy: BusyMode = mode if mode in ("queue", "steer") else "interrupt"  # type: ignore[assignment]
+        enabled = parse_bool(streaming.get("enabled"), default=False) or bool(_text(streaming.get("mode")))
+        return cls(
+            group_sessions_per_user=top("group_sessions_per_user", True),
+            thread_sessions_per_user=top("thread_sessions_per_user", False),
+            busy_mode=busy,
+            busy_ack=parse_bool(display.get("busy_ack_enabled"), default=True),
+            streaming=Streaming(
+                enabled=enabled and _text(streaming.get("transport")) != "off",
+                edit_interval=_number(streaming.get("edit_interval"), 0.8, 0.1, 60.0),
+                buffer_threshold=int(_number(streaming.get("buffer_threshold"), 24, 1, 10_000)),
+                cursor=str(streaming.get("cursor", " ▉")),
+                transport=_transport(streaming.get("transport")),
+            ),
+            write_sessions_json=top("write_sessions_json", True),
+            stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
+            busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),
+                             _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
+        )
+
+
+def _transport(value: Any) -> Literal["auto", "draft", "edit"]:
+    text = (_text(value) or "auto").lower()
+    return text if text in ("draft", "edit") else "auto"  # type: ignore[return-value]
+
+
+def _number(value: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(max(number, lo), hi) if number == number else default

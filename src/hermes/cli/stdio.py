@@ -47,10 +47,10 @@ def _enable_windows_vt() -> None:
     import msvcrt
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # ty: ignore[missing-attribute]
     for stream in (sys.stdout, sys.stderr):
         try:
-            handle = msvcrt.get_osfhandle(stream.fileno())  # type: ignore[attr-defined]
+            handle = msvcrt.get_osfhandle(stream.fileno())  # ty: ignore[missing-attribute]
         except (AttributeError, OSError, ValueError):
             continue
         mode = wintypes.DWORD()

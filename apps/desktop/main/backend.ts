@@ -1,0 +1,279 @@
+/**
+ * The Hermes backend as the desktop sees it: for each profile, dial the target this launch uses
+ * (this device, a remote gateway, a cloud machine or an SSH host; `connections/target.ts`) and hand
+ * the renderer what it needs to open its own WebSocket. On this device that means finding the
+ * `hermes` command and running `hermes --profile P gateway ensure --json`. The backend is not our
+ * child: it detaches, holds its own profile lock and outlives the app. Only the short-lived
+ * `ensure` client (and an SSH forward) is ours, and goes through the child registry, so a quit
+ * stops it.
+ *
+ * One `ProfileBackend` per profile and target, each an explicit machine:
+ *   idle -> starting(locate | ensure | connect) -> ready | failed
+ * A failure stays until the user retries, so a broken install or a changed host key cannot spin;
+ * a ready backend that stops answering is dialed again on the next connect.
+ */
+
+import type {
+  BackendFailure,
+  BackendStatus,
+  BackendStep,
+  ConnectResult,
+  Connection,
+  ProfileId,
+} from '@hermes/desktop-ipc'
+import type { ChildOptions, ChildRegistry } from './children.ts'
+import { SpawnRefused } from './children.ts'
+import type { Located } from './locate.ts'
+import type { Logger } from './log.ts'
+
+export const DEFAULT_PROFILE = 'default' as ProfileId
+const ENSURE_TIMEOUT_MS = 75_000
+const MAX_OUTPUT = 1 << 20
+
+export interface Endpoint {
+  readonly wsUrl: string
+  /** The backend's HTTP base: an origin, or a base URL with a path for a gateway behind a prefix. */
+  readonly httpOrigin: string
+  readonly token: string
+}
+
+export type TargetKind = 'local' | 'remote' | 'cloud' | 'ssh'
+
+/** Finds or starts `profile`'s backend on one target; reports its steps as it goes. */
+export type Dialer = (
+  profile: ProfileId,
+  step: (step: BackendStep) => void,
+) => Promise<Endpoint | BackendFailure>
+
+/** Where a launch's backends live; `key` changes whenever dialing it would mean something else. */
+export interface Target {
+  readonly key: string
+  readonly kind: TargetKind
+  readonly dial: Dialer
+}
+
+const startFailed = (message: string): BackendFailure => ({ kind: 'start-failed', message, retryable: true })
+
+export const isFailure = (value: Endpoint | BackendFailure): value is BackendFailure => 'kind' in value
+
+/** Parses the last JSON line `gateway ensure --json` printed. */
+export function parseEnsure(stdout: string): Endpoint | BackendFailure {
+  const line = stdout
+    .trim()
+    .split('\n')
+    .toReversed()
+    .find(l => l.trim().startsWith('{'))
+  let value: unknown
+  try {
+    value = line === undefined ? null : JSON.parse(line)
+  } catch {
+    value = null
+  }
+  if (typeof value !== 'object' || value === null)
+    return startFailed('Hermes did not report where its backend is.')
+  const record = value as Record<string, unknown>
+  if (record['state'] !== 'ready') {
+    const detail =
+      typeof record['detail'] === 'string' ? record['detail'] : 'The Hermes backend did not start.'
+    return startFailed(detail)
+  }
+  const endpoint = record['endpoint'] as Record<string, unknown> | undefined
+  const wsUrl = endpoint?.['ws_url']
+  const httpOrigin = endpoint?.['http_origin']
+  const token = record['token']
+  if (
+    typeof wsUrl !== 'string' ||
+    !/^wss?:\/\//.test(wsUrl) ||
+    typeof httpOrigin !== 'string' ||
+    !/^https?:\/\//.test(httpOrigin)
+  ) {
+    return startFailed('Hermes reported a backend address the app cannot use.')
+  }
+  if (typeof token !== 'string' || token === '') return startFailed('Hermes reported no backend token.')
+  return { wsUrl, httpOrigin, token }
+}
+
+/** True when the backend answers its health probe (`GET <base>/health`, no token needed). */
+export async function answers(endpoint: Pick<Endpoint, 'httpOrigin'>, timeoutMs = 1500): Promise<boolean> {
+  try {
+    const base = endpoint.httpOrigin.endsWith('/') ? endpoint.httpOrigin : `${endpoint.httpOrigin}/`
+    const response = await fetch(new URL('health', base), {
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'manual',
+    })
+    await response.body?.cancel()
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+export type Captured =
+  | {
+      readonly kind: 'exited'
+      readonly code: number | null
+      readonly stdout: string
+      readonly stderr: string
+    }
+  | { readonly kind: 'timeout'; readonly stderr: string }
+  | { readonly kind: 'refused'; readonly message: string }
+
+/** Runs a short-lived child through the registry and collects its output, bounded in time. */
+export async function runCaptured(
+  children: ChildRegistry,
+  label: string,
+  command: string,
+  args: readonly string[],
+  options: { readonly env: NodeJS.ProcessEnv; readonly timeoutMs: number },
+): Promise<Captured> {
+  let child
+  const spawnOptions: ChildOptions = {
+    env: options.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  }
+  try {
+    child = children.spawn(label, command, args, spawnOptions)
+  } catch (error) {
+    if (error instanceof SpawnRefused) return { kind: 'refused', message: error.message }
+    throw error
+  }
+  let stdout = ''
+  let stderr = ''
+  child.process.stdout?.on('data', (chunk: Buffer) => {
+    if (stdout.length < MAX_OUTPUT) stdout += chunk.toString('utf8')
+  })
+  child.process.stderr?.on('data', (chunk: Buffer) => {
+    if (stderr.length < MAX_OUTPUT) stderr += chunk.toString('utf8')
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<'timeout'>(resolve => {
+    timer = setTimeout(() => resolve('timeout'), options.timeoutMs)
+  })
+  const code = await Promise.race([child.process.exited, timedOut])
+  clearTimeout(timer)
+  if (code === 'timeout') {
+    child.process.kill('SIGKILL')
+    return { kind: 'timeout', stderr }
+  }
+  return { kind: 'exited', code, stdout, stderr }
+}
+
+export const lastLine = (text: string): string | null =>
+  text
+    .trim()
+    .split('\n')
+    .toReversed()
+    .find(line => line.trim() !== '') ?? null
+
+export interface LocalDeps {
+  readonly children: ChildRegistry
+  readonly log: Logger
+  readonly locate: () => Located | null
+  readonly env: NodeJS.ProcessEnv
+}
+
+/** This device: find `hermes`, then `hermes --profile P gateway ensure --json`. */
+export function localDialer(deps: LocalDeps): Dialer {
+  return async (profile, step) => {
+    step('locate')
+    const located = deps.locate()
+    if (located === null) {
+      return { kind: 'not-installed', message: 'Hermes Agent is not installed yet.', retryable: false }
+    }
+    deps.log.info('backend', `using hermes from ${located.source}`, { command: located.command })
+    step('ensure')
+    const run = await runCaptured(
+      deps.children,
+      `gateway ensure (${profile})`,
+      located.command,
+      ['--profile', profile, 'gateway', 'ensure', '--json'],
+      { env: deps.env, timeoutMs: ENSURE_TIMEOUT_MS },
+    )
+    if (run.kind === 'refused') return { kind: 'start-failed', message: run.message, retryable: false }
+    if (run.kind === 'timeout')
+      return { kind: 'timeout', message: 'The Hermes backend took too long to start.', retryable: true }
+    if (run.stderr.trim() !== '')
+      deps.log.info('backend', `ensure stderr (${profile})`, { stderr: run.stderr.slice(-4000) })
+    if (run.code !== 0 && !run.stdout.includes('{')) {
+      return startFailed(lastLine(run.stderr) ?? `hermes exited with ${run.code}`)
+    }
+    return parseEnsure(run.stdout)
+  }
+}
+
+export interface BackendDeps {
+  readonly target: Target
+  readonly log: Logger
+  readonly onStatus: (status: BackendStatus) => void
+}
+
+export class ProfileBackend {
+  readonly profile: ProfileId
+  readonly #deps: BackendDeps
+  #status: BackendStatus = { state: 'idle' }
+  #endpoint: Endpoint | null = null
+  #inflight: Promise<ConnectResult> | null = null
+
+  constructor(profile: ProfileId, deps: BackendDeps) {
+    this.profile = profile
+    this.#deps = deps
+  }
+
+  get status(): BackendStatus {
+    return this.#status
+  }
+
+  get targetKey(): string {
+    return this.#deps.target.key
+  }
+
+  /** Resolves when the backend is ready (or has failed). Concurrent callers share one attempt. */
+  connect(): Promise<ConnectResult> {
+    if (this.#status.state === 'failed') return Promise.resolve({ ok: false, failure: this.#status.failure })
+    this.#inflight ??= this.#attempt().finally(() => {
+      this.#inflight = null
+    })
+    return this.#inflight
+  }
+
+  /** Clears a failure and tries again. */
+  retry(): Promise<ConnectResult> {
+    if (this.#status.state === 'failed') this.#set({ state: 'idle' })
+    return this.connect()
+  }
+
+  async #attempt(): Promise<ConnectResult> {
+    const known = this.#endpoint
+    if (known !== null && (await answers(known))) return this.#ready(known)
+    this.#endpoint = null
+    let outcome: Endpoint | BackendFailure
+    try {
+      outcome = await this.#deps.target.dial(this.profile, step =>
+        this.#set({ state: 'starting', step, profile: this.profile }),
+      )
+    } catch (error) {
+      // A dial that broke (a store it could not read, a spawn that threw) is a failure to show.
+      outcome = startFailed(error instanceof Error ? error.message : String(error))
+    }
+    return isFailure(outcome) ? this.#fail(outcome) : this.#ready(outcome)
+  }
+
+  #ready(endpoint: Endpoint): ConnectResult {
+    this.#endpoint = endpoint
+    this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
+    const connection: Connection = { profile: this.profile, ...endpoint }
+    return { ok: true, connection }
+  }
+
+  #fail(failure: BackendFailure): ConnectResult {
+    this.#deps.log.warn('backend', `${this.profile}: ${failure.kind}`, { message: failure.message })
+    this.#set({ state: 'failed', profile: this.profile, failure })
+    return { ok: false, failure }
+  }
+
+  #set(status: BackendStatus): void {
+    this.#status = status
+    this.#deps.onStatus(status)
+  }
+}

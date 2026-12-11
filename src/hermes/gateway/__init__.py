@@ -1,0 +1,40 @@
+"""Layer 4: the messaging gateway, the long-running process a user reaches their agent through.
+
+Contract (what the `platforms` adapters code against):
+- `types`: the frozen values at the adapter boundary (`ChatRef`, `Sender`, `Inbound`, `Outbound`,
+  `ReplyTarget`, `SendResult`, `AdapterCaps`, `Wait`, `Identity`).
+- `adapter`: the `Adapter` protocol, `PlatformSpec` (a platform as data), `Fatal`, `Command`.
+- `config`: `PlatformSettings` and the parse of a profile's config and secrets.
+- `keys`: `session_key`, the stored string that ties a chat to its conversation.
+- `platforms`: the registry (`SPECS`) and the adapters themselves.
+"""
+
+from hermes.gateway.adapter import Adapter, Command, Fatal, PlatformSpec, Sink
+from hermes.gateway.config import HomeChannel, PlatformSettings
+from hermes.gateway.keys import KeyPolicy, session_key
+from hermes.gateway.types import (
+    AdapterCaps,
+    Button,
+    Buttons,
+    ChatRef,
+    ChatType,
+    Identity,
+    Inbound,
+    Length,
+    MediaKind,
+    MediaRef,
+    Outbound,
+    Outcome,
+    OutFile,
+    ReplyTarget,
+    Sender,
+    SendResult,
+    Settle,
+    Wait,
+)
+
+__all__ = [
+    "Adapter", "AdapterCaps", "Button", "Buttons", "ChatRef", "ChatType", "Command", "Fatal", "HomeChannel", "Identity",
+    "Inbound", "KeyPolicy", "Length", "MediaKind", "MediaRef", "OutFile", "Outbound", "Outcome", "PlatformSettings",
+    "PlatformSpec", "ReplyTarget", "SendResult", "Sender", "Settle", "Sink", "Wait", "session_key",
+]

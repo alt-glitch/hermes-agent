@@ -1,0 +1,30 @@
+ │  Ctrl+C              copy selection / clear draft / interrupt / exit                         │  │
+ │  Ctrl+D              exit                                                                    │  │
+ │  Ctrl+G / Alt+G      open $EDITOR (Alt+G fallback for VSCode/Cursor)                         │  │
+ │  Ctrl+L              redraw / repaint                                                        │  │
+ │  Alt+V / /paste      paste text; /paste attaches clipboard image                             │  │
+ │  Esc Esc             discard draft (recall with ↑)                                           │  │
+ │  Esc Esc             empty composer, idle: Esc then Esc browses earlier prompts to edit (/…  │  │
+ │  Tab                 apply completion                                                        │  │
+ │  ↑/↓                 completions / queue edit / history                                      │  │
+ │  Ctrl+X              open live session switcher (deletes queued message while editing)       │  │
+ │  Ctrl+T              expand live agents (keeps your draft)                                   │  │
+ │  Ctrl+P              expand / collapse a pasted-text chip (sent pastes when the composer h…  │  │
+ │  Ctrl+R / F7         collapse / restore live agent preview                                   │  │
+ │  Ctrl+O              open model picker (keeps your draft; applies to next turn mid-stream)   │  │
+ │  Ctrl+A/E            home / end of line                                                      │  │
+ │  Ctrl+Z / Ctrl+Y     undo / redo input edits                                                 │  │
+ │  Ctrl+W              delete word                                                             │  │
+ │  Ctrl+U/K            kill to line start / end (repeat across lines)                          │  │
+ │  Ctrl+←/→            jump word                                                               │  │
+ │  Home/End            start / end of line                                                     │  │
+ │  Shift+Enter / Alt+Enterinsert newline                                                       │  │
+ │  \+Enter             multi-line continuation (fallback)                                      │  │
+ │  !<cmd>              run a shell command (e.g. !ls, !git status)                             │  ┃
+ │  {!<cmd>}            interpolate shell output inline (e.g. "branch is {!git branch --show-…  │  ┃
+ │                                                                                              │  ┃
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  ┃
+
+
+ ─ ready │ fake model │ <dur> │ voice off │ 1 session                   ─ …aces/_refs/tmp/tj/help/work
+ ❯

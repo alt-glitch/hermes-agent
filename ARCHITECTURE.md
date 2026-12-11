@@ -17,29 +17,31 @@ So the rewrite has one structural rule:
 
 Everything below follows from it.
 
-## Where the new code lives
+## Where the code lives
 
-The product is written from scratch in a new tree. The old tree is frozen and is deleted
-a whole package at a time, when no command routes to it.
+Hermes is written from an empty tree. Nothing is carried over from the original code,
+which stays on `main` as the description of what the product does for its user.
 
-| Tree | Packages |
+One Python package, `hermes`, under `src/`. A package imports only from those above it.
+
+| Package | Job |
 |---|---|
-| New | `src/hermes/core/` (the kernel, layer 0) and `src/hermes/` (the application, layers 1 to 4). `pm/` stays a separate top-level package. |
-| Old | every other top-level Python module (`agent/`, `tools/`, `gateway/`, `hermes_cli/`, `cron/`, `persistence/`, `providers/`, `tui_gateway/`, `acp_adapter/`, `approval/`, `terminal_backends/`, `plugins/`, the root modules). |
+| `hermes.core` | the kernel (layer 0 below). Standard library only. |
+| `hermes.store` | SQLite stores and typed records |
+| `hermes.model` | providers, routes, wire transports, credentials |
+| `hermes.tools` | tool specs, the pinned tool surface, tool families, execution backends, approval |
+| `hermes.agent` | the transcript, the prompt snapshot, the turn loop |
+| `hermes.rpc` | the wire to the graphical clients, and ACP |
+| `hermes.gateway`, `hermes.cron`, `hermes.services` | messaging, scheduling, update and service management |
+| `hermes.cli` | the `hermes` command |
 
-The layer names below map onto `src/hermes/` like this: `store` (persistence),
-`model` (providers and credentials), `tools` (with `exec` and `approval` inside),
-`agent`, then the surfaces `cli`, `rpc`, `gateway`, `cron`, `services`.
+`src/pm/` is the runtime manager and imports nothing from `hermes`. TypeScript apps are
+under `apps/`, shared TypeScript under `packages/` (`packages/wire` is generated from
+the RPC method table). `contracts/` holds what `main` does, captured by running it;
+`formal/` holds the models.
 
-Three rules keep the two trees apart:
-
-- New code never imports an old module.
-- The `hermes` entry point is new. Its command table marks each command `new` or
-  `legacy`, and a `legacy` command hands the whole process to the old entry. A command
-  runs in one tree only. `HERMES_ASSERT_NEW=1` fails a `new` command that loaded an old
-  module.
-- Both trees read and write the same files (config, databases, locks), so on-disk
-  formats and locking agree while both exist.
+Where the sections below say `hermes_core`, `persistence` or `agent`, read
+`hermes.core`, `hermes.store` and `hermes.agent`.
 
 ## Layers
 

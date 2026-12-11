@@ -1,10 +1,4 @@
-"""`hermes gateway` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes gateway`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import SUPPRESS, A, C, S
 
@@ -17,6 +11,8 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'run'),
+      handler='hermes.gateway.commands:run',
+      config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
       arguments=(
         A('-v', '--verbose', action='count', default=0, help='Increase stderr log verbosity (-v=INFO, -vv=DEBUG)'),
@@ -30,6 +26,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'ensure'),
+      handler='hermes.rpc.commands:gateway_ensure',
       help='Ensure a local runtime without installing or replacing a service',
       epilog='Exit codes: 0 ready; 2 invalid invocation; 3 incompatible; 4 authorization/profile mismatch; 5 deadline; 6 draining/update-paused; 7 inaccessible/conflicting supervisor. Pending startup is not readiness.',
       arguments=(
@@ -37,6 +34,7 @@ NODES = (
         A('--timeout', default='60', help='Total startup deadline in seconds (default: 60)'),
     )),
     C(('gateway', 'attach'),
+      handler='hermes.rpc.commands:gateway_attach',
       help="Attach a local client: the gateway's WebSocket URL and a single-use session ticket",
       description='Print the WebSocket URL of the gateway serving this profile and one single-use session ticket for it, for a local client that dials /api/ws itself. The ticket is a credential: it is printed for the calling process only, never logged, and expires 30 seconds after it is minted.',
       epilog='Exit codes: 0 attached; 2 invalid invocation; otherwise the exit code `hermes gateway ensure` gives the same verdict.',
@@ -64,6 +62,7 @@ NODES = (
         A('--serve', action='store_true', help='Answer ticket requests on stdin until it closes', mutex=1),
     )),
     C(('gateway', 'start'),
+      handler='hermes.gateway.commands:start',
       help='Start the installed systemd/launchd background service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -72,6 +71,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'stop'),
+      handler='hermes.gateway.commands:stop',
       help='Stop gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -79,6 +79,7 @@ NODES = (
         A('-y', '--yes', '--interrupt', action='store_true', help='stop without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt'),
     )),
     C(('gateway', 'restart'),
+      handler='hermes.gateway.commands:restart',
       help='Restart gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -89,6 +90,8 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'status'),
+      handler='hermes.gateway.commands:status',
+      config_free=True,
       help='Show gateway status',
       arguments=(
         A('--deep', action='store_true', help='Deep status check'),
@@ -97,6 +100,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'install'),
+      handler='hermes.gateway.commands:install',
       help='Install gateway as a systemd/launchd background service',
       arguments=(
         A('--force', action='store_true', help='Force reinstall, and install even when the default multiplexer already serves this profile'),
@@ -112,6 +116,7 @@ NODES = (
         A('--decline', action='store_true', help='Record that you do not want the gateway service; installs nothing'),
     )),
     C(('gateway', 'uninstall'),
+      handler='hermes.gateway.commands:uninstall',
       help='Uninstall gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -119,6 +124,7 @@ NODES = (
         A('--keep-running', action='store_true', help='Only turn off start at login; leave a running gateway running'),
     )),
     C(('gateway', 'list'),
+      handler='hermes.gateway.commands:gateways',
       help='List all profiles and their gateway status'),
     C(('gateway', 'setup'),
       help='Configure messaging platforms'),

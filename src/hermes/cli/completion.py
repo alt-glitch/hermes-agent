@@ -131,7 +131,7 @@ def zsh(cmds: list[Command]) -> str:
 
 def fish(cmds: list[Command]) -> str:
     top = " ".join(cmd.name for cmd in cmds)
-    lines = FISH_HEAD.splitlines()
+    lines = list[str](FISH_HEAD.splitlines())
     lines += [f"complete -c hermes -f -n 'not __fish_seen_subcommand_from {top}' -a {cmd.name} -d '{cmd.help}'"
               for cmd in cmds]
     lines += ["", "# Subcommand completions"]

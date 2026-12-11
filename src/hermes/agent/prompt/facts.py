@@ -6,14 +6,14 @@ host facts come from `hermes.core.platform`.
 """
 from __future__ import annotations
 
+import platform as _host
+import sys
 from dataclasses import dataclass
 from datetime import tzinfo
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from hermes.agent.prompt.types import Host, PromptInputs
 from hermes.core import clock, paths, platform, scalars
-
-if TYPE_CHECKING:
-    from hermes.agent.prompt.types import PromptInputs
 
 # Backends whose tools run in a sandbox or on another host: the host's OS, home and cwd would mislead.
 REMOTE_BACKENDS = frozenset({"docker", "modal", "daytona", "ssh", "vercel_sandbox", "managed_modal"})
@@ -34,7 +34,7 @@ class Facts:
     zone: tzinfo
     zone_name: str            # the configured IANA name; "" means server-local
     backend: str              # terminal backend: "local", "docker", ...
-    wsl: bool
+    host: Host
     user_home: str
 
     @classmethod
@@ -51,7 +51,7 @@ class Facts:
             started=inputs.started, now=inputs.started if now is None else now,
             context_length=context_length if isinstance(context_length, int) and context_length > 0 else None,
             pass_session_id=pass_session_id, skip_context_files=skip_context_files, skip_memory=skip_memory,
-            zone=zone, zone_name=zone_name, backend=backend, wsl=platform.is_wsl(),
+            zone=zone, zone_name=zone_name, backend=backend, host=inputs.host or probe_host(),
             user_home=paths.user_home(env) or "")
 
     def agent(self, key: str, default: Any = None) -> Any:
@@ -64,6 +64,24 @@ class Facts:
     @property
     def remote(self) -> bool:
         return self.backend in REMOTE_BACKENDS
+
+    @property
+    def wsl(self) -> bool:
+        return self.host.wsl
+
+
+def probe_host() -> Host:
+    if platform.is_wsl():
+        return Host("WSL (Windows Subsystem for Linux)", wsl=True, windows=False)
+    if sys.platform == "win32":
+        try:  # platform.release() says "10" on Windows 11 too; 11 is build >= 22000
+            build = sys.getwindowsversion().build  # type: ignore[attr-defined]
+            return Host(f"Windows ({'11' if build >= 22000 else '10'})", wsl=False, windows=True)
+        except (AttributeError, OSError):
+            return Host(f"Windows ({_host.release()})", wsl=False, windows=True)
+    if sys.platform == "darwin":
+        return Host(f"macOS ({_host.mac_ver()[0] or _host.release()})", wsl=False, windows=False)
+    return Host(f"{_host.system()} ({_host.release()})", wsl=False, windows=False)
 
 
 def terminal_backend(config: Any, environ: Any) -> str:
@@ -80,7 +98,7 @@ def wants_toolchain(config: Any, environ: Any) -> bool:
 
 def _zone(inputs: PromptInputs) -> tuple[tzinfo, str]:
     """`HERMES_TIMEZONE`, then config `timezone`, else server-local. An unknown name falls back
-    to server-local, as the old clock did (it logged and carried on)."""
+    to server-local: a typo in config must not break the prompt."""
     name = (inputs.environ.get("HERMES_TIMEZONE") or "").strip()
     if not name:
         configured = inputs.config.get("timezone")

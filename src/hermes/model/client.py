@@ -1,4 +1,5 @@
-"""HTTP for model calls: one streaming POST, server-sent events in, classified errors out.
+"""HTTP for model calls: one streaming POST, server-sent events (or AWS's event stream) in, classified
+errors out. A request to Bedrock is signed here, over the exact bytes it sends.
 
 The stdlib client on purpose: a one-shot pays for every import before its first byte, and
 `httpx` alone costs ~80 ms to import against ~10 ms here. TLS uses certifi's bundle when it is
@@ -7,57 +8,87 @@ caller's environment, never for loopback.
 """
 from __future__ import annotations
 
+import contextlib
+import datetime
 import http.client
 import json
+import socket
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.model import wire
+from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
-from hermes.model.types import AssistantTurn, ChatRequest, Route
-from hermes.model.wire import chat
+from hermes.model.types import AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.wire._sse import Decoder
 
-USER_AGENT = "HermesAgent"
 MAX_ERROR_BODY = 64 * 1024
 
 
-def complete(route: Route, request: ChatRequest, environ: Mapping[str, str],
-             on_text: Callable[[str], None] | None = None) -> AssistantTurn:
-    """Send one chat request and fold its stream into a turn. Raises `ModelError`."""
-    accumulator = chat.Accumulator()
-    for event in _post_events(route, chat.body(route, request), environ):
-        accumulator.feed(event)
-        if on_text is not None:
-            for choice in event.get("choices") or ():
-                if (choice.get("delta") or {}).get("content"):
-                    on_text(choice["delta"]["content"])
+def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
+             on_delta: Callable[[Delta], None] | None = None, cancel: Cancel | None = None) -> AssistantTurn:
+    """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
+    when *cancel* is set while the request is in flight (the connection is cut at once)."""
+    accumulator = wire.accumulator(route, request)
+    for event in _post_events(route, wire.build_request(route, request), environ, cancel or Cancel()):
+        for delta in accumulator.feed(event):
+            if on_delta is not None:
+                on_delta(delta)
     return accumulator.finish_turn()
 
 
-def _post_events(route: Route, payload: dict[str, Any], environ: Mapping[str, str]) -> Iterator[dict[str, Any]]:
-    data = json.dumps(payload, ensure_ascii=False).encode()
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": USER_AGENT,
-               "Authorization": f"Bearer {route.api_key.value}", **dict(route.headers)}
-    connection = _connect(route.endpoint, route.timeout, environ)
+def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
+                 cancel: Cancel) -> Iterator[dict[str, Any]]:
+    data = json.dumps(request.body, ensure_ascii=False).encode()
+    headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
+    target = Endpoint.parse(request.url)
+    if target.host.endswith(".amazonaws.com"):  # the AWS modules load only for AWS
+        from hermes.model import _aws
+
+        if _aws.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
+            headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
+                                     datetime.datetime.now(datetime.UTC))
+    connection = _connect(target, request.timeout.read, environ)
     try:
-        try:
-            connection.request("POST", _target(route.endpoint, connection, "/chat/completions"), data, headers)
-            response = connection.getresponse()
-        except (OSError, http.client.HTTPException) as error:
-            raise ModelError(classify(None, f"{type(error).__name__}: {error}")) from error
-        if response.status != 200:
-            raise ModelError(_http_error(response))
-        yield from _sse(response)
+        with cancel.on_cancel(lambda: _cut(connection)):
+            try:
+                connection.request(request.method, _target(target, connection), data, headers)
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise ModelError(_http_error(response))
+                is_aws = (response.getheader("content-type") or "").startswith("application/vnd.amazon.eventstream")
+                yield from _aws_events(response) if is_aws else _sse(response)
+            except (OSError, http.client.HTTPException, ModelError) as error:
+                cancel.check()
+                if isinstance(error, ModelError):
+                    raise
+                raise ModelError(classify(None, f"{type(error).__name__}: {error}")) from error
+        cancel.check()  # a cut connection can also read as a clean end of stream
     finally:
         connection.close()
 
 
+def _cut(connection: http.client.HTTPConnection) -> None:
+    """Unblock a read in another thread: shutting the socket down makes its recv return."""
+    sock = connection.sock
+    if sock is not None:
+        with contextlib.suppress(OSError):  # already closed by the other side
+            sock.shutdown(socket.SHUT_RDWR)
+
+
 def _http_error(response: http.client.HTTPResponse) -> Any:
     raw = response.read(MAX_ERROR_BODY).decode("utf-8", "replace")
-    message = raw
+    message, code = raw, ""
     try:
-        error = json.loads(raw).get("error")
+        parsed = json.loads(raw)
+        error = parsed.get("error")
         message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
+        code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
+        if error is None and isinstance(aws := parsed.get("message") or parsed.get("Message"), str):
+            # AWS names the error in a header and puts only `message` in the body.
+            kind = (response.getheader("x-amzn-errortype") or "").partition(":")[0]
+            message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
     retry = response.getheader("retry-after")
@@ -65,32 +96,49 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
         retry_after = float(retry) if retry else None
     except ValueError:
         retry_after = None
-    return classify(response.status, message, retry_after)
+    return classify(response.status, message, retry_after, code=code)
 
 
 def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
-    """`data:` lines of an event stream; a read failure mid-stream is a timeout-class error."""
-    while True:
+    """The stream's events; a read failure mid-stream is a timeout-class error, an error event raises."""
+    decoder = Decoder()
+    while not decoder.done:
         try:
-            line = response.readline()
+            chunk = response.read1(65536)
         except (OSError, http.client.HTTPException) as error:
             raise ModelError(classify(None, f"stream interrupted: {error}")) from error
-        if not line:
+        events = decoder.feed(chunk) if chunk else decoder.close()
+        for event in events:
+            yield _checked(event)
+        if not chunk:
             return
-        text = line.decode("utf-8", "replace").strip()
-        if not text.startswith("data:"):
-            continue
-        data = text[5:].strip()
-        if data == "[DONE]":
-            return
+
+
+def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
+    """Bedrock's framed stream: Converse events, or the Anthropic events InvokeModel chunks carry."""
+    from hermes.model.wire import _eventstream
+
+    decoder = _eventstream.Decoder()
+    while True:
         try:
-            event = json.loads(data)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and isinstance(event.get("error"), dict):
-            raise ModelError(classify(None, str(event["error"].get("message") or event["error"])))
-        if isinstance(event, dict):
-            yield event
+            chunk = response.read1(65536)
+        except (OSError, http.client.HTTPException) as error:
+            raise ModelError(classify(None, f"stream interrupted: {error}")) from error
+        if not chunk:
+            decoder.close()
+            return
+        for message in decoder.feed(chunk):
+            if (event := _eventstream.bedrock_event(message)) is not None:
+                yield _checked(event)
+
+
+def _checked(event: dict[str, Any]) -> dict[str, Any]:
+    """An error event mid-stream raises, classified."""
+    if isinstance(event.get("error"), dict):
+        error = event["error"]
+        code = str(error.get("code") or error.get("type") or "")
+        raise ModelError(classify(None, str(error.get("message") or error), code=code))
+    return event
 
 
 def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> http.client.HTTPConnection:
@@ -107,11 +155,11 @@ def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> 
     return http.client.HTTPConnection(target_host, target_port, timeout=timeout)
 
 
-def _target(endpoint: Endpoint, connection: http.client.HTTPConnection, suffix: str) -> str:
+def _target(endpoint: Endpoint, connection: http.client.HTTPConnection) -> str:
     """A plain-http proxy takes the absolute URL; everything else the path."""
-    path = f"{endpoint.path}{suffix}" + (f"?{endpoint.query}" if endpoint.query else "")
+    path = (endpoint.path or "/") + (f"?{endpoint.query}" if endpoint.query else "")
     if endpoint.scheme == "http" and connection.host != endpoint.host:
-        return f"{endpoint.url}{suffix}"
+        return endpoint.url
     return path
 
 

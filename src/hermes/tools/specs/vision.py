@@ -7,13 +7,13 @@ from hermes.tools.specs import _host
 from hermes.tools.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.vision"
-# The old auto route after the main provider: OpenRouter, Nous Portal, DeepInfra.
+# The auto route's aggregators, tried after the main provider: OpenRouter, Nous Portal, DeepInfra.
 _AGGREGATOR_KEYS = ("OPENROUTER_API_KEY", "DEEPINFRA_API_KEY")
 
 
 def vision_available(ctx: SurfaceContext) -> bool:
-    """An auxiliary vision client could resolve, or images ride back natively. This mirrors the old
-    resolver's order (explicit endpoint, main provider, aggregators) from config and environment only;
+    """An auxiliary vision client could resolve, or images ride back natively. The auxiliary route is
+    tried in order (explicit endpoint, main provider, aggregators), from config and environment only;
     the provider table that would answer "can the main provider build a client" lives in the model
     layer, so a named main provider counts when its endpoint or `<PROVIDER>_API_KEY` is present. Nous
     Portal OAuth is not read."""

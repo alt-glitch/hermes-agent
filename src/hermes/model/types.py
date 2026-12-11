@@ -1,17 +1,20 @@
-"""The model layer's data. A `Route` says where and how to call; a wire module turns a
-`ChatRequest` into a request body and a stream into one `AssistantTurn`.
-
-Other wires (Anthropic messages, Responses, Bedrock) plug in against these same types.
+"""The model layer's data. A `Route` says where and how to call; a wire module turns a `ChatRequest`
+into an `HttpRequest` and a stream into one `AssistantTurn`.
 """
 from __future__ import annotations
 
+import dataclasses
 import enum
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.tools.types import ToolCall
+
+if TYPE_CHECKING:
+    from hermes.model._catalog import Provider
+    from hermes.model._reasoning import Reasoning
+    from hermes.model.credentials import Credential
 
 
 class ApiMode(enum.StrEnum):
@@ -19,6 +22,14 @@ class ApiMode(enum.StrEnum):
     ANTHROPIC = "anthropic_messages"
     RESPONSES = "codex_responses"
     BEDROCK = "bedrock_converse"
+    GEMINI = "gemini_native"
+
+
+class Purpose(enum.StrEnum):
+    """Who asks: the conversation, a side task (title, summary, vision...), or a subagent."""
+
+    MAIN = "main"
+    AUXILIARY = "auxiliary"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,25 +46,96 @@ class Secret:
 
 
 @dataclass(frozen=True, slots=True)
+class Timeouts:
+    """Seconds: to connect, between two bytes of a reply, and for a whole request."""
+
+    connect: float = 30.0
+    read: float = 120.0
+    total: float = 1800.0
+
+
+@dataclass(frozen=True, slots=True)
 class Route:
     """One resolved way to call a model. A switch (fallback, /model) replaces the whole value."""
 
-    provider: str                      # canonical provider id
-    model: str
+    provider: str                      # canonical provider id; "" for an endpoint known only by URL
+    model: str                         # the id the wire sends
     endpoint: Endpoint
     api_mode: ApiMode
     api_key: Secret
-    reasoning_effort: str | None       # the wire value; None sends no reasoning field
+    reasoning: Reasoning | None        # after the provider's default for an unset setting
+    quirks: Provider                   # the provider row for this model
+    purpose: Purpose = Purpose.MAIN
+    task: str | None = None            # the side task (`auxiliary.<task>`), when purpose is auxiliary
     headers: tuple[tuple[str, str], ...] = ()
-    timeout: float = 600.0             # seconds without a byte before the stream is abandoned
+    timeouts: Timeouts = Timeouts()
+    stream_usage: bool = True          # False once the endpoint refused `stream_options`
+    local_runtime: bool = False        # the llama-server Hermes manages
+    credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
+    client_version: str = "0.0.0"
+
+    def without_stream_usage(self) -> Route:
+        return dataclasses.replace(self, stream_usage=False)
 
 
 @dataclass(frozen=True, slots=True)
 class ChatRequest:
-    """What the agent asks for: the wire messages (system first) and the pinned tools[]."""
+    """What the agent asks for: the wire messages (system first, the transcript's chat-completions
+    shape), the pinned tools[], and per-call settings. `session_id` names the conversation for
+    sticky routing and cache keys."""
 
     messages: tuple[Mapping[str, Any], ...]
     tools: tuple[Mapping[str, Any], ...]
+    session_id: str | None = None
+    max_tokens: int | None = None
+    temperature: float | None = None
+    timeout: float | None = None
+    extra_body: Mapping[str, Any] | None = None
+    system_prefix: str | None = None   # the session-stable head of the system prompt (its own cache breakpoint)
+
+
+def join(endpoint: Endpoint, suffix: str) -> str:
+    """The URL of *suffix* under *endpoint*, its query kept last."""
+    base, mark, query = endpoint.request_url.partition("?")
+    return f"{base}{suffix}{mark}{query}"
+
+
+@dataclass(frozen=True, slots=True)
+class HttpRequest:
+    """One request as it goes over the network."""
+
+    method: str
+    url: str
+    headers: tuple[tuple[str, str], ...]
+    body: Mapping[str, Any]
+    timeout: Timeouts
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """One call the model made. `arguments` is the provider's JSON text (`{}` when it sent none);
+    the agent's requests send it back in canonical form (`canonical_arguments`)."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    """A piece of the reply's visible text, as it streams."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningDelta:
+    """A piece of the model's reasoning, as it streams (never sent back to the model)."""
+
+    text: str
+
+
+Delta = TextDelta | ReasoningDelta
 
 
 class Finish(enum.StrEnum):
@@ -84,3 +166,6 @@ class AssistantTurn:
     usage: Usage | None = None
     reasoning: str | None = None
     truncated: tuple[str, ...] = ()
+    # Opaque reasoning the provider wants back on the next request (Anthropic signed thinking blocks,
+    # Responses encrypted reasoning items). Stored on the assistant row as `reasoning_details`.
+    reasoning_details: tuple[Mapping[str, Any], ...] = ()

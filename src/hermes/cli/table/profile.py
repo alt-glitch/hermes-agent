@@ -1,12 +1,6 @@
-"""`hermes profile` and its subcommands.
+"""`hermes profile`: its command paths, in the order its help lists them."""
 
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
-
-from hermes.cli.spec import A, C, Need, S
+from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('profile',),
@@ -15,14 +9,16 @@ NODES = (
         S(dest='profile_action'),
     )),
     C(('profile', 'list'),
-      handler='hermes.cli.commands.profile:list_profiles', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.profile:list_profiles',
       help='List all profiles'),
     C(('profile', 'use'),
+      handler='hermes.cli.commands._profile_manage:use_profile',
       help='Set sticky default profile',
       arguments=(
         A('profile_name', help="Profile name (or 'default')"),
     )),
     C(('profile', 'create'),
+      handler='hermes.cli.commands._profile_create:create_profile',
       help='Create a new profile',
       arguments=(
         A('profile_name', help='Profile name (lowercase, alphanumeric)'),
@@ -38,12 +34,14 @@ NODES = (
         A('--description', help='One- or two-sentence description of what this profile is good at. Used by the kanban decomposer to route tasks based on role instead of profile name alone. Skip and add later via `hermes profile describe`.'),
     )),
     C(('profile', 'delete'),
+      handler='hermes.cli.commands._profile_manage:delete_profile',
       help='Delete a profile',
       arguments=(
         A('profile_name', help='Profile to delete'),
         A('-y', '--yes', action='store_true', help='Skip confirmation prompt'),
     )),
     C(('profile', 'describe'),
+      handler='hermes.cli.commands._profile_manage:describe_profile',
       help="Read or set a profile's description (used by the kanban orchestrator)",
       arguments=(
         A('profile_name', nargs='?', help='Profile to describe (omit + use --all --auto to sweep)'),
@@ -53,11 +51,13 @@ NODES = (
         A('--all', action='store_true', help='With --auto, run on every profile missing a description', dest='all_missing'),
     )),
     C(('profile', 'show'),
+      handler='hermes.cli.commands._profile_manage:show_profile',
       help='Show profile details',
       arguments=(
         A('profile_name', help='Profile to show'),
     )),
     C(('profile', 'alias'),
+      handler='hermes.cli.commands._profile_manage:alias_profile',
       help='Manage wrapper scripts',
       arguments=(
         A('profile_name', help='Profile name'),
@@ -65,6 +65,7 @@ NODES = (
         A('--name', help='Custom alias name (default: profile name)', metavar='NAME', dest='alias_name'),
     )),
     C(('profile', 'rename'),
+      handler='hermes.cli.commands._profile_manage:rename_profile',
       help="Rename a profile ('default': sets a display name; id unchanged)",
       arguments=(
         A('old_name', help='Current profile name'),
@@ -84,12 +85,14 @@ NODES = (
         A('new_name', help='Profile name after the rename'),
     )),
     C(('profile', 'export'),
+      handler='hermes.cli.commands._profile_archive:export_profile',
       help='Export a profile to archive',
       arguments=(
         A('profile_name', help='Profile to export'),
         A('-o', '--output', help='Output file (default: a managed profile-exports/<name>-<timestamp>.tar.gz under the default Hermes home)'),
     )),
     C(('profile', 'import'),
+      handler='hermes.cli.commands._profile_archive:import_profile',
       help='Import a profile from archive',
       arguments=(
         A('archive', help='Path to .tar.gz archive'),

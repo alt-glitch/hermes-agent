@@ -2,8 +2,8 @@
 
 Rows are the catalog's loadable skills (what skill_view resolves), filtered by the offer-time
 gates, the session's tools and toolsets, the session platform and the disabled set. The coding
-posture's `focus` mode (categories demoted to names only) is not ported, so no category is ever
-demoted; plugin-registered skills are not ported either.
+posture's `focus` mode (categories demoted to names only) is not in this build, so no category is
+ever demoted; plugin-registered skills are not either.
 """
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.tools.skills.catalog import TIER_LOCAL, TIER_PROJECT, SkillEntry, load_catalog
-from hermes.tools.skills.settings import SkillSettings, clip_description
+from hermes.tools.skills._catalog import TIER_LOCAL, TIER_PROJECT, SkillEntry, load_catalog
+from hermes.tools.skills._settings import SkillSettings, clip_description
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -103,7 +103,7 @@ def visible_entries(settings: SkillSettings, *, platform: str, tool_names: froze
 def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path, platform: str,
                  tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> str:
     """The whole skills block, or "" when nothing is listed. *cwd* would select trusted project
-    skills, which are not ported (they need the skills_guard scanner)."""
+    skills, which this build does not offer (they need the skills_guard scanner)."""
     settings = SkillSettings.parse(home, config, environ)
     visible = visible_entries(settings, platform=platform, tool_names=tool_names, toolsets=toolsets)
     by_category: dict[str, list[tuple[str, str]]] = {}

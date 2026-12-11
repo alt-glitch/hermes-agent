@@ -48,15 +48,22 @@ def _loader(text: str, pure: bool) -> Any:
         from ruamel.yaml.loader import SafeLoader
 
         return SafeLoader(text, version=(1, 1))
-    return _c_loader_class()(text)
+    c_loader = _c_loader_class()
+    return _loader(text, pure=True) if c_loader is None else c_loader(text)
 
 
 @cache
-def _c_loader_class() -> type:
+def _c_loader_class() -> type | None:
+    """libyaml's parser, or None where ruamel.yaml.clib is not installed (no wheel for the platform,
+    or an install that skipped it): the pure-Python parser reads the same documents, slower."""
     # ruamel's CSafeLoader resolves with YAML 1.2; existing configs mean YAML 1.1 (on, y, 0755).
     from ruamel.yaml.constructor import SafeConstructor
-    from ruamel.yaml.cyaml import CParser
     from ruamel.yaml.resolver import VersionedResolver
+
+    try:
+        from ruamel.yaml.cyaml import CParser
+    except ImportError:
+        return None
 
     class Loader(CParser, SafeConstructor, VersionedResolver):
         def __init__(self, stream: str) -> None:

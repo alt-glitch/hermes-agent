@@ -2,13 +2,14 @@
 the previous one byte for byte: the same tools[] bytes, the same system prompt bytes, and the
 earlier messages unchanged, so the provider's prompt cache always hits.
 
-Drives the real turn loop (`run_turn`) with a real pinned `ToolSurface`, real tool handlers and
-real HTTP to the scripted provider, over generated replies: text, single and parallel tool calls,
-unknown names, misspelt names, deferred tools called by name, missing and malformed arguments.
+Drives a real `Session` over a real home and `state.db`, real tool handlers and real HTTP to the
+scripted provider, through generated conversations: one or two user turns, each a run of replies
+with single and parallel tool calls (unknown and misspelt names, deferred tools called by name,
+missing and malformed arguments) ending in text, and the second turn sometimes in a resumed
+session (a new process continuing from `state.db`).
 """
 from __future__ import annotations
 
-import importlib.util
 import itertools
 import json
 import os
@@ -16,19 +17,13 @@ from pathlib import Path
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from tests.e2e import fake_provider
+from tests.property.test_agent_compaction import TURN as COMPACTING_TURN
+from tests.property.test_agent_compaction import converse as compacting_conversation
+from tests.property.test_agent_compaction import scratch
 
-from hermes.agent.transcript import Transcript
-from hermes.agent.turn import Conversation, EndReason, run_turn
-from hermes.model.resolve import resolve
-from hermes.tools.surface import build
-from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
-from hermes.core.config.store import ConfigStore
+from hermes.agent import EndReason, Session, SessionOptions
 from hermes.core.home import Home
-
-REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("fake_provider_prefix", REPO / "tests" / "e2e" / "fake_provider.py")
-fake_provider = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fake_provider)
 
 CALLS = st.sampled_from([
     {"name": "terminal", "arguments": {"command": "printf ok"}},
@@ -39,43 +34,58 @@ CALLS = st.sampled_from([
     {"name": "todo_list", "arguments": {"todos": []}},
     {"name": "no_such_tool", "arguments": {"x": "é"}},
 ])
-STEP = st.one_of(st.builds(lambda text: {"text": text}, st.text(min_size=1, max_size=12)),
-                 st.builds(lambda calls: {"tool_calls": calls}, st.lists(CALLS, min_size=1, max_size=3)))
+TOOL_STEP = st.builds(lambda calls: {"tool_calls": calls}, st.lists(CALLS, min_size=1, max_size=3))
+TURN = st.builds(lambda tools, text: [*tools, {"text": text}], st.lists(TOOL_STEP, max_size=3),
+                 st.text(min_size=1, max_size=12))
 
 
-def converse(tmp: Path, steps: list[dict]) -> list[dict]:
+def converse(tmp: Path, turns: list[list[dict]], resume: bool) -> list[dict]:
     home_dir, work, log = tmp / "home", tmp / "work", tmp / "requests.jsonl"
     for path in (home_dir, work):
         path.mkdir(parents=True, exist_ok=True)
-    log.unlink(missing_ok=True)
-    server = fake_provider.serve(steps, log)
+    server = fake_provider.serve([step for turn in turns for step in turn], log)
     try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HERMES_HOME": str(home_dir)}
-        config = ConfigStore(home_dir).load(lookup=environ.get)
-        route = resolve({"provider": "custom", "default": "fake-model",
-                         "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1"}, {}, environ)
-        surface = build(SurfaceContext(platform="cli", model=route.model, provider=route.provider, oneshot=True,
-                                       config=config, environ=environ))
         home = Home.at(home_dir)
-        conversation = Conversation(
-            route=route, surface=surface, transcript=Transcript("pinned system prompt"),
-            tools=ToolContext(home=home, cwd=work, environ=environ, config=config, session_id="s",
-                              platform="cli", state=ConversationState()),
-            environ=environ)
-        end = run_turn(conversation, "go")
+        session = Session.open(home, environ=environ, cwd=work, options=SessionOptions(source="cli"))
+        for n, _turn in enumerate(turns):
+            if n and resume:
+                session.close()
+                session = Session.resume(home, session.id, environ=environ)
+            assert session.run_turn(f"turn {n}").reason is EndReason.ANSWER
+        session.close()
     finally:
         server.shutdown()
         server.server_close()
-    assert end.reason is EndReason.ANSWER, end
-    return [json.loads(line)["body"] for line in log.read_text().splitlines()]
+    return [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(steps=st.lists(STEP, max_size=4))
-def test_every_request_extends_the_previous_one(tmp_path_factory, steps: list[dict]) -> None:
-    bodies = converse(tmp_path_factory.mktemp("prefix"), steps)
+@given(turns=st.lists(TURN, min_size=1, max_size=2), resume=st.booleans())
+def test_every_request_extends_the_previous_one(tmp_path_factory, turns: list[list[dict]], resume: bool) -> None:
+    bodies = converse(tmp_path_factory.mktemp("prefix"), turns, resume)
     first = bodies[0]
     for n, (before, after) in enumerate(itertools.pairwise(bodies), start=2):
         assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {n}: tools[] bytes changed"
         assert after["messages"][0] == first["messages"][0], f"request {n}: system prompt changed"
         assert after["messages"][:len(before["messages"])] == before["messages"], f"request {n}: history rewritten"
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(turns=st.lists(COMPACTING_TURN, min_size=2, max_size=5))
+def test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes(tmp_path_factory, turns: list[list[dict]]) -> None:
+    """AC3 and AC11 through compaction (formal/cache_prefix): every request extends the one before
+    it unless a compaction ran between them, and the prompt and tools[] rebuilt at a compaction are
+    the same bytes when nothing they show changed."""
+    bodies, _events, _texts = compacting_conversation(scratch(tmp_path_factory), turns)
+    agent = [n for n, body in enumerate(bodies) if body.get("tools")]
+    first = bodies[agent[0]]
+    for earlier, later in itertools.pairwise(agent):
+        before, after = bodies[earlier], bodies[later]
+        assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {later + 1}: tools[] changed"
+        assert after["messages"][0] == first["messages"][0], f"request {later + 1}: system prompt changed"
+        if later == earlier + 1:  # no summarizer request between them
+            assert after["messages"][:len(before["messages"])] == before["messages"], f"request {later + 1}"

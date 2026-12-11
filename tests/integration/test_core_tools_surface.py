@@ -12,7 +12,8 @@ from types import MappingProxyType
 
 from hermes.tools import dispatch
 from hermes.tools.surface import ToolSurface, build
-from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolCall, ToolContext, ToolSpec
+from hermes.model import ToolCall
+from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolContext, ToolSpec
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 
@@ -22,8 +23,6 @@ CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://
 # store the computer_use check reads), so keep the environment as it stood at import. The test harness
 # also turns lazy installs off, which the capture did not (text_to_speech counts on its first-use install).
 HOST_ENV = {k: v for k, v in os.environ.items() if k != "HERMES_DISABLE_LAZY_INSTALLS"}
-OLD_TOP_LEVEL = ("tools", "agent", "hermes_cli", "hermes_constants", "hermes_platform", "terminal_backends", "utils",
-                 "gateway", "plugins", "approval", "browser", "persistence", "providers", "run_agent", "cli")
 
 
 def _home(tmp_path: Path, config: str = "") -> Path:
@@ -68,7 +67,7 @@ def test_stock_cli_surface_equals_the_old_code(tmp_path: Path) -> None:
     assert surface.deferred <= set(surface.specs) and not surface.deferred & surface.names
 
 
-def test_building_imports_no_handler_and_no_old_module(tmp_path: Path) -> None:
+def test_building_imports_no_handler(tmp_path: Path) -> None:
     home = _home(tmp_path)
     code = (
         "import json, os, sys\n"
@@ -83,9 +82,8 @@ def test_building_imports_no_handler_and_no_old_module(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, "-c", code], env=_environ(home), capture_output=True, text=True,
                          check=True, cwd=tmp_path)
     loaded = json.loads(out.stdout.splitlines()[-1])
-    assert [m for m in loaded if m.split(".")[0] in OLD_TOP_LEVEL] == []
-    assert [m for m in loaded if m.startswith(("hermes.tools.files", "hermes.tools.exec",
-                                               "hermes.tools.skills"))] == []
+    handlers = ("hermes.tools.files", "hermes.tools.exec", "hermes.tools.skills.tools", "hermes.tools.skills.view")
+    assert [m for m in loaded if m.startswith(handlers)] == []
 
 
 def test_pin_round_trips_byte_for_byte_in_the_old_shape(tmp_path: Path) -> None:
@@ -95,10 +93,10 @@ def test_pin_round_trips_byte_for_byte_in_the_old_shape(tmp_path: Path) -> None:
     assert list(json.loads(text)) == ["version", "tools"]
     # A later build sees a different config; the resumed session keeps the bytes it already sent.
     (home / "config.yaml").write_text(CONFIG + "agent:\n  disabled_toolsets: [web]\n")
-    restored = ToolSurface.from_json(text, _ctx(home))
+    restored = build(_ctx(home)).pinned(text)
     assert restored.wire == surface.wire
     assert "web_search" not in build(_ctx(home)).names
-    legacy = ToolSurface.from_json(json.dumps(["terminal", "read_file", "gone_tool"]), _ctx(home))
+    legacy = build(_ctx(home)).pinned(json.dumps(["terminal", "read_file", "gone_tool"]))
     assert _names(legacy) == ["terminal", "read_file"]
 
 
@@ -137,7 +135,8 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     blind = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "process_manage", "arguments": {}}]}'),
                          surface, ctx)
     assert blind.status is Status.INVALID and "missing required argument(s): action" in blind.content
-    unported = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "todo_list", "arguments": {}}]}'),
+    unported = dispatch.run(ToolCall("c", "tool_call",
+                                     '{"calls": [{"name": "session_search", "arguments": {"query": "x"}}]}'),
                             surface, ctx)
     assert unported.status is Status.ERROR and "not available in this build" in unported.content
     alias = dispatch.normalize(ToolCall("p", "process", '{"action": "list"}'), surface)

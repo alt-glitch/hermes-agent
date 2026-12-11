@@ -1,0 +1,94 @@
+#!/bin/sh
+# Container boot, as root before any service starts (s6 cont-init, or entrypoint.sh without s6):
+#   - HERMES_UID / HERMES_GID (or PUID / PGID): the hermes user takes the host's IDs
+#   - the volume: the directories Hermes writes are owned by hermes; other files are left alone
+#   - first run: the data directories, .env, config.yaml and SOUL.md, and an API_SERVER_KEY
+#   - a bind-mounted docker socket: hermes joins the socket's group
+#   - the runtime directory and the scandir the profile gateways register in
+set -u
+HERMES_HOME=${HERMES_HOME:-/opt/data}
+REPO=/opt/hermes/repo
+log() { echo "[boot] $*"; }
+
+runtime_dirs() {
+    mkdir -p "${XDG_RUNTIME_DIR:-/tmp/hermes-runtime}" /run/hermes-service
+    chmod 0700 "${XDG_RUNTIME_DIR:-/tmp/hermes-runtime}" 2>/dev/null || :
+}
+if [ "$(id -u)" != 0 ]; then
+    # Started as hermes (docker run --user hermes): no remap or ownership work is possible, and
+    # s6 has handed /run to this user, so the profile gateways' scandir can still exist.
+    runtime_dirs
+    exit 0
+fi
+as_hermes() { s6-setuidgid hermes "$@"; }
+mkdir -p "$HERMES_HOME"
+
+valid_id() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65534 ]; }
+gid=${HERMES_GID:-${PGID:-}}
+uid=${HERMES_UID:-${PUID:-}}
+if valid_id "$gid" && [ "$gid" != "$(id -g hermes)" ]; then
+    log "hermes group -> $gid"
+    groupmod -o -g "$gid" hermes
+fi
+if valid_id "$uid" && [ "$uid" != "$(id -u hermes)" ]; then
+    log "hermes user -> $uid"
+    # usermod re-owns everything under the passwd home, which is the whole volume: point the
+    # home elsewhere for the change, then re-own only the build UID's files, once (below).
+    usermod -d /nonexistent hermes && usermod -o -u "$uid" hermes && usermod -d /opt/data hermes
+fi
+hermes_uid=$(id -u hermes)
+
+# Files the image's build UID left on the volume belong to hermes's new UID. The walk is recorded
+# only once it finished, so an interrupted one runs again; a volume as big as a NAS share is
+# walked once per UID change, not on every boot.
+build_uid=$(cat /etc/hermes/build-uid)
+marker="$HERMES_HOME/.hermes-volume-uid"
+if [ "$hermes_uid" != "$build_uid" ] && [ "$(cat "$marker" 2>/dev/null)" != "$hermes_uid" ]; then
+    log "re-owning files of UID $build_uid in $HERMES_HOME"
+    find "$HERMES_HOME" -xdev -user "$build_uid" -exec chown -h "$hermes_uid" {} + \
+        && echo "$hermes_uid" > "$marker" && chown hermes "$marker"
+fi
+
+# Only what Hermes writes: the volume may be a host directory holding the user's own files.
+[ -L "$HERMES_HOME" ] || chown hermes:hermes "$HERMES_HOME" 2>/dev/null || log "cannot chown $HERMES_HOME (rootless?)"
+for sub in cron sessions logs hooks memories skills skins plans workspace home profiles pairing platforms \
+    installs cache; do
+    path="$HERMES_HOME/$sub"
+    if [ -d "$path" ] && [ ! -L "$path" ] && find "$path" ! -user hermes -print -quit | grep -q .; then
+        chown -R hermes:hermes "$path" 2>/dev/null || log "cannot chown $path"
+    fi
+done
+for file in .env config.yaml auth.json state.db state.db-wal state.db-shm gateway.pid gateway_state.json; do
+    [ -e "$HERMES_HOME/$file" ] && [ ! -L "$HERMES_HOME/$file" ] && chown hermes:hermes "$HERMES_HOME/$file"
+done
+
+as_hermes mkdir -p "$HERMES_HOME/cron" "$HERMES_HOME/sessions" "$HERMES_HOME/logs" "$HERMES_HOME/hooks" \
+    "$HERMES_HOME/memories" "$HERMES_HOME/skills" "$HERMES_HOME/skins" "$HERMES_HOME/plans" \
+    "$HERMES_HOME/workspace" "$HERMES_HOME/home"
+seed() { # NAME SOURCE
+    [ -e "$HERMES_HOME/$1" ] || [ ! -f "$REPO/$2" ] || as_hermes cp "$REPO/$2" "$HERMES_HOME/$1"
+}
+(umask 077 && seed .env .env.example)
+seed config.yaml cli-config.yaml.example
+seed SOUL.md SOUL.md
+[ -e "$HERMES_HOME/.env" ] || (umask 077 && as_hermes touch "$HERMES_HOME/.env")
+chmod 600 "$HERMES_HOME/.env" 2>/dev/null
+
+# The loopback API server (cron runs through it) needs a key; one from the container wins.
+if [ -z "${API_SERVER_KEY:-}" ] && ! grep -q '^API_SERVER_KEY=..' "$HERMES_HOME/.env" 2>/dev/null; then
+    key=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
+    printf 'API_SERVER_KEY=%s\n' "$key" >> "$HERMES_HOME/.env" && log "generated API_SERVER_KEY in $HERMES_HOME/.env"
+fi
+
+# s6-setuidgid rebuilds the group list from /etc/group, so `--group-add` alone is lost: give the
+# socket's GID a group entry and put hermes in it.
+if [ -S /var/run/docker.sock ]; then
+    sock_gid=$(stat -c %g /var/run/docker.sock)
+    group=$(getent group "$sock_gid" | cut -d: -f1)
+    if [ -z "$group" ]; then group=docker-host; groupadd -o -g "$sock_gid" "$group"; fi
+    id -nG hermes | tr ' ' '\n' | grep -qx "$group" || usermod -aG "$group" hermes
+fi
+
+runtime_dirs
+chown hermes:hermes "${XDG_RUNTIME_DIR:-/tmp/hermes-runtime}" /run/hermes-service
+exit 0

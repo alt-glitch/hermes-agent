@@ -1,13 +1,9 @@
-"""`hermes`: run a command on new code, or hand the process to the old code.
+"""`hermes`: from argv to the handler of one command path.
 
-Order: scan argv (`argv.scan`) -> decide from the root rows alone whether the old code takes it
-(most commands, today) -> resolve the profile home -> container routing -> argparse for the
-selected path only (help is printed here) -> the new handler. Every step that cannot decide
-hands over to the old entry, which prints its own messages: a refused or missing profile, a parse
-error, a root option a new handler does not take, `-c`/`-r`.
-
-`HERMES_ASSERT_NEW=1` makes a run that took the new path fail at exit if it imported any module
-of the old tree, so tests prove a new command runs entirely on new code.
+Order: scan argv (`argv.scan`) -> resolve the profile home -> `hermes pm` (its own command
+line) -> container routing -> argparse for the selected path only (help and usage errors are
+printed here) -> the path's handler, imported only now. A path with no handler is a command this
+build does not have yet: one line on stderr and exit `NOT_BUILT`; its help page still renders from the table.
 """
 
 from __future__ import annotations
@@ -15,93 +11,94 @@ from __future__ import annotations
 import os
 import sys
 
-from hermes.cli import legacy
 from hermes.cli.argv import Invocation, scan
-from hermes.cli.parser import top_rows
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
+    from types import SimpleNamespace
 
+    from hermes.cli.spec import CommandSpec
     from hermes.core.home import Home
 
-NEW_PACKAGES = frozenset({"hermes", "hermes.core", "pm"})
-ASSERT_FAILED = 70  # EX_SOFTWARE
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _VERSION_ARGV = (("--version",), ("-V",))
-_ROOT_FLAG_OPTIONS = frozenset({"--version", "-V", "-z", "--oneshot"})  # options of table.ROOT.flags
 
 
-class _Legacy(Exception):
-    """This run belongs to the old code."""
+class _Exit(Exception):
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
 
 
-def main() -> None:
-    invocation = scan(sys.argv[1:])
+def main() -> int:
     try:
-        status = _run_new(invocation, os.environ)
-    except _Legacy:
-        legacy.run()
-    raise SystemExit(_assert_new(status))
+        return run(scan(sys.argv[1:]), os.environ)
+    except _Exit as done:
+        return done.status
 
 
-def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
-    _claim_or_hand_over(invocation)
+def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
+    if invocation.profile_refused is not None:
+        _refuse_profile(invocation.profile_refused)
     home = _home(invocation, environ)
-    from hermes.cli import stdio, table
+    from hermes.cli import stdio
 
     stdio.prepare()
     _warn_if_pid1()
+    if invocation.rest[:1] == ("pm",):
+        return _pm(home, list(invocation.rest[1:]))
+    if os.path.lexists(home.path / ".container-mode"):
+        from hermes.cli import container
+
+        container.route(home, environ, invocation.argv)  # returns only when the home is served here
     if not invocation.help and invocation.rest in _VERSION_ARGV:
-        import argparse
+        from types import SimpleNamespace  # argparse is not needed to know this argv
 
-        return _call(table.ROOT.flags["version"], invocation, home, environ, argparse.Namespace(version=True))
-    from hermes.cli.parser import Finished, Handoff, parse
+        from hermes.cli import table
 
-    try:
-        namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ))
-    except Finished as done:
-        return done.status
-    except Handoff:
-        raise _Legacy from None
-    handler, needs = _handler(invocation, namespace, path)
-    from hermes.cli.spec import Need
+        return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+    from hermes.cli.parser import node, parse
 
-    if Need.USER_CONFIG in needs and environ.get("HERMES_IGNORE_USER_CONFIG") == "1":
-        raise _Legacy
+    namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
+                            lambda prog, value: _unknown_hint(prog, value, home))
+    spec = node(path)
+    handler, what = _handler(spec, namespace)
+    from hermes.cli.context import user_config_ignored
+
+    if user_config_ignored(namespace, environ) and not _runs_without_config(spec, namespace):
+        sys.stderr.write("Error: config.yaml is ignored in this run (--ignore-user-config, --safe-mode): "
+                         "start Hermes without it to change settings\n")
+        return 1
+    if handler is None:
+        return _not_built(what)
     return _call(handler, invocation, home, environ, namespace)
 
 
-def _handler(invocation: Invocation, namespace: argparse.Namespace, path: tuple[str, ...]) -> tuple[str, frozenset]:
-    """The new handler argparse's answer selects: a command's, or a root flag's when no command
-    was given (`--version` counts only as the whole argv, as in the old entry)."""
-    from hermes.cli import table
-    from hermes.cli.parser import node
-
-    if path:
-        spec = node(path)
-        if not spec.is_new or invocation.root_options:
-            raise _Legacy
-        return spec.handler, spec.needs
-    chosen = [target for dest, target in table.ROOT.flags.items() if dest != "version" and getattr(namespace, dest, None)]
-    if not chosen:
-        raise _Legacy
-    return chosen[0], table.ROOT.needs
+def _handler(spec: CommandSpec, namespace: argparse.Namespace) -> tuple[str | None, str]:
+    """The handler argparse's answer selects and how to name it: a command's, or with no command
+    a root flag's (`-z`), else the chat REPL's (the root row's own)."""
+    if spec.path:
+        return spec.handler, "hermes " + " ".join(spec.path)
+    for dest, target in spec.flags.items():
+        if dest != "version" and getattr(namespace, dest, None):
+            return target, f"hermes --{dest}"
+    launch = next((flag for flag in ("tui", "worktree") if getattr(namespace, flag, None)), None)
+    return spec.handler, f"hermes --{launch}" if launch else "hermes (the chat REPL)"
 
 
-def _claim_or_hand_over(invocation: Invocation) -> None:
-    """Hand over before importing anything more when the root rows already say it is old code's."""
-    if invocation.profile_refused or invocation.session_flags:
-        raise _Legacy
-    if invocation.help:
-        return
-    if invocation.command_word is not None:
-        row = top_rows().get(invocation.command_word)
-        if row is None or not row.new:
-            raise _Legacy
-    elif not set(invocation.root_options) & _ROOT_FLAG_OPTIONS:
-        raise _Legacy  # bare `hermes` and its launch flags: the chat REPL or TUI
+def _runs_without_config(spec: CommandSpec, namespace: argparse.Namespace) -> bool:
+    if isinstance(spec.config_free, tuple):
+        return not any(getattr(namespace, dest, None) for dest in spec.config_free)
+    return spec.config_free
+
+
+def _refuse_profile(raw: str) -> None:
+    from hermes.core.home import InvalidProfileName
+
+    sys.stderr.write(f"Error: {InvalidProfileName(raw)}\nRun `hermes profile list` to see your profiles.\n")
+    raise _Exit(2)
 
 
 def _home(invocation: Invocation, environ: Mapping[str, str]) -> Home:
@@ -110,12 +107,43 @@ def _home(invocation: Invocation, environ: Mapping[str, str]) -> Home:
     sticky = not (_gateway_supervised(invocation.argv, environ) or "--ssh-session-token-file" in invocation.argv)
     try:
         home = homes.resolve(environ, invocation.profile, sticky=sticky)
-    except (homes.InvalidProfileName, homes.ProfileMissing, LookupError, OSError):
-        raise _Legacy from None
-    if os.path.lexists(home.path / ".container-mode"):
-        raise _Legacy  # NixOS container mode: the old entry runs every command inside the container
+    except homes.ProfileMissing as missing:
+        if not (missing.from_sticky and _recovers_from_stale_sticky(invocation)):
+            sys.stderr.write(f"Error: {missing}\n")
+            raise _Exit(1) from None
+        sys.stderr.write(f"Warning: saved profile '{missing.profile}' no longer exists; "
+                         "running this recovery command in the default profile.\n")
+        home = homes.resolve(environ, "default", sticky=False)
+    except homes.InvalidProfileName as refused:
+        sys.stderr.write(f"Error: {refused}\n")
+        raise _Exit(1) from None
     homes.set_process_home(home)
     return home
+
+
+def _recovers_from_stale_sticky(invocation: Invocation) -> bool:
+    """The ways out of a sticky profile that was deleted, which must still run (in the default
+    profile): `profile list`, `profile use default`, and an `uninstall` that keeps user data."""
+    if invocation.command_word is None:
+        return False
+    words = list(invocation.rest[invocation.rest.index(invocation.command_word):])
+    if words[:2] == ["profile", "list"]:
+        return True
+    if words[:2] == ["profile", "use"]:
+        return len(words) > 2 and words[2].casefold() == "default"
+    if words[:1] != ["uninstall"]:
+        return False
+    from hermes.cli.parser import node
+    from hermes.cli.spec import Arg
+
+    options = [f for a in node(("uninstall",)).arguments if isinstance(a, Arg) for f in a.flags if f.startswith("--")]
+    for word in words[1:]:
+        flag = word.partition("=")[0]
+        if word.startswith("--") and len(flag) > 2:
+            named = [o for o in options if o == flag] or [o for o in options if o.startswith(flag)]
+            if len(named) != 1 or named[0] in ("--data", "--full"):
+                return False  # wipes user data, or argparse would refuse the abbreviation
+    return True
 
 
 def _gateway_supervised(argv: tuple[str, ...], environ: Mapping[str, str]) -> bool:
@@ -143,6 +171,35 @@ def placeholders(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
     return {"home": shown, "home_path": str(home.path)}
 
 
+def _unknown_hint(prog: str, value: str, home: Home) -> str:
+    """For `hermes <name>` where *name* is a memory plugin in the catalog that is not installed:
+    its command appears once it is, so say how to install it."""
+    import re
+    from pathlib import Path
+
+    if prog != "hermes" or not re.fullmatch(r"[a-z0-9_-]{1,64}", value) or (home.path / "plugins" / value).is_dir():
+        return ""
+    entry = Path(__file__).resolve().parents[3] / "plugin-catalog" / f"{value}.yaml"
+    try:
+        memory = "\ncategory: memory\n" in "\n" + entry.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if not memory:
+        return ""
+    install = _command_for(home, f"plugins install {value}")
+    return f"The '{value}' memory plugin is not installed. Install it with: {install}"
+
+
+def _command_for(home: Home, command: str) -> str:
+    """`hermes <command>` aimed at *home*: `-p` is left out only for the default profile while no
+    sticky profile is set, since a bare command targets the sticky profile."""
+    from hermes.core.home import ProfileStore
+
+    if home.profile.is_default and ProfileStore(home.root).read_sticky() is None:
+        return f"hermes {command}"
+    return f"hermes -p {home.profile.name} {command}"
+
+
 def _warn_if_pid1() -> None:
     if os.getpid() == 1:
         print("[hermes] WARNING: this process is PID 1 with no init above it (entrypoint override?). "
@@ -151,51 +208,35 @@ def _warn_if_pid1() -> None:
               "run with `docker run --init` / `init: true` in Compose.", file=sys.stderr)
 
 
+def _pm(home: Home, argv: list[str]) -> int:
+    """`hermes pm ...` is the runtime provisioner's own command line (`pm.cli`, standard library only,
+    independent of `hermes`); it runs on this host even in container mode and learns the profile home
+    from `HERMES_HOME`, the one interface it reads."""
+    import importlib.util
+
+    if importlib.util.find_spec("pm") is None:
+        return _not_built("hermes pm")
+    from pm.cli import main as pm_main
+
+    os.environ["HERMES_HOME"] = str(home.path)
+    return pm_main(argv)
+
+
+def _not_built(what: str) -> int:
+    from hermes.cli.context import NOT_BUILT, not_built_message
+
+    sys.stderr.write(not_built_message(what))
+    return NOT_BUILT
+
+
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
-          namespace: argparse.Namespace) -> int:
+          namespace: argparse.Namespace | SimpleNamespace) -> int:
     import importlib
 
-    from hermes.cli.context import Context, Decline
+    from hermes.cli.context import Context, NotBuilt
 
     module_name, _, function = handler.partition(":")
     try:
-        module = importlib.import_module(module_name)
-    except ModuleNotFoundError as missing:
-        # A handler built on a package another branch has not landed yet (`-z` on the agent).
-        if (missing.name or "").startswith("hermes.") and importlib.util.find_spec(missing.name) is None:
-            raise _Legacy from None
-        raise
-    try:
-        return getattr(module, function)(Context(invocation, home, environ, namespace))
-    except Decline:
-        raise _Legacy from None
-
-
-def _assert_new(status: int) -> int:
-    if os.environ.get("HERMES_ASSERT_NEW") != "1":
-        return status
-    loaded = old_modules()
-    if not loaded:
-        return status
-    print(f"HERMES_ASSERT_NEW: a new command imported old modules: {', '.join(loaded)}", file=sys.stderr)
-    return ASSERT_FAILED
-
-
-def old_modules() -> list[str]:
-    """Imported modules that belong to the old tree: top-level names of the repository root that
-    are not new packages, found where the repository keeps them."""
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
-    found = []
-    for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] in NEW_PACKAGES:
-            continue
-        where = getattr(module, "__file__", None) or next(iter(getattr(module, "__path__", None) or ()), None)
-        if where and os.path.realpath(where).startswith(root + os.sep) and not _in_environment(where):
-            found.append(name)
-    return sorted(found)
-
-
-def _in_environment(path: str) -> bool:
-    """Installed packages: a virtualenv inside the checkout is not the old tree."""
-    real = os.path.realpath(path)
-    return any(real.startswith(os.path.realpath(prefix) + os.sep) for prefix in {sys.prefix, sys.base_prefix})
+        return getattr(importlib.import_module(module_name), function)(Context(invocation, home, environ, namespace))
+    except NotBuilt as missing:
+        return _not_built(missing.what)

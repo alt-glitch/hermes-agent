@@ -1,6 +1,6 @@
 """`build(inputs) -> PromptSnapshot`: the section order and the rules that include each section.
 
-Order (the old three cache tiers, `agent/system_prompt.py:774-849`, joined by blank lines):
+Order (three cache tiers, joined by blank lines):
 stable = identity, docs paragraph, guidance, alibaba identity, coding brief, then (no workspace
 snapshot) operator instructions + toolchain line + platform hint; context = caller message,
 project context files, then (workspace snapshot) the snapshot + operator instructions +
@@ -12,7 +12,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from hermes.agent.prompt import coding, context_files, environment, guidance, identity, memory, tail
+from hermes.agent.prompt import _coding as coding
+from hermes.agent.prompt import _context_files as context_files
+from hermes.agent.prompt import _guidance as guidance
+from hermes.agent.prompt import _identity as identity
+from hermes.agent.prompt import _memory as memory
+from hermes.agent.prompt import _tail as tail
+from hermes.agent.prompt import environment
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant
@@ -22,8 +28,8 @@ _SKILL_TOOLS = ("skills_list", "skill_view", "skill_manage")
 
 @dataclass(frozen=True, slots=True)
 class Extras:
-    """Inputs the old prompt reads that `PromptInputs` does not carry yet (asked of the lead).
-    `oneshot=None` reads the `HERMES_SINGLE_QUERY_SESSION=1` marker the old code keyed on;
+    """Inputs the prompt reads that `PromptInputs` does not carry yet.
+    `oneshot=None` reads the `HERMES_SINGLE_QUERY_SESSION=1` marker a one-shot run sets;
     `toolsets=None` falls back to the tool names (right for the stock surface, where every
     toolset a bundled skill requires is named like its tool); `now=None` means `started`."""
 
@@ -69,7 +75,8 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
                 ("profile", tail.profile_line(facts)),
                 ("session", tail.session_block(facts)),
                 ("environment", environment.runtime_block(facts))]
-    return tuple(PromptSection(name, text.strip()) for name, text in (*stable, *context, *volatile)
+    tiers = (("stable", stable), ("context", context), ("volatile", volatile))
+    return tuple(PromptSection(name, text.strip(), tier) for tier, rows in tiers for name, text in rows
                  if text and text.strip())
 
 

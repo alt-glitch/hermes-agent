@@ -12,7 +12,7 @@ _MODES = ("project", "strict")
 
 def sandbox_available(ctx: SurfaceContext) -> bool:
     """Available unless the vercel_sandbox backend is selected: its requirement check (runtime, disk,
-    SDK, credentials) is not ported, and neither is that backend."""
+    SDK, credentials) is not in this build, and neither is that backend."""
     return _host.terminal_backend(ctx) != "vercel_sandbox"
 
 

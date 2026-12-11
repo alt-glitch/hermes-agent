@@ -1,0 +1,30 @@
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+C              {/}{fg=#fff8dc}copy selection / clear draft / interrupt / exit                         {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+D              {/}{fg=#fff8dc}exit                                                                    {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+G / Alt+G      {/}{fg=#fff8dc}open $EDITOR (Alt+G fallback for VSCode/Cursor)                         {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+L              {/}{fg=#fff8dc}redraw / repaint                                                        {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Alt+V / /paste      {/}{fg=#fff8dc}paste text; /paste attaches clipboard image                             {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Esc Esc             {/}{fg=#fff8dc}discard draft (recall with ↑)                                           {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Esc Esc             {/}{fg=#fff8dc}empty composer, idle: Esc then Esc browses earlier prompts to edit (/…  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Tab                 {/}{fg=#fff8dc}apply completion                                                        {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}↑/↓                 {/}{fg=#fff8dc}completions / queue edit / history                                      {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+X              {/}{fg=#fff8dc}open live session switcher (deletes queued message while editing)       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+T              {/}{fg=#fff8dc}expand live agents (keeps your draft)                                   {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+P              {/}{fg=#fff8dc}expand / collapse a pasted-text chip (sent pastes when the composer h…  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+R / F7         {/}{fg=#fff8dc}collapse / restore live agent preview                                   {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+O              {/}{fg=#fff8dc}open model picker (keeps your draft; applies to next turn mid-stream)   {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+A/E            {/}{fg=#fff8dc}home / end of line                                                      {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+Z / Ctrl+Y     {/}{fg=#fff8dc}undo / redo input edits                                                 {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+W              {/}{fg=#fff8dc}delete word                                                             {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+U/K            {/}{fg=#fff8dc}kill to line start / end (repeat across lines)                          {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Ctrl+←/→            {/}{fg=#fff8dc}jump word                                                               {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Home/End            {/}{fg=#fff8dc}start / end of line                                                     {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}Shift+Enter / Alt+Enter{/}{fg=#fff8dc}insert newline                                                       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}\+Enter             {/}{fg=#fff8dc}multi-line continuation (fallback)                                      {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}!<cmd>              {/}{fg=#fff8dc}run a shell command (e.g. !ls, !git status)                             {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}{!<cmd>}            {/}{fg=#fff8dc}interpolate shell output inline (e.g. "branch is {!git branch --show-…  {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#ffd700}┃{/}
+
+
+{~} ─ ready │ fake model │ <dur> │ voice off │ 1 session                   ─ …aces/_refs/tmp/tj/help/work
+ {fg=#fff8dc,b}❯{/}

@@ -1,20 +1,23 @@
 """AC1/AC8 (formal/turn_tool_pairing): every tool call gets exactly one result, its own, in the
 run right after it; a synthetic result never stands in for a real one ("not run" only for a call
 whose tool never started); at every turn exit the stored rows plus a new user row are a valid
-request with no send-time repair.
+request with no send-time repair; and whatever subset of rows reached the store, restoring them
+gives a valid request too (the one repair, at load).
 
 Drives the real `Transcript` (the only owner of pairing) through generated interleavings of
 replies, tool starts, real results (also late and duplicate ones), stops and store failures.
 """
 from __future__ import annotations
 
+import contextlib
+
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
-from hermes.agent.transcript import IllegalAppend, Transcript
-from hermes.model.types import AssistantTurn, Finish
-from hermes.tools.types import Status, ToolCall, ToolOutcome
+from hermes.agent import IllegalAppend, Transcript
+from hermes.model import AssistantTurn, Finish, ToolCall
+from hermes.tools import Status, ToolOutcome
 
 
 class StoreDown(Exception):
@@ -56,10 +59,8 @@ class Pairing(RuleBasedStateMachine):
     @precondition(lambda self: not self.transcript.pending())
     @rule(text=st.text(max_size=5))
     def user_sends(self, text: str) -> None:
-        try:
+        with contextlib.suppress(StoreDown):
             self.transcript.append_user(text)
-        except StoreDown:
-            pass
 
     @precondition(lambda self: not self.transcript.pending())
     @rule(calls=st.integers(0, 3))
@@ -97,10 +98,8 @@ class Pairing(RuleBasedStateMachine):
 
     @rule(reason=st.sampled_from(["stop", "api error", "store failed"]))
     def stop(self, reason: str) -> None:
-        try:
+        with contextlib.suppress(StoreDown):
             self.transcript.close_open(reason)
-        except StoreDown:
-            pass
         assert not self.transcript.pending()
         assert not valid_request([*self.transcript.messages, {"role": "user", "content": "next"}])
 
@@ -114,6 +113,11 @@ class Pairing(RuleBasedStateMachine):
                 assert row["tool_call_id"] not in self.started, f"{row['tool_call_id']} ran but was told 'not run'"
             if row["role"] == "tool" and row["content"].startswith("[Tool outcome unknown"):
                 assert row["tool_call_id"] in self.started
+
+    @invariant()
+    def stored_rows_restore_valid(self) -> None:
+        restored = Transcript.restore("system", self.stored)
+        assert not valid_request([*restored.messages, {"role": "user", "content": "next"}])
 
     @invariant()
     def prefix_valid_but_for_open_round(self) -> None:
@@ -134,7 +138,7 @@ def test_stop_during_concurrent_batch_marks_started_call_unknown() -> None:
     transcript.append_assistant(AssistantTurn("", (ToolCall("c1", "image_generate", "{}"),
                                                    ToolCall("c2", "image_generate", "{}")), Finish.TOOL_CALLS))
     transcript.start("c1")
-    assert transcript.close_open("interrupted") == ("c1", "c2")
+    assert [call.id for call, _ in transcript.close_open("interrupted")] == ["c1", "c2"]
     rows = {row["tool_call_id"]: row["content"] for row in transcript.messages if row["role"] == "tool"}
     assert rows["c1"].startswith("[Tool outcome unknown") and rows["c2"].startswith("[Tool not run")
     assert transcript.add_result("c1", ToolOutcome("REAL", Status.OK)) is False
@@ -154,11 +158,9 @@ def test_failed_save_of_the_call_row_still_exits_valid() -> None:
     transcript = Transcript("system", sink)
     transcript.append_user("look around")
     failing["on"] = True
-    try:
+    with contextlib.suppress(StoreDown):
         transcript.append_assistant(AssistantTurn("", (ToolCall("c1", "t", "{}"), ToolCall("c2", "t", "{}")),
                                                   Finish.TOOL_CALLS))
-    except StoreDown:
-        pass
     failing["on"] = False
     transcript.close_open("store failed")
     assert not valid_request([*transcript.messages, {"role": "user", "content": "next"}])

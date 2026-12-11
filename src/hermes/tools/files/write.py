@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core import fs
-
-from hermes.tools.files import ledger, lint
+from hermes.tools.files import _ledger as ledger
+from hermes.tools.files import _lint as lint
 from hermes.tools.files.paths import dumps, error, resolve, write_block_error
 from hermes.tools.types import ToolContext
 
@@ -27,7 +27,7 @@ _UNCHANGED_STATUS = ("File unchanged since last read. The content from the earli
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """One write's outcome: the old `WriteResult` fields in their wire order, plus the written sha."""
+    """One write's outcome: the result fields in the order the model sees them, plus the written sha."""
     bytes_written: int = 0
     verified: bool | None = None
     lint: dict[str, Any] | None = None
@@ -42,12 +42,14 @@ class Written:
         return {k: v for k, v in out.items() if v is not None}
 
 
-def _line_ending(sample: str) -> str | None:
+def line_ending(sample: str) -> str | None:
+    """The ending the text's head uses (CRLF wins if any line has it); None for a single line."""
     head = sample[:4096]
     return "\r\n" if "\r\n" in head else "\n" if "\n" in head else None
 
 
-def _to_ending(text: str, ending: str) -> str:
+def with_ending(text: str, ending: str) -> str:
+    """Every line break in *text* (CRLF, CR or LF) as *ending*."""
     lf = text.replace("\r\n", "\n").replace("\r", "\n")
     return lf.replace("\n", "\r\n") if ending == "\r\n" else lf
 
@@ -69,12 +71,13 @@ def write_text(path: str, content: str, ctx: ToolContext) -> Written:
     """Write *content* to absolute *path* the way both edit tools do; never raises for I/O."""
     if m := _LONE_SURROGATE.search(content):
         return Written(error=(f"Refusing to write '{path}': content contains a lone surrogate character "
-                              f"({m.group(0)!r}) that cannot be encoded as UTF-8. The file was NOT created or modified."))
+                              f"({m.group(0)!r}) that cannot be encoded as UTF-8. The file was NOT created or "
+                              "modified."))
     if refused := lint.refusal(path, content):
         return Written(error=refused)
     has_bom, before = _probe(path)
-    if before and _line_ending(before) == "\r\n":
-        content = _to_ending(content, "\r\n")
+    if before and line_ending(before) == "\r\n":
+        content = with_ending(content, "\r\n")
     if has_bom and not content.startswith(_BOM):
         content = _BOM + content
     data = content.encode("utf-8", "surrogateescape")

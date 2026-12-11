@@ -1,20 +1,18 @@
 """The machine the tools run on: the runtime environment block and the Python toolchain line.
 
-Old source: `agent/prompt_builder.py:907-1033` and `agent/environment_probe.py`. A local
-backend gets host OS, home, cwd and the scratch dir; a remote backend gets only the backend
-(the host's facts would mislead). WSL and the embedder's hint (`HERMES_ENVIRONMENT_HINT`,
+A local backend gets host OS, home, cwd and the scratch dir; a remote backend gets only the
+backend (the host's facts would mislead). WSL and the embedder's hint (`HERMES_ENVIRONMENT_HINT`,
 then `agent.environment_hint`) are appended.
 """
 from __future__ import annotations
 
-import platform as host
 import subprocess
-import sys
 import tempfile
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
-from hermes.agent.prompt import texts
+from hermes.agent.prompt import _texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import platform
 
@@ -29,34 +27,21 @@ _PEP668 = ("import os; print('yes' if os.path.exists(os.path.join("
            "os.path.dirname(os.__file__), 'EXTERNALLY-MANAGED')) else 'no')")
 
 
-def _host_name() -> str:
-    if platform.is_wsl():
-        return "WSL (Windows Subsystem for Linux)"
-    if sys.platform == "win32":
-        try:  # platform.release() says "10" on Windows 11 too; 11 is build >= 22000
-            return f"Windows ({'11' if sys.getwindowsversion().build >= 22000 else '10'})"  # type: ignore[attr-defined]
-        except (AttributeError, OSError):
-            return f"Windows ({host.release()})"
-    if sys.platform == "darwin":
-        return f"macOS ({host.mac_ver()[0] or host.release()})"
-    return f"{host.system()} ({host.release()})"
-
-
 def _local_hints(facts: Facts) -> list[str]:
     i = facts.inputs
-    lines = [f"Host: {_host_name()}", f"User home directory: {facts.user_home}",
+    lines = [f"Host: {facts.host.name}", f"User home directory: {facts.user_home}",
              f"Current working directory: {i.cwd}",
              # Naming the scratch dir is what makes the TMPDIR export a habit rather than a hidden default.
              f"Scratch directory: {i.scratch} (TMPDIR points here; write temporary files "
              "and probes there, never under the system temp dir; entries idle for 24h are pruned)"]
-    if not (sys.platform == "win32" and not facts.wsl):
+    if not facts.host.windows:
         return ["\n".join(lines)]
     return ["\n".join([*lines, texts.WINDOWS_HOSTNAME_NOTE]), texts.WINDOWS_BASH_HINT]
 
 
 def _remote_hint(backend: str) -> str:
-    """The live `uname` probe through the backend is not ported (it builds a throwaway sandbox);
-    this is the old text for a probe that did not answer."""
+    """This build does not probe a remote backend (that builds a throwaway sandbox), so the block
+    says what it says when a probe does not answer."""
     description = _BACKEND_DESCRIPTIONS.get(backend) or f"a {backend} environment (likely Linux)"
     return (f"Terminal backend: {backend}. Your `terminal`, `read_file`, `write_file`, `patch`, and "
             f"`search_files` tools all operate inside {description} — NOT on the machine where Hermes itself runs. "
@@ -104,38 +89,65 @@ def _run(environ: Mapping[str, str], binary: str, *args: str) -> str | None:
     return text if done.returncode == 0 else None
 
 
+@dataclass(frozen=True, slots=True)
+class _Toolchain:
+    """What the shell the model drives finds for Python. Versions are None when absent."""
+
+    python3: str | None
+    python: str | None
+    pip_module: bool          # `python3 -m pip` works
+    pip_for: str | None       # the Python the bare `pip` script belongs to
+    pep668: bool              # python3 refuses `pip install` outside a venv
+    uv: bool
+
+    @property
+    def mismatch(self) -> bool:
+        return bool(self.pip_for and self.python3 and not self.python3.startswith(self.pip_for))
+
+    def line(self) -> str:
+        """One line naming what would trip the model, "" when nothing would."""
+        if self.python3 is not None and self.pip_module and not self.mismatch and (not self.pep668 or self.uv):
+            return ""
+        notes = [self._python3_note()]
+        if self.python and self.python != self.python3:
+            notes.append(f"python={self.python}")
+        elif not self.python and self.python3:
+            notes.append("python=missing (use python3)")
+        if self.pip_for and (self.mismatch or not self.pip_module):
+            notes.append(f"pip→python{self.pip_for}" + (" (mismatch)" if self.mismatch else ""))
+        elif not self.pip_for and not self.pip_module:
+            notes.append("pip=missing")
+        if self.pep668:
+            notes.append("PEP 668=yes (use venv or uv)")
+        if self.uv:
+            notes.append("uv=installed")
+        return "Python toolchain: " + ", ".join(notes) + "."
+
+    def _python3_note(self) -> str:
+        if self.python3 is None:
+            return "python3=missing"
+        return f"python3={self.python3}" + ("" if self.pip_module else " (no pip module)")
+
+
 def toolchain_line(environ: Mapping[str, str]) -> str:
-    """One line about Python tooling when something would trip the model (no pip module, pip
-    bound to another Python, PEP 668 without uv); "" when clean. The probes run in parallel."""
+    """The Python toolchain line for the shell *environ* describes; the probes run in parallel."""
+    return _probe(environ).line()
+
+
+def _probe(environ: Mapping[str, str]) -> _Toolchain:
     with ThreadPoolExecutor(4) as pool:
-        py3 = pool.submit(_run, environ, "python3", "-c", _PY_VERSION)
-        py = pool.submit(_run, environ, "python", "-c", _PY_VERSION)
+        python3 = pool.submit(_run, environ, "python3", "-c", _PY_VERSION)
+        python = pool.submit(_run, environ, "python", "-c", _PY_VERSION)
         pip = pool.submit(_run, environ, "pip", "--version")
-        py3_pip = pool.submit(_run, environ, "python3", "-m", "pip", "--version")
+        pip_module = pool.submit(_run, environ, "python3", "-m", "pip", "--version")
         pep668 = pool.submit(_run, environ, "python3", "-c", _PEP668)
-        py3_ver, py_ver = py3.result() or None, py.result() or None
+        version3 = python3.result() or None
         pip_out = pip.result() or ""
-        has_pip = py3_ver is not None and py3_pip.result() is not None
-        pep = py3_ver is not None and (pep668.result() or "") == "yes"
-    pip_for = pip_out.rsplit("(python ", 1)[1][:-1].strip() if "(python " in pip_out and pip_out.endswith(")") else None
-    has_uv = platform.which("uv", platform.Search.for_child(environ)) is not None
-    mismatch = bool(pip_for and py3_ver and not py3_ver.startswith(pip_for))
-    if py3_ver is not None and has_pip and not mismatch and (not pep or has_uv):
-        return ""
-    bits = [f"python3={py3_ver}" + ("" if has_pip else " (no pip module)") if py3_ver else "python3=missing"]
-    if py_ver and py_ver != py3_ver:
-        bits.append(f"python={py_ver}")
-    elif not py_ver and py3_ver:
-        bits.append("python=missing (use python3)")
-    if pip_for:
-        if mismatch:
-            bits.append(f"pip→python{pip_for} (mismatch)")
-        elif not has_pip:
-            bits.append(f"pip→python{pip_for}")
-    elif not has_pip:
-        bits.append("pip=missing")
-    if pep:
-        bits.append("PEP 668=yes (use venv or uv)")
-    if has_uv:
-        bits.append("uv=installed")
-    return "Python toolchain: " + ", ".join(bits) + "."
+        return _Toolchain(
+            python3=version3, python=python.result() or None,
+            pip_module=version3 is not None and pip_module.result() is not None,
+            # `pip 24.0 from ... (python 3.12)`
+            pip_for=pip_out.rsplit("(python ", 1)[1][:-1].strip() if "(python " in pip_out and pip_out.endswith(")")
+            else None,
+            pep668=version3 is not None and pep668.result() == "yes",
+            uv=platform.which("uv", platform.Search.for_child(environ)) is not None)

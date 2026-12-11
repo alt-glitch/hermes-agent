@@ -1,0 +1,427 @@
+"""What the agent can do: skills, toolsets, memory, slash commands, path completion, attachments,
+voice.
+
+Skills come from `hermes.tools.skills` (the same catalog `skill_view` resolves names with); a skill
+is switched off by listing it in `skills.disabled`, toolsets by `platform_toolsets.cli` (the
+platform key the desktop and terminal UI share), both written through `ConfigStore`. Memory is
+`memories/MEMORY.md` and `memories/USER.md` under the profile home, written under the same
+`<file>.lock` the memory tool takes.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import os
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hermes.core import fs
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import _config
+from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
+
+if TYPE_CHECKING:
+    from hermes.core.config.store import Config
+    from hermes.core.config.yaml import Document
+    from hermes.core.home import Home
+    from hermes.rpc._app import Services
+    from hermes.tools.skills import Catalog, SkillEntry, SkillSettings
+
+# The toolsets the settings screen offers, with the labels `hermes tools` shows (emoji dropped).
+TOOLSET_LABELS = {
+    "web": "Web Search & Scraping", "browser": "Browser Automation", "terminal": "Terminal & Processes",
+    "file": "File Operations", "code_execution": "Code Execution", "vision": "Vision / Image Analysis",
+    "image_gen": "Image Generation", "tts": "Text-to-Speech", "skills": "Skills", "todo": "Task Planning",
+    "memory": "Memory", "session_search": "Session Search", "connections": "Connections",
+    "clarify": "Clarifying Questions", "delegation": "Task Delegation", "cronjob": "Cron Jobs",
+    "computer_use": "Computer Use (macOS/Windows/Linux)",
+}
+# Every checklist row `main` offers, recorded beside a saved list so a toolset shipped later is
+# told apart from one the user switched off.
+_KNOWN_BUILTIN = (
+    "browser", "clarify", "code_execution", "computer_use", "connections", "context_engine", "cronjob",
+    "delegation", "discord", "discord_admin", "file", "image_gen", "kanban", "memory", "session_search", "skills",
+    "stt", "terminal", "todo", "tts", "video", "video_gen", "vision", "web", "x_search")
+_PLATFORM = "cli"
+_MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.SKILLS_LIST)(skills_list)
+    handlers.add(m.SKILLS_VIEW)(skills_view)
+    handlers.add(m.SKILLS_ENABLE)(skills_enable)
+    handlers.add(m.TOOLS_LIST)(tools_list)
+    handlers.add(m.TOOLS_ENABLE)(tools_enable)
+    handlers.add(m.MEMORY_GET)(memory_get)
+    handlers.add(m.MEMORY_SET)(memory_set)
+    handlers.add(m.COMMANDS_LIST)(commands_list)
+    handlers.add(m.COMMANDS_RUN)(commands_run)
+    handlers.add(m.FILES_COMPLETE)(files_complete)
+    handlers.add(m.ATTACHMENTS_PUT)(attachments_put)
+    handlers.add(m.ATTACHMENTS_ADD_PATH)(attachments_add_path)
+    handlers.add(m.VOICE_TRANSCRIBE)(voice_transcribe)
+    handlers.add(m.VOICE_SPEAK)(voice_speak)
+
+
+# Skills.
+
+
+def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
+    """The home's skills (the bundled ones were synced in when the server first used the agent
+    stack, `_app.Modules`)."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.tools.skills import SkillSettings, load_catalog
+
+    environ = _config.environ(home)
+    config = ConfigStore(home.path).load(lookup=environ.get)
+    settings = SkillSettings.parse(home, config, environ)
+    return settings, load_catalog(settings)
+
+
+def skills_list(call: Call[Services], params: m.Empty) -> m.Skills:
+    settings, catalog = skill_catalog(call.services.home)
+    bundled = _bundled(settings)
+    return m.Skills(skills=tuple(_skill(entry, settings, bundled) for entry in catalog.loadable()))
+
+
+def skills_view(call: Call[Services], params: m.SkillRef) -> m.SkillDocument:
+    _settings, catalog = skill_catalog(call.services.home)
+    entry = _lookup(catalog, params.name)
+    return m.SkillDocument(name=entry.load_name or entry.name, content=fs.read_text_tolerant(entry.path))
+
+
+def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
+    from hermes.tools.skills import ESSENTIAL_SKILLS, string_list
+
+    home = call.services.home
+    _settings, catalog = skill_catalog(home)
+    entry = _lookup(catalog, params.name)
+    if not params.enabled and entry.name in ESSENTIAL_SKILLS:
+        raise Fail("invalid_params", f"{entry.name} is the agent's own manual and cannot be turned off", path="$.name")
+    names = {entry.name, entry.load_name or entry.name}
+
+    def change(doc: Document) -> None:
+        current = [name.strip() for name in string_list(doc.get(("skills", "disabled"))) if name.strip()]
+        updated = set(current) - names if params.enabled else set(current) | {entry.name}
+        if updated != set(current):
+            doc.set(("skills", "disabled"), sorted(updated))
+
+    _config.write(home, change)
+    _config.changed(call.services, "skills.disabled")
+    settings, catalog = skill_catalog(home)
+    return _skill(_lookup(catalog, params.name), settings, _bundled(settings))
+
+
+def _lookup(catalog: Catalog, name: str) -> SkillEntry:
+    from hermes.tools.skills import Ambiguous
+
+    found = catalog.lookup(name.strip())
+    if found is None:
+        raise Fail("not_found", f"no skill named {name!r}", path="$.name")
+    if isinstance(found, Ambiguous):
+        raise Fail("conflict", f"several skills are named {name!r}; use one of {', '.join(found.load_names)}",
+                   path="$.name")
+    return found
+
+
+def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) -> Skill:
+    from hermes.tools.skills import TIER_LOCAL
+
+    record = entry.record
+    return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
+                 description=record.index_description() or record.summary,
+                 enabled=not entry.is_disabled(settings.disabled_for(None)),
+                 source="bundled" if entry.root.tier == TIER_LOCAL and entry.name in bundled else "user",
+                 available=entry.offerable(settings))
+
+
+def _bundled(settings: SkillSettings) -> frozenset[str]:
+    from hermes.tools.skills.sync import MANIFEST, read_manifest_file
+
+    return frozenset(read_manifest_file(settings.local / MANIFEST))
+
+
+# Toolsets.
+
+
+def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
+    from hermes.core.config.store import Config
+
+    enabled = enabled_toolsets(Config(_config.read(call.services.home).merged))
+    return m.Toolsets(toolsets=tuple(_toolset(name, name in enabled) for name in TOOLSET_LABELS))
+
+
+def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
+    from hermes.core.config import layers
+    from hermes.core.config.store import Config
+    from hermes.tools.skills import string_list
+
+    name = params.name.strip()
+    if name not in TOOLSET_LABELS:
+        raise Fail("not_found", f"no toolset named {params.name!r}", path="$.name")
+
+    def change(doc: Document) -> None:
+        enabled = enabled_toolsets(Config(layers.user_layer(doc.data))) & set(TOOLSET_LABELS)
+        enabled = enabled | {name} if params.enabled else enabled - {name}
+        drop = set(TOOLSET_LABELS) | set(_KNOWN_BUILTIN) | {"no_mcp", "all", "*"}
+        kept = {entry for entry in string_list(doc.get(("platform_toolsets", _PLATFORM)))
+                if entry not in drop and not entry.startswith("hermes-")}  # MCP server names stay
+        doc.set(("platform_toolsets", _PLATFORM), sorted(enabled | kept))
+        doc.set(("known_builtin_toolsets", _PLATFORM), list(_KNOWN_BUILTIN))
+        disabled = string_list(doc.get(("agent", "disabled_toolsets")))
+        if params.enabled and name in disabled:  # that global list is applied last; enabling here clears it
+            doc.set(("agent", "disabled_toolsets"), [entry for entry in disabled if entry != name])
+
+    snapshot = _config.write(call.services.home, change)
+    _config.changed(call.services, f"platform_toolsets.{_PLATFORM}")
+    return _toolset(name, name in enabled_toolsets(Config(snapshot.merged)))
+
+
+def enabled_toolsets(config: Config) -> set[str]:
+    """The toolsets new sessions of this platform get: the saved list (or the default), composites
+    expanded, the globally disabled ones subtracted."""
+    from hermes.tools.registry import PLATFORM_TOOLSETS, TOOLSETS, disabled_toolsets, platform_toolsets
+    from hermes.tools.types import SurfaceContext
+
+    context = SurfaceContext(platform=_PLATFORM, model="", provider="", oneshot=False, config=config, environ={})
+    names: set[str] = set()
+    for name in platform_toolsets(context):
+        if name in ("all", "*"):
+            names |= set(TOOLSETS)
+        elif name.startswith("hermes-"):
+            names |= set(PLATFORM_TOOLSETS.get(name.removeprefix("hermes-"), ()))
+        else:
+            names.add(name)
+    return names - set(disabled_toolsets(context))
+
+
+def _toolset(name: str, enabled: bool) -> Toolset:
+    from hermes.tools.registry import TOOLSETS
+
+    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=TOOLSETS.get(name, ()))
+
+
+# Memory.
+
+
+def memory_get(call: Call[Services], params: m.Empty) -> m.Memory:
+    return _memory(call.services.home)
+
+
+def memory_set(call: Call[Services], params: m.SetMemory) -> m.Memory:
+    home = call.services.home
+    path = home.mkdir("memories") / _MEMORY_FILES[params.target]
+    try:
+        with fs.FileLock.beside(path):
+            fs.atomic_write(path, params.content)
+    except fs.LockTimeout:
+        raise Fail("busy", "the agent is writing its memory; retry") from None
+    return _memory(home)
+
+
+def _memory(home: Home) -> m.Memory:
+    def text(name: str) -> str:
+        try:
+            return fs.read_text_tolerant(home.path / "memories" / name)
+        except FileNotFoundError:
+            return ""
+
+    return m.Memory(memory=text(_MEMORY_FILES["memory"]), user=text(_MEMORY_FILES["user"]))
+
+
+# Files and attachments.
+
+
+def files_complete(call: Call[Services], params: m.CompletePath) -> m.Completions:
+    if params.cwd is not None and not (os.path.isabs(params.cwd) and os.path.isdir(params.cwd)):
+        raise Fail("invalid_params", "cwd must be an existing absolute directory", path="$.cwd")
+    base = params.cwd or _working_dir(call.services.home)
+    return m.Completions(items=complete_path(params.prefix, base, max(1, min(params.limit, 500))))
+
+
+def complete_path(prefix: str, base: str, limit: int) -> tuple[str, ...]:
+    """Entries of the one directory *prefix* names that extend it, spelled as typed (a directory
+    ends in "/"). Hidden entries only when the typed name starts with "."; lowercase text matches
+    any case."""
+    from hermes.core.paths import expand_user
+
+    typed_dir, slash, partial = prefix.rpartition("/")
+    shown = typed_dir + slash
+    directory = os.path.join(base, expand_user(shown, os.environ) if shown else ".")
+    fold = partial == partial.lower()
+    try:
+        with os.scandir(directory) as entries:
+            names = sorted(((entry.name, _is_dir(entry)) for entry in entries), key=lambda item: item[0].lower())
+    except OSError:
+        return ()
+    items = [shown + name + ("/" if is_dir else "") for name, is_dir in names
+             if (name.lower() if fold else name).startswith(partial)
+             and (partial.startswith(".") or not name.startswith("."))]
+    return tuple(items[:limit])
+
+
+def _is_dir(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def _working_dir(home: Home) -> str:
+    from hermes.core.config import layers
+    from hermes.core.paths import TaskHome, effective_cwd, parse_cwd
+
+    raw = layers.get(_config.read(home).merged, "terminal", "cwd")
+    try:
+        cwd = parse_cwd(raw, TaskHome(str(Path.home())))
+    except ValueError:
+        return str(home.path)
+    return effective_cwd(cwd, str(home.path))
+
+
+def attachments_put(call: Call[Services], params: m.PutAttachment) -> Attachment:
+    try:
+        data = base64.b64decode(params.data, validate=True)
+    except (binascii.Error, ValueError):
+        raise Fail("invalid_params", "data is not base64", path="$.data") from None
+    return call.services.attachments.put(params.name, params.mime, data)
+
+
+def attachments_add_path(call: Call[Services], params: m.AttachPath) -> Attachment:
+    return call.services.attachments.add_path(params.path)
+
+
+# Voice.
+
+
+def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcription:
+    raise Fail("unsupported", "speech to text is not available in this build of Hermes yet")
+
+
+def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
+    raise Fail("unsupported", "text to speech is not available in this build of Hermes yet")
+
+
+def skill_slug(name: str) -> str:
+    """A skill's /command name (`Foo Bar` -> `foo-bar`), as `main` derives it."""
+    return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]", "", name.lower().replace(" ", "-").replace("_", "-"))).strip("-")
+
+
+def skill_commands(home: Home) -> list[tuple[str, Any]]:
+    """`(slug, entry)` for every skill a /command runs: loadable under its own name and switched on."""
+    settings, catalog = skill_catalog(home)
+    disabled = settings.disabled_for(None)
+    return [(skill_slug(entry.name), entry) for entry in catalog.entries
+            if entry.status == "unique" and not entry.is_disabled(disabled) and skill_slug(entry.name)]
+
+
+# Slash commands. A small table of the ones this server runs or a client draws; the `cli` lead's
+# shared slash registry (plans/cli.md, R5) replaces it once it lands.
+
+COMMANDS = (
+    Command(name="new", description="Start a new session (fresh session ID + history)", aliases=("reset",),
+            args="[name]", category="Session", runs="client"),
+    Command(name="clear", description="Clear screen and start a new session", category="Session", runs="client"),
+    Command(name="title", description="Set a title for the current session", args="[name]", category="Session"),
+    Command(name="branch", description="Branch the current session", aliases=("fork",), args="[name]",
+            category="Session"),
+    Command(name="model", description="Switch model (session-scoped; --global to persist)",
+            args="[model] [--provider name] [--global]", category="Configuration"),
+    Command(name="help", description="Show available commands", category="Info"),
+)
+_BY_NAME = {name: command for command in COMMANDS for name in (command.name, *command.aliases)}
+
+
+def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
+    skills: dict[str, Command] = {}
+    for slug, entry in skill_commands(call.services.home):
+        if slug not in _BY_NAME:  # "git_helper" and "git-helper" share a slug: the first keeps it
+            skills.setdefault(slug, Command(name=slug, description=entry.record.index_description(),
+                                            category="Skills"))
+    return m.Commands(commands=(*COMMANDS, *sorted(skills.values(), key=lambda command: command.name)))
+
+
+def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
+    line = params.line.strip()
+    if not line.startswith("/") or len(line) < 2:
+        raise Fail("invalid_params", "a command starts with /", path="$.line")
+    word, _, rest = line[1:].partition(" ")
+    name, rest = word.lower(), rest.strip()
+    command = _BY_NAME.get(name)
+    if command is None:
+        if any(slug == name for slug, _entry in skill_commands(call.services.home)):
+            raise Fail("unsupported", f"/{name} loads a skill into a turn, which this build cannot do yet; ask the "
+                       "agent to use the skill instead")
+        raise Fail("not_found", f"no command /{name}; /help lists them", path="$.line")
+    if command.runs == "client":
+        raise Fail("invalid_params", f"/{command.name} is drawn by the client, not run on the server", path="$.line")
+    match command.name:
+        case "title":
+            return _title(call, params.session, rest)
+        case "branch":
+            return _branch(call, params.session, params.request, rest)
+        case "model":
+            return _model(call, params.session, rest)
+        case _:
+            return m.CommandResult(output=_help())
+
+
+def _session(session: SessionId | None, command: str) -> SessionId:
+    if session is None:
+        raise Fail("invalid_params", f"/{command} needs a session", path="$.session")
+    return session
+
+
+def _title(call: Call[Services], session: SessionId | None, rest: str) -> m.CommandResult:
+    from hermes.rpc.handlers import sessions
+
+    session = _session(session, "title")
+    if not rest:
+        title = sessions.get(call, m.SessionRef(session=session)).title
+        return m.CommandResult(output=f"Title: **{title}**" if title else "This session has no title.")
+    updated = sessions.update(call, m.UpdateSession(session=session, title=rest))
+    return m.CommandResult(output=f"Session titled **{updated.title}**.")
+
+
+def _branch(call: Call[Services], session: SessionId | None, request: RequestId, rest: str) -> m.CommandResult:
+    import hashlib
+
+    from hermes.rpc.handlers import sessions
+
+    session = _session(session, "branch")
+    # The new id follows from the request, so a retried /branch finds the branch it made.
+    new = SessionId("branch_" + hashlib.sha256(f"{session}\0{request}".encode()).hexdigest()[:20])
+    if call.services.catalog.get(new) is None:
+        sessions.branch(call, m.BranchSession(session=session, request=request, new_session=new, title=rest or None))
+    return m.CommandResult(output="Branched into a new session.", session=new)
+
+
+def _model(call: Call[Services], session: SessionId | None, rest: str) -> m.CommandResult:
+    from hermes.rpc.handlers import sessions, settings
+
+    words = rest.split()
+    persist = "--global" in words
+    provider = words[words.index("--provider") + 1] if "--provider" in words[:-1] else None
+    names = [w for i, w in enumerate(words) if not w.startswith("--") and (i == 0 or words[i - 1] != "--provider")]
+    default = settings.models_list(call, m.Empty()).current
+    current = sessions.get(call, m.SessionRef(session=session)) if session is not None else None
+    if not names:
+        model = current.model if current and current.model else default.model if default else None
+        return m.CommandResult(output=f"Model: **{model}**" if model else "No model is set; pass one: /model NAME")
+    provider = provider or (current.provider if current and current.provider else None) \
+        or (default.provider if default else "custom")
+    choice = ModelChoice(provider=provider, model=names[0])
+    if persist or session is None:
+        settings.models_set_default(call, m.SetDefaultModel(choice=choice))
+    if session is not None:
+        sessions.update(call, m.UpdateSession(session=session, model=choice))
+    scope = "the default for new sessions" if persist or session is None else "this session's model"
+    return m.CommandResult(output=f"**{choice.model}** ({choice.provider}) is now {scope}.")
+
+
+def _help() -> str:
+    lines = ["| Command | What it does |", "|---|---|"]
+    lines += [f"| `/{c.name}{' ' + c.args if c.args else ''}` | {c.description} |" for c in COMMANDS]
+    return "\n".join(lines)

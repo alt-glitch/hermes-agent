@@ -12,10 +12,29 @@ license-files = ["LICENSE"]
 # exact pins a new version arrives only when this file and uv.lock change.
 # A dependency is added here when the code that needs it lands, not before.
 dependencies = [
+  # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
+  # importable, so every install ships it (pure Python).
+  "browser-harness==0.1.13",
   "certifi==2026.10.19",
   "jsonschema==4.26.0",
+  "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
+  # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
+  "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
   "snowballstemmer==3.1.1",
+  "websockets==15.0.1",  # the WebSocket transport of hermes.rpc (desktop, dashboard); stdlib has none
+]
+
+[project.optional-dependencies]
+# Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
+teams = [
+  "PyJWT[crypto]==2.15.1",
+  "cryptography==50.0.2",
+]
+# Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
+# the REST APIs it called need only this; the pin is the teams extra's).
+google-chat = [
+  "cryptography==50.0.2",
 ]
 
 [project.scripts]
@@ -24,6 +43,8 @@ hermes = "hermes.cli.entry:main"
 [dependency-groups]
 dev = [
   "hypothesis==6.170.40",
+  "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
+  "pyte==0.8.2",
   "pytest==9.1.1",
   "ruff==0.15.22",
   "ty==1.1.0",
@@ -37,10 +58,16 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md"]
+hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
+          # the Photon sidecar the gateway starts
+          "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc"]
+pm = ["lock.json", "artifact-mirror.json"]
 
 [tool.uv]
 default-groups = []
+# browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
+# and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
+override-dependencies = ["pillow==13.0.0"]
 environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a
@@ -50,7 +77,9 @@ exclude-newer-package = { certifi = false }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -p no:cacheprovider"
+addopts = "-q -p no:cacheprovider --import-mode=importlib"
+# Test helpers import as `tests.<kind>.<module>` (tests/ is a namespace package).
+pythonpath = [".", "tests/differential"]
 
 [tool.ruff]
 line-length = 120
@@ -59,6 +88,10 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# The command table is data: each help text is one literal, as users read it.
+"src/hermes/cli/table/*" = ["E501"]
 
 [tool.ty.environment]
 python-version = "3.14"

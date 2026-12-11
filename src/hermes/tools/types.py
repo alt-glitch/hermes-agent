@@ -12,9 +12,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.model import Cancel
+
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.tools.ask import Asker
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -25,6 +28,42 @@ def resolve_ref(ref: Ref) -> Callable[..., Any]:
         return ref
     module, _, name = ref.partition(":")
     return getattr(importlib.import_module(module), name)
+
+
+class Provisioner(Protocol):
+    """Optional packages ("extras") the tools may use. `pm`'s `Extras` has this shape."""
+
+    def available(self, name: str) -> bool:
+        """The extra is installed and importable now. Cheap and side-effect free."""
+        ...
+
+    def supported(self, name: str) -> bool:
+        """The extra can be installed on this machine (its platform gate admits it)."""
+        ...
+
+    def ensure(self, name: str) -> None:
+        """Install the extra now if it is missing; raises with the reason when it cannot."""
+        ...
+
+
+class ProvisioningUnavailable(Exception):
+    """Installing packages needs `pm`, which this build does not have yet."""
+
+
+@dataclass(frozen=True, slots=True)
+class NoProvisioner:
+    """The answers while `pm` is not wired in: no extra is installed, every extra counts as
+    installable on this machine (no platform gate is known, which is `pm`'s own reading of a
+    missing gate), and installing fails with a plain message."""
+
+    def available(self, name: str) -> bool:
+        return False
+
+    def supported(self, name: str) -> bool:
+        return True
+
+    def ensure(self, name: str) -> None:
+        raise ProvisioningUnavailable(f"cannot install {name}: package provisioning is not in this build yet")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +79,8 @@ class SurfaceContext:
     environ: Mapping[str, str]
     enabled_toolsets: tuple[str, ...] | None = None   # None = the platform's default toolset
     disabled_toolsets: tuple[str, ...] = ()
+    packages: Provisioner = NoProvisioner()
+    assume_available: bool = False     # inspection only: every availability check passes
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,15 +104,6 @@ class ToolSpec:
     deferred: bool = False
     parallel_safe: bool = False
     max_result_chars: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ToolCall:
-    """One call the model made. `arguments` is the canonical JSON text sent back on the wire."""
-
-    id: str
-    name: str
-    arguments: str
 
 
 class Status(enum.Enum):
@@ -102,6 +134,10 @@ class ConversationState:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+def _quiet(_text: str) -> None:
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     """Everything a handler may use. Handlers read nothing ambient: no `os.environ`, no cwd."""
@@ -113,6 +149,13 @@ class ToolContext:
     session_id: str
     platform: str
     state: ConversationState
+    packages: Provisioner = NoProvisioner()
+    cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
+    turn: int = 0                      # which user turn of the conversation the call belongs to
+    ask: Asker | None = None           # put a question to the user; None when nobody can answer
+    progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
+    # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
+    delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
 
 
 class Handler(Protocol):

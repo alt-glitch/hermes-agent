@@ -9,3 +9,9 @@ node_modules/
 .env
 /.hermes/
 /.bytecode-fingerprint
+/apps/desktop/dist/
+/apps/tui/dist/
+/apps/desktop/release/
+/apps/desktop/build/
+.hermes-bootstrap-complete
+apps/desktop/tests/e2e/fixture/pushes.js

@@ -1,10 +1,4 @@
-"""`hermes pets` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes pets`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import A, C, S
 
@@ -49,7 +43,7 @@ NODES = (
     C(('pets', 'scale'),
       help='Resize the pet everywhere (display.pet.scale)',
       arguments=(
-        A('factor', help='Scale factor, e.g. 0.5 (clamped 0.1–3.0)'),
+        A('factor', help='Scale factor, e.g. 0.5 (clamped 0.1–3.0)'),  # noqa: RUF001 -- the help text users read
     )),
     C(('pets', 'remove'),
       help='Delete an installed pet',

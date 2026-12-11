@@ -1,0 +1,334 @@
+"""The settings verbs through the real `python -m hermes.rpc --stdio` process against a temp home:
+config and secrets on `config.yaml` and `.env`, profiles beside each other, skills and toolsets
+switched the way `main` reads them, memory files, cron and kanban read from `main`'s files, path
+completion, attachments a send can name, slash commands, the gateway's status."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hermes.core.config.store import ConfigStore
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionStore, open_state
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+class Client:
+    def __init__(self, home: Path) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env.update(HERMES_HOME=str(home), TZ="UTC", HERMES_BUNDLED_SKILLS=str(home / "no-bundled-skills"))
+        self.proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=home)
+        self.next_id = 0
+        self.events: list[dict[str, Any]] = []
+        assert "result" in self.call("hello", {"protocol": 1, "client": "test"})
+
+    def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self.next_id += 1
+        frame = {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params or {}}
+        self.proc.stdin.write((json.dumps(frame) + "\n").encode())
+        self.proc.stdin.flush()
+        while True:
+            line = self.proc.stdout.readline()
+            assert line, self.proc.stderr.read().decode() if self.proc.stderr else "eof"
+            message = json.loads(line)
+            if message.get("method") == "event":
+                self.events.append(message["params"]["event"])
+                continue
+            assert message["id"] == self.next_id
+            return message
+
+    def ok(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        reply = self.call(method, params)
+        assert "result" in reply, reply
+        return reply["result"]
+
+    def fails(self, method: str, params: dict[str, Any] | None = None) -> str:
+        reply = self.call(method, params)
+        assert "error" in reply, reply
+        return reply["error"]["data"]["kind"]
+
+    def close(self) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.close()
+        assert self.proc.wait(timeout=10) == 0
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    path = tmp_path / "home"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
+def client(home: Path) -> Iterator[Client]:
+    connection = Client(home)
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+def test_every_row_of_the_method_table_has_a_handler() -> None:
+    from hermes.rpc import _app, methods
+    from hermes.rpc.handlers import table
+
+    handlers = table()
+    _app._connection_verbs(handlers)
+    assert {row.name for row in methods.METHODS} == handlers.names() | {methods.HELLO.name}
+
+
+def test_config_round_trip_keeps_comments_refuses_stale_writes_and_tells_followers(home: Path) -> None:
+    (home / "config.yaml").write_text("# my notes\ndisplay:\n  streaming: true  # keep me\nmy_plugin:\n  level: 3\n")
+    client = Client(home)
+    try:
+        client.ok("session.follow", {"session": None})
+        before = client.ok("config.get", {"keys": ["display.streaming", "my_plugin", "agent.max_turns"]})
+        assert before["values"] == {"display.streaming": True, "my_plugin": {"level": 3}, "agent.max_turns": None}
+        after = client.ok("config.set", {"changes": {"display.streaming": False, "agent.max_turns": 40},
+                                         "revision": before["revision"]})
+        assert after["values"] == {"display.streaming": False, "agent.max_turns": 40}
+        assert after["revision"] != before["revision"]
+        text = (home / "config.yaml").read_text()
+        assert "# my notes" in text and "# keep me" in text and "level: 3" in text and "max_turns: 40" in text
+        assert client.events[-1] == {"kind": "config.changed", "keys": ["display.streaming", "agent.max_turns"]}
+        stale = client.call("config.set", {"changes": {"display.streaming": True}, "revision": before["revision"]})
+        assert stale["error"]["data"] == {"kind": "conflict", "revision": after["revision"]}
+        assert client.fails("config.set", {"changes": {"display.streaming": "yes"}}) == "invalid_params"
+        whole = client.ok("config.get")["values"]
+        assert whole["my_plugin"] == {"level": 3} and whole["display"]["streaming"] is False
+        assert "_config_version" not in whole
+        fields = {f["key"]: f for f in client.ok("config.schema")["fields"]}
+        assert fields["display.streaming"]["type"] == "boolean" and fields["model.api_key"]["secret"] is True
+    finally:
+        client.close()
+
+
+def test_a_secret_goes_to_env_and_is_never_sent_back(client: Client, home: Path) -> None:
+    client.ok("config.set", {"changes": {"model.api_key": "sk-live-0123456789abcdef"}})
+    assert "sk-live-0123456789abcdef" in (home / ".env").read_text()
+    assert "sk-live" not in (home / "config.yaml").read_text()
+    assert "api_key" not in json.dumps(client.ok("config.get")["values"]["model"])
+    assert client.ok("config.get", {"keys": ["model.api_key"]})["values"] == {}
+    entry = client.ok("secrets.set", {"name": "OPENROUTER_API_KEY", "value": "or-key-abcdefghijklmnop"})
+    assert entry == {"name": "OPENROUTER_API_KEY", "present": True, "hint": "mnop"}
+    listed = {s["name"]: s for s in client.ok("secrets.list")["secrets"]}
+    assert listed["OPENROUTER_API_KEY"]["present"] and "or-key" not in json.dumps(listed)
+    assert client.ok("secrets.set", {"name": "OPENROUTER_API_KEY", "value": None})["present"] is False
+    assert "OPENROUTER_API_KEY" not in (home / ".env").read_text()
+    assert client.fails("secrets.set", {"name": "BAD NAME", "value": "x"}) == "invalid_params"
+
+
+def test_models_list_and_set_default_write_the_model_section(home: Path) -> None:
+    (home / "config.yaml").write_text(
+        "model:\n  default: local-model\n  provider: custom\n  base_url: http://127.0.0.1:9/v1\n"
+        "providers:\n  lab:\n    base_url: https://lab.example/v1\n    models: [big, small]\n")
+    client = Client(home)
+    try:
+        catalog = client.ok("models.list")
+        assert catalog["current"] == {"provider": "custom", "model": "local-model"}
+        assert {p["id"]: [x["id"] for x in p["models"]] for p in catalog["providers"]} == {
+            "custom": ["local-model"], "custom:lab": ["big", "small"]}
+        changed = client.ok("models.set_default", {"choice": {"provider": "custom:lab", "model": "big"}})
+        assert changed["current"] == {"provider": "custom:lab", "model": "big"}
+        model = ConfigStore(home).user()["model"]
+        assert model == {"default": "big", "provider": "custom:lab"}
+        refused = client.call("models.set_default", {"choice": {"provider": "nowhere", "model": "x"}})
+        assert refused["error"]["data"]["kind"] == "not_found"
+    finally:
+        client.close()
+
+
+def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, home: Path) -> None:
+    (home / "config.yaml").write_text("model:\n  default: m1\n  provider: custom\n")
+    assert client.ok("profiles.list") == {"profiles": [{"name": "default", "path": str(home), "active": True,
+                                                         "model": "m1"}], "serving": "default"}
+    created = client.ok("profiles.create", {"name": "Work"})
+    assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1"}
+    assert (home / "profiles" / "work" / ".env").exists() and (home / "profiles" / "work" / "memories").is_dir()
+    client.ok("profiles.create", {"name": "keep"})
+    (home / "profiles" / "keep" / "memories" / "MEMORY.md").write_text("mine")
+    assert client.fails("profiles.create", {"name": "work"}) == "conflict"
+    assert client.fails("profiles.create", {"name": "bad name!"}) == "invalid_params"
+    assert client.ok("profiles.rename", {"name": "work", "to": "job"})["name"] == "job"
+    assert client.ok("profiles.activate", {"name": "job"})["active"] is True
+    assert (home / "active_profile").read_text().strip() == "job"
+    assert client.ok("profiles.delete", {"name": "job"}) == {"deleted": True}
+    assert client.ok("profiles.delete", {"name": "job"}) == {"deleted": False}
+    assert not (home / "active_profile").exists()
+    assert (home / "profiles" / "keep" / "memories" / "MEMORY.md").read_text() == "mine"
+    assert [p["name"] for p in client.ok("profiles.list")["profiles"]] == ["default", "keep"]
+    assert client.fails("profiles.delete", {"name": "default"}) == "invalid_params"
+    assert client.fails("profiles.create", {"name": "x", "clone_from": "keep"}) == "unsupported"
+
+
+def _skill(home: Path, category: str, name: str, description: str) -> None:
+    folder = home / "skills" / category / name
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n\n# {name}\n\nDo it.\n")
+
+
+def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: Client, home: Path) -> None:
+    from hermes.core.home import Home
+    from hermes.tools.skills import SkillSettings
+
+    _skill(home, "notes", "daily-log", "Keep a daily log")
+    listed = client.ok("skills.list")["skills"]
+    assert listed == [{"name": "daily-log", "category": "notes", "description": "Keep a daily log", "enabled": True,
+                       "source": "user", "available": True}]
+    assert "Do it." in client.ok("skills.view", {"name": "daily-log"})["content"]
+    assert any(c["name"] == "daily-log" for c in client.ok("commands.list")["commands"])
+    assert client.ok("skills.enable", {"name": "daily-log", "enabled": False})["enabled"] is False
+    config = ConfigStore(home).load(lookup=lambda _name: None)
+    assert config.get("skills.disabled") == ["daily-log"]
+    assert SkillSettings.parse(Home.at(home), config, {}).disabled_for(None) == {"daily-log"}
+    assert not any(c["name"] == "daily-log" for c in client.ok("commands.list")["commands"])
+    assert client.ok("skills.enable", {"name": "daily-log", "enabled": True})["enabled"] is True
+    assert ConfigStore(home).user()["skills"]["disabled"] == []
+    assert client.fails("skills.view", {"name": "nope"}) == "not_found"
+
+
+def test_toolsets_switch_through_platform_toolsets(client: Client, home: Path) -> None:
+    before = {t["name"]: t for t in client.ok("tools.list")["toolsets"]}
+    assert before["web"]["enabled"] and before["web"]["tools"] == ["web_search", "web_extract"]
+    assert client.ok("tools.enable", {"name": "web", "enabled": False})["enabled"] is False
+    saved = ConfigStore(home).user()["platform_toolsets"]["cli"]
+    assert "web" not in saved and "terminal" in saved
+    assert {t["name"]: t["enabled"] for t in client.ok("tools.list")["toolsets"]}["web"] is False
+    assert client.fails("tools.enable", {"name": "nonsense", "enabled": True}) == "not_found"
+
+
+def test_memory_set_and_get(client: Client, home: Path) -> None:
+    assert client.ok("memory.get") == {"memory": "", "user": ""}
+    client.ok("memory.set", {"target": "user", "content": "Prefers short answers.\n"})
+    assert client.ok("memory.set", {"target": "memory", "content": "Project uses uv."})["user"] == \
+        "Prefers short answers.\n"
+    assert (home / "memories" / "MEMORY.md").read_text() == "Project uses uv."
+
+
+def test_cron_list_reads_mains_jobs_file(client: Client, home: Path) -> None:
+    (home / "cron").mkdir()
+    jobs = [{"id": "a1b2c3", "name": "Morning brief", "prompt": "Summarize the news",
+             "schedule": {"kind": "cron", "expr": "0 9 * * *", "display": "0 9 * * *"}, "schedule_display": "0 9 * * *",
+             "enabled": True, "state": "scheduled", "next_run_at": "2026-12-11T09:00:00+00:00",
+             "last_run_at": "2026-12-10T09:00:00+00:00", "last_status": "ok", "deliver": "telegram"},
+            {"id": "d4e5f6", "name": "Paused", "prompt": "x", "schedule": {"kind": "interval", "minutes": 30,
+                                                                         "display": "every 30m"},
+             "enabled": False, "state": "paused", "next_run_at": None, "last_status": "delivery_failed",
+             "deliver": None}]
+    (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": jobs, "updated_at": "2026-12-10T09:00:00"}))
+    listed = client.ok("cron.list")["jobs"]
+    assert listed[0] == {"id": "a1b2c3", "name": "Morning brief", "schedule": "0 9 * * *",
+                         "prompt": "Summarize the news", "enabled": True,
+                         "next_run_at": dt.datetime(2026, 12, 11, 9, tzinfo=dt.UTC).timestamp(),
+                         "last_run_at": dt.datetime(2026, 12, 10, 9, tzinfo=dt.UTC).timestamp(),
+                         "last_status": "ok", "deliver": "telegram"}
+    assert listed[1]["schedule"] == "every 30m" and listed[1]["enabled"] is False
+    assert listed[1]["last_status"] == "error" and listed[1]["deliver"] == "local"
+    assert client.fails("cron.run", {"id": "a1b2c3"}) == "unsupported"
+
+
+def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
+    assert client.ok("kanban.board") == {"board": "default", "columns": ["triage", "todo", "scheduled", "ready",
+                                                                         "running", "blocked", "review", "done"],
+                                         "tasks": []}
+    statements = [s.strip() for s in (REPO / "contracts/db/kanban.db.sql").read_text().split(";\n") if s.strip()]
+    with sqlite3.connect(home / "kanban.db") as db:
+        for statement in sorted(statements, key=lambda s: "CREATE TABLE" not in s):
+            db.execute(statement)
+        db.execute("INSERT INTO tasks (id, title, body, status, priority, created_at) VALUES "
+                   "('t1', 'Write tests', 'all of them', 'todo', 1, 100), ('t2', 'Old', NULL, 'archived', 0, 50)")
+    db.close()
+    board = client.ok("kanban.board", {"board": "default"})
+    assert board["tasks"] == [{"id": "t1", "title": "Write tests", "status": "todo", "body": "all of them",
+                               "assignee": None, "updated_at": 100.0}]
+    assert client.fails("kanban.board", {"board": "elsewhere"}) == "not_found"
+    assert client.fails("kanban.move", {"board": None, "task": "t1", "status": "done"}) == "unsupported"
+
+
+def test_files_complete_stays_in_the_typed_directory(client: Client, tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("")
+    (root / "setup.cfg").write_text("")
+    (root / ".env").write_text("")
+    complete = lambda prefix: client.ok("files.complete", {"prefix": prefix, "cwd": str(root)})["items"]  # noqa: E731
+    assert complete("s") == ["setup.cfg", "src/"]
+    assert complete("src/m") == ["src/main.py"]
+    assert complete("") == ["setup.cfg", "src/"]
+    assert complete(".e") == [".env"]
+    assert complete("nowhere/x") == []
+    assert complete(f"{root}/sr") == [f"{root}/src/"]
+    assert client.fails("files.complete", {"prefix": "x", "cwd": "relative"}) == "invalid_params"
+
+
+def test_an_uploaded_attachment_can_be_named_by_a_send(client: Client, home: Path, tmp_path: Path) -> None:
+    data = base64.b64encode(b"\x89PNG fake").decode()
+    attachment = client.ok("attachments.put", {"name": "../shot.png", "mime": "image/png", "data": data})
+    assert attachment["name"] == "shot.png" and attachment["size"] == 9 and attachment["mime"] == "image/png"
+    assert (home / "attachments" / attachment["id"] / "shot.png").read_bytes() == b"\x89PNG fake"
+    source = tmp_path / "notes.txt"
+    source.write_text("hello")
+    from_path = client.ok("attachments.add_path", {"path": str(source)})
+    assert from_path["name"] == "notes.txt" and from_path["mime"] == "text/plain" and from_path["size"] == 5
+    receipt = client.ok("turn.send", {"session": "s-new", "request": "r1", "text": "look",
+                                      "attachments": [attachment["id"], from_path["id"]],
+                                      "create": {"source": "desktop"}})
+    assert receipt["status"] == "started" and receipt["request"] == "r1"
+    missing = client.call("turn.send", {"session": "s-two", "request": "r2", "text": "x",
+                                        "attachments": ["0" * 32], "create": {"source": "desktop"}})
+    assert missing["error"]["data"]["kind"] == "not_found"
+    assert client.fails("attachments.put", {"name": "a", "mime": "x", "data": "@@@"}) == "invalid_params"
+    assert client.fails("voice.transcribe", {"audio": data, "mime": "audio/wav"}) == "unsupported"
+
+
+def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:
+    store = SessionStore(open_state(home))
+    store.create(SessionRecord(id="s1", source="desktop", model="m", started_at=1000.0, cwd="/", profile_name="default",
+                               user_id=None, system_prompt="p", tool_surface="[]", billing_provider="custom",
+                               billing_base_url="http://x"),
+                 MessageRecord(role="user", content="hello", timestamp=1000.0))
+    store.db.close()
+    client = Client(home)
+    try:
+        listed = {c["name"]: c for c in client.ok("commands.list")["commands"]}
+        assert listed["new"]["runs"] == "client" and listed["title"]["runs"] == "server"
+        titled = client.ok("commands.run", {"request": "q1", "line": "/title Trip plans", "session": "s1"})
+        assert titled["output"] == "Session titled **Trip plans**."
+        assert client.ok("sessions.get", {"session": "s1"})["title"] == "Trip plans"
+        branched = client.ok("commands.run", {"request": "q2", "line": "/branch Alt", "session": "s1"})
+        again = client.ok("commands.run", {"request": "q2", "line": "/branch Alt", "session": "s1"})
+        assert branched["session"] and branched == again
+        assert client.ok("sessions.get", {"session": branched["session"]})["parent"] == "s1"
+        assert "/title" in client.ok("commands.run", {"request": "q3", "line": "/help"})["output"]
+        assert client.fails("commands.run", {"request": "q4", "line": "/nope"}) == "not_found"
+        assert client.fails("commands.run", {"request": "q5", "line": "/new"}) == "invalid_params"
+    finally:
+        client.close()
+
+
+def test_gateway_status_reads_the_state_file(client: Client, home: Path) -> None:
+    assert client.ok("gateway.status") == {"running": False, "pid": None, "platforms": []}
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    (home / "gateway_state.json").write_text(json.dumps({
+        "pid": dead.pid, "gateway_state": "running", "platforms": {
+            "telegram": {"state": "connected"}, "discord": {"state": "disabled"},
+            "work:slack": {"state": "connected"}}}))
+    status = client.ok("gateway.status")
+    assert status["running"] is False and status["pid"] is None
+    assert status["platforms"] == [{"name": "discord", "state": "disabled", "detail": ""},
+                                   {"name": "telegram", "state": "disconnected", "detail": ""}]

@@ -5,8 +5,8 @@ no handler module is imported. `select(ctx)` answers which tool names a session'
 before availability: the platform default (or `platform_toolsets.<platform>`), the session's own
 toolsets, then every disabled toolset subtracted last.
 
-The toolset table is only as wide as the stock CLI surface needs; the old `tools/toolsets.py` holds
-the rest (messaging bundles, postures, kanban, desktop GUI surfaces).
+The toolset table is only as wide as the stock CLI surface needs; the rest comes with the leads
+that serve them (messaging bundles, postures, kanban, desktop GUI surfaces).
 """
 from __future__ import annotations
 
@@ -43,13 +43,29 @@ TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
     "delegation": ("delegate_task",),
 })
 
-# What `_get_platform_tools(default config, platform)` resolved to in the old code
-# (tests/fixtures/prompt_surface/toolsets.json): the `hermes-<platform>` composite's configurable
-# toolsets minus the default-off ones (kanban, video, ...).
+# Each platform's default toolsets (`contracts/fixtures/` holds what `main` resolves them to): the
+# platform's configurable toolsets minus the default-off ones (kanban, video, ...).
+# The chat surfaces all resolve to the CLI's list (an adapter's own `hermes-<platform>` toolset holds
+# only that adapter's tools, none of which this build has); the desktop and TUI client-surface
+# toolsets (`project`, `catalog`, `desktop_ui`) have no tools in this build either.
+_CHAT = ("browser", "clarify", "code_execution", "computer_use", "connections", "cronjob", "delegation",
+         "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web")
 PLATFORM_TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
-    "cli": ("browser", "clarify", "code_execution", "computer_use", "connections", "cronjob", "delegation",
-            "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web"),
+    **{name: _CHAT for name in (
+        "cli", "cron", "tui", "desktop", "a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc",
+        "line", "matrix", "mattermost", "ntfy", "photon", "raft", "signal", "simplex", "slack", "sms", "teams",
+        "telegram", "whatsapp", "whatsapp_cloud")},
+    "api_server": ("browser", "code_execution", "connections", "cronjob", "delegation", "file", "image_gen",
+                   "memory", "session_search", "skills", "terminal", "todo", "vision", "web"),
+    "acp": ("browser", "code_execution", "connections", "delegation", "file", "memory", "session_search", "skills",
+            "terminal", "todo", "vision", "web"),
+    "webhook": ("clarify", "vision", "web"),
 })
+
+# Surfaces that run with another platform's toolset choice: the terminal UI and the desktop app use
+# the CLI's (`platform_toolsets.cli`, as `main`'s `tui_gateway` reads it), while the prompt and the
+# session-platform gates still see their own platform.
+TOOLSET_PLATFORM: Mapping[str, str] = MappingProxyType({"tui": "cli", "desktop": "cli"})
 
 # Toolsets that exist only for some session platforms; every other platform loses them.
 SESSION_PLATFORM_TOOLSETS: Mapping[str, frozenset[str]] = MappingProxyType({
@@ -68,14 +84,15 @@ CORE_TOOLS = frozenset((
     "kanban_create", "kanban_link", "kanban_schedule", "kanban_unblock", "kanban_attach", "kanban_attach_url",
     "kanban_attachments", "computer_use", "manage_connections"))
 
-# Built-in tools of the old tree this build has no row for; an unknown-tool answer still says a call to
+# Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".
 OTHER_BUILTIN_NAMES = frozenset((
-    "annotate_preview close_terminal desktop_preview desktop_project discord discord_admin drive_preview "
-    "focus_pane gui_tour kanban_attach kanban_attach_url kanban_attachments kanban_block kanban_comment "
-    "kanban_complete kanban_create kanban_heartbeat kanban_link kanban_list kanban_request_changes "
-    "kanban_request_review kanban_schedule kanban_show kanban_unblock manage_catalog react_to_message "
-    "read_terminal read_window_below set_theme setup_beat show_tip video_analyze video_generate").split())
+    "annotate_preview", "close_terminal", "desktop_preview", "desktop_project", "discord", "discord_admin",
+    "drive_preview", "focus_pane", "gui_tour", "kanban_attach", "kanban_attach_url", "kanban_attachments",
+    "kanban_block", "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link",
+    "kanban_list", "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show",
+    "kanban_unblock", "manage_catalog", "react_to_message", "read_terminal", "read_window_below", "set_theme",
+    "setup_beat", "show_tip", "video_analyze", "video_generate"))
 
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})
@@ -150,12 +167,13 @@ def _string_list(value: Any) -> list[str]:
 def platform_toolsets(ctx: SurfaceContext) -> tuple[str, ...]:
     """The toolsets the platform enables: a saved `platform_toolsets.<platform>` list (toolset names and
     `hermes-*` composites; MCP server names are not served by this build), else the platform default."""
-    saved = (ctx.config.get("platform_toolsets") or {}).get(ctx.platform)
+    platform = TOOLSET_PLATFORM.get(ctx.platform, ctx.platform)
+    saved = (ctx.config.get("platform_toolsets") or {}).get(platform)
     if isinstance(saved, list):
         return tuple(str(name) for name in saved)
-    if ctx.platform not in PLATFORM_TOOLSETS:
+    if platform not in PLATFORM_TOOLSETS:
         raise ValueError(f"no default toolsets for platform {ctx.platform!r} in this build")
-    return PLATFORM_TOOLSETS[ctx.platform]
+    return PLATFORM_TOOLSETS[platform]
 
 
 def disabled_toolsets(ctx: SurfaceContext) -> tuple[str, ...]:

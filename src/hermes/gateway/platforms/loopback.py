@@ -1,0 +1,244 @@
+"""A platform that lives in this process: the proof of the adapter contract, and the chat tests use.
+
+It keeps a chat log the way a platform server would (`Chat`: messages by id, edits applied in
+place) and can be told how each write fares (`fate`), so a test can make a write land unseen or
+vanish. Inbound messages come from `deliver` (in process) or, when the platform's `port` is set,
+from newline-delimited JSON on a loopback TCP socket, which is how an end-to-end test talks to a
+real `hermes gateway run`:
+
+    -> {"chat": "c1", "user": "u1", "id": "m1", "text": "hi", "chat_type": "dm", "thread": null,
+        "files": [{"kind": "document", "name": "a.txt", "mime": "text/plain", "data": "<base64>"}],
+        "reply_to": "5", "reply_text": "quoted", "reply_own": false}
+    <- {"op": "send", "chat": "c1", "thread": null, "message_id": "1", "text": "...", "reply_to": "m1"}
+    <- {"op": "edit", "chat": "c1", "message_id": "1", "text": "..."}
+    <- {"op": "typing", "chat": "c1"}
+    <- {"op": "send", ..., "file": {"path": "/abs/file", "kind": "document", "caption": null}}
+
+The port it listens on is written to `<home>/gateway/loopback.json`.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import itertools
+import json
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from hermes.core.fs import write_json
+from hermes.gateway.adapter import Command, Sink
+from hermes.gateway.types import (
+    AdapterCaps,
+    ChatRef,
+    ChatType,
+    Identity,
+    Inbound,
+    Length,
+    MediaKind,
+    MediaRef,
+    Outbound,
+    Outcome,
+    ReplyTarget,
+    Sender,
+    SendResult,
+)
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.gateway.config import PlatformSettings
+
+type Fate = Callable[[str, Outbound], Outcome | SendResult | None]
+"""Decides one write: "send" or "edit" and the write; OK when it returns None. UNKNOWN_LANDED is
+spelled `SendResult.unknown("landed")`: the write lands but the sender is told it is unknown."""
+
+
+@dataclass(slots=True)
+class Shown:
+    message_id: str
+    chat: str
+    thread: str | None
+    text: str
+    reply_to: str | None
+
+
+@dataclass(slots=True)
+class Chat:
+    """What the platform's server holds: every message ever shown, by id, in order."""
+
+    messages: dict[str, Shown] = field(default_factory=dict)
+    typing: int = 0
+
+    def texts(self, chat: str) -> list[str]:
+        return [m.text for m in self.messages.values() if m.chat == chat]
+
+
+class LoopbackAdapter:
+    def __init__(self, *, max_len: int = 4096, edit: bool = True, fate: Fate | None = None,
+                 port: int | None = None, home: Home | None = None, bot: str = "loopback",
+                 drafts: bool = False, inline_text_files: bool = False) -> None:
+        self.caps = AdapterCaps(max_len=max_len, length=Length.CHARS, edit=edit, delete=True, typing=True,
+                                typing_every=2.0, reactions=False, threads=True, buttons=True, drafts=drafts,
+                                files=frozenset(MediaKind), inline_text_files=inline_text_files)
+        self.chat = Chat()
+        self.fate = fate
+        self.port = port
+        self.home = home
+        self.bot = bot
+        self.registered: tuple[Command, ...] = ()
+        self._ids = itertools.count(1)
+        self._inbox: asyncio.Queue[Inbound | None] = asyncio.Queue()
+        self._clients: set[asyncio.StreamWriter] = set()
+        self.blobs: dict[str, bytes] = {}
+        self._server: asyncio.Server | None = None
+        self._closed = False
+        self.in_flight = 0
+
+    async def connect(self) -> Identity:
+        self._closed = False
+        if self.port is not None and self._server is None:
+            self._server = await asyncio.start_server(self._client, "127.0.0.1", self.port)
+            bound = self._server.sockets[0].getsockname()[1]
+            if self.home is not None:
+                write_json(self.home.mkdir("gateway") / "loopback.json", {"port": bound})
+        return Identity(self.bot, "Loopback")
+
+    async def listen(self, sink: Sink) -> None:
+        while (inbound := await self._inbox.get()) is not None:
+            self.in_flight += 1
+            try:
+                await sink(inbound)
+            finally:
+                self.in_flight -= 1
+
+    @property
+    def idle(self) -> bool:
+        """Every delivered message has been handed to the gateway and admitted (or dropped)."""
+        return self._inbox.empty() and self.in_flight == 0
+
+    def deliver(self, inbound: Inbound) -> None:
+        """A message arrives from the platform (thread-unsafe: call on the gateway's loop)."""
+        self._inbox.put_nowait(inbound)
+
+    def render(self, text: str) -> str:
+        return text
+
+    async def send(self, out: Outbound) -> SendResult:
+        decided = self._decide("send", out)
+        if decided.outcome is Outcome.REFUSED:
+            return decided
+        message_id = str(next(self._ids))
+        chat = out.target.chat
+        if decided.outcome is Outcome.UNKNOWN and decided.error != "landed":
+            return decided
+        self.chat.messages[message_id] = Shown(message_id, chat.chat_id, chat.thread_id, out.text, out.target.reply_to)
+        frame: dict[str, Any] = {"op": "send", "chat": chat.chat_id, "thread": chat.thread_id,
+                                 "message_id": message_id, "text": out.text, "reply_to": out.target.reply_to}
+        if out.buttons:
+            frame["buttons"] = [[[b.label, b.data] for b in row] for row in out.buttons]
+        if out.file is not None:
+            frame["file"] = {"path": out.file.path, "kind": out.file.kind.value, "caption": out.file.caption}
+        self._emit(frame)
+        return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        if not self.caps.drafts:
+            return SendResult.refused("drafts are off")
+        self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
+        return SendResult.ok(None)
+
+    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+        shown = self.chat.messages.get(message_id)
+        if shown is None:
+            return SendResult.refused("message to edit not found")
+        decided = self._decide("edit", out)
+        if decided.outcome is Outcome.REFUSED or (decided.outcome is Outcome.UNKNOWN and decided.error != "landed"):
+            return decided
+        shown.text = out.text
+        self._emit({"op": "edit", "chat": shown.chat, "message_id": message_id, "text": out.text})
+        return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
+
+    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+        return self.chat.messages.pop(message_id, None) is not None
+
+    async def typing(self, chat: ChatRef) -> None:
+        self.chat.typing += 1
+        self._emit({"op": "typing", "chat": chat.chat_id})
+
+    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+        return None
+
+    async def fetch(self, media: MediaRef, limit: int) -> bytes:
+        data = self.blobs.get(media.ref)
+        if data is None:
+            raise ValueError(f"no file {media.ref}")
+        if len(data) > limit:
+            raise ValueError(f"{media.ref} is over {limit} bytes")
+        return data
+
+    async def resolve(self, out: Outbound) -> SendResult:
+        return SendResult.refused("the loopback platform cannot resolve writes")
+
+    async def register(self, commands: Sequence[Command]) -> None:
+        self.registered = tuple(commands)
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._inbox.put_nowait(None)
+        if self._server is not None:
+            self._server.close()
+            self._server = None
+        for writer in list(self._clients):
+            writer.close()
+
+    def _decide(self, op: str, out: Outbound) -> SendResult:
+        decided = self.fate(op, out) if self.fate is not None else None
+        if decided is None or decided is Outcome.OK:
+            return SendResult.ok(None)
+        if isinstance(decided, SendResult):
+            return decided
+        return SendResult.refused("refused by the test") if decided is Outcome.REFUSED else SendResult.unknown("lost")
+
+    def _emit(self, frame: dict[str, Any]) -> None:
+        line = (json.dumps(frame, ensure_ascii=False) + "\n").encode()
+        for writer in list(self._clients):
+            with contextlib.suppress(Exception):
+                writer.write(line)
+
+    async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self._clients.add(writer)
+        try:
+            while line := await reader.readline():
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    self.deliver(_inbound(json.loads(line), self.blobs))
+        finally:
+            self._clients.discard(writer)
+
+
+def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
+    chat = ChatRef(platform="loopback", chat_id=str(data["chat"]), chat_type=ChatType(data.get("chat_type", "dm")),
+                   thread_id=data.get("thread"), name=data.get("chat_name"))
+    sender = Sender(id=str(data["user"]) if data.get("user") is not None else None, name=data.get("user_name"))
+    media = []
+    for index, item in enumerate(data.get("files", ())):
+        ref = f"{data['id']}/{index}"
+        blobs[ref] = base64.b64decode(item.get("data", ""))
+        media.append(MediaRef(MediaKind(item.get("kind", "document")), ref, item.get("mime"), item.get("name"),
+                              len(blobs[ref]), item.get("duration")))
+    return Inbound(chat=chat, sender=sender, message_id=str(data["id"]), text=str(data.get("text", "")),
+                   at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)), media=tuple(media),
+                   reply_to=data.get("reply_to"), reply_text=data.get("reply_text"),
+                   reply_own=bool(data.get("reply_own", False)))
+
+
+def create(settings: PlatformSettings, home: Home) -> LoopbackAdapter:
+    port = settings.extra.get("port")
+    return LoopbackAdapter(max_len=int(settings.extra.get("max_len", 4096)),
+                           edit=bool(settings.extra.get("edit", True)),
+                           drafts=bool(settings.extra.get("drafts", False)),
+                           inline_text_files=bool(settings.extra.get("inline_text_files", False)),
+                           port=int(port) if port is not None else 0, home=home)
