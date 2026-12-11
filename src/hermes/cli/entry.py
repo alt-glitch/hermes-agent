@@ -77,6 +77,10 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         return 1
     if handler is None:
         return _not_built(what)
+    if not user_config_ignored(namespace, environ):
+        from hermes.cli._config_upgrade import on_start
+
+        on_start(home, environ)
     return _call(handler, invocation, home, environ, namespace)
 
 

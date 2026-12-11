@@ -78,7 +78,7 @@ READ = [  # (argv, allowed exit codes)
     (["insights"], {0}),
     (["logs", "--lines", "5"], {0, 1}),  # main: 1 when the profile has no agent.log yet
 ]
-CONFIG = [(["config", "check"], {0, 1}), (["config", "show"], {0})]
+CONFIG = [(["config", "check"], {0, 1}), (["config", "show"], {0}), (["dump"], {0})]
 # Files a read-only command may touch without it counting as a change (caches, logs, locks).
 VOLATILE = ("logs/", "cache/", ".lock", "-wal", "-shm", ".pid", "__pycache__")
 UNBUILT = ("is not in this build", "not supported by this build")
@@ -289,7 +289,10 @@ def battery_profiles(b: Battery, profiles: list[str]) -> None:
 
 
 def battery_config(b: Battery, profiles: list[str]) -> None:
-    """Each config.yaml generation is put in place in turn; the current one is restored after."""
+    """Each config.yaml generation is put in place in turn; the current one is restored after. `main`
+    upgrades a config once per installed revision, so its record of that is removed first: each
+    generation meets `main` as an upgrading user's first start. After the commands the two files
+    (as each side left them) are compared as data."""
     sides = [b.new] + ([b.main] if b.main else [])
     for profile in profiles:
         generations = sorted(p.name for p in profile_dir(b.new.home, profile).glob("config.yaml*")
@@ -303,13 +306,39 @@ def battery_config(b: Battery, profiles: list[str]) -> None:
                 shutil.copy2(current, backup) if current.exists() else None
                 shutil.copy2(where / gen, current)
                 saved.append((current, backup))
+                if side.name == "main":
+                    for record in side.home.glob("installs/*/bootstrap/*.json"):
+                        record.unlink()
             try:
                 for argv, allowed in CONFIG:
                     b.compare(profile, [*argv, f"<{generation_label(gen)}>"], argv, allowed)
+                if b.main:
+                    compare_files(b, profile, f"<{generation_label(gen)}>", [c for c, _ in saved])
             finally:
                 for current, backup in saved:
                     if backup.exists():
                         shutil.move(backup, current)
+
+
+def compare_files(b: Battery, profile: str, label: str, files: list[Path]) -> None:
+    """The upgraded config.yaml of each side, as data (comments and layout may differ)."""
+    import yaml
+
+    trees = []
+    for path in files:
+        try:
+            trees.append(json.dumps(yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}, sort_keys=True,
+                                    indent=1, default=str))
+        except Exception as error:
+            trees.append(f"<unreadable: {type(error).__name__}>")
+    same = trees[0] == trees[1]
+    result = Result(b.name, profile, f"config.yaml after {label}", 0, 0.0, "ok", "", 0, same)
+    if not same:
+        diff = b.scratch / "diff" / b.name / profile / f"config-file-{slug([label])}.diff"
+        diff.parent.mkdir(parents=True, exist_ok=True)
+        diff.write_text("".join(difflib.unified_diff(trees[1].splitlines(True), trees[0].splitlines(True),
+                                                     "main", "rewrite", n=2)))
+    b.results.append(result)
 
 
 def generation_label(name: str) -> str:
