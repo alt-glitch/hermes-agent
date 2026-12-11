@@ -1,5 +1,117 @@
 [
   {
+    "capture": "matches",
+    "description": "A query with matches: the list narrowed to them.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "chat-search-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "open",
+    "description": "The chats panel's search field, empty.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "chat-search-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "matches",
+    "description": "A query with matches: the list narrowed to them.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "chat-search-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "open",
+    "description": "The reference list open after `@`.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "composer-at-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "open",
+    "description": "The reference list open after `@`.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "composer-at-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "open",
+    "description": "The command list open after `/`.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "composer-slash-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "open",
+    "description": "The command list open after `/`.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "composer-slash-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
     "capture": "command-palette",
     "description": "Command palette (Ctrl+K).",
     "locale": "en",

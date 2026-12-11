@@ -192,6 +192,48 @@ export class MainBackend {
     }
   }
 
+  /**
+   * Full-text search over stored messages, as main's backend answers `/api/sessions/search`: the
+   * first message of each conversation whose text holds the query (any case), its match wrapped in
+   * `>>>`/`<<<`, newest conversation first.
+   */
+  private searchHits(q: string, profile: null | string) {
+    const needle = q.trim().toLowerCase()
+
+    if (!needle) {
+      return []
+    }
+
+    return this.visibleSessions()
+      .filter(session => !profile || profile === 'all' || this.sessionProfile(session) === profile)
+      .sort((a, b) => epoch(b.updatedAt) - epoch(a.updatedAt))
+      .flatMap(session => {
+        const message = session.messages.find(candidate => this.plainText(candidate).toLowerCase().includes(needle))
+
+        if (!message) {
+          return []
+        }
+
+        const text = this.plainText(message)
+        const at = text.toLowerCase().indexOf(needle)
+
+        return [
+          {
+            archived: Boolean(session.archived),
+            last_active: epoch(session.updatedAt),
+            model: session.model ?? this.scenario.seed.currentModel.model,
+            profile: this.sessionProfile(session),
+            role: message.role,
+            session_id: session.id,
+            session_started: epoch(session.createdAt),
+            snippet: `${text.slice(0, at)}>>>${text.slice(at, at + needle.length)}<<<${text.slice(at + needle.length)}`,
+            source: 'desktop',
+            title: session.title || null
+          }
+        ]
+      })
+  }
+
   private plainText(message: Message) {
     return message.parts
       .filter((part): part is Extract<Part, { kind: 'text' }> => part.kind === 'text')
@@ -466,6 +508,8 @@ export class MainBackend {
 
           return ok({ limit, offset, profile_totals: totals, sessions: rows, total: all.length })
         }
+        case '/api/sessions/search':
+          return ok({ results: this.searchHits(query.get('q') ?? '', query.get('profile')) })
       }
 
       const messages = /^\/api\/sessions\/([^/]+)\/messages$/.exec(path)

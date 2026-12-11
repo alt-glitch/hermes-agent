@@ -1,0 +1,29 @@
+{
+  "name": "composer-slash-classic",
+  "description": "The composer's slash-command list, classic shell: open after `/`.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "/"
+    },
+    {
+      "do": "capture",
+      "name": "open",
+      "description": "The command list open after `/`."
+    }
+  ]
+}
