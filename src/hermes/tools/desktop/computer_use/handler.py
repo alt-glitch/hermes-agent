@@ -4,7 +4,8 @@ Order of every call: hard blocks (input that ends the user's session or pipes a 
 refused whatever the approval level), then approval for anything that changes the screen (scope
 `cua:<action>:<background|foreground>`, plus `bring_to_front` for a persistent focus change), then the
 backend, then the action. Results carry cua-driver's verdict as the next step of the verify, then
-escalate ladder. A capture's image is written to the media cache (`screenshot_path`); a frame identical
+escalate ladder. A capture's image is written to the media cache (`screenshot_path`) and, where the model
+sees pictures in a tool result (`ToolContext.pictures`), handed to it beside the text; a frame identical
 to the previous one for the same target is reported as unchanged.
 """
 
@@ -22,7 +23,7 @@ from hermes.core import fs, units
 from hermes.core.scalars import parse_bool
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
-from hermes.tools.registry.types import ToolContext
+from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
 
 _STATE = "computer_use"
 _MAX_ELEMENTS, _MAX_LABEL, _MAX_FILES, _DEDUP_STREAK = 100, 120, 20, 2
@@ -231,7 +232,9 @@ def _line(e: Element) -> str:
     return f"  #{e.index} {e.role} {e.label.replace(chr(10), ' ')[:60]!r} {where}"
 
 
-def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> dict[str, Any]:
+def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> tuple[dict[str, Any], str | None]:
+    """The capture as JSON, and the text that goes with its picture when the picture is new (None:
+    no image, or the same frame as before)."""
     visible = cap.elements[:_MAX_ELEMENTS]
     path = None
     extra: dict[str, Any] = {}
@@ -258,6 +261,7 @@ def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> dict[s
              *(_line(e) for e in visible[:40]),
              *([f"  ... +{len(visible) - 40} more (call capture with app= to narrow)"] if len(visible) > 40 else []),
              *notes]
+    fresh = "\n".join(lines) if cap.image and cap.mode != "ax" and not extra else None
     if len(cap.elements) > len(visible):
         lines.append(f"  (response truncated to {len(visible)} of {len(cap.elements)} elements; pass app= to narrow "
                      "scope)")
@@ -265,7 +269,19 @@ def _capture_payload(ctx: ToolContext, desktop: Desktop, cap: Capture) -> dict[s
             "elements": [_element(e) for e in visible], "total_elements": len(cap.elements),
             "summary": "\n".join(lines), **extra,
             **({"truncated_elements": len(cap.elements) - len(visible)} if len(cap.elements) > len(visible) else {}),
-            **({"screenshot_path": path} if path else {})}
+            **({"screenshot_path": path} if path else {})}, fresh
+
+
+def _shown(ctx: ToolContext, cap: Capture, payload: dict[str, Any], fresh: str | None,
+           action: dict[str, Any] | None = None) -> str | ToolOutcome:
+    """The capture's result: the picture beside its text where the model sees pictures (`main`'s
+    multimodal capture; an action's verdict leads the text), else the JSON with the file's path."""
+    if fresh is None or not ctx.pictures or not cap.image:
+        return _dump({**payload, **(action or {})})
+    text = f"{json.dumps(action)}\n\n{fresh}" if action is not None else fresh
+    url = f"data:{cap.mime or ('image/jpeg' if cap.image.startswith('/9j/') else 'image/png')};base64,{cap.image}"
+    picture = {"type": "image_url", "image_url": {"url": url}}
+    return ToolOutcome(text, Status.OK, ({"type": "text", "text": text}, picture))
 
 
 def _xy(value: Any) -> tuple[int, int] | None:
@@ -319,13 +335,13 @@ def _input(cua: Cua, action: str, args: dict[str, Any]) -> Result:
     return cua.act("set_value", {"element_index": int(args["element"]), "value": str(args["value"])}, None)
 
 
-def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[str, Any]) -> str:
+def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[str, Any]) -> str | ToolOutcome:
     if action == "capture":
         mode = str(args.get("mode", "som"))
         if mode not in ("som", "vision", "ax"):
             return _dump({"error": f"bad mode {mode!r}; use som|vision|ax"})
         cap = cua.capture(mode, args.get("app"), args.get("pid") or None, args.get("window_id") or None)
-        return _dump(_capture_payload(ctx, desktop, cap))
+        return _shown(ctx, cap, *_capture_payload(ctx, desktop, cap))
     if action == "wait":
         seconds = max(0.0, min(float(args.get("seconds", 1.0)), 60.0))
         ctx.cancel.wait(units.seconds(seconds))
@@ -359,7 +375,7 @@ def _act(ctx: ToolContext, desktop: Desktop, cua: Cua, action: str, args: dict[s
     mode = str(ctx.config.get("computer_use.capture_after_mode") or "som")
     target = dict(cua.target)
     cap = cua.capture(mode if mode in ("som", "ax", "vision") else "som", None, target["pid"], target["window_id"])
-    return _dump({**_capture_payload(ctx, desktop, cap), **_payload(res)})
+    return _shown(ctx, cap, *_capture_payload(ctx, desktop, cap), action=_payload(res))
 
 
 def _backend(ctx: ToolContext, desktop: Desktop) -> Cua | str:
@@ -376,7 +392,7 @@ def _backend(ctx: ToolContext, desktop: Desktop) -> Cua | str:
     return desktop.backend
 
 
-def computer_use(args: dict[str, Any], ctx: ToolContext) -> str:
+def computer_use(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     action = str(args.get("action") or "").strip().lower()
     if not action:
         return _dump({"error": "missing `action`"})

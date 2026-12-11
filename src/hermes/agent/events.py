@@ -7,7 +7,8 @@ order (from the turn's thread, or from a tool's worker thread while a parallel r
 with `ToolProgress` and `QuestionOpened` / `QuestionClosed` between them, `Retrying` before a
 backoff, `UsageReported` after each model call, `RowStored` as each row is committed,
 `CompactionStarted` / `CompactionWarning` / `Compacted` around a compaction, and `TurnEnded` last,
-exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` events. A sink
+exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` events; the first turn
+of a conversation whose memory provider is unavailable opens with `MemoryUnavailable`. A sink
 ignores kinds it does not know: kinds are added, never changed.
 """
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import Classified, ReasoningDelta, TextDelta, ToolCall, Usage
 from hermes.tools import Status
@@ -85,11 +87,13 @@ class UsageReported:
 @dataclass(frozen=True, slots=True)
 class RowStored:
     """A transcript row reached `state.db` (before anything acts on it): its wire shape and the
-    `messages.id` it was stored under."""
+    `messages.id` it was stored under; a user row also as its typed parts (`message`), so a client
+    renders each part by its kind instead of reading `row["content"]` back."""
 
     row: Mapping[str, Any]
     message_id: int
     uid: str = ""
+    message: UserMessage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,8 +199,18 @@ class ImageNoted:
     note: ImageNote
 
 
+@dataclass(frozen=True, slots=True)
+class MemoryUnavailable:
+    """The configured memory provider reports itself unavailable: external memory is off for this
+    conversation, built-in memory still works. *notice* is `main`'s warning, for the user; told once per
+    home and process, before the first turn's other events."""
+
+    provider: str
+    notice: str
+
+
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | RowStored | CompactionStarted | CompactionWarning | Compacted
          | CompletionReady | RouteChanged | SteersLanded | TurnEnded
-         | ImagesAttached | ImageNoted)
+         | ImagesAttached | ImageNoted | MemoryUnavailable)
 EventSink = Callable[[Event], None]

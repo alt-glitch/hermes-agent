@@ -109,12 +109,43 @@ def crop(data: bytes, region: Any, packages: Provisioner) -> tuple[bytes, Crop]:
     return out.getvalue(), Crop(cx1, cy1)
 
 
-def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_TARGET) -> tuple[str, Scale | None]:
-    """A data URL within *budget* when Pillow can make one: halve the dimensions (64 px floor) up to
-    four times, JPEG walking quality 85/70/50 at each size. Otherwise the best attempt (the caller
-    checks the ceiling)."""
+def longest_side(data: bytes, packages: Provisioner) -> int | None:
+    """The image's longer edge in pixels; None without Pillow or when it cannot be read."""
+    image = _pil(packages)
+    if image is None:
+        return None
+    try:
+        with image.open(io.BytesIO(data)) as img:
+            return max(img.width, img.height)
+    except Exception:
+        return None
+
+
+def decodes(data: bytes, packages: Provisioner) -> bool:
+    """Every frame of the image decodes (a valid header over a cut pixel stream does not); False
+    without Pillow, since then nothing can tell."""
+    image = _pil(packages)
+    if image is None:
+        return False
+    try:
+        with image.open(io.BytesIO(data)) as img:
+            for frame in range(getattr(img, "n_frames", 1)):
+                img.seek(frame)
+                img.load()
+    except Exception:
+        return False
+    return True
+
+
+def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_TARGET, *,
+           max_side: int | None = None, jpeg: bool = False) -> tuple[str, Scale | None]:
+    """A data URL within *budget* (and *max_side* pixels on its longer edge) when Pillow can make one:
+    halve the dimensions (64 px floor) up to four times, JPEG walking quality 85/70/50 at each size
+    (*jpeg*: a PNG too, which keeps a dense screenshot's text readable). Otherwise the best attempt
+    (the caller checks the ceiling)."""
     raw = data_url(data, mime)
-    if len(raw) <= budget:
+    side = longest_side(data, packages) if max_side is not None else None
+    if len(raw) <= budget and (side is None or max_side is None or side <= max_side):
         return raw, None
     image = _pil(packages)
     if image is None:
@@ -123,7 +154,7 @@ def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_T
         img = image.open(io.BytesIO(data))
     except Exception:
         return raw, None
-    png = mime == "image/png"
+    png = mime == "image/png" and not jpeg
     fmt, out_mime = ("PNG", "image/png") if png else ("JPEG", "image/jpeg")
     if not png and img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
@@ -139,11 +170,12 @@ def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_T
             if (w, h) == previous:
                 break
             img, previous = img.resize((w, h), image.LANCZOS), (w, h)
+        fits = max_side is None or max(img.width, img.height) <= max_side
         for quality in ((None,) if png else (85, 70, 50)):
             buffer = io.BytesIO()
             img.save(buffer, format=fmt, **({} if quality is None else {"quality": quality}))
             best = data_url(buffer.getvalue(), out_mime)
-            if len(best) <= budget:
+            if len(best) <= budget and fits:
                 return best, Scale(orig, (img.width, img.height)) if (img.width, img.height) != orig else None
     return best, Scale(orig, (img.width, img.height)) if (img.width, img.height) != orig else None
 

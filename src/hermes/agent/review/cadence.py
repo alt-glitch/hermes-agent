@@ -33,7 +33,8 @@ class Due:
 
 def _interval(config: Config, key: str) -> int:
     try:
-        return int(config.get(key, 10))  # type: ignore[arg-type]
+        value = config.get(key, 10)
+        return int(value) if isinstance(value, int | float | str) else 10
     except (TypeError, ValueError):
         return 10
 

@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.checkpoints.limits import Limits
 from hermes.agent.checkpoints.retention import Pruner
 from hermes.agent.checkpoints.shadow_git import (
     INDEXES,
@@ -51,16 +52,6 @@ MAX_FILES = 50_000                     # a tree with more files than this is nev
 LEDGER_MAX = 2000
 MARKERS = (".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "Makefile", "pom.xml", ".hg", "Gemfile")
 _HASH = re.compile(r"^[0-9a-fA-F]{4,64}$")
-
-
-@dataclass(frozen=True, slots=True)
-class Limits:
-    """`checkpoints.max_snapshots` (per project), `max_total_size_mb` (0: none), `max_file_size_mb`
-    (larger files are never staged; 0: no cap)."""
-
-    max_snapshots: int = 20
-    max_total_size_mb: int = 500
-    max_file_size_mb: int = 10
 
 
 @dataclass(frozen=True, slots=True)

@@ -134,3 +134,32 @@ def test_without_a_display(tmp_path: Path) -> None:
         assert _call(ctx, action="click", coordinate=[1, 1])["message"] == "No active window — call capture() first."
     finally:
         ctx.state.close()
+
+
+def test_a_capture_hands_a_model_that_sees_the_picture(tmp_path: Path, display: str) -> None:
+    """Where the model sees pictures in a tool result (`ToolContext.pictures`), the capture's summary
+    goes beside the screenshot itself; an unchanged frame and a capture after an action that changed
+    nothing keep the JSON. Off that route the result is the JSON with the file's path, as above."""
+    import base64
+
+    from hermes.tools.registry.types import ToolOutcome
+
+    client = subprocess.Popen(["xmessage", "-geometry", "+100+100", "-buttons", "okay:0", "Hello from Hermes"],
+                              env={"DISPLAY": display, "PATH": os.environ["PATH"]})
+    time.sleep(1.0)
+    ctx = replace(_ctx(tmp_path, display), pictures=True)
+    try:
+        shot = computer_use({"action": "capture", "mode": "som"}, ctx)
+        assert isinstance(shot, ToolOutcome), shot
+        text, image = shot.parts
+        assert text == {"type": "text", "text": shot.content}
+        assert shot.content.startswith("capture mode=som ") and "app=Xmessage" in shot.content
+        saved = Path(shot.content.split("shareable screenshot saved to ", 1)[1].split(")", 1)[0])
+        assert image == {"type": "image_url", "image_url": {
+            "url": "data:image/png;base64," + base64.b64encode(saved.read_bytes()).decode()}}
+        again = computer_use({"action": "capture", "mode": "som"}, ctx)
+        assert isinstance(again, str) and json.loads(again)["screen_unchanged"] is True
+    finally:
+        ctx.state.close()
+        client.kill()
+        client.wait()

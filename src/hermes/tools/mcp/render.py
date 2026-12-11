@@ -78,7 +78,7 @@ def _decode(data: Any, what: str, label: str = "") -> tuple[bytes | None, str]:
     return raw, ""
 
 
-def _media(block: Mapping[str, Any], home: Path) -> str:
+def _media(block: Mapping[str, Any], home: Path, images: list[str] | None = None) -> str:
     kind = str(block.get("type") or "")
     mime = _mime(block.get("mimeType"))
     if kind not in ("image", "audio") or not mime.startswith(f"{kind}/"):
@@ -88,7 +88,10 @@ def _media(block: Mapping[str, Any], home: Path) -> str:
         return note
     if kind == "image":
         ext = ".jpg" if mime in ("image/jpeg", "image/jpg") else mimetypes.guess_extension(mime) or ".png"
-        return "MEDIA:" + _save(home, "images", f"img_{uuid.uuid4().hex[:12]}{ext}", raw)
+        saved = _save(home, "images", f"img_{uuid.uuid4().hex[:12]}{ext}", raw)
+        if images is not None:
+            images.append(saved)
+        return "MEDIA:" + saved
     ext = _WAV.get(mime) or mimetypes.guess_extension(mime) or ".ogg"
     return "MEDIA:" + _save(home, "audio", f"audio_{uuid.uuid4().hex[:12]}{ext}", raw)
 
@@ -150,8 +153,8 @@ def _dropped(block: Mapping[str, Any], kind: str) -> str:
     return f"[MCP content dropped: unsupported block ({', '.join(details)})]"
 
 
-def _blocks(content: Any, server: str, home: Path) -> tuple[str, int]:
-    """The blocks as text, and how many of them carried something."""
+def _blocks(content: Any, server: str, home: Path, images: list[str] | None = None) -> tuple[str, int]:
+    """The blocks as text, and how many of them carried something (*images* gets each saved image)."""
     parts, usable = [], 0
     for block in content if isinstance(content, list) else ():
         if not isinstance(block, Mapping):
@@ -160,7 +163,7 @@ def _blocks(content: Any, server: str, home: Path) -> tuple[str, int]:
             parts.append(strip_unicode_tags(block["text"]))
             usable += 1 if block["text"].strip() else 0
             continue
-        rendered = _media(block, home) or _resource(block, server, home)
+        rendered = _media(block, home, images) or _resource(block, server, home)
         if rendered:
             parts.append(rendered)
             usable += 1
@@ -215,8 +218,9 @@ def _structured(result: Mapping[str, Any], texts: list[str], usable: int) -> Any
     return structured
 
 
-def call_result(result: Any, server: str, home: Path) -> str:
-    """A `CallToolResult` as the handler's JSON text."""
+def call_result(result: Any, server: str, home: Path, images: list[str] | None = None) -> str:
+    """A `CallToolResult` as the handler's JSON text; *images*, when given, receives where each of its
+    image blocks was saved."""
     result = result if isinstance(result, Mapping) else {}
     content = result.get("content")
     if result.get("isError"):
@@ -224,7 +228,7 @@ def call_result(result: Any, server: str, home: Path) -> str:
                  if isinstance(b, Mapping)]
         joined = cap("".join(strip_unicode_tags(t) for t in texts if t))
         return error(scrub(joined or "MCP tool returned an error"))
-    text, usable = _blocks(content, server, home)
+    text, usable = _blocks(content, server, home, images)
     texts = [b["text"] for b in content or ()
              if isinstance(b, Mapping) and isinstance(b.get("text"), str) and b["text"]]
     structured = _structured(result, texts, usable)

@@ -25,7 +25,7 @@ from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserSt
 from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, Gate
 from hermes.tools.net import UrlPolicy, WebsitePolicy
-from hermes.tools.registry.types import ToolContext
+from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +187,7 @@ def _verdict(code: str, gate: Gate, settings: Settings) -> tuple[str | None, boo
     return None, sidecar
 
 
-def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str:
+def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     code = str(args.get("code") or "")
     if not code.strip():
         return _error("No code provided. Pass Python that uses the pre-imported helpers, e.g. "
@@ -226,7 +226,7 @@ def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route, code: str, args: dict[str, Any],
-         workspace: str | None, name: str, route_key: str) -> str:
+         workspace: str | None, name: str, route_key: str) -> str | ToolOutcome:
     scrub = redactor(ctx, state)
     supervisor = state.supervise(ctx, route.supervise, settings, lambda t: scrub.redact(t, Mode(force=True))) \
         if route.supervise else None
@@ -250,8 +250,30 @@ def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route
     if done.interrupted:
         return _error("browser_exec was interrupted.")
     stdout = done.output.decode("utf-8", "replace")
-    return json.dumps(_result(ctx, state, scrub, route, done.returncode, stdout, done.stderr, workspace, name,
-                              route_key, started), ensure_ascii=False)
+    result = _result(ctx, state, scrub, route, done.returncode, stdout, done.stderr, workspace, name, route_key,
+                     started)
+    return _with_screenshot(ctx, result) or json.dumps(result, ensure_ascii=False)
+
+
+def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | None:
+    """The call's screenshot handed to a model that sees pictures in a tool result, sized for the
+    conversation to keep; None (the JSON alone) anywhere else or when it cannot be read."""
+    shot = result.get("screenshot_path")
+    if not ctx.pictures or not shot:
+        return None
+    from hermes.tools.media.vision import embed
+    from hermes.tools.media.vision.source import sniff
+
+    try:
+        raw = Path(shot).read_bytes()
+        url, _scale = embed(raw, sniff(raw) or "image/png", ctx)
+    except Exception as exc:  # a screenshot that cannot be attached leaves its path in the text
+        logger.debug("Native screenshot attach failed (falling back to text): %s", exc)
+        return None
+    text = json.dumps(result, ensure_ascii=False)
+    attached = f"{text}\n\nThe screenshot from this call is attached — inspect it with your native vision."
+    return ToolOutcome(text, Status.OK, ({"type": "text", "text": attached},
+                                         {"type": "image_url", "image_url": {"url": url}}))
 
 
 def _result(ctx: ToolContext, state: BrowserState, scrub: Redactor, route: Route, code: int, stdout: str,
