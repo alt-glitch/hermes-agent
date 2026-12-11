@@ -43,6 +43,7 @@ from hermes.tools.types import (
     Status,
     SurfaceContext,
     ToolContext,
+    ToolHooks,
     ToolOutcome,
     ToolSpec,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "Status",
     "SurfaceContext",
     "ToolContext",
+    "ToolHooks",
     "ToolOutcome",
     "ToolSpec",
     "ToolSurface",

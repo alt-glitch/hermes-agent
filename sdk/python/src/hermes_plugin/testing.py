@@ -1,0 +1,165 @@
+"""Testing a plugin without Hermes: a `FakePlugin` handle and a loader that imports the plugin directory the way
+Hermes does (as a package, so its modules import each other relatively).
+
+    from hermes_plugin.testing import FakePlugin, load
+
+    plugin = load("path/to/my-plugin")
+    handle = FakePlugin.for_manifest(plugin.manifest, tmp_path, settings={"greeting": "Hi"})
+    assert plugin.tool("greet", {"name": "Ada"}, handle) == "Hi, Ada!"
+
+`FakePlugin` records what the plugin emitted (`emitted`) and answers `complete` with the function you give it
+(or raises `NoModel`).
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.machinery
+import importlib.util
+import logging
+import shutil
+import sys
+import types
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from hermes_plugin._context import CommandCall, Completion, NoModel, PluginError, RpcCall, SessionFacts, ToolCall
+from hermes_plugin._manifest import Manifest, Ref
+from hermes_plugin._manifest import load as load_manifest
+
+
+@dataclass
+class FakeSessions:
+    """Sessions as a test describes them: `facts` by id, `lineages` (root first) by any of their ids."""
+
+    facts: dict[str, SessionFacts] = field(default_factory=dict)
+    lineages: list[tuple[str, ...]] = field(default_factory=list)
+
+    def get(self, session_id: str) -> SessionFacts | None:
+        return self.facts.get(session_id)
+
+    def lineage(self, session_id: str) -> tuple[str, ...]:
+        return next((line for line in self.lineages if session_id in line), (session_id,) if session_id else ())
+
+    def delegator(self, session_id: str) -> str:
+        facts = self.facts.get(session_id)
+        return self.delegator(facts.parent) if facts and facts.delegated and facts.parent else session_id
+
+    def resolve(self, name_or_id: str) -> str | None:
+        found = next((f.id for f in self.facts.values() if name_or_id in (f.id, f.title)), None)
+        return self.lineage(found)[-1] if found else None
+
+    def latest(self, sources: Sequence[str] = ()) -> str | None:
+        rows = [f for f in self.facts.values() if not sources or f.source in sources]
+        return max(rows, key=lambda f: f.started_at).id if rows else None
+
+
+@dataclass
+class FakePlugin:
+    """A `hermes_plugin.Plugin` for tests: values in, a record of what came out."""
+
+    id: str
+    root: Path
+    data_dir: Path
+    version: str = "0"
+    profile: str = "default"
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    secrets: Mapping[str, str] = field(default_factory=dict)
+    events: Sequence[str] = ()
+    sessions: FakeSessions = field(default_factory=FakeSessions)
+    completer: Callable[[str, str, str, bool], Completion] | None = None
+    emitted: list[tuple[str, str, Mapping[str, Any]]] = field(default_factory=list)
+    closers: list[Callable[[], None]] = field(default_factory=list)
+    log: logging.Logger = field(default_factory=lambda: logging.getLogger("hermes.plugins.test"))
+
+    @classmethod
+    def for_manifest(cls, manifest: Manifest, data_dir: Path, *, root: Path | None = None,
+                     settings: Mapping[str, Any] | None = None, **values: Any) -> FakePlugin:
+        """A handle for *manifest*, its settings at their defaults unless *settings* says otherwise."""
+        merged = {s.key: s.default for s in manifest.settings} | dict(settings or {})
+        data_dir.mkdir(parents=True, exist_ok=True)
+        return cls(id=manifest.id, root=root or Path("."), data_dir=data_dir, version=manifest.version,
+                   settings=merged, events=manifest.events, **values)
+
+    def secret(self, name: str) -> str | None:
+        return self.secrets.get(name)
+
+    def set_setting(self, key: str, value: Any) -> None:
+        self.settings = {**self.settings, key: value}
+
+    def emit(self, session_id: str, event: str, payload: Mapping[str, Any]) -> bool:
+        if self.events and event not in self.events:
+            raise PluginError(f"{event!r} is not declared in events")
+        self.emitted.append((session_id, event, dict(payload)))
+        return True
+
+    def complete(self, task: str, system: str, user: str, *, json: bool = False, max_tokens: int | None = None,
+                 timeout: float | None = None) -> Completion:
+        if self.completer is None:
+            raise NoModel("no model in this test")
+        return self.completer(task, system, user, json)
+
+    def redact(self, text: str) -> str:
+        return text
+
+    def program(self, name: str) -> Path | None:
+        found = shutil.which(name)
+        return Path(found) if found else None
+
+    def on_close(self, callback: Callable[[], None]) -> None:
+        self.closers.append(callback)
+
+    def close(self) -> None:
+        while self.closers:
+            self.closers.pop()()
+
+
+@dataclass
+class LoadedPlugin:
+    """A plugin directory imported for a test."""
+
+    manifest: Manifest
+    package: str
+
+    def function(self, ref: Ref) -> Callable[..., Any]:
+        return getattr(importlib.import_module(f"{self.package}.{ref.module}"), ref.attribute)
+
+    def tool(self, name: str, args: Mapping[str, Any], plugin: Any, **call: Any) -> Any:
+        """Call tool *name* as Hermes would (`call` fills `ToolCall`: session_id, cwd, platform ...)."""
+        tool = next(t for t in self.manifest.tools if t.name == name)
+        return self.function(tool.handler)(dict(args), ToolCall(name=name, plugin=plugin, **call))
+
+    def command(self, name: str, args: str, plugin: Any, **call: Any) -> Any:
+        command = next(c for c in self.manifest.commands if c.name == name)
+        return self.function(command.handler)(CommandCall(name=name, args=args, plugin=plugin, **call))
+
+    def rpc(self, method: str, params: Mapping[str, Any], plugin: Any, **call: Any) -> Any:
+        row = next(r for r in self.manifest.rpc if r.method == method)
+        return self.function(row.handler)(dict(params), RpcCall(method=method, plugin=plugin, **call))
+
+
+def load(directory: str | Path) -> LoadedPlugin:
+    """Parse *directory*'s plugin.toml and import the directory as a package."""
+    root = Path(directory).resolve()
+    manifest = load_manifest(root)
+    namespace = "hermes_plugin_tests"
+    if namespace not in sys.modules:
+        module = types.ModuleType(namespace)
+        module.__path__ = []
+        sys.modules[namespace] = module
+    package = f"{namespace}.{manifest.id.replace('-', '_')}"
+    if package not in sys.modules:
+        init = root / "__init__.py"
+        if init.is_file():
+            spec = importlib.util.spec_from_file_location(package, init, submodule_search_locations=[str(root)])
+        else:
+            spec = importlib.machinery.ModuleSpec(package, None, is_package=True)
+            spec.submodule_search_locations = [str(root)]
+        assert spec is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[package] = module
+        if spec.loader is not None:
+            spec.loader.exec_module(module)
+    return LoadedPlugin(manifest, package)
