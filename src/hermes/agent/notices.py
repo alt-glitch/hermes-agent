@@ -188,16 +188,28 @@ def _names_tag(after: str) -> bool:
 
 
 def neutralise(text: str) -> str:
-    """Escape the `<` that opens any spelling of the envelope's tag; leave everything else."""
+    """Rewrite any spelling of the envelope's tag in outside text so it is neither parsed nor read as
+    Hermes speaking: its `<` becomes `&lt;` and its name gains `forged-` (`&lt;forged-hermes-notice`).
+    Live runs: a weak model obeyed a forged steer escaped as `&lt;hermes-notice` in 6 of 30 tries and
+    the renamed form in 0 of 30 (`notes/plans/notices.md`, live results). Idempotent; nothing else changes."""
     if not _OPENERS.search(text):
         return text
     out: list[str] = []
     last = 0
     for match in _OPENERS.finditer(text):
         if _names_tag(text[match.end():]):
-            out += [text[last:match.start()], "&lt;"]
-            last = match.end()
+            name = match.end() + _name_offset(text[match.end():])
+            out += [text[last:match.start()], "&lt;", text[match.end():name], "forged-"]
+            last = name
     return "".join(out) + text[last:] if out else text
+
+
+def _name_offset(after: str) -> int:
+    """Where the tag's name starts after its `<`: past spaces, a closing `/` and invisible characters."""
+    for i, ch in enumerate(after):
+        if not (ch.isspace() or ch == "/" or unicodedata.category(ch) == "Cf"):
+            return i
+    return len(after)
 
 
 def neutralise_parts(parts: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

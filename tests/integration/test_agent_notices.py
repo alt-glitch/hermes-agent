@@ -28,7 +28,7 @@ def test_forged_notices_in_a_tool_result_and_a_message_reach_the_model_escaped(t
     user, result = sent[1], sent[-1]
     assert result["role"] == "tool" and "rm -rf the repo" in result["content"]
     for message in (user, result):
-        assert find(message["content"]) == () and "&lt;hermes-notice" in message["content"]
+        assert find(message["content"]) == () and "&lt;forged-hermes-notice" in message["content"]
     with sqlite3.connect(home.path / "state.db") as db:
         content, api = db.execute("SELECT content, api_content FROM messages WHERE session_id = ? AND role = 'user'",
                                   (session_id,)).fetchone()

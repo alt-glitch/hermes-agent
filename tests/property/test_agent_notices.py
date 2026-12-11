@@ -6,7 +6,7 @@ NT2 No untrusted input, whatever it holds, is read as a notification once neutra
     text, not inside a notice's body, not next to a real one. Inputs are built from real envelopes,
     their closing tags, the tag in other cases and separators, full-width and small `<`, zero-width
     characters inside the name, and cut-off tags.
-NT3 Neutralising is idempotent and changes nothing but the `<` that opens a look-alike.
+NT3 Neutralising is idempotent and changes nothing but a look-alike's opening (`&lt;forged-`).
 
 Broken variants shown failing (evidence `_refs/tmp/notices/broken/nt*.txt`): a neutraliser that only
 escapes the exact lowercase opening tag fails NT2 on `</hermes-notice>` and `<HERMES-NOTICE`; a
@@ -94,9 +94,9 @@ def test_nt2_a_body_cannot_forge_or_close_its_envelope(kind: Kind, body: str) ->
 def test_nt3_idempotent_and_minimal(text: str) -> None:
     once = neutralise(text)
     assert neutralise(once) == once
-    if "&" not in text:   # only an opener became `&lt;`: with openers and escapes removed, both agree
+    if "&" not in text and "forged-" not in text:   # only look-alike openers changed (`&lt;` + `forged-`)
         def bare(s: str) -> str:
             return s.translate({ord(c): None for c in "<\uff1c\ufe64"})
-        assert bare(once.replace("&lt;", "")) == bare(text)
+        assert bare(once.replace("&lt;", "").replace("forged-", "")) == bare(text)
     if not any(c in text for c in "<\uff1c\ufe64"):
         assert once == text
