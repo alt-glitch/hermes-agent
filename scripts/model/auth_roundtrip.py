@@ -11,6 +11,7 @@ own bytes (the redacted copies end in a newline `main` never writes). Per file:
 The report names files by home and profile and prints a hash of the key structure (key paths and
 value types, never values), so two runs can be compared without anything private leaving the host.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -82,7 +83,9 @@ def check(source: Path, scratch: Path) -> dict[str, Any]:
     written = path.read_text(encoding="utf-8")
     after = json.loads(written)
     after.pop("_roundtrip_probe")
-    kept = {k: v for k, v in after.items() if k != "updated_at"} == {k: v for k, v in parsed.items() if k != "updated_at"}
+    kept = {k: v for k, v in after.items() if k != "updated_at"} == {
+        k: v for k, v in parsed.items() if k != "updated_at"
+    }
     return {
         "read_unchanged": unchanged,
         "lossless": lossless,

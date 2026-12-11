@@ -170,7 +170,7 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         agent["reasoning_effort"] = options.reasoning
-    return RouteRequest.from_section(section, agent)
+    return RouteRequest.from_section(section, agent, config=config.data)
 
 
 def surface(setup: Setup) -> ToolSurface:

@@ -129,7 +129,7 @@ def turn_request(config: Mapping[str, Any]) -> RouteRequest:
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, Mapping) else {"default": section}
     agent = config.get("agent")
-    return RouteRequest.from_section(section, dict(agent) if isinstance(agent, Mapping) else {})
+    return RouteRequest.from_section(section, dict(agent) if isinstance(agent, Mapping) else {}, config=config)
 
 
 def _endpoint(row: Provider, environ: Mapping[str, str]) -> Endpoint | None:
