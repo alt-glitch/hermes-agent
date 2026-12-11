@@ -19,6 +19,7 @@
   endpoint, run after the first reply, kept in `context_length_cache.yaml`.
 - `cache_tier`: the prompt-cache tier (5m / 1h under `auto`), the marker TTL per route, the keep-alive plan.
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
+- `vision` + `vision.toml`: `supports_vision`, whether a model takes images (config, then the catalog).
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
@@ -70,6 +71,7 @@ from hermes.model.types import (
     ToolCall,
     Usage,
 )
+from hermes.model.vision import supports_vision
 from hermes.model.wire import Repaired, build_request, repair
 from hermes.model.wire.chat import canonical_arguments
 
@@ -140,6 +142,7 @@ __all__ = [
     "resolve",
     "scoped_chain",
     "start_tier",
+    "supports_vision",
     "touched",
     "turn_request",
 ]
