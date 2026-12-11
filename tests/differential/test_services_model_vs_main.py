@@ -4,6 +4,10 @@
 Skipped unless `HERMES_MAIN` names `main`'s checkout; `main` runs through `_refs/b.sh` (its environment), the
 rewrite through this worktree's `hermes`. Both run in a network namespace with only loopback, so the model
 menus come from the static catalogs.
+
+The first tests run both programs live. `SCENARIOS` are judged against `main`'s records in
+`contracts/setup/<scenario>.txt` (screens at each answer, the terminal after exit, the files), written by
+`contracts/setup/capture.py` with the driver and judge of `test_services_setup_vs_main.py`.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from tests.differential.test_services_setup_vs_main import Scenario, judge
 from tests.e2e.repl_pty import Terminal
 
 REFS = Path("/home/dev/workspaces/_refs")
@@ -133,3 +138,69 @@ def test_existing_key_kept_and_a_generic_provider_with_its_base_url(tmp_path: Pa
 
 def test_leaving_it_unchanged(tmp_path: Path) -> None:
     _compare(tmp_path, [("wait", "Select provider"), ("keys", ["esc"])])
+
+
+# -- recorded scenarios ---------------------------------------------------------------------------------
+
+CAPTURE = REFS / "tmp/services-model/capture"  # the homes main's records were made in (their path is on screen)
+
+
+def _menu(title: str, *keys: str) -> tuple[Step, ...]:
+    return (("wait", title), ("keys", list(keys)))
+
+
+def _line(prompt: str, text: str) -> tuple[Step, ...]:
+    return (("wait", prompt), ("type", text), ("keys", ["enter"])) if text else (("wait", prompt), ("keys", ["enter"]))
+
+
+def _row(index: int) -> tuple[Step, ...]:
+    """The provider menu of a new home (the cursor on its first row), row *index* (0-based)."""
+    return _menu("Select provider", *["down"] * index, "enter")
+
+
+ZAI = 16
+_ZAI_KEY = _line("GLM_API_KEY", "zai-test-0123456789")
+
+SCENARIOS: tuple[Scenario, ...] = (
+    Scenario(
+        "model-zai-china",
+        "hermes model: Z.AI, a key, the endpoint menu (Global highlighted), China, the first model, medium",
+        ("model",),
+        (*_row(ZAI), *_ZAI_KEY, *_menu("Select Z.AI / GLM endpoint", "down", "enter"),
+         *_menu("Select default model", "enter"), *_menu("Select reasoning effort", "enter")),
+    ),
+    Scenario(
+        "model-zai-proxy",
+        "hermes model: Z.AI, 'Custom proxy URL', a URL, Esc at the model menu (the key and URL stay)",
+        ("model",),
+        (*_row(ZAI), *_ZAI_KEY, *_menu("Select Z.AI / GLM endpoint", "down", "down", "enter"),
+         *_line("Custom base URL", "https://proxy.example.invalid/v4"), *_menu("Select default model", "esc")),
+    ),
+    Scenario(
+        "model-zai-esc",
+        "hermes model: Z.AI, a key, Esc at the endpoint menu",
+        ("model",),
+        (*_row(ZAI), *_ZAI_KEY, *_menu("Select Z.AI / GLM endpoint", "esc")),
+    ),
+    Scenario(
+        "model-zai-existing",
+        "hermes model on a Z.AI home on the China Coding Plan: keep the key, the endpoint menu starts on it, "
+        "Enter, the current model, low effort",
+        ("model",),
+        (*_menu("Select provider", "enter"), *_line("[K]eep", ""), *_menu("Select Z.AI / GLM endpoint", "enter"),
+         *_menu("Select default model", "enter"), *_menu("Select reasoning effort", "up", "enter")),
+        seed={"config.yaml": "model:\n  default: glm-5.1\n  provider: zai\n",
+              ".env": "GLM_API_KEY=zai-test-0123456789\nGLM_BASE_URL=https://open.bigmodel.cn/api/coding/paas/v4\n"},
+    ),
+)
+
+# scenario name -> why the rewrite's record differs from main's (a REASONS.md row when a user can notice it)
+KNOWN: dict[str, str] = {}
+# scenario name -> the step another package builds that this build does not have yet
+ELSEWHERE_STEPS: dict[str, str] = {}
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
+def test_recorded(scenario: Scenario) -> None:
+    """The rewrite's record of the scenario equals `main`'s (`contracts/setup/<scenario>.txt`)."""
+    judge(scenario, KNOWN, ELSEWHERE_STEPS, CAPTURE / "main")

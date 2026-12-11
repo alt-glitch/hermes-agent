@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.services.setup import terminal
 from hermes.services.setup.flow import Ctx, Wizard
-from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed
+from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed, Tone
 from hermes.services.setup.wizard import CANCELLED, Request, model_only
 from hermes.services.setup.wizard import setup as setup_flow
 
@@ -62,7 +62,7 @@ def start(home: Path, environ: Mapping[str, str], request: Request = Request.SET
     this and answer each step; the terminal does the same in `terminal.run`."""
     ctx = Ctx(home, environ)
     if request is Request.MODEL:
-        return Wizard(ctx, model_only(ctx), cancelled=(Line("  No change."),))
+        return Wizard(ctx, model_only(ctx), cancelled=(Line(""), Line("  No change.", Tone.INFO)))
     return Wizard(ctx, setup_flow(ctx, request, interactive=interactive, reset=reset), cancelled=CANCELLED)
 
 

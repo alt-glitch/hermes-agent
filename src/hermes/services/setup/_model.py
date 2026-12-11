@@ -338,7 +338,9 @@ def _api_key_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) ->
     if stop:
         return False
     base = known.base_url
-    if known.flow == "api_key":
+    if known.slug == "zai":
+        base = yield from _zai_endpoint(ctx, files, known, now)
+    elif known.flow == "api_key":
         base = yield from _base_url(ctx, files, known, now)
     if known.menu is not None:  # main's offline answer for this provider (models.dev snapshot, curated list)
         ids = list(known.menu)
@@ -470,6 +472,38 @@ def _base_url(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flo
             files.apply(SetEnv(env_name(variable), override))
             return override
     return effective
+
+
+# Z.AI's official endpoints, Coding Plan first: each bills differently, so the person matches the endpoint to
+# their key's plan instead of typing a URL (`main` f3372d3407; the list is its ZAI_ENDPOINTS, #42536 the order).
+_ZAI = (("Global (Coding Plan)", "https://api.z.ai/api/coding/paas/v4"),
+        ("China (Coding Plan)", "https://open.bigmodel.cn/api/coding/paas/v4"),
+        ("Global", "https://api.z.ai/api/paas/v4"),
+        ("China", "https://open.bigmodel.cn/api/paas/v4"))
+
+
+def _zai_endpoint(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[str]:
+    """Z.AI / GLM: one of the official endpoints or a proxy URL instead of a free-text base URL; a
+    change is kept in `.env` under the provider's base-URL variable."""
+    present = now.value(known.base_url_env) or (now.base_url if now.provider == known.slug else "")
+    effective = present or known.base_url
+    here = effective.strip().rstrip("/")
+    default = next((i for i, (_label, url) in enumerate(_ZAI) if url == here), len(_ZAI) if here else 0)
+    labels = (*(f"{label} ({url})" for label, url in _ZAI), "Custom proxy URL")
+    answer = yield from ask(Choice("Select Z.AI / GLM endpoint:", labels, default), "model.zai.endpoint")
+    if not isinstance(answer, Picked):
+        return effective
+    ctx.say()
+    if answer.index < len(_ZAI):
+        chosen = _ZAI[answer.index][1]
+    else:
+        typed = (yield from _text(f"Custom base URL [{effective}]: ", "model.zai.url")).strip()
+        if typed and not typed.startswith(("http://", "https://")):
+            ctx.say("  Invalid URL — must start with http:// or https://. Keeping current value.")
+        chosen = typed.rstrip("/") if typed.startswith(("http://", "https://")) else effective
+    if chosen and chosen != effective and known.base_url_env:
+        files.apply(SetEnv(env_name(known.base_url_env), chosen))
+    return chosen
 
 
 def _model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:

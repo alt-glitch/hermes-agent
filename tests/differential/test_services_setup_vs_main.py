@@ -677,22 +677,31 @@ def _sections(text: str) -> dict[str, str]:
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_same_as_main(scenario: Scenario) -> None:
     """The rewrite's record of the scenario equals `main`'s captured one (`contracts/setup/`)."""
-    if scenario.name in ELSEWHERE_STEPS:
-        pytest.xfail(ELSEWHERE_STEPS[scenario.name])
+    judge(scenario, KNOWN, ELSEWHERE_STEPS)
+
+
+def judge(scenario: Scenario, known: dict[str, str], elsewhere_steps: dict[str, str],
+          captured: Path = CAPTURED) -> None:
+    """Drive the rewrite through *scenario* and compare its record with `main`'s; *known* names the meant
+    differences (REASONS.md), *elsewhere_steps* the steps another package builds, *captured* the directory
+    of the homes `main`'s records were made in."""
+    if scenario.name in elsewhere_steps:
+        pytest.xfail(elsewhere_steps[scenario.name])
     # The home where main's record was made: its path is on screen, and where a line wraps depends on it.
-    home = CAPTURED / scenario.name
+    home = captured / scenario.name
     shutil.rmtree(home, ignore_errors=True)
     text = _same_install(render(scenario, drive("new", home, scenario), home))
     out = os.environ.get("SETUP_RECORDS")
     if out:  # keep the rewrite's record beside main's to read the difference
         Path(out).mkdir(parents=True, exist_ok=True)
         (Path(out) / f"{scenario.name}.txt").write_text(text)
-    if scenario.name in KNOWN:
-        pytest.xfail(KNOWN[scenario.name])
+    if scenario.name in known:
+        pytest.xfail(known[scenario.name])
     want = _same_install((CONTRACTS / f"{scenario.name}.txt").read_text())
     got, expected = _sections(text), _sections(want)
-    for title in ELSEWHERE:
+    for title in ELSEWHERE:  # set aside on both sides: whether this build writes them is their owner's
         expected.pop(title, None)
+        got.pop(title, None)
     for title in ("=== file auth.json ===",):
         if title in expected and title in got:
             expected[title], got[title] = _auth_data(expected[title]), _auth_data(got[title])
