@@ -53,6 +53,9 @@ teams = [
 google-chat = [
   "cryptography==50.0.2",
 ]
+# `hermes acp`: the Agent Client Protocol server editors (Zed, ...) talk to over stdio, on the protocol's own
+# SDK as main serves it (25481d4286); imported only by that command.
+acp = ["agent-client-protocol==0.9.0"]
 
 [project.scripts]
 hermes = "hermes.cli.entry:main"
