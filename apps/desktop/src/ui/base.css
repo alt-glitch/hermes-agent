@@ -63,6 +63,14 @@ body,
 html {
   background: #f7f7f7;
   font-family: var(--dt-font-sans);
+  line-height: 1.5;
+  tab-size: 4;
+  -webkit-text-size-adjust: 100%;
+}
+
+::placeholder {
+  opacity: 1;
+  color: color-mix(in oklab, currentcolor 50%, transparent);
 }
 
 html[data-theme='dark'] {

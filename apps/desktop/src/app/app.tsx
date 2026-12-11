@@ -5,6 +5,7 @@ import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
 import { PetWindow } from '../windows/pet'
+import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
 
 const MainWindow = () => {
@@ -21,6 +22,8 @@ export const App = () => {
       return <WakeCue />
     case 'pet':
       return <PetWindow />
+    case 'quick-entry':
+      return <QuickEntry />
     default:
       return <MainWindow />
   }
