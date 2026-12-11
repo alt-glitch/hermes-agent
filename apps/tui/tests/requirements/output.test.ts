@@ -103,17 +103,22 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
   )
 
   row('O02', 'no DEC 2026 synchronized output under Zellij (d509e6df2f, 5d8569d043)', () =>
-    withProbe(stack, { ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'req' }, async probe => {
-      await probe.type('abc', '\x1b[200~x\ny\x1b[201~')
-      expect(await probe.output()).not.toContain('\x1b[?2026h')
-    }),
+    // Under a Zellij stack the probe is really inside Zellij; elsewhere it is told so as Zellij would.
+    withProbe(
+      stack,
+      stack.mux === 'zellij' ? {} : { ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'req' },
+      async probe => {
+        await probe.type('abc', '\x1b[200~x\ny\x1b[201~')
+        expect(await probe.output()).not.toContain('\x1b[?2026h')
+      },
+    ),
   )
 
   row('O03', 'no DEC 2026 under tmux', () =>
     // Under a tmux stack the probe is really inside tmux; alone, it is told so as tmux would.
     withProbe(
       stack,
-      stack.tmux ? {} : { TMUX: '/tmp/tmux-1/default,1,0', TERM: 'tmux-256color' },
+      stack.mux === 'tmux' ? {} : { TMUX: '/tmp/tmux-1/default,1,0', TERM: 'tmux-256color' },
       async probe => {
         await probe.type('abc')
         expect(await probe.output()).not.toContain('\x1b[?2026h')

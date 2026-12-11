@@ -125,7 +125,7 @@ describe.each(stacks())('keys in $name', (stack: Stack) => {
         await withProbe(stack, {}, async probe => {
           await probe.type(...row.input)
           expect(await probe.draft()).toBe(row.draft)
-          if (!(stack.tmux && row.id === 'K19'))
+          if (!(stack.mux === 'tmux' && row.id === 'K19'))
             expect(await probe.composer()).toBe(row.draft.replace(/\n/g, '⏎'))
         })
       },
