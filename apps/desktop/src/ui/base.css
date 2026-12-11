@@ -10,6 +10,7 @@
 @import './tokens/layers.css';
 @import './tokens/bridge.css';
 @import './tokens/sidebar.css';
+@import './kit.css';
 
 @font-face {
   font-family: 'Oswald';

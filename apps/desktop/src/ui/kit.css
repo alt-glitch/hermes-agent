@@ -1,0 +1,209 @@
+/* The kit's shared rules, carried from main as content: the scrollbar of body-portalled overlays
+   (`styles.css`), and the portal shell's restyle of the kit's parts, keyed on their `data-slot`
+   (`app/redesign/portal-floating.css`, `portal-typography.css`, `portal-controls.css`). The kit's
+   components stay single-sourced; under the portal gate these rules restyle them. Unlayered, so
+   they win over Tailwind's utilities as they do in main. */
+
+/* ── Overlay scrollbar ────────────────────────────────────────────────────── */
+
+.dt-portal-scrollbar::-webkit-scrollbar {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+.dt-portal-scrollbar::-webkit-scrollbar-track,
+.dt-portal-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.dt-portal-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999rem;
+  background-clip: padding-box;
+}
+
+.dt-portal-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--dt-scrollbar-thumb) 28%, transparent);
+}
+
+.dt-portal-scrollbar:hover::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--dt-scrollbar-thumb) 50%, transparent);
+  background-clip: padding-box;
+}
+
+.dt-portal-scrollbar::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* ── Floating surfaces (portal) ───────────────────────────────────────────── */
+
+:root[data-shell='portal']
+  :is(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content'],
+    [data-slot='popover-content']:not([data-variant='accent']),
+    .hermes-floating-surface
+  ) {
+  --popover-surface: var(--portal-surface-elevated);
+  border-color: var(--portal-stroke-floating);
+  background-color: var(--portal-surface-elevated);
+  box-shadow: var(--portal-shadow-floating);
+  backdrop-filter: none;
+  -webkit-app-region: no-drag;
+}
+
+:root[data-shell='portal']
+  :is(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content']
+  ) {
+  /* Menus draw no stroke on light: the solid fill and the shadow raise them; dark restores a rim. */
+  border-width: 0;
+  border-radius: var(--portal-radius-card);
+  padding: 4px;
+}
+
+:root[data-shell='portal'] :is([data-slot='popover-content'], .hermes-floating-surface) {
+  border-radius: var(--portal-radius-floating);
+}
+
+:root[data-shell='portal'].dark
+  :is(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content'],
+    [data-slot='popover-content']:not([data-variant='accent'])
+  ) {
+  --popover-surface: var(--portal-surface-floating);
+  border: 1px solid var(--portal-stroke-floating-menu);
+  background-color: var(--portal-surface-floating);
+  box-shadow: var(--portal-shadow-floating);
+  backdrop-filter: none;
+}
+
+/* Floating text is page text in the body face. */
+:root[data-shell='portal']
+  :is(
+    [data-slot='dialog-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content'],
+    [data-slot='popover-content'],
+    [data-slot='tooltip-content'],
+    .hermes-floating-surface
+  ) {
+  font-family: var(--portal-font-body);
+  font-weight: var(--portal-weight-regular);
+}
+
+/* Monospace stays at its rest weight; base layer, so a `font-*` utility still wins. */
+@layer base {
+  :root[data-shell='portal'] :is(code, pre, kbd, .font-mono) {
+    font-family: var(--portal-font-mono);
+    font-weight: var(--portal-weight-display);
+  }
+}
+
+/* ── Menu rows (Radix items take real focus; cmdk rows mark data-selected) ── */
+
+:root[data-shell='portal']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger'],
+    [data-slot='context-menu-item'],
+    [data-slot='context-menu-checkbox-item'],
+    [data-slot='context-menu-sub-trigger'],
+    [data-slot='select-item'],
+    [data-slot='command-item']
+  ) {
+  /* 32px; Compact spacing trims it (tokens/space.css). */
+  min-height: calc(2rem - 2 * var(--portal-row-trim, 0px));
+  gap: 0.625rem;
+  border-radius: var(--portal-radius-control);
+  padding-block: calc(0.25rem - var(--portal-row-trim, 0px) / 2);
+  padding-inline: 0.625rem;
+  color: var(--ui-text-primary);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger'],
+    [data-slot='context-menu-item'],
+    [data-slot='context-menu-checkbox-item'],
+    [data-slot='context-menu-sub-trigger'],
+    [data-slot='select-item']
+  ):is([data-highlighted], [data-state='open']),
+:root[data-shell='portal'] [data-slot='command-item'][data-selected='true'] {
+  background-color: var(--portal-surface-floating-hover);
+  color: var(--ui-text-primary);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='dropdown-menu-item'], [data-slot='context-menu-item'])[data-variant='destructive'] {
+  color: var(--portal-text-danger);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='dropdown-menu-item'], [data-slot='context-menu-item'])[data-variant='destructive'][data-highlighted] {
+  background-color: var(--portal-surface-danger-hover);
+  color: var(--portal-text-danger);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='dropdown-menu-label'], [data-slot='select-label'], [data-slot='command-group'] [cmdk-group-heading]) {
+  padding: 0.5rem 0.625rem 0.25rem;
+  color: var(--ui-text-tertiary);
+  font-size: var(--portal-type-caption-size);
+  font-weight: var(--portal-weight-regular);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='dropdown-menu-separator'], [data-slot='select-separator'], [data-slot='command-separator']) {
+  margin-block: 4px;
+  background-color: var(--portal-stroke-hairline);
+}
+
+:root[data-shell='portal'] [data-slot='dropdown-menu-shortcut'] {
+  color: var(--ui-text-tertiary);
+  font-size: var(--portal-type-micro-size);
+  letter-spacing: var(--portal-tracking-ui);
+}
+
+/* ── Command palette (HUD) ────────────────────────────────────────────────── */
+
+:root[data-shell='portal'] .hermes-floating-surface [data-slot='command-input-wrapper'] {
+  border-bottom-color: var(--portal-stroke-hairline);
+}
+
+/* ── Keycaps (portal: ink 4 under a 1px ink 14 rim, r3, at the 11px keycap size) ── */
+
+:root[data-shell='portal']
+  :is([data-page-surface], .hermes-floating-surface, [data-slot='dialog-content'])
+  [data-slot='kbd'] {
+  border-color: var(--portal-stroke-keycap);
+  border-radius: var(--portal-radius-control);
+  background-color: var(--portal-surface-keycap);
+  box-shadow: none;
+  color: var(--ui-text-secondary);
+  font-size: var(--portal-type-keycap-size);
+}

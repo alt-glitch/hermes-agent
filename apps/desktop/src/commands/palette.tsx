@@ -1,48 +1,54 @@
 /**
- * The command palette: a dialog holding a search field and the ranked rows under it. The field
- * keeps the keyboard; the highlighted row is the listbox's active descendant (the shape main's
- * palette gives assistive tech: dialog > combobox + listbox > group > option). Arrows move the
- * highlight (wrapping), Enter or a click runs the row, Escape steps back from the settings page
- * or closes.
+ * The command palette: a top-centre HUD holding a search field and the ranked rows under it, on
+ * the kit's cmdk list (`ui/command.tsx`) as `main`'s palette is. The field keeps the keyboard; cmdk
+ * moves the highlight (arrows wrap, Home/End), Enter or a click runs the row, Escape or Backspace
+ * in an empty field steps back from the settings page, Escape on the root page closes. Ranking is
+ * ours (`rank.ts`), so cmdk's own filter is off.
  */
 
-import { IconChevronLeft, IconChevronRight, IconSearch } from '@tabler/icons-react'
+import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { Dialog } from 'radix-ui'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import type { Shell, Translator } from '../i18n/load'
 import { showChord, type Chord } from '../settings/keymap'
+import { cn } from '../ui/cn'
+import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command'
+import {
+  HUD_HEADING,
+  HUD_ITEM,
+  HUD_NOTE,
+  HUD_NOTE_VARIANT,
+  HUD_POSITION,
+  HUD_SURFACE,
+  HUD_TEXT,
+} from '../ui/floating-hud'
 import { Codicon } from '../ui/icon'
+import { KbdGroup } from '../ui/kbd'
 import { rank } from './rank'
 import { runnable, type Glyph, type PaletteGroup, type PalettePage, type PaletteRow } from './table'
-import './palette.css'
 
-export const RowGlyph = ({ glyph, shell }: { readonly glyph: Glyph; readonly shell: Shell }) => {
-  if (glyph.kind === 'codicon') return <Codicon className="palette-glyph" name={glyph.name} />
+const GLYPH = 'size-3.5 shrink-0 text-muted-foreground'
+
+/**
+ * A row's drawing. Classic draws Tabler glyphs as images, as main does; the portal's own set is
+ * decorative and drawn at the portal's 16px menu-row size; a codicon is a font glyph at 14px.
+ */
+export const RowGlyph = ({
+  glyph,
+  shell,
+  className = GLYPH,
+}: {
+  readonly glyph: Glyph
+  readonly shell: Shell
+  readonly className?: string
+}) => {
+  if (glyph.kind === 'codicon') return <Codicon className={cn(className, 'text-[0.875rem]')} name={glyph.name} />
   const Drawn = glyph.icon
-  // Classic draws Tabler glyphs as images, as main does; the portal's own set is hidden.
   return shell === 'classic' || glyph.kept === true ? (
-    <Drawn className="palette-glyph" size={14} stroke={2} />
+    <Drawn className={className} size={14} stroke={2} />
   ) : (
-    <Drawn aria-hidden className="palette-glyph" size={14} stroke={2} />
-  )
-}
-
-/** A key drawn as a square cap rather than a padded one. */
-const COMPACT = /^[\p{L}\p{N}⌘⌥⇧⌃↵⇥⌫↑↓←→@/?]$/u
-
-const Keys = ({ chord, platform }: { readonly chord: Chord; readonly platform: string }) => {
-  const keys = showChord(chord, platform)
-  return (
-    <span aria-label={keys.join(' ')} className="palette-keys">
-      {keys.map((key, index) => (
-        // A chord may name one key twice only by mistake; the index keeps React's keys apart.
-        // oxlint-disable-next-line no-array-index-key
-        <kbd data-compact={COMPACT.test(key)} key={`${key}-${index}`}>
-          {key}
-        </kbd>
-      ))}
-    </span>
+    <Drawn aria-hidden className={cn(className, 'size-4')} size={14} stroke={2} />
   )
 }
 
@@ -68,163 +74,127 @@ export const Palette = (props: PaletteProps) => (
 
 const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack }: PaletteProps) => {
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  const ids = useId()
   const shown = useMemo(() => rank(groups(query), query), [groups, query])
-  const rows = useMemo(() => shown.flatMap(group => group.items), [shown])
-  const current = rows.find(row => row.id === active) ?? rows[0] ?? null
-  const optionId = (row: PaletteRow) => `${ids}-o-${row.id}`
   // Landing on a page leaves the field typeable, even after the back button took a click.
   useEffect(() => input.current?.focus(), [page])
-  useEffect(() => {
-    if (current === null) return
-    globalThis.document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' })
-    // optionId only reads `ids`, which never changes.
-    // oxlint-disable-next-line exhaustive-deps
-  }, [current])
 
-  const move = (step: number | 'first' | 'last') => {
-    if (rows.length === 0) return
-    const at = current === null ? -1 : rows.indexOf(current)
-    const next =
-      step === 'first' ? 0 : step === 'last' ? rows.length - 1 : (at + step + rows.length) % rows.length
-    setActive(rows[next]?.id ?? null)
+  const back = () => {
+    setQuery('')
+    onBack()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return
-    const key = event.key
-    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End') {
-      event.preventDefault()
-      move(key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : key === 'Home' ? 'first' : 'last')
-    } else if (key === 'Enter') {
-      event.preventDefault()
-      if (current !== null) onRun(current)
-    } else if (page !== 'root' && (key === 'Escape' || (key === 'Backspace' && query === ''))) {
+    if (page === 'root' || event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' || (event.key === 'Backspace' && query === '')) {
       event.preventDefault()
       event.stopPropagation()
-      setQuery('')
-      onBack()
+      back()
     }
   }
 
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="palette-overlay" />
+      {/* Transparent: keeps click-away and the focus trap, no dim or blur. */}
+      <Dialog.Overlay className="fixed inset-0 z-(--z-over-modal)" />
       <Dialog.Content
         aria-describedby={undefined}
-        className="palette"
-        data-shell={shell}
+        className={cn(
+          HUD_POSITION,
+          HUD_SURFACE,
+          'z-(--z-over-modal-content) w-[min(34rem,calc(100vw-2rem))] overflow-hidden duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 data-[state=open]:zoom-in-95',
+        )}
         onOpenAutoFocus={event => {
           event.preventDefault()
           input.current?.focus()
         }}
       >
         <Dialog.Title className="sr-only">{t.t('commandCenter.paletteTitle')}</Dialog.Title>
-        <label className="sr-only" htmlFor={`${ids}-input`} id={`${ids}-label`} />
-        {page === 'settings' && (
-          <button
-            className="palette-back"
-            onClick={() => {
-              setQuery('')
-              onBack()
-            }}
-            type="button"
-          >
-            <RowGlyph glyph={{ kind: 'glyph', icon: IconChevronLeft }} shell={shell} />
-            <span>{t.t('commandCenter.back')}</span>
-            <span className="palette-back-slash">/</span>
-            <span className="palette-back-page">{t.t('commandCenter.nav.settings.title')}</span>
-          </button>
-        )}
-        <div className="palette-field">
-          {shell === 'classic' ? (
-            <IconSearch className="palette-search" size={16} />
-          ) : (
-            <IconSearch aria-hidden className="palette-search" size={16} />
+        <Command className="bg-transparent" loop shouldFilter={false}>
+          {page === 'settings' && (
+            <button
+              className="flex w-full items-center gap-1.5 border-b border-border px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
+              onClick={back}
+              type="button"
+            >
+              <RowGlyph className="size-3.5" glyph={{ kind: 'glyph', icon: IconChevronLeft }} shell={shell} />
+              <span>{t.t('commandCenter.back')}</span>
+              <span className="text-muted-foreground/50">/</span>
+              <span className="font-medium text-foreground">{t.t('commandCenter.nav.settings.title')}</span>
+            </button>
           )}
-          <input
-            aria-activedescendant={current === null ? undefined : optionId(current)}
-            aria-autocomplete="list"
-            aria-controls={`${ids}-list`}
-            aria-expanded
-            aria-labelledby={`${ids}-label`}
-            autoComplete="off"
-            className="palette-input"
-            id={`${ids}-input`}
-            onChange={event => {
-              setQuery(event.target.value)
-              setActive(null)
-            }}
+          <CommandInput
+            className={HUD_TEXT}
             onKeyDown={onKeyDown}
+            onValueChange={setQuery}
             placeholder={
               page === 'settings'
                 ? t.t('settings.search.placeholder')
                 : t.t('commandCenter.searchPlaceholder')
             }
             ref={input}
-            role="combobox"
-            spellCheck={false}
-            type="text"
             value={query}
           />
-        </div>
-        <div
-          aria-activedescendant={current === null ? undefined : optionId(current)}
-          aria-label="Suggestions"
-          className="palette-list"
-          id={`${ids}-list`}
-          role="listbox"
-          tabIndex={-1}
-        >
-          {shown.length === 0 && <div className="palette-empty">{t.t('commandCenter.noResults')}</div>}
-          {shown.map(group => (
-            <div className="palette-group" key={group.id} role="presentation">
-              <div aria-hidden className="palette-heading" id={`${ids}-g-${group.id}`}>
-                {group.heading}
-              </div>
-              <div aria-labelledby={`${ids}-g-${group.id}`} role="group">
-                {group.items.map(row => {
-                  const chord = row.action === undefined ? undefined : chordOf(row.action)
-                  const selected = row === current
-                  return (
-                    // The field keeps the keyboard; an option is reached through aria-activedescendant.
-                    // oxlint-disable-next-line click-events-have-key-events
-                    <div
-                      aria-disabled={runnable(row) ? undefined : true}
-                      aria-selected={selected}
-                      className="palette-row"
-                      data-disabled={runnable(row) ? undefined : ''}
-                      data-selected={selected}
-                      id={optionId(row)}
-                      key={row.id}
-                      onClick={() => onRun(row)}
-                      onPointerMove={() => active !== row.id && setActive(row.id)}
-                      role="option"
-                    >
-                      <RowGlyph glyph={row.glyph} shell={shell} />
-                      <span className="palette-label">{row.label}</span>
-                      {row.detail !== undefined && (
-                        <span className="palette-detail" data-tone={row.detailTone}>
-                          {row.detail}
-                        </span>
-                      )}
-                      {chord !== undefined && <Keys chord={chord} platform={platform} />}
-                      {row.more === true &&
-                        (shell === 'classic' ? (
-                          <IconChevronRight className="palette-more" size={14} />
-                        ) : (
-                          <IconChevronRight aria-hidden className="palette-more" size={14} />
-                        ))}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+          <CommandList className="dt-portal-scrollbar max-h-[min(20rem,56vh)]">
+            {/* Ranking happens in rank(), so cmdk's own empty state (its filter count) never fires. */}
+            {shown.length === 0 && (
+              <div className="py-6 text-center text-sm text-muted-foreground">{t.t('commandCenter.noResults')}</div>
+            )}
+            {shown.map(group => (
+              <CommandGroup className={HUD_HEADING} heading={group.heading} key={group.id}>
+                {group.items.map(row => (
+                  <Row
+                    chord={row.action === undefined ? undefined : chordOf(row.action)}
+                    key={row.id}
+                    onRun={onRun}
+                    platform={platform}
+                    row={row}
+                    shell={shell}
+                  />
+                ))}
+              </CommandGroup>
+            ))}
+          </CommandList>
+        </Command>
       </Dialog.Content>
     </Dialog.Portal>
   )
 }
+
+const Row = ({
+  row,
+  chord,
+  shell,
+  platform,
+  onRun,
+}: {
+  readonly row: PaletteRow
+  readonly chord: Chord | undefined
+  readonly shell: Shell
+  readonly platform: string
+  readonly onRun: (row: PaletteRow) => void
+}) => (
+  // A row no command backs yet is listed as main lists it, not runnable.
+  <CommandItem
+    className={cn(HUD_ITEM, HUD_TEXT)}
+    disabled={!runnable(row)}
+    onSelect={() => onRun(row)}
+    value={row.id}
+  >
+    <RowGlyph glyph={row.glyph} shell={shell} />
+    <span className="truncate">{row.label}</span>
+    {row.detail !== undefined && (
+      <span className={cn(HUD_NOTE, HUD_NOTE_VARIANT[row.detailTone ?? 'state'])}>{row.detail}</span>
+    )}
+    {chord !== undefined && (
+      <KbdGroup className="ml-auto opacity-55" keys={showChord(chord, platform)} size="sm" />
+    )}
+    {row.more === true && (
+      <RowGlyph
+        className={cn('size-3.5 shrink-0 text-muted-foreground/70', chord === undefined && 'ml-auto')}
+        glyph={{ kind: 'glyph', icon: IconChevronRight }}
+        shell={shell}
+      />
+    )}
+  </CommandItem>
+)
