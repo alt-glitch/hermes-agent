@@ -191,6 +191,9 @@ class PlatformSpec:
     trusted: bool = False
     lock: Literal["token", "identity", "none"] = "token"
     lock_env: str | None = None
+    thread_follows: bool = False
+    """An unaddressed reply in a thread that already has a conversation counts as addressed
+    (Slack: `main` answered follow-ups in a thread it was talking in without a mention)."""
     reactions: tuple[str, str, str] | None = None
     """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
     the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.

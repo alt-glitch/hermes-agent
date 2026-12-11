@@ -164,6 +164,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
                     stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,
+                    thread_follows=spec.thread_follows,
                     display=_display.resolve(user, spec.name, spec.tier, spec.display))
 
 

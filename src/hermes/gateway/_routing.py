@@ -132,6 +132,15 @@ class Router:
         self._labels[here] = label
         return label
 
+    def exists(self, chat: ChatRef, sender: Sender) -> bool:
+        """Whether the chat already has a conversation that has not ended (nothing is made)."""
+        with self._lock:
+            key = self._resolve(address(chat, sender, self.policy), chat, sender)
+            if key in self._current:
+                return True
+            stored = self.routes.get(self.scope, key)
+            return stored is not None and self.routes.is_open(stored["session_id"]) is not False
+
     def route(self, chat: ChatRef, sender: Sender, message_id: str | None) -> Route:
         """The chat's conversation, made now if it has none."""
         with self._lock:

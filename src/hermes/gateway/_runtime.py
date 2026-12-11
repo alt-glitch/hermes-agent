@@ -79,6 +79,7 @@ class Platform:
     lock: str = "token"          # what names the bot for the one-holder lock (`PlatformSpec.lock`)
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
+    thread_follows: bool = False   # an unaddressed reply in a thread with a conversation is addressed
 
 
 @dataclass(slots=True)
@@ -214,8 +215,9 @@ class Runtime:
             if inbound.chat.is_dm and not inbound.sender.is_bot and inbound.sender.id:
                 self._later(inbound.chat, self._stranger(served, inbound))
             return
-        if not inbound.addressed and not inbound.chat.is_dm:
-            return
+        if not inbound.addressed and not inbound.chat.is_dm and not (
+                served.thread_follows and inbound.chat.thread_id and self.router.exists(inbound.chat, inbound.sender)):
+            return   # a reply in a thread the agent already talks in counts as addressed (Slack, `main` A:4178)
         reply_to = inbound.message_id if served.settings.reply_to_mode != "off" else None
         target = ReplyTarget(inbound.chat, reply_to)
         text = inbound.text.strip()

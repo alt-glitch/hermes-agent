@@ -14,6 +14,7 @@ SPECS: tuple[PlatformSpec, ...] = (
                  display={"tool_progress": "off", "busy_ack_detail": False}),
     PlatformSpec(name="slack", label="Slack", factory="hermes.gateway.platforms.slack:create", env_prefix="SLACK",
                  env=("SLACK_BOT_TOKEN",), allowlist_silences_pairing=True, tier="medium", lock_env="SLACK_APP_TOKEN",
+                 thread_follows=True,
                  reactions=("👀", "✅", "❌"),
                  display={"tool_progress": "off", "long_running_notifications": False, "busy_ack_detail": False}),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",

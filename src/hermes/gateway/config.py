@@ -84,6 +84,8 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
     block = _block(tree, name) or {}
     if not parse_bool(block.get("enabled"), default=True):
         return None
+    if not parse_bool(secrets.get(f"{env_prefix}_ENABLED"), default=True):   # `WHATSAPP_ENABLED=false`, as `main`
+        return None
     extra = {key: value for key, value in block.items() if key not in _TYPED}
     if isinstance(block.get("extra"), Mapping):
         extra.update(block["extra"])
@@ -92,7 +94,7 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
         api_key=_text(block.get("api_key")),
         home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
-        reply_to_mode=_reply_mode(block.get("reply_to_mode")),
+        reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
         typing=parse_bool(block.get("typing_indicator"), default=True),
         typing_text=_text(block.get("typing_status_text")),
