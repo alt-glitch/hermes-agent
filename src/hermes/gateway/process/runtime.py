@@ -29,8 +29,6 @@ from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router
 from hermes.gateway.process.supervisor import Link
-from hermes.gateway.adapter import Command
-from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send

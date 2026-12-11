@@ -12,7 +12,6 @@ import asyncio
 from pathlib import Path
 
 from hermes.core.secret import Secret
-from hermes.gateway.process.supervisor import supervise
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.supervisor import supervise
 

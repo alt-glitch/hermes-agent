@@ -20,15 +20,14 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway.adapter import Adapter, Listener
-    from hermes.gateway.api.openai import Api
-    from hermes.gateway.inbound.media import Heard, Transcriber
-    from hermes.gateway.process.runtime import Platform, Runtime
-    from hermes.gateway.process.supervisor import PlatformState
     from hermes.gateway.adapter import Adapter, JobTrigger, Listener
+    from hermes.gateway.api.openai import Api
     from hermes.gateway.bots import Peers
     from hermes.gateway.config import GatewaySettings
     from hermes.gateway.cron_host import Scheduler
+    from hermes.gateway.inbound.media import Heard, Transcriber
+    from hermes.gateway.process.runtime import Platform, Runtime
+    from hermes.gateway.process.supervisor import PlatformState
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
 
@@ -69,9 +68,9 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     *peers*: the other profiles this process serves, which cron's `bot-chat:<profile>` and
     `room:<id>@<profile>` reach (None: this profile alone)."""
     from hermes.gateway.api.openai import Api, ApiSettings
-    from hermes.gateway.process.supervisor import LinkState, PlatformState
     from hermes.gateway.bots import lanes
     from hermes.gateway.cron_host import Scheduler
+    from hermes.gateway.process.supervisor import LinkState, PlatformState
 
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
@@ -132,8 +131,6 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.inbound.ledger import Ledger
     from hermes.gateway.inbound.routing import Router
-    from hermes.gateway.process.runtime import Forward, Runtime
-    from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.keys import KeyPolicy
     from hermes.gateway.process.runtime import Forward, Runtime
     from hermes.rpc.host import start
@@ -215,17 +212,13 @@ def _platform_of(source: str) -> str | None:
 def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, settings: GatewaySettings,
              user: Mapping[str, Any]) -> Platform | str:
     """The platform ready to connect, or why it stays down."""
-    from hermes.gateway.delivery import display
-    from hermes.gateway.inbound.access import Access
-    from hermes.gateway.delivery.writes import Lane
-    from hermes.gateway.process.runtime import Platform
-    from hermes.gateway.process.supervisor import Link
     from hermes.gateway.adapter import Fatal
     from hermes.gateway.delivery import display
     from hermes.gateway.delivery.writes import Lane
     from hermes.gateway.inbound.access import Access
     from hermes.gateway.pairing import PairingStore
     from hermes.gateway.process.runtime import Platform
+    from hermes.gateway.process.supervisor import Link
 
     try:
         adapter = given if given is not None else spec.load()(configured, home)

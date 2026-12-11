@@ -60,8 +60,8 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
     """Start the gateway that serves *home* if a login service for it is installed (never install,
     never start an unmanaged process)."""
     from hermes.core.platform import is_container
-    from hermes.gateway.service import systemd
     from hermes.gateway import commands
+    from hermes.gateway.service import systemd
 
     root = _root(home)
     if commands.running(root) is not None or commands._hosted(home) is not None:
@@ -86,8 +86,8 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
 def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STOP_WAIT) -> GatewayStart:
     """Restart the gateway serving *home* (this tree's or one `main` started) on the code installed now;
     nothing when none runs."""
-    from hermes.gateway.service import systemd
     from hermes.gateway import commands
+    from hermes.gateway.service import systemd
 
     root = _root(home)
     theirs = legacy_holder(root)   # first: looking at our lock rewrites `gateway.lock` (see `commands.running`)

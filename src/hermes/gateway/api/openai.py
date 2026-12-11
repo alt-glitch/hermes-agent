@@ -99,8 +99,8 @@ class Turn:
 
 class Api:
     def __init__(self, runtime: Runtime, settings: ApiSettings) -> None:
-        from hermes.gateway.api.runs import Runs
         from hermes.gateway.api import Sessions
+        from hermes.gateway.api.runs import Runs
 
         self.runtime = runtime
         self.settings = settings

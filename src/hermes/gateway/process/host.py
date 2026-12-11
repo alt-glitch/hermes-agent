@@ -29,8 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 from hermes.gateway.inbound.profile_routes import ProfileRoute
+from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 
 if TYPE_CHECKING:
     from hermes.core.home import Home

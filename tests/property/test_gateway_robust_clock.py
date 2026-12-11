@@ -41,8 +41,8 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
-from hermes.gateway.process.assembly import Running, start, stop
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.assembly import Running, start, stop
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, TextPart
 from hermes.store.records import MessageRecord, SessionRecord

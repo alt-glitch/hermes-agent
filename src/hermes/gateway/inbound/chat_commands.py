@@ -26,9 +26,9 @@ from hermes.rpc.types import SessionId, TurnId
 from hermes.slash import Busy
 
 if TYPE_CHECKING:
+    from hermes.gateway.config import GatewaySettings
     from hermes.gateway.inbound.routing import Route
     from hermes.gateway.process.runtime import Platform, Runtime
-    from hermes.gateway.config import GatewaySettings
 
 log = logging.getLogger("hermes.gateway.commands")
 

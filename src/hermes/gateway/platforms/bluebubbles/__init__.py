@@ -34,7 +34,6 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
-from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.bluebubbles.inbound import Gate, parse, translate, wake_words

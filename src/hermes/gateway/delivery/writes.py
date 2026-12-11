@@ -32,8 +32,8 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from hermes.core.text import split_message
-from hermes.gateway.process.supervisor import Link
 from hermes.gateway.adapter import Adapter
+from hermes.gateway.process.supervisor import Link
 from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, PlatformMessageId, ReplyTarget, SendResult
 
 log = logging.getLogger("hermes.gateway.egress")

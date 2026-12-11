@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.secret import Secret
-from hermes.gateway.listener.server import Request, Response, Stream, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response, Stream, serve_on
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write

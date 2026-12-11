@@ -19,7 +19,6 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.secret import Secret
-from hermes.gateway.platforms.http_client import Reply
 from hermes.gateway.platforms.discord.rest import Rest, refusal
 from hermes.gateway.platforms.http_client import Reply
 
