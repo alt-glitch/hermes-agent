@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from hermes.agent.titles import Source
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
+    from hermes.tools.mcp import Hub
 
 log = logging.getLogger(__name__)
 
@@ -212,12 +213,48 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages, plugin_specs=_plugin_specs(setup), plugin_providers=_plugin_providers(setup)))
+        packages=setup.packages, plugin_specs=_plugin_specs(setup), plugin_providers=_plugin_providers(setup),
+        mcp=mcp_hub(setup, refresh=True)))
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def mcp_hub(setup: Setup, *, refresh: bool = False) -> Hub | None:
+    """The profile's MCP servers (`hermes.tools.mcp.shared`, one per home per process), reconciled with the
+    config and the plugins' servers when *refresh*; None when the profile has none (nothing is imported)."""
+    servers = _plugin_mcp(setup)
+    if not servers and not setup.config.get("mcp_servers"):
+        return None
+    from hermes.tools.mcp import shared
+
+    hub = shared(setup.home, setup.environ)
+    if refresh:
+        hub.refresh(setup.config, extra=servers)
+    return hub
+
+
+def _plugin_mcp(setup: Setup) -> dict[str, dict[str, Any]]:
+    """Each enabled plugin's `[[mcp]]` rows as `mcp_servers` entries: a stdio server runs in its plugin's
+    folder, the secrets it names come from the profile's environment."""
+    if setup.plugins is None:
+        return {}
+    from hermes.plugins._bind_env import mcp_servers
+
+    out: dict[str, dict[str, Any]] = {}
+    for plugin_id, server in mcp_servers(setup.plugins):
+        entry: dict[str, Any] = {"env": {name: f"${{{name}}}" for name in server.env}}
+        if server.url:
+            entry["url"] = server.url
+        else:
+            folder = setup.plugins.entry(plugin_id)
+            entry.update(command=server.command, args=list(server.args))
+            if folder is not None:
+                entry["cwd"] = str(folder.path)
+        out.setdefault(server.name, entry)
+    return out
 
 
 def _plugin_providers(setup: Setup) -> frozenset[str]:
@@ -302,7 +339,7 @@ def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=setup.options.platform,
                        state=state, packages=setup.packages, oneshot=setup.options.oneshot,
-                       hooks=_tool_hooks(setup))
+                       hooks=_tool_hooks(setup), mcp=mcp_hub(setup))
 
 
 def _tool_hooks(setup: Setup) -> ToolHooks | None:

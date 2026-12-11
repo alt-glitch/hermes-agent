@@ -18,6 +18,6 @@ when `tools[]` is built).
 """
 
 from hermes.tools.mcp.config import ServerConfig, Settings
-from hermes.tools.mcp.hub import Hub, Offer
+from hermes.tools.mcp.hub import Hub, Offer, close_shared, shared
 
-__all__ = ["Hub", "Offer", "ServerConfig", "Settings"]
+__all__ = ["Hub", "Offer", "ServerConfig", "Settings", "close_shared", "shared"]

@@ -66,7 +66,7 @@ def test_a_session_shell_never_sees_a_credential(tmp_path: Path) -> None:
     assert _found(proc.stdout) == []
     leaked = {}
     for path in home.rglob("*"):
-        if path.is_file() and path.name != ".env":
-            if hits := _found(path.read_bytes().decode("utf-8", "replace"), names=False):
-                leaked[str(path.relative_to(home))] = hits
+        if path.is_file() and path.name != ".env" and (
+                hits := _found(path.read_bytes().decode("utf-8", "replace"), names=False)):
+            leaked[str(path.relative_to(home))] = hits
     assert leaked == {}, leaked
