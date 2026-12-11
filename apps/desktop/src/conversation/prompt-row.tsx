@@ -188,7 +188,7 @@ export const PromptRow = ({
         </div>
         {!editing && (
           <div className="prompt-meta">
-            <time className="prompt-time">{clockTime(block.at, t.locale, clock())}</time>
+            <time className="prompt-time">{clockTime(block.at, clock())}</time>
             {block.running ? (
               <button
                 aria-label={t.t('composer.stop')}

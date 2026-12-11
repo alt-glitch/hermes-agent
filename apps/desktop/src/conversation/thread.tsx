@@ -265,7 +265,7 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
         <div className="response-actions">
           <div className="response-actions-row">
             <time className="response-time">
-              {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
+              {clockTime(block.at ?? Math.floor(clock() / 1000), clock())}
             </time>
             {action(
               shell,

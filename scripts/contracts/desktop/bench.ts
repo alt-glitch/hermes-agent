@@ -71,12 +71,14 @@ const CHROMIUM =
 
 /** Before any page script: note the first frame the title is in the document and clickable. */
 function watch(title: string): void {
-  const marks = { render: -1, list: -1, rows: -1 }
+  const marks = { render: -1, list: -1, rows: -1, md: -1 }
   ;(window as unknown as { __bench: typeof marks }).__bench = marks
   const check = (): void => {
     if (marks.render < 0 && (document.getElementById('root')?.childElementCount ?? 0) > 0)
       marks.render = performance.now()
     if (marks.list < 0 && document.body?.textContent?.includes(title)) marks.list = performance.now()
+    // A reply drawn as Markdown (streamdown marks its elements), for the transcript mode.
+    if (marks.md < 0 && document.querySelector('[data-streamdown]') !== null) marks.md = performance.now()
     if (marks.rows < 0 && marks.list >= 0) {
       const button = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === title)
       const composer = document.querySelector<HTMLElement>('textarea, [contenteditable="true"], [role="textbox"]')
@@ -85,7 +87,7 @@ function watch(title: string): void {
       if (button !== undefined ? !button.disabled : title.startsWith('Bench marker') && editable)
         marks.rows = performance.now()
     }
-    if (marks.rows < 0) requestAnimationFrame(check)
+    if (marks.rows < 0 || (title.startsWith('Bench marker') && marks.md < 0)) requestAnimationFrame(check)
   }
   requestAnimationFrame(check)
 }
@@ -97,7 +99,7 @@ const scenario: Scenario =
     : loaded
 const path = mode === 'transcript' ? '/s-long' : '/'
 const browser = await chromium.launch({ executablePath: CHROMIUM })
-const results: Record<string, { fcp: number; render: number; list: number; rows: number }[]> = {
+const results: Record<string, { fcp: number; render: number; list: number; rows: number; md: number }[]> = {
   main: [],
   new: [],
 }
@@ -119,7 +121,10 @@ try {
     await page.goto(target.url(path, scenario.settings, 'first'))
     // oxlint-disable-next-line no-await-in-loop
     await page.waitForFunction(
-      () => (window as unknown as { __bench: { rows: number } }).__bench.rows >= 0,
+      () => {
+        const marks = (window as unknown as { __bench: { rows: number; md: number } }).__bench
+        return marks.rows >= 0 && (!document.body.textContent?.includes('Bench marker') || marks.md >= 0)
+      },
       null,
       {
         timeout: 120_000,
@@ -128,7 +133,7 @@ try {
     // oxlint-disable-next-line no-await-in-loop
     const run = await page.evaluate(() => ({
       fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1,
-      ...(window as unknown as { __bench: { render: number; list: number; rows: number } }).__bench,
+      ...(window as unknown as { __bench: { render: number; list: number; rows: number; md: number } }).__bench,
     }))
     results[which]?.push(run)
     // oxlint-disable-next-line no-await-in-loop
@@ -143,7 +148,7 @@ try {
 const median = (xs: number[]): number => xs.toSorted((a, b) => a - b)[Math.floor(xs.length / 2)] ?? -1
 for (const which of ['main', 'new'] as const) {
   const rows = results[which] ?? []
-  for (const key of ['fcp', 'render', 'list', 'rows'] as const) {
+  for (const key of ['fcp', 'render', 'list', 'rows', 'md'] as const) {
     const xs = rows.map(r => r[key])
     console.log(
       `${which} ${key}: median ${median(xs).toFixed(0)} ms (${Math.min(...xs).toFixed(0)}-${Math.max(...xs).toFixed(0)})`,
