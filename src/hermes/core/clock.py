@@ -21,8 +21,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, tzinfo
 from datetime import time as wall_time
-from typing import Final
+from typing import Final, overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from hermes.core.units import EpochMillis, EpochSeconds, Seconds
 
 _ZONEINFO_PART: Final = re.compile(r"/zoneinfo/(.+)$")
 
@@ -126,11 +128,32 @@ class Instant:
     def isoformat(self, where: tzinfo = UTC) -> str:
         return self.at(where).isoformat()
 
-    def __add__(self, seconds: float) -> Instant:
-        return Instant(self.epoch + seconds)
+    @classmethod
+    def from_epoch_millis(cls, ms: EpochMillis) -> Instant:
+        return cls(ms / 1000)
 
-    def __sub__(self, other: Instant) -> float:
-        return self.epoch - other.epoch
+    @property
+    def epoch_seconds(self) -> EpochSeconds:
+        return EpochSeconds(self.epoch)
+
+    @property
+    def epoch_millis(self) -> EpochMillis:
+        return EpochMillis(round(self.epoch * 1000))
+
+    def __add__(self, duration: Seconds) -> Instant:
+        """The instant *duration* later. Only `Seconds` add: a bare number has no unit."""
+        return Instant(self.epoch + duration)
+
+    @overload
+    def __sub__(self, other: Instant) -> float: ...
+    @overload
+    def __sub__(self, other: Seconds) -> Instant: ...
+    def __sub__(self, other: Instant | Seconds) -> float | Instant:
+        """`a - b`: seconds from instant *b* to *a* (negative when *b* is later); `a - Seconds`:
+        the instant that much earlier."""
+        if isinstance(other, Instant):
+            return self.epoch - other.epoch
+        return Instant(self.epoch - other)
 
 
 def wall_instant(local: datetime, where: tzinfo) -> Instant:
