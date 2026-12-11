@@ -66,6 +66,15 @@ class ClearEnv:
 
 
 @dataclass(frozen=True, slots=True)
+class SetSecretRef:
+    """A secret setting (`auxiliary.<task>.api_key`) pointed at a `.env` variable (`${NAME}`), or emptied
+    (None). The one way setup writes a path the schema marks secret, and never with the secret itself."""
+
+    path: Path
+    name: EnvName | None
+
+
+@dataclass(frozen=True, slots=True)
 class SetValue:
     """A setting. Like `main`'s save, a value equal to its default is not written unless the file already
     has it or `always` (an answer that must stay visible, as the shared-metrics "no")."""
@@ -91,7 +100,7 @@ class Reset:
     """`--reset`: every setting back to its default; comments and settings already at their default stay."""
 
 
-Change = SetRoute | SetEnv | SetKey | ClearEnv | SetValue | DropValue | Stamp | Reset
+Change = SetRoute | SetEnv | SetKey | ClearEnv | SetSecretRef | SetValue | DropValue | Stamp | Reset
 
 
 class SecretInConfig(ValueError):

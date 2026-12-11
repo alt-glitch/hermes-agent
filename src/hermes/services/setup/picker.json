@@ -229,7 +229,13 @@
    ],
    "base_url": "https://ai-gateway.vercel.sh/v1",
    "base_url_env": "AI_GATEWAY_BASE_URL",
-   "flow": ""
+   "flow": "fixed_url",
+   "api_mode": "chat_completions",
+   "hint": [
+    "Create API key here: https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway&title=AI+Gateway",
+    "Add a payment method to get $5 in free credits.",
+    ""
+   ]
   },
   "alibaba": {
    "label": "Qwen Cloud",
@@ -998,7 +1004,7 @@
    ],
    "base_url": "https://openrouter.ai/api/v1",
    "base_url_env": "",
-   "flow": "openrouter",
+   "flow": "fixed_url",
    "api_mode": "chat_completions",
    "hint": [
     "Get one at: https://openrouter.ai/keys",
