@@ -79,7 +79,10 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
                                           f"  context_length: {window}\n"
-                                          + ("  supports_vision: true\n" if picture_at else ""))
+                                          + ("  supports_vision: true\n" if picture_at else "")
+                                          # each turn is its own process (`main`) or session: a review the
+                                          # turn made due races the close; not what these cases are about
+                                          + "auxiliary:\n  background_review:\n    enabled: false\n")
         picture = root / "red.png"
         if picture_at and not picture.exists():
             from PIL import Image
@@ -288,8 +291,8 @@ def previous_over_cap() -> list[dict]:
     rng = random.Random(2)
     body = "## Goal\n" + "\n".join(f"- step {n}: " + " ".join(rng.choice(WORDS) for _ in range(12))
                                     for n in range(3_000))
-    frame = texts()["frame"]  # the rows' own words; `main` must recognise them as its summary row
-    carrier = {"role": "user", "content": f"{frame['prefix']}\n{body}\n\n{frame['end']}"}
+    frame = texts()["frame"]  # `main`'s own carrier (a row stored before the envelope): both must recognise it
+    carrier = {"role": "user", "content": f"{frame['historical_prefixes'][0]}\n{body}\n\n{frame['legacy']['end']}"}
     return [carrier, *(row for i in range(12) for row in terminal_turn(i, rng, 60))]
 
 
@@ -352,9 +355,9 @@ def skills_stale_tail() -> list[dict]:
 def skills_stranded() -> list[dict]:
     """An earlier summary merged into `lint`'s `skill_view` call row: compacting again summarizes that
     row away, and `lint`'s result leaves with it (its call is gone)."""
-    frame = texts()["frame"]
-    carrier = (f"{frame['prior_header']}\n\n\n{frame['delimiter']}\n\n{frame['prefix']}\n## Goal\nKeep working."
-               f"\n\n{frame['end']}")
+    frame, old = texts()["frame"], texts()["frame"]["legacy"]   # `main`'s merged carrier, stored before the envelope
+    carrier = (f"{old['prior_header']}\n\n\n{old['delimiter']}\n\n{frame['historical_prefixes'][0]}\n## Goal\n"
+               f"Keep working.\n\n{old['end']}")
     lint = skill_round("s3", "lint", 1)
     return [*terminal_turn(0, random.Random(6), 200),
             {"role": "user", "content": "turn 1: go on"}, {**lint[0], "content": carrier}, lint[1],
