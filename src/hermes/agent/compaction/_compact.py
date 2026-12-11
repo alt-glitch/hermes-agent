@@ -16,6 +16,7 @@ from hermes.agent.compaction._rows import Row, as_written, is_carrier, is_real_u
 from hermes.agent.compaction._skills import view_names
 from hermes.agent.compaction._stubs import Archive
 from hermes.agent.compaction._summary import Source, auto_focus, fallback, finish, lost_skills, request
+from hermes.core.ids import SessionId
 
 
 class Outcome(enum.StrEnum):
@@ -45,7 +46,7 @@ class Place:
 
     home: Path
     display_home: str
-    session_id: str
+    session_id: SessionId
     today: str                         # YYYY-MM-DD in the user's zone
 
 

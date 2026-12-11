@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.ids import SessionId
 from hermes.model import AssistantTurn, Caller, ChatRequest, ModelError
 
 if TYPE_CHECKING:
@@ -26,10 +27,10 @@ class Fired:
 
     fire: Callable[[str, Any], Any]
     wants: frozenset[str]
-    session_id: str
+    session_id: SessionId
 
     @classmethod
-    def of(cls, plugins: Plugins | None, session_id: str) -> Fired | None:
+    def of(cls, plugins: Plugins | None, session_id: SessionId) -> Fired | None:
         if plugins is None or not plugins.any_hooks:
             return None
         hooks = plugins.hooks()

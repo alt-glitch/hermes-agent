@@ -25,6 +25,7 @@ from hermes.agent.events import (
     EventSink,
 )
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.core.ids import SessionId
 from hermes.model import (
     Cancel,
     ChatRequest,
@@ -63,7 +64,7 @@ class Compaction:
     """One session's compaction state: its policy, the token gauge, and what blocks it."""
 
     setup: _open.Setup
-    session_id: str
+    session_id: SessionId
     cwd: Path
     started: float
     transcript: Transcript
@@ -72,7 +73,7 @@ class Compaction:
     guard: Guard = field(default_factory=Guard)
 
     @classmethod
-    def load(cls, setup: _open.Setup, session_id: str, cwd: Path, started: float, transcript: Transcript,
+    def load(cls, setup: _open.Setup, session_id: SessionId, cwd: Path, started: float, transcript: Transcript,
              stored: Sequence[Mapping[str, Any]] = (), token_counts: Sequence[int | None] = ()) -> Compaction:
         """A resumed session picks up its stored guard, and the last reading when the stored rows
         are what the transcript holds."""

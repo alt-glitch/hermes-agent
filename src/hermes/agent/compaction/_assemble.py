@@ -21,6 +21,7 @@ from hermes.agent.compaction._rows import (
 )
 from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
 from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
+from hermes.core.ids import SessionId
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
 _DEMOTE_CHARS = 1_500
@@ -68,7 +69,7 @@ def _archived(before: Sequence[Row], after: list[dict[str, Any]], archive: Archi
     return rows
 
 
-def _demote_stale_tail(rows: list[dict[str, Any]], tail: int, session_id: str) -> None:
+def _demote_stale_tail(rows: list[dict[str, Any]], tail: int, session_id: SessionId) -> None:
     kept, rounds, previous = set(), 0, None
     for i in (i for i in range(len(rows) - 1, tail - 1, -1) if rows[i].get("role") == "tool"):
         rounds += previous is None or previous - i > 1

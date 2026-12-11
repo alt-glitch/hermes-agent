@@ -15,6 +15,7 @@ from hermes.agent.compaction._policy import texts
 from hermes.agent.compaction._rows import json_object
 from hermes.agent.compaction._skills import MARKER_PREFIX, marker, without_rule
 from hermes.agent.compaction._skills import rule as rule_text
+from hermes.core.ids import SessionId
 
 MIN_CHARS = 200                        # a result this short is never stubbed
 _POINTER = re.compile(r" — full result: \S*cache/pruned/[A-Za-z0-9_.-]+")
@@ -171,7 +172,7 @@ class Archive:
 
     home: Path
     display_home: str                  # how the model's `read_file` names the home: `~/...` or absolute
-    session_id: str
+    session_id: SessionId
     stamp: str = field(default_factory=lambda: time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
 
     def display(self, ref: str) -> str:

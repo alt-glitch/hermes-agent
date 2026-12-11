@@ -27,6 +27,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
+from hermes.core.ids import SessionId
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.model import (
     ApiMode,
@@ -166,7 +167,7 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], 
     return resolve(_route_request(config, options), environ, auth=auth, table=table)
 
 
-def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, Source] | None:
+def title(setup: Setup, text: str, session_id: SessionId | None = None) -> tuple[str, Source] | None:
     """`main`'s model title for *text*: one request to the `title_generation` side route, thinking
     off, no tools, its JSON schema, 512 tokens, the task's 30 s, streamed only where `main`'s side
     client streams (Messages, Responses); None when titling is switched off or the reply is not a
@@ -266,7 +267,7 @@ def _plugin_specs(setup: Setup) -> tuple[ToolSpec, ...]:
     return specs
 
 
-def _plugin_sections(setup: Setup, session_id: str, cwd: Path) -> tuple[tuple[str, str], ...]:
+def _plugin_sections(setup: Setup, session_id: SessionId, cwd: Path) -> tuple[tuple[str, str], ...]:
     if setup.plugins is None or setup.options.child is not None:
         return ()
     from hermes_plugin import PromptFacts
@@ -279,7 +280,7 @@ def _plugin_sections(setup: Setup, session_id: str, cwd: Path) -> tuple[tuple[st
                                                       model=setup.route.model))
 
 
-def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
+def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: float | None = None) -> Pinned:
     """Build the tool surface and the system prompt for a conversation started at *started*, as
     of *now* (a rebuild at a compaction; None: the start)."""
     with ThreadPoolExecutor(2) as side:
@@ -292,7 +293,7 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | N
         return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
 
 
-def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: ToolSurface, toolchain: str,
+def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools: ToolSurface, toolchain: str,
            now: float | None = None) -> PromptSnapshot:
     """The system prompt over *tools* as of *now* (None: the start), in its named sections."""
     options = setup.options
@@ -325,7 +326,7 @@ def scratch(home: Home) -> Path:
     return home.mkdir("cache", "scratch")
 
 
-def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
+def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     """*async_delivery*: a background process's notice can reach this conversation after its turn, which
     needs a host that runs turns between the user's (not a one-shot, cron, or a delegated child: nothing
     reads their notices once the turn is over; `main`'s `declare_stateless_channel`)."""

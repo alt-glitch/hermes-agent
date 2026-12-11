@@ -252,7 +252,7 @@ class Delegations:
             for entry in results:
                 index, child = entry["task_index"], by_index.get(entry["task_index"])
                 memory.delegated(unit.goals[index] if 0 <= index < len(unit.goals) else "",
-                                 str(entry.get("summary") or ""), child.session.id if child is not None else "")
+                                 str(entry.get("summary") or ""), child.session.id if child is not None else None)
         for entry in results:
             index = entry["task_index"]
             if (log := unit.logs.logs[index] if index < len(unit.logs.logs) else None) is not None:

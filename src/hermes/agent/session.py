@@ -17,7 +17,6 @@ import itertools
 import logging
 import threading
 import time
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -54,6 +53,7 @@ from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.core import ids
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
@@ -139,7 +139,7 @@ _NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Rea
 class Session:
     """Use `Session.open` or `Session.resume`; close it (or use it as a context manager)."""
 
-    def __init__(self, setup: _open.Setup, session_id: str, cwd: Path, surface: ToolSurface,
+    def __init__(self, setup: _open.Setup, session_id: ids.SessionId, cwd: Path, surface: ToolSurface,
                  transcript: Transcript, ask: Ask | None, compaction: Compaction) -> None:
         self.id = session_id
         self._route = setup.route
@@ -200,19 +200,19 @@ class Session:
         questions tools put to the user (None: nobody can answer)."""
         started = time.time()
         setup = _open.setup(home, environ, options, packages or NoProvisioner())
-        session_id = session_id or f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+        sid = ids.session_id(session_id) if session_id else ids.new_session_id(datetime.fromtimestamp(started))
         cwd = cwd.resolve()
-        pinned = _open.pin(setup, session_id, cwd, started)
+        pinned = _open.pin(setup, sid, cwd, started)
         record = SessionRecord(
-            id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
+            id=sid, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
             profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
             parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
-        session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
+        compaction = Compaction(setup, sid, cwd, started, transcript, _compacting.policy(setup))
+        session = cls(setup, sid, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
         session._personality = _overlay(setup, options.child)
         session._compose()
@@ -225,28 +225,32 @@ class Session:
                ask: Ask | None = None) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone)."""
+        try:
+            sid = ids.session_id(session_id)
+        except ids.InvalidId:
+            raise SessionNotFound(session_id) from None
         setup = _open.setup(home, environ, options, packages or NoProvisioner())
-        stored = setup.store.load(session_id)
+        stored = setup.store.load(sid)
         if stored is None:
             setup.store.db.close()
-            raise SessionNotFound(session_id)
+            raise SessionNotFound(sid)
         if cwd is None:
             cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
         fresh = _open.surface(setup)
         surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
-        record = SessionRecord(id=session_id, source=stored.source, model=stored.model or setup.route.model,
+        record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
                                started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
         sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
         rows = [_open.wire(m) for m in sent]
         transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent])
-        compaction = Compaction.load(setup, session_id, cwd.resolve(), stored.started_at or time.time(), transcript,
+        compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                      rows, [m.token_count for m in stored.messages])
-        session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask, compaction)
+        session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
         session._personality = _overlay(setup, options.child)
         session._compose()
-        setup.store.reopen(session_id)
+        setup.store.reopen(sid)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session

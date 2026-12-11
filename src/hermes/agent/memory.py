@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.home import Home
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.core.proc import ProcessId
 from hermes.core.redact import Mode, Redactor
@@ -354,10 +355,10 @@ class Memory:
         text = self._guarded("on_pre_compress", lambda: self.provider.on_pre_compress(given), "")
         return text if isinstance(text, str) and text.strip() else ""
 
-    def delegated(self, task: str, result: str, child_session_id: str) -> None:
+    def delegated(self, task: str, result: str, child_session_id: SessionId | None) -> None:
         task, result = self.scrubbed_texts(task, result)
         self._guarded("on_delegation", lambda: self.provider.on_delegation(
-            task, result, child_session_id=child_session_id), None)
+            task, result, child_session_id=child_session_id or ""), None)
 
     def ended(self, rows: Sequence[JsonMapping]) -> None:
         """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
