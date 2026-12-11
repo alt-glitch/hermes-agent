@@ -7,6 +7,8 @@
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
 - `identity`: a named profile's identity in `state.db`, moved on a rename and settled on a delete.
+- `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
+- `migrate`: the upgrade engine every store file uses; `_state_main` holds `main`'s own steps for `state.db`.
 - `schema/`: the DDL of each file, as data.
 """
 

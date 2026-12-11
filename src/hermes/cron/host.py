@@ -20,11 +20,11 @@ from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
 from hermes.cron import notepad
 from hermes.cron import run as turns
-from hermes.cron._executions import SqliteLedger
 from hermes.cron.deliver import Courier
 from hermes.cron.ledger import Delivery, Execution, Status
 from hermes.cron.record import Job
 from hermes.cron.scheduler import Outcome, Scheduler, Settings, this_process
+from hermes.store.cron import open_executions
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +78,7 @@ class Work:
 def scheduler(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]) -> tuple[Scheduler, Config]:
     config = Config.of(tree, environ)
     store = jobfile.Store(home, lambda: datetime.now(config.zone))
-    ledger = SqliteLedger.at(store.cron_dir)
+    ledger = open_executions(Path(home.path))
     settings = Settings(catch_up_missed=config.catch_up_missed)
     return Scheduler(store, ledger, this_process(), config.zone, settings), config
 

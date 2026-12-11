@@ -57,15 +57,16 @@ class Database:
 
     @classmethod
     def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None], plan: Plan,
-             current: int, *, backup_dir: Path | None = None) -> Database:
+             current: int | None, *, backup_dir: Path | None = None, busy_ms: int = BUSY_TIMEOUT_MS) -> Database:
         """Open (creating if new) the file at *path*. *schema* names a DDL file in
         `src/hermes/store/schema/`; *init* writes the rows a fresh file starts with, in the
         same transaction as the DDL. An existing file is first brought up to date by *plan*
-        (a copy goes to *backup_dir* before its first change) and must then say *current*."""
+        (a copy goes to *backup_dir* before its first change) and must then say *current* (None: a
+        file with no version, as `main` writes several)."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None, check_same_thread=False)
+        conn = sqlite3.connect(path, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False)
         try:
-            conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+            conn.execute(f"PRAGMA busy_timeout={busy_ms}")
             conn.execute("PRAGMA foreign_keys=ON")
             database = cls(path, conn)
             if not database._has_schema():

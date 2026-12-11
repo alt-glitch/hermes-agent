@@ -90,7 +90,7 @@ class Plan:
     steps: Sequence[Step]
     version: Callable[[sqlite3.Connection], int | None]   # the version the file says it has
     newest: int                                           # the newest version this code understands
-    ledger: Ledger
+    ledger: Ledger | None                                 # None: the file has nowhere to record steps
 
 
 def due(conn: sqlite3.Connection, steps: Sequence[Step]) -> bool:
@@ -182,7 +182,8 @@ def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | Non
             step.apply(conn)
             at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
             saved = f" backup={copy}" if copy else ""
-            plan.ledger.record(conn, step.name, f"{at} from schema {start}{saved}")
+            if plan.ledger is not None:
+                plan.ledger.record(conn, step.name, f"{at} from schema {start}{saved}")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
