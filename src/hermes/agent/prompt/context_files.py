@@ -324,10 +324,11 @@ def _empty(path: Path) -> Status:
         return Status.UNREADABLE
 
 
-def _verdict(content: str, size: int, cap: int, *, user_authored: bool = False) -> Status:
-    if threats.scan(content.removeprefix("﻿"), "context"):
+def _verdict(content: str, rendered: str, cap: int, *, user_authored: bool = False) -> Status:
+    """*content*'s scan verdict, else whether *rendered* (what the prompt would carry) is over *cap*."""
+    if threats.scan(content.removeprefix("\ufeff"), "context"):
         return Status.FLAGGED if user_authored else Status.BLOCKED
-    return Status.TRUNCATED if size > cap else Status.LOADED
+    return Status.TRUNCATED if len(rendered) > cap else Status.LOADED
 
 
 def sources(facts: Facts, soul: Path | None, *, user_authored: bool = True) -> tuple[ContextFile, ...]:
