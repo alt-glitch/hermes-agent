@@ -179,7 +179,7 @@ class Transcript:
         call arguments in canonical form (the rows keep the provider's own text, as stored)."""
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
         messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
-        return self.rewire(messages) if self.rewire is not None else messages
+        return _joined_users(self.rewire(messages) if self.rewire is not None else messages)
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
@@ -285,3 +285,24 @@ class Transcript:
         self._uids.append(meta.uid or "")
         if self._sink is not None:
             self._sink(message, meta)
+
+
+# A user row that opens with one of these is not the user's own text: a steer, or a compaction summary.
+_NOT_TYPED = ("[OUT-OF-BAND USER MESSAGE", "[CONTEXT COMPACTION", "[PRIOR CONTEXT")
+
+
+def _joined_users(messages: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
+    """As `main` sends them (`session_rules.turns._merge_consecutive_users`): two user rows in a row
+    (a turn that ended unanswered, then the next one) go as one, joined by a blank line, when both are
+    plain text the user typed; the stored rows stay apart."""
+    joined: list[Mapping[str, Any]] = []
+    for message in messages:
+        previous = joined[-1] if joined else None
+        before, now = (previous or {}).get("content"), message.get("content")
+        if previous is not None and previous.get("role") == "user" and message.get("role") == "user" \
+                and isinstance(before, str) and isinstance(now, str) and not before.startswith(_NOT_TYPED):
+            joined[-1] = {**previous, "content": f"{before}\n\n{now}" if before and now else before or now}
+            continue
+        joined.append(message)
+    return tuple(joined)
+
