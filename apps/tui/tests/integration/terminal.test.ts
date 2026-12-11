@@ -160,10 +160,13 @@ describe('the new terminal UI against the real backend', () => {
   }, 60_000)
 
   test('a slash command the server runs shows its output', async () => {
-    const { pty } = await start('help', [{ text: 'unused' }])
+    const { pty } = await start('help', [{ text: 'the model answered' }])
     await waitFor(pty, '● ')
     await type(pty, '/help\r')
     await waitFor(pty, /· .+/)
+    // A command is run, never sent to the model as a message (Enter on an open completion list once was).
+    await Bun.sleep(1500)
+    expect(await text(pty)).not.toContain('the model answered')
   }, 60_000)
 
   test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {
@@ -285,6 +288,21 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'a tiny picture')
     const sent = await Bun.file(join(world.root, 'requests.jsonl')).text()
     expect(sent).toContain('data:image/png;base64')
+  }, 60_000)
+
+  test('Ctrl+D twice in the switcher deletes a conversation; once only asks', async () => {
+    const { pty } = await start('delete', [{ text: 'first chat reply' }, { text: 'unused' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'a chat to delete\r')
+    await waitFor(pty, 'first chat reply')
+    await type(pty, '/new\r')
+    await waitFor(pty, /❯\s*\n● /)
+    pty.write('\x18')
+    await waitFor(pty, '1 conversations')
+    pty.write('\x04')
+    await waitFor(pty, 'ctrl+d again to delete it')
+    pty.write('\x04')
+    await waitFor(pty, '0 conversations')
   }, 60_000)
 
   test('the line fallback never draws a frame', async () => {

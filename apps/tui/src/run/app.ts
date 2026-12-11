@@ -46,6 +46,8 @@ type Overlay =
       index: number
       hits: readonly { session: Session; match: Match }[] | null
       tookMs: number | null
+      /** A conversation Ctrl+D was pressed on once: a second press deletes it. */
+      deleting: string | null
       /** The last exchange of each conversation looked at, fetched once (null while it loads). */
       readonly previews: Map<string, Preview | null>
     }
@@ -366,7 +368,8 @@ export class TerminalApp {
       case 'enter':
         if (k.shift || k.alt) this.draft.insert('\n')
         else if (matches.length > 0 && !this.draft.text().includes(' ')) {
-          this.draft.set(matches[this.completion % matches.length]?.name ?? this.draft.text())
+          const pick = matches[this.completion % matches.length]
+          if (pick !== undefined) this.draft.set(`/${pick.name}`)
           void this.submit()
         } else void this.submit()
         break
@@ -751,6 +754,7 @@ export class TerminalApp {
       filter: '',
       index: 0,
       hits: null,
+      deleting: null,
       tookMs: performance.now() - t0,
       previews: new Map(),
     }
@@ -832,6 +836,31 @@ export class TerminalApp {
     }
   }
 
+  /** Ctrl+D on a conversation asks; a second Ctrl+D deletes it (`sessions.delete`). The open one is not deleted. */
+  private async deleteKey(o: Extract<Overlay, { kind: 'sessions' }>): Promise<void> {
+    const target = this.sessionsShown(o)[o.index]?.session
+    if (target === undefined) return
+    if (target.id === this.session.id) {
+      this.note('warning', 'this is the open conversation: /new first, then delete it')
+      this.render()
+      return
+    }
+    if (o.deleting !== target.id) {
+      o.deleting = target.id
+      this.render()
+      return
+    }
+    o.deleting = null
+    const done = await this.backend.client.call('sessions.delete', { session: target.id }).catch(() => null)
+    if (done === null) this.note('warning', 'could not delete that conversation')
+    else {
+      const all = o.all.filter(x => x.id !== target.id)
+      const hits = o.hits?.filter(h => h.session.id !== target.id) ?? null
+      if (this.overlay === o) this.overlay = { ...o, all, hits, index: Math.max(0, o.index - 1) }
+    }
+    this.render()
+  }
+
   /** Fetch the selected conversation's last exchange for the preview pane (wide terminals only). */
   private async preview(): Promise<void> {
     const o = this.overlay
@@ -867,6 +896,11 @@ export class TerminalApp {
     const o = this.overlay
     if (o === null) return
     const n = this.visible().length
+    if (o.kind === 'sessions' && k.ctrl && k.name === 'd') {
+      void this.deleteKey(o)
+      return
+    }
+    if (o.kind === 'sessions') o.deleting = null
     if (k.name === 'escape' || (k.ctrl && k.name === 'c')) this.overlay = null
     else if (k.name === 'up') o.index = (o.index + n - 1) % Math.max(1, n)
     else if (k.name === 'down') o.index = (o.index + 1) % Math.max(1, n)
@@ -942,7 +976,10 @@ export class TerminalApp {
               layout: 'split',
               preview: selected === undefined ? null : (o.previews.get(selected) ?? null),
               tookMs: o.tookMs,
-              keys: '↑↓ select · enter open · esc',
+              keys:
+                o.deleting === null
+                  ? '↑↓ select · enter open · ctrl+d delete · esc'
+                  : 'ctrl+d again to delete it · any key keeps it',
             })
           }
         : undefined
