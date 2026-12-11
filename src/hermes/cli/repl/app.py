@@ -584,6 +584,7 @@ class Repl:
             host.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
+        self.conversation.restart_clock()
         self._meter = self._fresh_meter()
         self._open_behind()
         if clear and self.app is not None:

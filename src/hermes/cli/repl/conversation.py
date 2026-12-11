@@ -64,6 +64,10 @@ class Conversation:
     def elapsed(self) -> float:
         return self._clock() - self._started
 
+    def restart_clock(self) -> None:
+        """A new conversation (`/new`, `/clear`) starts the session clock again, as main's does."""
+        self._started = self._clock()
+
     @property
     def model(self) -> str:
         """The model the session will run (`--model`, else `model.default`), known before it opens."""
