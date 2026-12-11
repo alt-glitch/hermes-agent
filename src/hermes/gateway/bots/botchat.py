@@ -62,6 +62,7 @@ def find(db: Database) -> str | None:
 def ensure(db: Database) -> str:
     """The Bot Chat's session id, its empty row created first when the profile has none."""
     from hermes.core.ids import new_local_session_id
+    from hermes.core.units import epoch_seconds
     from hermes.store.catalog import TitleTaken
     from hermes.store.session_rows import Reservation, reserve
     from hermes.store.sessions import BOT_CHAT_TITLE
@@ -71,7 +72,7 @@ def ensure(db: Database) -> str:
         return found
     with contextlib.suppress(TitleTaken):   # created meanwhile (a desktop, another delivery): that row is it
         reserve(db, Reservation(id=new_local_session_id(), source=SOURCE, title=BOT_CHAT_TITLE, system_prompt=None,
-                                model=None, lock=None, at=time.time()))
+                                model=None, lock=None, at=epoch_seconds(time.time())))
     found = find(db)
     if found is None:
         raise RuntimeError("the Bot Chat could not be created")

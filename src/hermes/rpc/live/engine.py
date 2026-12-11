@@ -56,6 +56,7 @@ from hermes.agent import (
     UsageReported,
     titles,
 )
+from hermes.core import ids
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
@@ -223,7 +224,7 @@ class AgentEngine:
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, key)):  # a client's empty row
+        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, ids.session_id(key))):  # a client's empty row
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it

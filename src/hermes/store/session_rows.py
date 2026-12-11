@@ -14,6 +14,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+from hermes.core.ids import SessionId
+from hermes.core.units import EpochSeconds
+from hermes.store import lineage
 from hermes.store.catalog import CONTENT_JSON_PREFIX, HIDDEN_SOURCES, SessionExists, TitleTaken, decode_content
 from hermes.store.db import Database
 from hermes.store.sessions import RETIRED_PREFIX, clean_title
@@ -52,7 +55,7 @@ class ModelLock:
 
 @dataclass(frozen=True, slots=True)
 class SessionColumns:
-    id: str
+    id: SessionId
     source: str
     user_id: str | None
     model: str | None
@@ -94,13 +97,13 @@ class Listing:
 
 @dataclass(frozen=True, slots=True)
 class Reservation:
-    id: str
+    id: SessionId
     source: str
     title: str | None
     system_prompt: str | None
     model: str | None
     lock: ModelLock | None
-    at: float
+    at: EpochSeconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +141,7 @@ class MessageQuery:
 class MessagePage:
     rows: tuple[MessageColumns, ...]
     more: bool                         # older rows exist (a latest page)
-    session_id: str                    # the row the reads resolved to (the lineage's tip)
+    session_id: SessionId              # the row the reads resolved to (the lineage's tip)
 
 
 _ROW = """
@@ -178,7 +181,7 @@ def _columns(row: Sequence[Any]) -> SessionColumns:
     text, _ = decode_content(row[25])
     preview = str(text or "").strip().replace("\n", " ").replace("\r", " ")
     return SessionColumns(
-        *row[:19], bool(row[19]), bool(row[20]), bool(row[21]), bool(row[22]), bool(config),
+        SessionId(row[0]), *row[1:19], bool(row[19]), bool(row[20]), bool(row[21]), bool(row[22]), bool(config),
         config.get("_delegate_from") is not None, _lock(config), row[24],
         preview[:LIST_PREVIEW] + "..." if len(preview) > LIST_PREVIEW else preview)
 
@@ -194,7 +197,7 @@ def _content(raw: str | None) -> tuple[Json, bool]:
     return value, True
 
 
-def read_session(db: Database, session_id: str) -> SessionColumns | None:
+def read_session(db: Database, session_id: SessionId) -> SessionColumns | None:
     row = db.read(lambda conn: conn.execute(f"{_ROW} WHERE s.id = ?", (session_id,)).fetchone())
     return _columns(row) if row is not None else None
 
@@ -207,7 +210,7 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
              " '$._delegate_from'), '') = ''"]
     params: list[Any] = []
     if not listing.include_children:
-        where.append("s.lineage_root_id = s.id")
+        where.append(lineage.listed_root("s"))
     if listing.source:
         where.append("s.source = ?")
         params.append(listing.source)
@@ -220,13 +223,16 @@ def list_sessions(db: Database, listing: Listing) -> list[SessionColumns]:
         where.append("s.title LIKE ? ESCAPE '\\'")
         params.append("%" + listing.title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     shared = " AND ".join(where)
-    order = ("ORDER BY COALESCE((SELECT r.lineage_activity_at FROM sessions r WHERE r.id = s.lineage_root_id),"
-             " s.started_at) DESC, s.started_at DESC, s.id DESC")
+    # A conversation ranks by its freshest segment (`main`'s LAST_ACTIVE), a child row by its conversation's.
+    order = ("ORDER BY COALESCE((SELECT a.at FROM lineage l JOIN lineage_activity a ON a.root = l.root"
+             " WHERE l.id = s.id), s.started_at) DESC, s.started_at DESC, s.id DESC")
+    with_lineage = f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY}"
 
     def query(conn: sqlite3.Connection) -> list[SessionColumns]:
-        page = conn.execute(f"{_ROW} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
+        page = conn.execute(f"{with_lineage} {_ROW} WHERE {shared} AND s.archived = 0 {order} LIMIT ? OFFSET ?",
                             (*params, listing.limit, listing.offset)).fetchall()
-        pins = conn.execute(f"{_ROW} WHERE {shared} AND s.pinned = 1 ORDER BY s.started_at DESC", params).fetchall()
+        pins = conn.execute(f"{with_lineage} {_ROW} WHERE {shared} AND s.pinned = 1 ORDER BY s.started_at DESC",
+                            params).fetchall()
         rows = [_columns(row) for row in page]
         seen = {row.id for row in rows}
         rows += [found for found in map(_columns, pins) if found.id not in seen]
@@ -262,26 +268,26 @@ def reserve(db: Database, reservation: Reservation) -> SessionColumns:
     return db.write(change)
 
 
-def _lock_json(lock: ModelLock, at: float) -> dict[str, Any]:
+def _lock_json(lock: ModelLock, at: EpochSeconds) -> dict[str, Any]:
     return {"provider": lock.provider, "model": lock.model, "model_options": {}, "route_source": lock.route_source,
             "confirmed": lock.confirmed, "updated_at": at}
 
 
-def is_reserved(db: Database, session_id: str) -> bool:
+def is_reserved(db: Database, session_id: SessionId) -> bool:
     """The row was reserved by a client and no turn has stored anything in it yet."""
     return bool(db.read(lambda conn: conn.execute(
         "SELECT 1 FROM sessions WHERE id = ? AND system_prompt_hash IS NULL AND NOT EXISTS"
         " (SELECT 1 FROM messages WHERE session_id = sessions.id)", (session_id,)).fetchone()))
 
 
-def retire(db: Database, session_id: str, at: float) -> None:
+def retire(db: Database, session_id: SessionId, at: EpochSeconds) -> None:
     """Fence a deleted session's id (`sessions.RETIRED_PREFIX`): `reserve` refuses it, as `main` does."""
     db.write(lambda conn: conn.execute(
         "INSERT INTO state_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (RETIRED_PREFIX + session_id, json.dumps({"retired_at": at, "own": True}))))
 
 
-def set_lock(db: Database, session_id: str, lock: ModelLock, at: float) -> bool:
+def set_lock(db: Database, session_id: SessionId, lock: ModelLock, at: EpochSeconds) -> bool:
     """Record the session's model lock in its `model_config`, beside what else is there."""
     def change(conn: sqlite3.Connection) -> bool:
         row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -294,7 +300,7 @@ def set_lock(db: Database, session_id: str, lock: ModelLock, at: float) -> bool:
     return db.write(change)
 
 
-def set_flags(db: Database, session_id: str, *, hidden: bool | None = None, read_at: float | None = None,
+def set_flags(db: Database, session_id: SessionId, *, hidden: bool | None = None, read_at: EpochSeconds | None = None,
               unread: bool = False) -> None:
     """The sidebar flags `catalog.update` does not carry: hidden, and read (`last_read_at`; `unread` clears it)."""
     def change(conn: sqlite3.Connection) -> None:
@@ -310,23 +316,25 @@ INBOX_MARKER: Final = "cron_inbox"
 """The `model_config` key whose presence makes a conversation an Inbox item (`main`'s `cron/inbox.py`)."""
 
 
-def file_in_inbox(db: Database, session_id: str, marker: dict[str, Json]) -> str | None:
+def file_in_inbox(db: Database, session_id: SessionId, marker: dict[str, Json]) -> SessionId | None:
     """File the conversation holding *session_id* into the Inbox, as `main` does: *marker* under
     `INBOX_MARKER` on its tip row (where a run that compressed continued), and unread (`last_read_at`
     0, `main`'s "unread"; NULL means never tracked, which reads as read) across its lineage. A
     conversation filed before is left as it is (a run is filed once; the user may have read it since).
     The tip's id, or None when no such session exists."""
-    def change(conn: sqlite3.Connection) -> str | None:
+    def change(conn: sqlite3.Connection) -> SessionId | None:
         try:
-            root, tip = _lineage(conn, session_id)
+            members = _conversation(conn, session_id)
         except KeyError:
             return None
+        tip = members[-1]
         row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()
         if INBOX_MARKER in (current := _config(row[0])):
             return tip
         config = {**current, INBOX_MARKER: marker}
         conn.execute("UPDATE sessions SET model_config = ? WHERE id = ?", (json.dumps(config), tip))
-        conn.execute("UPDATE sessions SET last_read_at = 0.0 WHERE id = ? OR lineage_root_id = ?", (root, root))
+        conn.execute("UPDATE sessions SET last_read_at = 0.0 WHERE id IN (SELECT value FROM json_each(?))",
+                     (json.dumps(members),))
         return tip
 
     return db.write(change)
@@ -346,24 +354,22 @@ def next_title(db: Database, base: str) -> str:
     return db.read(query)
 
 
-def _lineage(conn: sqlite3.Connection, session_id: str) -> tuple[str, str]:
-    """(root, tip) of the lineage *session_id* belongs to."""
-    root = conn.execute("SELECT COALESCE(lineage_root_id, id) FROM sessions WHERE id = ?", (session_id,)).fetchone()
+def _conversation(conn: sqlite3.Connection, session_id: SessionId) -> list[SessionId]:
+    """Every session of the conversation *session_id* belongs to, oldest first: the last is its tip."""
+    root = lineage.root_of(conn, session_id)
     if root is None:
         raise KeyError(session_id)
-    tip = conn.execute("SELECT id FROM sessions WHERE lineage_root_id = ? ORDER BY started_at DESC, rowid DESC"
-                       " LIMIT 1", (root[0],)).fetchone()
-    return root[0], tip[0] if tip else session_id
+    return lineage.members(conn, root) or [session_id]
 
 
-def read_messages(db: Database, session_id: str, query: MessageQuery) -> MessagePage:
+def read_messages(db: Database, session_id: SessionId, query: MessageQuery) -> MessagePage:
     """A page of the conversation's messages across its lineage, oldest first."""
     def read(conn: sqlite3.Connection) -> MessagePage:
-        root, tip = _lineage(conn, session_id)
+        members = _conversation(conn, session_id)
         shown = "(m.active = 1 OR m.compacted = 1)" if query.compacted else "m.active = 1"
-        where = (f"m.session_id IN (SELECT id FROM sessions WHERE lineage_root_id = ? OR id = ?) AND {shown}"
+        where = (f"m.session_id IN (SELECT value FROM json_each(?)) AND {shown}"
                  " AND (? IS NULL OR m.id < ?) AND (? IS NULL OR m.id > ?)")
-        params = (root, root, query.before, query.before, query.after, query.after)
+        params = (json.dumps(members), query.before, query.before, query.after, query.after)
         if query.latest:
             found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id DESC LIMIT ? OFFSET ?",
                                  (*params, query.limit + 1, query.offset)).fetchall()
@@ -372,19 +378,18 @@ def read_messages(db: Database, session_id: str, query: MessageQuery) -> Message
             found = conn.execute(f"{_MESSAGE} WHERE {where} ORDER BY m.id LIMIT ? OFFSET ?",
                                  (*params, query.limit, query.offset)).fetchall()
             more = False
-        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, tip)
+        return MessagePage(tuple(_message(row, query.preview_chars) for row in found), more, members[-1])
 
     return db.read(read)
 
 
-def read_message(db: Database, session_id: str, message_id: int) -> tuple[str, MessageColumns] | None:
+def read_message(db: Database, session_id: SessionId, message_id: int) -> tuple[SessionId, MessageColumns] | None:
     """One shown message of the conversation, whole, with the tip id the conversation resolves to."""
-    def read(conn: sqlite3.Connection) -> tuple[str, MessageColumns] | None:
-        root, tip = _lineage(conn, session_id)
+    def read(conn: sqlite3.Connection) -> tuple[SessionId, MessageColumns] | None:
+        members = _conversation(conn, session_id)
         row = conn.execute(f"{_MESSAGE} WHERE m.id = ? AND (m.active = 1 OR m.compacted = 1) AND m.session_id IN"
-                           " (SELECT id FROM sessions WHERE lineage_root_id = ? OR id = ?)",
-                           (message_id, root, root)).fetchone()
-        return (tip, _message(row, None)) if row is not None else None
+                           " (SELECT value FROM json_each(?))", (message_id, json.dumps(members))).fetchone()
+        return (members[-1], _message(row, None)) if row is not None else None
 
     return db.read(read)
 

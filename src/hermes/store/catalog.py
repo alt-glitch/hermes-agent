@@ -49,8 +49,8 @@ UNSET: Final = Unset.TOKEN
 class SessionRow:
     """One conversation as a list shows it; usage is summed over every row of the lineage."""
 
-    id: str                            # lineage root
-    tip: str                           # newest row of the lineage
+    id: SessionId                      # lineage root
+    tip: SessionId                     # newest row of the lineage
     title: str | None
     title_source: str | None           # "derived", "llm" or "user": who named it
     source: str
@@ -212,7 +212,7 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars, _) = row
-    return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
+    return SessionRow(SessionId(ident), SessionId(tip), title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
                       cache_read, reasoning, calls, cost, prompt_chars or None)
 

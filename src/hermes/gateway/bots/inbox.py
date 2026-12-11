@@ -14,11 +14,16 @@ NO_SESSION = "inbox: this run has no session to file"
 
 def file_run(db: Database, session: str | None, job_id: str, job_name: str, output: str, now: float) -> str | None:
     """File run session *session* into the Inbox; None once filed, else why not."""
+    from hermes.core.ids import InvalidId, session_id
     from hermes.store.session_rows import file_in_inbox
 
     if not session:
         return NO_SESSION
+    try:
+        sid = session_id(session)
+    except InvalidId:
+        return f"{NO_SESSION} (not a session id)"
     preview = " ".join(output.split())[:PREVIEW_CHARS]
     marker: dict[str, str | float | int | bool | None] = {"job_id": job_id, "job_name": job_name or job_id,
                                                          "delivered_at": now, "preview": preview}
-    return None if file_in_inbox(db, session, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"
+    return None if file_in_inbox(db, sid, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"
