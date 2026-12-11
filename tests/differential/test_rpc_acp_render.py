@@ -2,9 +2,8 @@
 transcript, against what `main`'s ACP adapter renders for the same input (its own helpers, run in
 the baseline interpreter and serialized the way its ACP SDK puts them on the wire).
 
-The functions compared are private to `hermes.rpc.acp`: the whole-process e2e test cannot make the
-engine on this branch ask an approval or run every tool, so the rendering is judged here, case by
-case. Known differences are listed in `KNOWN` with the reason."""
+The functions compared are private to `hermes.rpc.acp`: the whole-process e2e test cannot run every
+tool with every result shape, so the rendering is judged here, case by case. Known differences are listed in `KNOWN` with the reason."""
 
 import json
 from typing import Any
