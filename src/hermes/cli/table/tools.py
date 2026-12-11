@@ -18,12 +18,14 @@ NODES = (
         A('--platform', default='cli', help='Platform to show (default: cli)'),
     )),
     C(('tools', 'disable'),
+      handler='hermes.cli.commands.tools:disable',
       help='Disable toolsets or MCP tools',
       arguments=(
         A('names', nargs='+', help='Toolset name (e.g. web) or MCP tool in server:tool form', metavar='NAME'),
         A('--platform', default='cli', help='Platform to apply to (default: cli)'),
     )),
     C(('tools', 'enable'),
+      handler='hermes.cli.commands.tools:enable',
       help='Enable toolsets or MCP tools',
       arguments=(
         A('names', nargs='+', help='Toolset name or MCP tool in server:tool form', metavar='NAME'),
