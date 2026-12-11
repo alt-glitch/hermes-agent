@@ -10,6 +10,7 @@ from typing import Any
 
 from hermes.core import fs, proc
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping
 from hermes.core.redact import Mode, Redactor, RedactPolicy
 from hermes.cron import jobs as _store
 
@@ -33,7 +34,7 @@ LOCAL_ONLY = (
     "deliver='telegram' or deliver='all'.")
 
 
-def repeat_text(record: Mapping[str, Any]) -> str:
+def repeat_text(record: JsonMapping) -> str:
     rep = _store.repeat(dict(record))
     times, done = rep.get("times"), rep.get("completed", 0)
     if times is None:
@@ -43,7 +44,7 @@ def repeat_text(record: Mapping[str, Any]) -> str:
     return f"{done}/{times}" if done else f"{times} times"
 
 
-def summary(record: Mapping[str, Any], redact_errors: bool = True) -> dict[str, Any]:
+def summary(record: JsonMapping, redact_errors: bool = True) -> dict[str, Any]:
     """The job as `list`, `create` and `update` show it."""
     prompt = _store.text(record.get("prompt"))
     names = _store.skills(record.get("skill"), record.get("skills"))
@@ -80,7 +81,7 @@ def summary(record: Mapping[str, Any], redact_errors: bool = True) -> dict[str, 
     return out
 
 
-def guidance(record: Mapping[str, Any], deliver: str | None) -> list[str]:
+def guidance(record: JsonMapping, deliver: str | None) -> list[str]:
     notes = []
     if record.get("monitor_script") or record.get("monitor_url"):
         notes.append("Monitor mode: the source runs first each tick and its output is hashed as exact bytes — "
@@ -111,7 +112,7 @@ def _home_channel(platform: str, environ: Mapping[str, str]) -> bool:
     return bool(environ.get(HOME_CHANNELS.get(platform.lower(), ""), "").strip())
 
 
-def reaches_someone(record: Mapping[str, Any], environ: Mapping[str, str]) -> bool:
+def reaches_someone(record: JsonMapping, environ: Mapping[str, str]) -> bool:
     """Whether some delivery target resolves now. A rough stand-in for the gateway's resolver:
     explicit chats, bot-chat, rooms and the inbox resolve; a bare platform, `all`, and `origin`
     without an origin need a home channel."""
@@ -127,13 +128,13 @@ def reaches_someone(record: Mapping[str, Any], environ: Mapping[str, str]) -> bo
         elif ":" in token or token in ("inbox", "bot-chat"):
             found = True
         else:
-            found = _home_channel(token, environ) or (origin is not None and origin.get("platform") == token)
+            found = _home_channel(token, environ) or (isinstance(origin, dict) and origin.get("platform") == token)
         if found:
             return True
     return False
 
 
-def local_notice(record: Mapping[str, Any], deliver: str | None, environ: Mapping[str, str]) -> str | None:
+def local_notice(record: JsonMapping, deliver: str | None, environ: Mapping[str, str]) -> str | None:
     if (deliver or "").strip().lower() == "local" or reaches_someone(record, environ):
         return None
     return LOCAL_ONLY

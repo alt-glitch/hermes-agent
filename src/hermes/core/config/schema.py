@@ -36,6 +36,7 @@ class Field:
     secret: bool = False
     seed: bool = True  # False: the runtime reads the key but the defaults do not hold it
     doc: str = ""
+    nullable: bool = False  # null (and false) in the file mean "off": the typed view keeps None
 
 
 def _kind_of(value: Any) -> Kind:
@@ -49,9 +50,9 @@ def _kind_of(value: Any) -> Kind:
 
 
 def F(default: Any, doc: str = "", *, kind: Kind | None = None, secret: bool = False,
-      seed: bool = True) -> Field:
+      seed: bool = True, nullable: bool = False) -> Field:
     """A table leaf; the index fills in its path."""
-    return Field((), default, kind or _kind_of(default), secret, seed, doc)
+    return Field((), default, kind or _kind_of(default), secret, seed, doc, nullable)
 
 
 @cache

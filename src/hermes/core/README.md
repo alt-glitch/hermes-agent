@@ -41,6 +41,7 @@ readers of `hermes.store` it is counted by `scripts/lint/py_types.py` (`brand_ca
 | `JsonValue`, `JsonObject`, `JsonArray`, `JsonMapping` (`json`) | `parse_json(text)`, `parse_object(text)`, `to_json(x)`; narrow with `as_object`, `as_str`, `as_int`, ... | `Any` for opaque data, `.get()` chains that guess; NaN written as JSON |
 | `HomePath` (`layout`) | `home_path(home, *parts)` and the named paths (`state_db(home)`, `config_yaml(home)`, `config_backups(home)`, ...) | a user-typed path where Hermes' own file is meant; a part with `..` escaping the home |
 | `EnvVar[T]` (`environ`) | `EnvVar(name, parse)`; `read(environ, var) -> T \| None` | `os.environ.get` with a different truth table at each reader |
+| `AgentSection`, `ModelSection`, ... (`config.views`, generated) | `config.view(AgentSection)` on a loaded `Config`; `.problems`, `.unknown`, `.to_tree()` | `config.get("a.b")` and `dict(config.get("x") or {})` chains, each with its own idea of a wrong-typed value; a key in `config.yaml` read under a name the schema does not have; `model.api_key` as text |
 
 Cost (measured, load 20): importing `ids`, `units`, `secret`, `json`, `layout` costs 0.17-0.32 ms each and none of
 them imports `dataclasses` (which `--version` never loads); a brand call is 17 ns, a checking function 100-230 ns,
