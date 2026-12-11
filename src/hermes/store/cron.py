@@ -28,9 +28,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path
+from typing import NewType
 
 from hermes.core import clock
 from hermes.core.clock import Instant
+from hermes.core.ids import JobId
 from hermes.store.db import Database
 from hermes.store.migrate import Plan, Step
 
@@ -62,6 +64,7 @@ class Source(enum.StrEnum):
     TICK = "builtin"
     MANUAL = "direct"
     SCHEDULER = "scheduler"   # rows the scheduler books itself (missed)
+    RETRY = "retry"           # a silent re-run of a run that never reached the model: spends no `repeat`
 
 
 class Delivery(enum.StrEnum):
@@ -72,6 +75,7 @@ class Delivery(enum.StrEnum):
     QUEUED = "queued"
     NOT_CONFIGURED = "not_configured"
     SUPPRESSED = "suppressed"
+    SUPPRESSED_ACKED = "suppressed_acked"   # a failure notice withheld: the user was told, or acknowledged it
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +181,22 @@ def _index_due(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_executions_occurrence'").fetchone() is None
 
 
-_PLAN = Plan((Step("executions.columns", _columns_due, _add_columns),
+def _table_due(conn: sqlite3.Connection) -> bool:
+    """A file `main` made for its incidents alone (they can precede the first execution) has no
+    `executions` table yet."""
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executions'").fetchone() is None
+
+
+def _create_table(conn: sqlite3.Connection) -> None:
+    text = (Path(__file__).parent / "schema" / "cron_executions.sql").read_text(encoding="utf-8")
+    ddl = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
+    for statement in (part.strip() for part in ddl.split(";")):
+        if statement:
+            conn.execute(statement)
+
+
+_PLAN = Plan((Step("executions.table", _table_due, _create_table),
+              Step("executions.columns", _columns_due, _add_columns),
               Step("executions.occurrence_index", _index_due, lambda c: c.execute(_OCCURRENCE_INDEX))),
              lambda conn: None, 0, None)  # one table, `main`'s: the copy and the log line say what changed
 
@@ -216,9 +235,9 @@ class ExecutionLedger:
                now: Instant, lapsed: Lapsed, limit: int | None) -> Claimed | Taken:
         new_id, stamp = uuid.uuid4().hex, instant_text(now)
         if scheduled is not None:
-            booked = [(at, row_id, status) for row_id, raw, status in c.execute(
-                "SELECT id, scheduled_instant, status FROM executions WHERE job_id=? AND scheduled_instant IS NOT "
-                "NULL", (job_id,)) if (at := _when(raw)) is not None]
+            booked = [(at, row_id, status if kind != Source.RETRY else "") for row_id, raw, status, kind in c.execute(
+                "SELECT id, scheduled_instant, status, source FROM executions WHERE job_id=? AND scheduled_instant IS "
+                "NOT NULL", (job_id,)) if (at := _when(raw)) is not None]
             same = [row_id for at, row_id, _ in booked if at == scheduled]
             if same:
                 held = self._get(c, same[-1])
@@ -334,8 +353,8 @@ class ExecutionLedger:
         """Scheduled occurrences of the job that ran or may have: what `repeat: N` counts."""
         marks = ",".join("?" * len(_RAN))
         return self.db.read(lambda c: c.execute(
-            "SELECT COUNT(*) FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL AND status IN "
-            f"({marks})", (job_id, *_RAN)).fetchone()[0])
+            "SELECT COUNT(*) FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL AND source != 'retry' "
+            f"AND status IN ({marks})", (job_id, *_RAN)).fetchone()[0])
 
 
 # --- the delivery queue: `<home>/cron/deliveries.db` ----------------------------------------------
@@ -519,3 +538,135 @@ def _prune_deliveries(c: sqlite3.Connection, keep: int = KEEP_TERMINAL) -> None:
                   f"{_OLDEST} LIMIT ?", (excess,))
         c.execute(f"DELETE FROM deliveries WHERE execution_id IN (SELECT execution_id FROM deliveries WHERE status IN "
                   f"{_SETTLED_SQL} ORDER BY {_OLDEST} LIMIT ?)", (excess,))
+
+
+# --- failure incidents: `cron_incidents` in the same file, on `main`'s DDL ---------------------------------
+
+INCIDENTS_DDL = (
+    "CREATE TABLE IF NOT EXISTS cron_incidents (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, error_sig TEXT NOT NULL, "
+    "state TEXT NOT NULL, failure_type TEXT NOT NULL DEFAULT 'unknown', first_seen_at TEXT NOT NULL, "
+    "last_seen_at TEXT NOT NULL, acked_at TEXT, alerted_at TEXT, closed_at TEXT, error TEXT NOT NULL, "
+    "output_file TEXT)",
+    "CREATE INDEX IF NOT EXISTS idx_cron_incidents_job ON cron_incidents(job_id)",
+    "CREATE INDEX IF NOT EXISTS idx_cron_incidents_state ON cron_incidents(state)",
+)
+DELIVERY_FAILED = "delivery_failed"   # a refused send: resolved by a clean send, never by a good run
+IncidentId = NewType("IncidentId", str)
+"""`<first 6 of the job id>_<signature>`, as `main` mints it."""
+
+
+class IncidentState(enum.StrEnum):
+    """`main`'s states: a failure is `detected`, `alerted` once its notice left, `resolved` by a good
+    run (a repeat re-opens it), `closed` when the user acknowledged it (silent for good)."""
+
+    DETECTED = "detected"
+    ALERTED = "alerted"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
+
+
+@dataclass(frozen=True, slots=True)
+class Incident:
+    id: IncidentId
+    job_id: JobId
+    signature: str
+    state: IncidentState
+    failure_type: str
+    first_seen: Instant
+    last_seen: Instant
+    alerted: Instant | None
+    closed: Instant | None
+    error: str
+    output_file: str = ""     # the run document the failure left ("" when none)
+
+
+_INCIDENT_COLUMNS = ("id, job_id, error_sig, state, failure_type, first_seen_at, last_seen_at, alerted_at, closed_at, "
+                     "error, output_file")
+
+
+def _incident(row: tuple) -> Incident:
+    def at(value: object) -> Instant | None:
+        try:
+            return clock.parse_instant(value, UTC) if isinstance(value, str) and value else None
+        except ValueError:
+            return None
+
+    state = row[3] if row[3] in IncidentState._value2member_map_ else IncidentState.DETECTED
+    return Incident(IncidentId(row[0]), JobId(row[1]), row[2], IncidentState(state), row[4], at(row[5]) or Instant(0.0),
+                    at(row[6]) or Instant(0.0), at(row[7]), at(row[8]), row[9], row[10] or "")
+
+
+class Incidents:
+    """One job's failures grouped by signature, so a job failing the same way pings once. The table is
+    created with the first incident, as `main` does (a home that never failed has none)."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    @staticmethod
+    def _ensure(c: sqlite3.Connection) -> None:
+        for statement in INCIDENTS_DDL:
+            c.execute(statement)
+
+    def record(self, key: IncidentId, job: JobId, signature: str, error: str, failure_type: str, now: Instant,
+               output_file: str | None) -> Incident:
+        """Open the incident (`detected`) or refresh it; a `resolved` one re-opens as `detected`."""
+        stamp = instant_text(now)
+
+        def write(c: sqlite3.Connection) -> Incident:
+            self._ensure(c)
+            c.execute(
+                "INSERT INTO cron_incidents (id, job_id, error_sig, state, failure_type, first_seen_at, last_seen_at, "
+                "error, output_file) VALUES (?, ?, ?, 'detected', ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "last_seen_at=excluded.last_seen_at, error=excluded.error, failure_type=excluded.failure_type, "
+                "output_file=excluded.output_file, "
+                "alerted_at=CASE WHEN state='resolved' THEN NULL ELSE alerted_at END, "
+                "closed_at=CASE WHEN state='resolved' THEN NULL ELSE closed_at END, "
+                "state=CASE WHEN state='resolved' THEN 'detected' ELSE state END",
+                (key, job, signature, failure_type, stamp, stamp, error, output_file))
+            return _incident(c.execute(f"SELECT {_INCIDENT_COLUMNS} FROM cron_incidents WHERE id=?",
+                                       (key,)).fetchone())
+
+        return self.db.write(write)
+
+    def alerted(self, key: IncidentId, now: Instant) -> bool:
+        """The notice left: `alerted`, stamped now (restarting the reminder window). Never a closed one."""
+        def write(c: sqlite3.Connection) -> bool:
+            self._ensure(c)
+            return c.execute("UPDATE cron_incidents SET state='alerted', alerted_at=? WHERE id=? AND state != 'closed'",
+                             (instant_text(now), key)).rowcount == 1
+
+        return self.db.write(write)
+
+    def ack(self, key: IncidentId, now: Instant) -> bool:
+        """The user acknowledged it: `closed`, and that signature stays silent."""
+        def write(c: sqlite3.Connection) -> bool:
+            self._ensure(c)
+            stamp = instant_text(now)
+            return c.execute("UPDATE cron_incidents SET state='closed', closed_at=?, acked_at=? "
+                             "WHERE id=? AND state != 'closed'", (stamp, stamp, key)).rowcount == 1
+
+        return self.db.write(write)
+
+    def resolve(self, job: JobId, now: Instant, *, delivery: bool = False) -> int:
+        """A good run resolves the job's open incidents (a clean send, with *delivery*, its send ones)."""
+        def write(c: sqlite3.Connection) -> int:
+            self._ensure(c)
+            kind = "failure_type = ?" if delivery else "failure_type != ?"
+            sql = ("UPDATE cron_incidents SET state='resolved', closed_at=? WHERE job_id=? "
+                   f"AND state IN ('detected', 'alerted') AND {kind}")
+            return c.execute(sql, (instant_text(now), job, DELIVERY_FAILED)).rowcount
+
+        return self.db.write(write)
+
+    def find(self, job: JobId | None = None, state: IncidentState | None = None) -> list[Incident]:
+        def read(c: sqlite3.Connection) -> list[Incident]:
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='cron_incidents'").fetchone() is None:
+                return []
+            where = [*(["job_id=?"] if job else []), *(["state=?"] if state else [])]
+            clause = f" WHERE {' AND '.join(where)}" if where else ""
+            args = tuple(x for x in (job, state.value if state else None) if x)
+            return [_incident(r) for r in c.execute(
+                f"SELECT {_INCIDENT_COLUMNS} FROM cron_incidents{clause} ORDER BY last_seen_at DESC", args)]
+
+        return self.db.read(read)

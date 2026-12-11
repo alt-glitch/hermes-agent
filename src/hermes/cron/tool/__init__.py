@@ -6,7 +6,6 @@
 - `_store`: the jobs file: locked read-modify-write that keeps every entry it does not change, and
   the total read of one record (state, skills, name). The scheduler can take it as its job store.
 - `schedule`: the schedule grammar, the stored schedule record and the next run.
-- `_cronexpr`: cron expressions without a third-party parser.
 - `arguments`: argument normalizers and validations.
 - `scan`: prompt threat scan and the gateway-lifecycle guard.
 - `summary`: the job summary, guidance notes, delivery and scheduler-liveness notices.

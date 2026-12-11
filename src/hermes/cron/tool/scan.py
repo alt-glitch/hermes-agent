@@ -6,9 +6,12 @@ the like) removed, so a full-width or hyphen-split spelling of a blocked directi
 blocked. Zero-width, bidi and TAG characters are refused outright, as `main` refuses them.
 """
 
+import logging
 import re
 import unicodedata
 from pathlib import Path
+
+log = logging.getLogger("hermes.cron")
 
 _SECRET_VAR = r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|API)\w*\}?"
 _NEGATOR = (r"(?:(?:do|does|did|ca|could|would|should|wo|must|need|is|are|was|were|ai|has|have|had)n['\u2019]?t"
@@ -63,6 +66,21 @@ def _invisible(prompt: str) -> str | None:
     return next((ch for ch in _INVISIBLE if ch in found), None)
 
 
+def strip_invisible(text: str) -> tuple[str, list[str]]:
+    """*text* without its invisible characters (an emoji's ZWJ and a subdivision flag's tags kept) and the
+    `U+XXXX` labels removed, sorted (`main`'s `_strip_invisible_unicode`)."""
+    flagged = {i for m in _FLAGS.finditer(text) for i in range(m.start() + 1, m.end())}
+    kept: list[str] = []
+    removed: set[str] = set()
+    for i, ch in enumerate(text):
+        if ch in _INVISIBLE and i not in flagged and not (
+                ch == "\u200d" and _emoji_at(text, i - 1, -1) and _emoji_at(text, i + 1, 1)):
+            removed.add(f"U+{ord(ch):04X}")
+        else:
+            kept.append(ch)
+    return "".join(kept), sorted(removed)
+
+
 def fold(text: str) -> str:
     """The text the patterns see: format characters dropped, compatibility forms folded."""
     return unicodedata.normalize("NFKC", "".join(ch for ch in text if unicodedata.category(ch) != "Cf"))
@@ -72,8 +90,24 @@ def scan_prompt(prompt: str) -> str:
     """The refusal for a prompt, or ""."""
     if (ch := _invisible(prompt)) is not None:
         return f"Blocked: prompt contains invisible unicode U+{ord(ch):04X} (possible injection)."
+    return _first_match(prompt, _PATTERNS)
+
+
+def scan_assembled(text: str) -> tuple[str, str]:
+    """The looser scan of a run's assembled message when it carries skills or run data (script
+    output, an upstream job's answer, the notepad, a monitor's diff): that data legitimately quotes
+    commands, so only the four injection directives refuse it, and invisible characters are removed,
+    never refused (`main`'s `_scan_cron_skill_assembled`, #3968). The cleaned text and the refusal."""
+    cleaned, removed = strip_invisible(text)
+    if removed:
+        log.warning("cron: stripped %d invisible character(s) (%s) from a run's assembled message", len(removed),
+                    ", ".join(removed))
+    return cleaned, _first_match(cleaned, _PATTERNS[:4])
+
+
+def _first_match(prompt: str, patterns: tuple[tuple[re.Pattern[str], str], ...]) -> str:
     folded = fold(prompt)
-    for regex, pid in _PATTERNS:
+    for regex, pid in patterns:
         if regex.search(_NEGATED_FORGET.sub(lambda m: m[1] + " " * 6, folded) if pid == "forget_rules" else folded):
             return (f"Blocked: prompt matches threat pattern '{pid}'. Cron prompts must not contain injection or "
                     "exfiltration payloads." + _REMEDIES.get(pid, ""))

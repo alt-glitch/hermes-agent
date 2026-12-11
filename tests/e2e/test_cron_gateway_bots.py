@@ -101,7 +101,7 @@ def world(tmp_path: Path) -> Iterator[dict[str, Any]]:
         procs[-1].terminate()
         procs[-1].wait(timeout=30)
 
-    yield {"home": home, "log": log, "launch": launch, "stop": stop, "cwd": str(tmp_path)}
+    yield {"home": home, "log": log, "launch": launch, "stop": stop, "cwd": str(tmp_path), "pid": lambda: procs[-1].pid}
     for proc in procs:
         if proc.poll() is None:
             proc.terminate()
@@ -125,6 +125,12 @@ def _wait(check: Callable[[], bool], what: str, timeout: float = 90) -> None:
     while not check():
         assert time.monotonic() < deadline, f"timed out waiting for {what}"
         time.sleep(0.2)
+
+
+def _passed(home: Path, pid: int) -> bool:
+    """The scheduler in process *pid* finished a pass on *home* (`cron/ticker_heartbeat`: `<epoch> <pid>`)."""
+    beat = home / "cron" / "ticker_heartbeat"
+    return beat.exists() and beat.read_text().split()[-1:] == [str(pid)]
 
 
 def _bot_chat(home: Path) -> list[tuple[Any, ...]]:
@@ -195,7 +201,9 @@ def test_each_target_that_is_not_a_chat_gets_the_run_once(world: dict[str, Any])
 
     world["stop"]()
     world["launch"]()
-    time.sleep(6)
+    # Each profile's scheduler has made its first pass in the new process (tick, then redelivery): anything it
+    # would run or send again is claimed by then.
+    _wait(lambda: all(_passed(h, world["pid"]()) for h in (home, work)), "the restarted gateway's first passes")
     assert len(_bot_chat(home)) == 2 and len(_bot_chat(work)) == 2
     assert len(_query(home / "state.db", "SELECT 1 FROM hosted_room_events")) == 1
     assert len(_query(executions, "SELECT 1 FROM executions")) == len(JOBS)
