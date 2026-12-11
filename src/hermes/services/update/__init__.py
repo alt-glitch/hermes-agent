@@ -1,0 +1,15 @@
+"""`hermes update`, and the first update of an install that still runs `main`.
+
+- ``_tree``: one checkout: git, the tree's own `pm install`, its launcher and whether it answers.
+- ``_bridge``: `main`'s updater has moved the checkout here and runs this tree's completion script:
+  install this tree, or put `main` back, and answer `main` in the format it reads.
+- ``_net``: `main`'s launcher still in place over this tree: finish the install and hand over.
+
+Every module here is standard library only (plus `pm`, also standard library only): the bridge and
+the net run in a bare interpreter before this tree has an environment.
+"""
+
+from hermes.services.update._bridge import main as bridge_main
+from hermes.services.update._net import main as handover_main
+
+__all__ = ["bridge_main", "handover_main"]
