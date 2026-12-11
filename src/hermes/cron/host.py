@@ -197,6 +197,21 @@ class Work:
             result = turns.Result(False, "", f"{type(error).__name__}: {error}")
         return result, turns.document(job, message, result, now)
 
+    def recover(self, job: Job, row: Execution) -> Outcome | None:
+        """What a run a dead process finished would have delivered, from the document it wrote."""
+        if row.started_at is None or row.finished_at is None:
+            return None
+        folder = self.output_root / job.id
+        start, end = row.started_at.epoch - 1, row.finished_at.epoch + 1
+        written = [f for f in folder.glob("*.md") if start <= f.stat().st_mtime <= end]
+        if row.status is Status.COMPLETED:
+            if not written:
+                return None
+            text = archive.answer(max(written, key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8")) or ""
+            return Outcome(Status.COMPLETED, None, text)
+        return Outcome(Status.FAILED, row.error, "", Failure(Cause.ERROR, row.error or "the run failed"),
+                       manual=row.scheduled is None)
+
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
         """The result to its targets; a failure to exactly one verdict (`failure.decide`): a silent
         re-run recorded in the job, a notice, or nothing because the user was already told."""
@@ -301,7 +316,7 @@ def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Co
     work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
                 Books(sched.ledger, incidents))
     try:
-        sched.serve(work.run, stop, wake, deliverer=work.deliver)
+        sched.serve(work.run, stop, wake, deliverer=work.deliver, recover=work.recover)
     finally:
         sched.ledger.close()
 

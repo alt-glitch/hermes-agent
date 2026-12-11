@@ -37,6 +37,8 @@ log = logging.getLogger("hermes.cron")
 
 MAX_SLEEP = 60.0
 MAX_COUNTED = 1000
+SEND_GRACE = seconds(60.0)     # a run finished this long ago with no send started was orphaned
+RESEND_WINDOW = seconds(86400.0)  # older orphans are left as they are: their news is stale
 MAX_KEPT = 1000          # execution rows the ledger keeps per home (`main`'s retention)
 UNKNOWN_REASON = ("Scheduler restarted after this execution's owner exited before a durable terminal state; "
                   "whether side effects ran is unknown.")
@@ -102,6 +104,8 @@ class Outcome:
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
+Recover = Callable[[Job, Execution], Outcome | None]
+"""A finished, never-sent run -> what it would have delivered (None: nothing to send)."""
 Deliverer = Callable[[Job, Outcome], tuple[Delivery, tuple[str, ...]]]
 
 
@@ -367,13 +371,42 @@ class Scheduler:
             if success:
                 fs.atomic_write(self.store.cron_dir / "ticker_last_success", str(now), mode=0o600)
 
+    def unsent(self, now: Instant) -> list[Execution]:
+        """Runs that finished (completed or failed) at least `SEND_GRACE` ago and whose send never
+        started (`delivery_outcome` still NULL): their process died between the two writes."""
+        rows = self.ledger.history(None, MAX_KEPT)
+        return [r for r in rows if r.status in (Status.COMPLETED, Status.FAILED) and r.delivery is None
+                and r.finished_at is not None and SEND_GRACE <= now - r.finished_at <= RESEND_WINDOW]
+
+    def redeliver(self, now: Instant, recover: Recover, deliverer: Deliverer) -> int:
+        """Send what a dead process finished but never sent, once: the send is taken with the same
+        NULL -> `queued` compare-and-set a live run takes, so two schedulers (or the late owner) cannot
+        both send it. A run whose outcome is `unknown` is never sent (it may have half-happened)."""
+        return self.redeliver_rows(self.unsent(now), recover, deliverer)
+
+    def redeliver_rows(self, rows: list[Execution], recover: Recover, deliverer: Deliverer) -> int:
+        """`redeliver` for rows read earlier (a stale read is safe: every send is a compare-and-set)."""
+        sent = 0
+        jobs = self.load().jobs
+        for row in rows:
+            job = jobs.get(row.job_id)
+            outcome = recover(job, row) if job is not None else None
+            if job is None or outcome is None:
+                continue
+            log.info("cron: execution %s of job %s finished but was never sent; sending it now", row.id, job.id)
+            if self._deliver(job, row, outcome, deliverer) is not None:
+                sent += 1
+        return sent
+
     def serve(self, runner: Runner, stop: threading.Event, wake: threading.Event | None = None,
-              deliverer: Deliverer | None = None) -> None:
+              deliverer: Deliverer | None = None, recover: Recover | None = None) -> None:
         """Run passes until *stop*; *wake* (set when a job changes) cuts a sleep short."""
         wake = wake or threading.Event()
         while not stop.is_set():
             try:
                 fires, nxt = self.tick(self.clock())
+                if deliverer is not None and recover is not None:
+                    self.redeliver(self.clock(), recover, deliverer)
                 self._heartbeat(success=True)
             except Exception:
                 log.exception("cron: tick failed")

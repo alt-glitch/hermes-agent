@@ -21,6 +21,7 @@ run-nows and time passing. After each failure it checks the verdict:
 import json
 import shutil
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -236,3 +237,58 @@ def test_example_the_ladder_stops_after_three_rungs() -> None:
     """A daily job whose model stays unreachable: three silent re-runs, then the user is told."""
     _replay("interval-1440", [("a_failure", (Cause.UNREACHABLE, "connection refused", False, "")),
                               ("the_same_failure_again", (3, 0))])
+
+
+def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
+    """A process that finished a run and died before its send started: the next pass sends it, once,
+    whoever passes first (two schedulers here); a send that may have started (`queued`) or a run whose
+    outcome is `unknown` is never sent again (`main`'s promise, survey section 4)."""
+    from hermes.cron import jobs as jobfile
+    from hermes.cron.ledger import Owner, Source
+    from hermes.cron.run import header, write_document
+    from hermes.cron.scheduler import Scheduler, Settings
+
+    (tmp_path / "cron").mkdir()
+    record = {"id": "a1b2c3d4e5f6", "name": "watch", "prompt": "p", "deliver": "telegram", "wrap_response": False,
+              "schedule": {"kind": "interval", "minutes": 60, "display": "every 60m"}, "enabled": True,
+              "created_at": START.isoformat(ZONE), "repeat": {"times": None, "completed": 0}}
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps({"jobs": [record]}))
+    ledger = open_executions(tmp_path)
+    try:
+        dead = Owner("dead", 99999, 1)
+        rows = []
+        for status in (Status.COMPLETED, Status.COMPLETED, Status.FAILED):
+            time.sleep(1.05)   # documents are named by the second
+            now = Instant.now()
+            got = ledger.claim("a1b2c3d4e5f6", None, Source.MANUAL.value, dead, now, lambda *_: False)
+            row = got.execution
+            assert ledger.start(row.id, now)
+            job = decode(0, record, ZONE)
+            assert isinstance(job, Job)
+            text = header(job, now, "test") + "\n**Response Characters:** 0\n"
+            write_document(tmp_path / "cron" / "output" / job.id, f"answer {len(rows)}", now, job, 0) if (
+                status is Status.COMPLETED) else None
+            assert ledger.finish(row.id, status, None if status is Status.COMPLETED else "boom", None, Instant.now())
+            rows.append(row)
+            assert text
+        assert ledger.set_delivery(rows[1].id, None, Delivery.QUEUED.value)   # a send that may have happened
+        lost = ledger.claim("a1b2c3d4e5f6", None, Source.MANUAL.value, dead, Instant.now(), lambda *_: False).execution
+        assert ledger.start(lost.id, Instant.now())
+        assert ledger.settle(ledger.get(lost.id), "holder died mid-run", Instant.now())   # `unknown`: never sent
+        later = Instant.now() + seconds(120.0)
+        courier = Courier()
+        work = Work(Home.at(tmp_path), {}, Config(ZONE), courier, lambda *_: Result(True, ""),
+                    books=Books(ledger, Incidents(ledger.db)), clock=lambda: later)
+        store = jobfile.Store(Home.at(tmp_path), lambda: later.at(ZONE))
+        two = [Scheduler(store, ledger, Owner(f"p{i}", i + 1, 1), ZONE, Settings(), clock=lambda: later)
+               for i in range(2)]
+        # Both read the orphans before either sends: only the compare-and-set keeps it to one send.
+        seen = [s.unsent(later) for s in two]
+        sent = sum(s.redeliver_rows(rows_seen, work.recover, work.deliver)
+                   for s, rows_seen in zip(two, seen, strict=True))
+        assert sent == 2, sent                       # the completed run's answer and the failure's notice
+        assert sorted(courier.sent)[0] == "answer 0" and "failed: boom" in sorted(courier.sent)[1], courier.sent
+        assert ledger.get(rows[1].id).delivery == Delivery.QUEUED.value   # never sent again
+        assert sum(s.redeliver(later, work.recover, work.deliver) for s in two) == 0
+    finally:
+        ledger.close()
