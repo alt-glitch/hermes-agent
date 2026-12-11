@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.cron.manage import cronjob_manage
+from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.types import ConversationState, ToolContext
 
 HEALTHY = {"id": "healthy00001", "name": "Healthy", "prompt": "Report", "skills": [], "skill": None,
