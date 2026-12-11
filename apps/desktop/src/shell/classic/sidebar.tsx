@@ -173,7 +173,7 @@ const Sessions = ({ now }: { readonly now: number }) => {
 }
 
 const ProfileRail = () => {
-  const { t, profiles, backends } = useServices()
+  const { t, profiles, backends, navigate } = useServices()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const others = list.filter(profile => profile.name !== backends.home())
   return (
@@ -204,7 +204,12 @@ const ProfileRail = () => {
       <button aria-label={t.t('profiles.importProfile')} className="classic-section-tool" type="button">
         <Codicon name="cloud-download" />
       </button>
-      <button aria-label={t.t('profiles.manageProfiles')} className="classic-section-tool" type="button">
+      <button
+        aria-label={t.t('profiles.manageProfiles')}
+        className="classic-section-tool"
+        onClick={() => navigate({ kind: 'page', page: 'profiles', query: {} })}
+        type="button"
+      >
         <Codicon name="ellipsis" />
       </button>
       <button aria-label={t.t('profiles.connectGateway')} className="classic-section-tool" type="button">

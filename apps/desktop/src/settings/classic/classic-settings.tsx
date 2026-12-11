@@ -147,7 +147,13 @@ const Crumbs = ({ def, page }: { readonly def: TabDef; readonly page: string | n
           {t.t('commandCenter.settings')}
         </button>
         <IconChevronRight aria-hidden size={12} />
-        <span>{label}</span>
+        {current !== null && current.id !== def.subpages[0]?.id ? (
+          <button onClick={() => navigate(settingsRoute(def.tab))} type="button">
+            {label}
+          </button>
+        ) : (
+          <span>{label}</span>
+        )}
         {current !== null && (
           <>
             <IconChevronRight aria-hidden size={12} />

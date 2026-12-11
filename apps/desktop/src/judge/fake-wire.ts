@@ -31,6 +31,7 @@ import type {
 } from '../../../../scripts/contracts/desktop/scenario'
 
 import configSchema from './config-schema.json' with { type: 'json' }
+import mainOauth from './main-oauth.json' with { type: 'json' }
 
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
@@ -103,6 +104,23 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
     })
   }
   return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
+}
+
+/** One provider of main's recorded `/api/providers/oauth` in the owed `providers.accounts` shape. */
+const oauthAccount = (provider: (typeof mainOauth.providers)[number]) => {
+  const status: { logged_in?: boolean; free_tier?: boolean } = provider.status
+  return {
+    id: provider.id,
+    name: provider.name,
+    flow: provider.flow,
+    logged_in: status.logged_in === true,
+    free_tier: status.free_tier === true,
+    disconnectable: provider.disconnectable,
+    disconnect_command: provider.disconnect_command,
+    disconnect_hint: provider.disconnect_hint,
+    cli_command: provider.cli_command,
+    docs_url: provider.docs_url,
+  }
 }
 
 const preview = (session: SeedSession): string => {
@@ -253,15 +271,27 @@ export class FakeBackend {
     return flat
   }
 
+  /** The keys config.yaml would set itself: the seed's and every write not yet removed. */
+  private configExplicit(): string[] {
+    const keys = new Set(Object.keys(this.seed.config))
+    for (const [key, value] of Object.entries(this.configWrites())) {
+      if (value === null) keys.delete(key)
+      else keys.add(key)
+    }
+    return [...keys]
+  }
+
   private configGet(keys: Json | undefined): unknown {
     const flat = this.configFlat()
-    if (Array.isArray(keys) && keys.length > 0)
+    const revision = `r${Object.keys(this.configWrites()).length}`
+    if (Array.isArray(keys) && keys.length > 0) {
+      const asked = new Set(keys.flatMap(key => (typeof key === 'string' ? [key] : [])))
       return {
-        values: Object.fromEntries(
-          keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
-        ),
-        revision: `r${Object.keys(this.configWrites()).length}`,
+        values: Object.fromEntries([...asked].flatMap(key => (flat.has(key) ? [[key, flat.get(key)]] : []))),
+        explicit: this.configExplicit().filter(key => asked.has(key)),
+        revision,
       }
+    }
     const nested: Record<string, Json> = {}
     for (const [key, value] of flat) {
       const steps = key.split('.')
@@ -273,7 +303,7 @@ export class FakeBackend {
       }
       node[steps.at(-1) ?? key] = value
     }
-    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+    return { values: nested, explicit: this.configExplicit(), revision }
   }
 
   private configSet(changes: Json | undefined): unknown {
@@ -381,22 +411,58 @@ export class FakeBackend {
         return { ok: true }
       case 'profiles.list':
         return {
+          // The default profile lives at the home's root, the others under `profiles/`; every
+          // profile runs the seed's model, as main's judge backend serves them.
           profiles: this.seed.profiles.map((p, i) => ({
             name: p.name,
-            path: `/home/user/.hermes/profiles/${p.name}`,
+            path: i === 0 ? '/home/user/.hermes' : `/home/user/.hermes/profiles/${p.name}`,
             active: i === 0,
-            model: null,
+            model: this.seed.currentModel.model,
+            display_name: p.displayName ?? null,
+            description: p.description ?? null,
           })),
           serving: profile,
         }
+      case 'skills.list':
+        return {
+          skills: (this.seed.skills ?? []).map(skill =>
+            Object.assign(
+              { category: '', description: '', enabled: true, source: 'user', available: true },
+              skill,
+            ),
+          ),
+        }
+      case 'cron.list':
+        return {
+          jobs: (this.seed.cronJobs ?? []).map(job => ({
+            id: job.id,
+            name: job.name,
+            schedule: job.schedule,
+            prompt: job.prompt,
+            enabled: job.enabled,
+            next_run_at: job.nextRunAt === undefined ? null : seconds(job.nextRunAt),
+            last_run_at: job.lastRunAt === undefined ? null : seconds(job.lastRunAt),
+            last_status: null,
+            deliver: 'local',
+          })),
+        }
+      case 'kanban.board':
+        return {
+          board: 'default',
+          columns: ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'done'],
+          tasks: [],
+        }
       case 'sessions.list': {
-        const archived = params['archived'] === true
+        // main's stand-in ignores `archived` and answers the archive with the visible chats,
+        // newest first (scripts/contracts/desktop/main/backend.ts `visibleSessions`).
+        const archive = params['archived'] === true
         const rows = [...this.sessions.values()]
-          .filter(s => this.profileOf(s) === profile && (s.archived ?? false) === archived)
+          .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
           .toSorted(
             (a, b) =>
-              Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
-              seconds(b.updatedAt) - seconds(a.updatedAt),
+              (archive ? 0 : Number(b.pinned ?? false) - Number(a.pinned ?? false)) ||
+              seconds(b.updatedAt) - seconds(a.updatedAt) ||
+              a.id.localeCompare(b.id),
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
@@ -452,6 +518,17 @@ export class FakeBackend {
       }
       case 'turn.interrupt':
         return { turn: null }
+      // Verbs the contract does not list yet (app/owed.ts), answered with what main was given.
+      case 'providers.accounts':
+        return { accounts: mainOauth.providers.map(oauthAccount) }
+      case 'usage.summary':
+        // main's stand-in answers `/api/analytics/usage` with every chat whatever the profile.
+        return { sessions: this.sessions.size, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+      case 'logs.read':
+        // main's recorded `/api/logs`: the agent log, empty.
+        return { lines: [] }
+      case 'gateway.restart':
+        return { running: false, pid: null, platforms: [] }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }

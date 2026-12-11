@@ -136,8 +136,16 @@ export class InputParser {
       case 'ss3':
         out.push(key('char', { text: 'O', alt: true }))
         break
-      default:
+      case 'ground':
+      case 'string':
+      case 'mouse-x10':
+      case 'paste':
         this.state = state // strings, mouse bytes and pastes wait for their end
+        break
+      default: {
+        const _exhaustive: never = state
+        return _exhaustive
+      }
     }
     return out
   }

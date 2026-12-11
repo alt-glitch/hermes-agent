@@ -20,6 +20,7 @@ export const PAGES = [
   'starmap',
   'design-system',
   'move-to-cloud',
+  'kanban',
 ] as const
 
 export type Page = (typeof PAGES)[number]

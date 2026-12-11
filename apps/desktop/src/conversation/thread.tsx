@@ -15,19 +15,13 @@ import type { LiveSession } from '../session/live'
 import type { Row } from '../transcript/types'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
+import { clockTime } from '../ui/time'
 import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
+import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolTitle } from './tool-title'
 import './thread.css'
-
-/** "11:38 AM" today, "Nov 29, 4:00 PM" on another day (main's message timestamps). */
-const clockTime = (seconds: number | null, locale: string, now: number): string => {
-  const at = new Date((seconds ?? 0) * 1000)
-  const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
-  if (at.toDateString() === new Date(now).toDateString()) return time
-  return `${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
-}
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -208,6 +202,9 @@ const action = (label: string, icon: string, run?: () => void, disabled?: boolea
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
   const { t, clock, bridge } = useServices()
   const branch = useContext(BranchFrom)
+  const rerun = useContext(RerunContext)
+  const prompt = block.prompt
+  const from = prompt?.stored ?? null
   return (
     <div className="response-footer">
       <div className="response-footer-row">
@@ -224,7 +221,14 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
               bridge.send('clipboard.writeText', { text: block.copy }),
             )}
             {action(t.t('assistant.thread.readAloud'), 'unmute')}
-            {action(t.t('assistant.thread.refresh'), 'refresh', undefined, live)}
+            {action(
+              t.t('assistant.thread.refresh'),
+              'refresh',
+              () => {
+                if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
+              },
+              live || from === null,
+            )}
           </div>
         </div>
       </div>
@@ -287,12 +291,6 @@ export type ThreadDensity = 'full' | 'compact'
 /** Prompts stay pinned to the top while their reply scrolls; only an explicit 'false' unpins (main's key). */
 const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
 
-/** Whether prompts are pinned, and the flip; null where the pin is not offered. */
-interface PinState {
-  readonly pinned: boolean
-  toggle(): void
-}
-
 /** Offered in the portal shell at the compact width, and anywhere once unpinned (the way back). */
 const usePinState = (density: ThreadDensity): PinState | null => {
   const { kv, t } = useServices()
@@ -306,79 +304,6 @@ const usePinState = (density: ThreadDensity): PinState | null => {
         },
       }
     : null
-}
-
-const PromptPin = ({ pin }: { readonly pin: PinState }) => {
-  const { t } = useServices()
-  return (
-    <button
-      aria-label={t.t('assistant.thread.pinPrompts')}
-      aria-pressed={pin.pinned}
-      className="prompt-pin"
-      onClick={pin.toggle}
-      title={pin.pinned ? t.t('assistant.thread.unpinPrompts') : t.t('assistant.thread.pinPrompts')}
-      type="button"
-    >
-      <Codicon name={pin.pinned ? 'pinned' : 'pin'} />
-    </button>
-  )
-}
-
-const PromptRow = ({
-  block,
-  onStop,
-  pin,
-}: {
-  readonly block: PromptBlock
-  readonly onStop: () => void
-  readonly pin: PinState | null
-}) => {
-  const { t, clock } = useServices()
-  return (
-    <div className="prompt-row" data-pending={block.pending}>
-      <div className="prompt-line">
-        <div className="prompt-bubble-wrap">
-          {block.attachments.length > 0 && (
-            <div className="prompt-attachments">
-              {block.attachments.map(file => (
-                <span className="prompt-attachment" key={file.id}>
-                  <Codicon name={file.mime.startsWith('image/') ? 'file-media' : 'file'} />
-                  <span>{file.name}</span>
-                </span>
-              ))}
-            </div>
-          )}
-          {block.text !== '' && (
-            <button aria-label={t.t('assistant.thread.editMessage')} className="prompt-bubble" type="button">
-              <span className="prompt-text">{block.text}</span>
-            </button>
-          )}
-          {pin !== null && block.text !== '' && <PromptPin pin={pin} />}
-        </div>
-        <div className="prompt-meta">
-          <time className="prompt-time">{clockTime(block.at, t.locale, clock())}</time>
-          {block.running ? (
-            <button
-              aria-label={t.t('composer.stop')}
-              className="prompt-meta-button"
-              onClick={onStop}
-              type="button"
-            >
-              <Codicon name="debug-stop" />
-            </button>
-          ) : (
-            <button
-              aria-label={t.t('assistant.thread.restoreCheckpoint')}
-              className="prompt-meta-button"
-              type="button"
-            >
-              <Codicon name="discard" />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
 }
 
 const BlockView = ({
@@ -486,6 +411,11 @@ export const Thread = ({
     },
     [live, navigate, route],
   )
+  const rerun = useMemo<Rerun>(
+    () => (from, text, attachments) =>
+      void live.rerun(from, { text, attachments: resent(attachments) }).catch(() => undefined),
+    [live],
+  )
   const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
   const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
   const rows = useStore(rowsStore)
@@ -518,11 +448,13 @@ export const Thread = ({
         {header}
         <div className="thread-body">
           <BranchFrom value={branch}>
-            <AskedCalls value={asked}>
-              {blocks.map(block => (
-                <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
-              ))}
-            </AskedCalls>
+            <RerunContext value={rerun}>
+              <AskedCalls value={asked}>
+                {blocks.map(block => (
+                  <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
+                ))}
+              </AskedCalls>
+            </RerunContext>
           </BranchFrom>
           {awaiting && (
             <div className="response" data-live>

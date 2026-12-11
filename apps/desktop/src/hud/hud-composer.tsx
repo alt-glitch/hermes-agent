@@ -13,7 +13,10 @@ import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 
 import { useServices } from '../app/services'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../composer/attachments'
-import type { ComposerSlot } from '../conversation/chat-view'
+import type { BusyAction } from '../composer/busy'
+import { QueuePanel } from '../composer/queue-panel'
+import { useSendRoute } from '../composer/use-send-route'
+import type { ComposerProps } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { MenuSurface } from '../menus/menu'
 import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
@@ -21,9 +24,7 @@ import { effortShort, modelParts, providerName } from '../model/labels'
 import { Codicon } from '../ui/icon'
 import type { HudNotices } from './notices'
 
-export type ComposerArgs = Parameters<ComposerSlot>[0]
-
-export interface HudComposerProps extends ComposerArgs {
+export interface HudComposerProps extends ComposerProps {
   /** The chat the bar sends into is already in the server (follow-up wording). */
   readonly inConversation: boolean
   readonly notices: HudNotices
@@ -124,6 +125,8 @@ export const HudComposer = ({
   onSend,
   busy,
   onStop,
+  live,
+  card,
   inConversation,
   notices,
   onReset,
@@ -141,8 +144,13 @@ export const HudComposer = ({
   // The HUD is summoned to type into: the box takes the keyboard as it opens.
   useEffect(() => box.current?.focus(), [])
 
-  const payload = typed.trim() !== '' || attachments.list.length > 0
-  const send = (): void => {
+  const route = useSendRoute({ busy, card, text: typed, files: attachments.list.length })
+  const payload = route.payload
+  const send = (mode: BusyAction | null): void => {
+    if (mode === 'stop') {
+      onStop()
+      return
+    }
     const element = box.current
     if (element === null) return
     const outgoing = (element.innerText ?? '').trim()
@@ -151,7 +159,7 @@ export const HudComposer = ({
     element.textContent = ''
     setTyped('')
     attachments.clear()
-    void onSend(outgoing, files).then(sent => {
+    void onSend(outgoing, files, mode).then(sent => {
       if (!sent && (element.textContent ?? '') === '') {
         element.textContent = outgoing
         setTyped(outgoing)
@@ -163,6 +171,18 @@ export const HudComposer = ({
 
   return (
     <div className="hud-bar" data-hud-bar {...dropHandlers(attachments)}>
+      {live !== null && (
+        <QueuePanel
+          busy={busy}
+          live={live}
+          onEdit={words => {
+            if (box.current === null) return
+            box.current.textContent = words
+            setTyped(words)
+            box.current.focus()
+          }}
+        />
+      )}
       <div className="hud-bar-surface">
         <AttachmentStrip attachments={attachments} />
         <div className="hud-bar-row">
@@ -187,7 +207,7 @@ export const HudComposer = ({
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
                 event.preventDefault()
-                send()
+                send(route.enter)
               }}
               onPaste={pastePlain}
               ref={box}
@@ -227,7 +247,7 @@ export const HudComposer = ({
                 aria-label={t.t('composer.send')}
                 className={portal ? 'hud-icon hud-send' : 'hud-primary'}
                 disabled={!payload}
-                onClick={send}
+                onClick={() => send(route.enter)}
                 onMouseDown={event => event.preventDefault()}
                 type="button"
               >

@@ -85,9 +85,8 @@ export interface Simulation {
   readonly frames: readonly EventFrame[]
   /** The server's live state after k frames. */
   readonly states: readonly LiveState[]
-  /** How many messages the server had stored after k frames. */
-  readonly storedAt: readonly number[]
-  readonly log: readonly Message[]
+  /** The messages the server had stored after k frames, oldest first. */
+  readonly logs: readonly (readonly Message[])[]
   readonly sends: readonly Send[]
   /** Every assistant message's whole text, streamed or stored. */
   readonly finals: ReadonlyMap<string, { readonly text: string; readonly reasoning: string }>
@@ -129,9 +128,24 @@ export const turnSpec: fc.Arbitrary<TurnSpec> = fc.record({
   breakAt: fc.nat(12),
 })
 
-export const conversation = fc.record({
+export interface RewindSpec {
+  /** After this turn ends (modulo the turn count)... */
+  readonly after: number
+  /** ...take back from this earlier turn's prompt on (modulo `after + 1`). */
+  readonly to: number
+}
+
+export interface ConversationSpec {
+  readonly turns: readonly TurnSpec[]
+  readonly refused: readonly string[]
+  /** A `sessions.rewind` between two turns (edit, restore, regenerate); null: none. */
+  readonly rewind?: RewindSpec | null
+}
+
+export const conversation: fc.Arbitrary<ConversationSpec> = fc.record({
   turns: fc.array(turnSpec, { minLength: 1, maxLength: 4 }),
   refused: fc.array(word, { maxLength: 2 }),
+  rewind: fc.option(fc.record({ after: fc.nat(3), to: fc.nat(3) }), { freq: 2, nil: null }),
 })
 
 export const ids = {
@@ -258,6 +272,8 @@ export const project = (state: LiveState, event: Event): LiveState => {
       return { ...state, prompts: state.prompts.filter(p => p.id !== event.prompt) }
     case 'queue.changed':
       return { ...state, queue: event.queue }
+    case 'history.rewound':
+      return { ...state, last_message: event.last_message }
     default:
       return state
   }
@@ -321,6 +337,7 @@ const promptFor = (kind: Prompt['kind'], id: PromptId, turn: TurnId, call: ToolC
 const userDraft = (message: Message, text: string, attachments: readonly Attachment[]): Draft => ({
   kind: 'user',
   key: message.id,
+  id: message.id,
   text,
   attachments: attachments.map(a => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: false,
@@ -346,8 +363,8 @@ class Server {
   readonly states: LiveState[] = [
     { session: ids.session, turn: null, queue: [], prompts: [], last_message: null },
   ]
-  readonly storedAt = [0]
-  readonly log: Message[] = []
+  readonly logs: (readonly Message[])[] = [[]]
+  log: readonly Message[] = []
   readonly drafts: Draft[] = []
   readonly finals = new Map<string, { text: string; reasoning: string }>()
   readonly admitted = new Map<RequestId, number>()
@@ -363,9 +380,10 @@ class Server {
     const seq = this.frames.length + 1
     this.frames.push({ session: ids.session, epoch: ids.epoch, seq, event })
     this.states.push(project(this.state(), event))
-    if (event.kind === 'turn.started') this.log.push(event.message)
-    if (event.kind === 'message.committed') this.log.push(event.message)
-    this.storedAt.push(this.log.length)
+    if (event.kind === 'turn.started' || event.kind === 'message.committed')
+      this.log = [...this.log, event.message]
+    if (event.kind === 'history.rewound') this.log = this.log.filter(m => !event.removed.includes(m.id))
+    this.logs.push(this.log)
     return seq
   }
 
@@ -597,15 +615,11 @@ class TurnRun {
 
   private notice(): void {
     const text = 'Done.'
-    const seq = this.server.emit({
-      kind: 'notice',
-      id: `n${this.server.frames.length}` as NoticeId,
-      level: 'warning',
-      text,
-    })
+    const id = `n${this.server.frames.length}` as NoticeId
+    this.server.emit({ kind: 'notice', id, level: 'warning', text })
     this.server.drafts.push({
       kind: 'notice',
-      key: `notice:${ids.epoch}:${seq}`,
+      key: `notice:${id}`,
       origin: 'server',
       level: 'warning',
       text,
@@ -637,28 +651,44 @@ const sendsOf = (
 ]
 
 /** Emit the frames the server emits for `spec`, keeping its state, its log and the thread to expect. */
-export const simulate = (spec: {
-  readonly turns: readonly TurnSpec[]
-  readonly refused: readonly string[]
-}): Simulation => {
+export const simulate = (spec: ConversationSpec): Simulation => {
   const server = new Server(spec.turns)
-  spec.turns.forEach((_, i) => TurnRun.of(server, spec.turns, i)?.run())
+  const rewind = spec.rewind ?? null
+  const after = rewind === null ? -1 : rewind.after % spec.turns.length
+  spec.turns.forEach((_, i) => {
+    TurnRun.of(server, spec.turns, i)?.run()
+    // A rewind is refused while a turn runs, and a queued prompt starts the moment one ends.
+    if (rewind !== null && i === after && spec.turns[i + 1]?.queued !== true)
+      rewindTo(server, ids.request(rewind.to % (after + 1)))
+  })
   const expected = server.drafts.map((d): Row =>
     d.kind === 'assistant' ? { ...d.row, tools: d.tools.map(t => ({ ...t, progress: '' })) } : d,
   )
-  const { frames, states, storedAt, log, finals, lastSession } = server
+  const { frames, states, logs, finals, lastSession } = server
   return {
     session: ids.session,
     epoch: ids.epoch,
     frames,
     states,
-    storedAt,
-    log,
+    logs,
     sends: sendsOf(server, spec),
     finals,
     expected,
     lastSession,
   }
+}
+
+/**
+ * `sessions.rewind{through: request}` as `hermes.rpc` answers it: the user message and everything
+ * stored after it leave (`history.rewound`); a client draws the conversation up to the row before.
+ */
+const rewindTo = (server: Server, request: RequestId): void => {
+  const at = server.log.findIndex(m => m.id === (request as string))
+  if (at < 0) return
+  const removed = server.log.slice(at).map(m => m.id)
+  server.emit({ kind: 'history.rewound', removed, last_message: server.log[at - 1]?.id ?? null })
+  const cut = server.drafts.findIndex(d => d.kind === 'user' && d.key === (request as string))
+  if (cut >= 0) server.drafts.splice(cut)
 }
 
 const attachmentOf = (i: number): Attachment => ({
@@ -694,7 +724,7 @@ export const pageAt = (
   before: MessageId | null,
   limit: number,
 ): MessagePage | null => {
-  const held = sim.log.slice(0, sim.storedAt[k] ?? sim.log.length)
+  const held = sim.logs[k] ?? sim.logs.at(-1) ?? []
   const end = before === null ? held.length : held.findIndex(m => m.id === before)
   if (end < 0) return null
   const messages = held.slice(Math.max(0, end - limit), end)

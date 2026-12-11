@@ -4,8 +4,7 @@
  */
 
 import * as s from './schema.ts'
-import type { ProfileId } from './types.ts'
-import { PROFILE_ID_PATTERN } from './types.ts'
+import { isProfileId, PROFILE_ID_PATTERN } from './types.ts'
 
 /** Carries the type of a value main produces; never inspected at run time. */
 export interface Out<T> {
@@ -39,6 +38,6 @@ export const send = <P>(params: s.Schema<P>): SendChannel<P> => ({ kind: 'send',
 /** Main tells the renderer. */
 export const push = <P>(payload: Out<P>): PushChannel<P> => ({ kind: 'push', payload })
 
-export const profileId = s.string({ pattern: PROFILE_ID_PATTERN }) as s.Schema<ProfileId>
+export const profileId = s.brand(s.string({ pattern: PROFILE_ID_PATTERN }), isProfileId, 'profile id')
 export const path = s.string({ min: 1, max: 4096 })
 export const id = s.string({ min: 1, max: 200 })

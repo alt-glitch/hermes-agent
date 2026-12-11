@@ -13,14 +13,17 @@ import {
   IconTerminal2,
   IconWaveSine,
 } from '@tabler/icons-react'
+import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
 import { PageHost } from '../../app/pages'
 import { useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
-import type { ComposerProps } from '../../composer/portal-composer'
-import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
+import type { BusyAction } from '../../composer/busy'
+import { QueuePanel } from '../../composer/queue-panel'
+import { useSendRoute } from '../../composer/use-send-route'
+import { NewChat, OpenChat, type ComposerProps, type ComposerSlot } from '../../conversation/chat-view'
 import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
@@ -115,7 +118,7 @@ const Titlebar = () => {
   )
 }
 
-const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
+const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
   const { t, models, draw } = useServices()
   const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
@@ -130,8 +133,59 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
     const pool = t.list('composer.newSessionPlaceholders')
     return pool[Math.floor(draw('composer.placeholder') * pool.length)] ?? ''
   })
+  // The field holds the words; this mirrors them for the busy buttons.
+  const [text, setText] = useState('')
+  const route = useSendRoute({ busy, card, text, files: attachments.list.length })
+  const submit = (mode: BusyAction | null): void => {
+    if (mode === 'stop') {
+      onStop()
+      return
+    }
+    const element = box.current
+    if (element === null) return
+    const outgoing = (element.innerText ?? '').trim()
+    const files = attachments.list
+    if (outgoing === '' && files.length === 0) return
+    element.textContent = ''
+    setText('')
+    attachments.clear()
+    void onSend(outgoing, files, mode).then(sent => {
+      if (!sent && (element.textContent ?? '') === '') {
+        element.textContent = outgoing
+        setText(outgoing)
+      }
+      return undefined
+    })
+    element.focus()
+  }
+  // Main's primary button names what it does mid-turn (`composerSendLabel`).
+  const sendLabel = (action: BusyAction | null): string => {
+    switch (action) {
+      case null:
+        return t.t('composer.send')
+      case 'interrupt':
+        return t.t('composer.redirect')
+      case 'queue':
+        return t.t('composer.queueMessage')
+      case 'steer':
+        return t.t('composer.steer')
+      case 'stop':
+        return t.t('composer.stop')
+      default: {
+        const unknown: never = action
+        return unknown
+      }
+    }
+  }
+  const edit = (words: string): void => {
+    if (box.current === null) return
+    box.current.textContent = words
+    setText(words)
+    box.current.focus()
+  }
   return (
     <div className="classic-composer" {...dropHandlers(attachments)}>
+      {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
       <AttachmentStrip attachments={attachments} />
       <button
         aria-label="Add context"
@@ -151,17 +205,9 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
           event.preventDefault()
-          const element = event.currentTarget
-          const outgoing = (element.innerText ?? '').trim()
-          const files = attachments.list
-          if (outgoing === '' && files.length === 0) return
-          element.textContent = ''
-          attachments.clear()
-          void onSend(outgoing, files).then(sent => {
-            if (!sent && (element.textContent ?? '') === '') element.textContent = outgoing
-            return undefined
-          })
+          submit(route.enter)
         }}
+        onInput={event => setText(event.currentTarget.innerText ?? '')}
         ref={box}
         role="textbox"
         suppressContentEditableWarning
@@ -185,7 +231,29 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
       <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
         <IconMicrophone aria-hidden size={14} />
       </button>
-      {busy ? (
+      {route.steer && route.enter !== 'steer' && (
+        <button
+          aria-label={t.t('composer.steer')}
+          className="classic-composer-icon"
+          onClick={() => submit('steer')}
+          title={t.t('composer.steer')}
+          type="button"
+        >
+          <Codicon name="debug-step-over" />
+        </button>
+      )}
+      {route.queue && route.enter !== 'queue' && route.enter !== 'stop' && (
+        <button
+          aria-label={t.t('composer.queueMessage')}
+          className="classic-composer-icon"
+          onClick={() => submit('queue')}
+          title={t.t('composer.queueMessage')}
+          type="button"
+        >
+          <Layers3 aria-hidden size={14} />
+        </button>
+      )}
+      {busy && !route.payload ? (
         <button
           aria-label={t.t('composer.stop')}
           className="classic-composer-voice"
@@ -193,6 +261,16 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
           type="button"
         >
           <Codicon name="debug-stop" />
+        </button>
+      ) : route.payload ? (
+        <button
+          aria-label={sendLabel(route.enter)}
+          className="classic-composer-voice classic-composer-send"
+          onClick={() => submit(route.enter)}
+          title={sendLabel(route.enter)}
+          type="button"
+        >
+          <Codicon name="arrow-up" />
         </button>
       ) : (
         <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
@@ -274,8 +352,8 @@ const ClassicFrame = () => {
           <div className="classic-stage classic-stage-chat">
             <OpenChat composer={composer} key={route.session} route={route} />
           </div>
-        ) : route.kind === 'page' ? (
-          <div className="classic-stage" />
+        ) : route.kind === 'page' && route.page !== 'session-import' ? (
+          <div className="classic-stage">{overlay === null && <PageHost route={route} />}</div>
         ) : (
           <div className="classic-stage">
             <NewChat

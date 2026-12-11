@@ -129,7 +129,10 @@ class Model {
         draft.toggleChip()
         return
       }
-      default: {
+      case 'home':
+      case 'end':
+      case 'wordLeft':
+      case 'killStart': {
         // Line-relative and word moves: follow the draft's cursor, then check the text is untouched.
         const before = draft.text()
         if (op.op === 'home') draft.home()

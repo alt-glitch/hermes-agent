@@ -10,6 +10,8 @@
  * - A send draws the prompt at Enter under the request id it carries, then `turn.send`; a refusal
  *   takes the drawn row away and returns the reason. A session the server does not have yet (a
  *   new chat) is created by its first send (`create`).
+ * - A rerun (edit, restore, refresh) stops the running turn, waits for the server to say it ended,
+ *   takes the conversation back from the prompt (`sessions.rewind`) and sends; one at a time.
  */
 
 import {
@@ -23,14 +25,15 @@ import {
   type PromptId,
   type MessageId,
   type Receipt,
+  type RequestId,
   type SessionId,
   type WireClient,
 } from '@hermes/wire'
 
 import { createStore, type ReadStore } from '../core/store'
-import { draw, emptyTranscript, notify, receive, receivePage, refuse } from '../transcript/reduce'
+import { admit, draw, emptyTranscript, notify, receive, receivePage, refuse } from '../transcript/reduce'
 import type { Transcript } from '../transcript/types'
-import { paging } from '../transcript/view'
+import { paging, status } from '../transcript/view'
 
 export interface LiveSession {
   readonly id: SessionId
@@ -42,6 +45,14 @@ export interface LiveSession {
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
   /** A new chat holding this one's messages through `through` (all when null); its id. */
   branch(through: MessageId | null): Promise<SessionId>
+  /**
+   * Take the conversation back from the stored prompt `from` on and send `prompt` in its place
+   * (the same words for a restore or a refresh, new ones for an edit). Null: another rerun is
+   * already under way, so this one did nothing.
+   */
+  rerun(from: MessageId, prompt: Outgoing): Promise<Receipt | { readonly refused: string } | null>
+  /** Take a queued prompt out of the server's queue; false: it had started or left already. */
+  unqueue(request: RequestId): Promise<boolean>
   /** Read the next older page, if any. */
   older(): Promise<void>
   close(): void
@@ -64,6 +75,29 @@ const isHistory = (t: Transcript, before: MessageId | null): boolean =>
 const reason = (error: unknown): string =>
   error instanceof RpcError || error instanceof Error ? error.message : String(error)
 
+/** How long a rerun waits for a stopped turn to end, and between refused rewinds. */
+const STOP_WAIT_MS = 30_000
+const REWIND_RETRY_MS = 250
+const REWIND_TRIES = 8
+
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Resolves once `test` holds for the store's value, or after `ms` (false then). */
+const until = <T>(store: ReadStore<T>, test: (value: T) => boolean, ms: number): Promise<boolean> =>
+  new Promise(resolve => {
+    if (test(store.get())) return resolve(true)
+    const timer = setTimeout(() => {
+      stop()
+      resolve(false)
+    }, ms)
+    const stop = store.subscribe(() => {
+      if (!test(store.get())) return
+      clearTimeout(timer)
+      stop()
+      resolve(true)
+    })
+  })
+
 export const openSession = (
   client: WireClient,
   id: SessionId,
@@ -75,8 +109,9 @@ export const openSession = (
   let reading: Promise<void> | null = null
 
   const read = async (before: MessageId | null): Promise<void> => {
+    const generation = store.get().generation
     const page = await client.call('sessions.messages', { session: id, before, limit: PAGE })
-    store.update(t => receivePage(t, { before }, page))
+    store.update(t => receivePage(t, { before, generation }, page))
   }
 
   /** Read pages until nothing the stream announced is missing. */
@@ -113,30 +148,66 @@ export const openSession = (
 
   const ready = start()
 
+  const send = async (prompt: Outgoing): Promise<Receipt | { readonly refused: string }> => {
+    const request = newRequestId()
+    const at = Math.floor(options.clock() / 1000)
+    store.update(t => draw(t, { request, text: prompt.text, attachments: prompt.attachments, at }))
+    try {
+      const receipt = await client.call('turn.send', {
+        session: id,
+        request,
+        text: prompt.text,
+        attachments: prompt.attachments.map(a => a.id),
+        ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
+        ...(prompt.create === undefined ? {} : { create: prompt.create }),
+      })
+      store.update(t => admit(t, request))
+      return receipt
+    } catch (error) {
+      store.update(t => refuse(t, request))
+      const text = reason(error)
+      store.update(t => notify(t, { id: request, level: 'error', text }))
+      return { refused: text }
+    }
+  }
+
+  /** `sessions.rewind`, again while the server still says the stopped turn holds the session. */
+  const rewind = async (through: MessageId, attempt = 1): Promise<void> => {
+    try {
+      await client.call('sessions.rewind', { session: id, through })
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.kind !== 'busy' || attempt >= REWIND_TRIES) throw error
+      await pause(REWIND_RETRY_MS * attempt)
+      await rewind(through, attempt + 1)
+    }
+  }
+
+  let rerunning = false
+
   return {
     id,
     transcript: store,
     ready,
-    send: async prompt => {
-      const request = newRequestId()
-      const at = Math.floor(options.clock() / 1000)
-      store.update(t => draw(t, { request, text: prompt.text, attachments: prompt.attachments, at }))
+    send,
+    rerun: async (from, prompt) => {
+      if (rerunning) return null
+      rerunning = true
       try {
-        return await client.call('turn.send', {
-          session: id,
-          request,
-          text: prompt.text,
-          attachments: prompt.attachments.map(a => a.id),
-          ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
-          ...(prompt.create === undefined ? {} : { create: prompt.create }),
-        })
+        if (status(store.get()).running) {
+          await client.call('turn.interrupt', { session: id })
+          await until(store, t => !status(t).running, STOP_WAIT_MS)
+        }
+        await rewind(from)
+        return await send(prompt)
       } catch (error) {
-        store.update(t => refuse(t, request))
         const text = reason(error)
-        store.update(t => notify(t, { id: request, level: 'error', text }))
+        store.update(t => notify(t, { id: `rerun:${from}:${options.clock()}`, level: 'error', text }))
         return { refused: text }
+      } finally {
+        rerunning = false
       }
     },
+    unqueue: async request => (await client.call('turn.unqueue', { session: id, request })).removed,
     interrupt: async () => {
       await client.call('turn.interrupt', { session: id })
     },

@@ -67,7 +67,24 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def tokens_file(home: Path) -> Path:
+def auth_file(home: Path) -> Path:
+    return home / "auth.json"
+
+
+def stored(home: Path) -> dict[str, Any]:
+    """The login as Hermes' credential store holds it (`providers.spotify`, where `main` keeps it too)."""
+    if not auth_file(home).exists():
+        return {}
+    return json.loads(auth_file(home).read_text()).get("providers", {}).get("spotify", {})
+
+
+def store(home: Path, state: dict[str, Any]) -> None:
+    document = json.loads(auth_file(home).read_text()) if auth_file(home).exists() else {"version": 1}
+    document.setdefault("providers", {})["spotify"] = state
+    auth_file(home).write_text(json.dumps(document))
+
+
+def old_tokens_file(home: Path) -> Path:
     return home / "plugin-data" / "spotify" / "tokens.json"
 
 
@@ -115,7 +132,7 @@ def login(home: Path, standin: SpotifyStandIn, *, scheme: str = "http", callback
 def logged_in(home: Path, standin: SpotifyStandIn) -> dict[str, Any]:
     done, _ = login(home, standin)
     assert done.returncode == 0, done.stdout + done.stderr
-    return json.loads(tokens_file(home).read_text())
+    return stored(home)
 
 
 def test_installs_validates_and_passes_doctor(home: Path, standin: SpotifyStandIn) -> None:
@@ -157,23 +174,24 @@ def test_login_status_logout(home: Path, standin: SpotifyStandIn) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert b"You can close this tab" in page
     assert f"Client ID: {CLIENT_ID}\n" in done.stdout
-    assert done.stdout.rstrip().endswith(f"Spotify login successful!\n  Auth state: {tokens_file(home)}\n"
+    assert done.stdout.rstrip().endswith(f"Spotify login successful!\n  Auth state: {auth_file(home)}\n"
+                                         "  Provider state saved under providers.spotify\n"
                                          "  Docs: https://hermes-agent.nousresearch.com/docs/user-guide/features/spotify")
     exchange = [r["body"] for r in standin.seen("POST", "/api/token")]
     assert [b["grant_type"] for b in exchange] == ["authorization_code"]  # and the PKCE verifier matched
-    assert stat.S_IMODE(tokens_file(home).stat().st_mode) == 0o600
-    state = json.loads(tokens_file(home).read_text())
+    assert stat.S_IMODE(auth_file(home).stat().st_mode) == 0o600
+    state = stored(home)
     assert state["client_id"] == CLIENT_ID and state["access_token"] in standin.access
     assert state["refresh_token"].startswith("rt-") and state["auth_type"] == "oauth_pkce"
     assert "ugc-image-upload" in state["scope"].split()
-    assert not (home / "auth.json").exists()
+    assert not old_tokens_file(home).exists()
 
     status = hermes(home, standin, "spotify", "status").stdout.splitlines()
     assert status[:3] == ["spotify: logged in", "  auth_type: oauth_pkce", f"  client_id: {CLIENT_ID}"]
     assert status[3].startswith("  redirect_uri: http://127.0.0.1:") and f"  api_base_url: {standin.api}" in status
 
     assert hermes(home, standin, "spotify", "logout").stdout == "Logged out of Spotify.\n"
-    assert not tokens_file(home).exists()
+    assert stored(home) == {}
     assert hermes(home, standin, "spotify", "logout").stdout == "No auth state found for Spotify.\n"
     assert hermes(home, standin, "spotify", "status").stdout == "spotify: logged out\n"
 
@@ -181,7 +199,7 @@ def test_login_status_logout(home: Path, standin: SpotifyStandIn) -> None:
 def test_a_forged_callback_is_refused(home: Path, standin: SpotifyStandIn) -> None:
     done, _ = login(home, standin, callback_state="forged")
     assert done.returncode == 1 and done.stderr == "Spotify authorization failed: state mismatch.\n"
-    assert not tokens_file(home).exists() and not standin.seen("POST", "/api/token")
+    assert stored(home) == {} and not standin.seen("POST", "/api/token")
 
 
 def test_login_without_a_client_id_and_no_terminal_is_cancelled(home: Path, standin: SpotifyStandIn) -> None:
@@ -196,7 +214,7 @@ def test_the_first_run_wizard_keeps_the_typed_client_id_as_a_setting(home: Path,
     assert "Spotify first-time setup" in done.stdout and "Client ID: cid-typed\n" in done.stdout
     assert "Saved the Client ID to the plugin's settings" in done.stdout
     assert "client_id: cid-typed" in (home / "config.yaml").read_text()
-    assert json.loads(tokens_file(home).read_text())["client_id"] == "cid-typed"
+    assert stored(home)["client_id"] == "cid-typed"
     assert 'client_id (string) = "cid-typed"' in hermes(home, standin, "plugins", "config", "spotify").stdout
 
 
@@ -206,7 +224,7 @@ def test_an_https_redirect_is_served_with_a_self_signed_certificate(home: Path, 
     assert b"You can close this tab" in page
     tls = home / "plugin-data" / "spotify" / "loopback-tls"
     assert stat.S_IMODE((tls / "key.pem").stat().st_mode) == 0o600
-    assert json.loads(tokens_file(home).read_text())["redirect_uri"].startswith("https://127.0.0.1:")
+    assert stored(home)["redirect_uri"].startswith("https://127.0.0.1:")
 
 
 def oneshot(home: Path, standin: SpotifyStandIn, log: Path,
@@ -279,9 +297,9 @@ def test_the_model_calls_the_tools_and_an_expired_token_is_refreshed(home: Path,
                           "client_id": CLIENT_ID}]
     devices = standin.seen("GET", "/v1/me/player/devices")
     assert devices[0]["bearer"] == first["access_token"] and devices[1]["bearer"] != first["access_token"]
-    after = json.loads(tokens_file(home).read_text())
+    after = stored(home)
     assert after["access_token"] == devices[1]["bearer"] and after["refresh_token"] == first["refresh_token"]
-    assert stat.S_IMODE(tokens_file(home).stat().st_mode) == 0o600
+    assert stat.S_IMODE(auth_file(home).stat().st_mode) == 0o600
 
 
 def test_without_a_login_the_tools_are_not_offered(home: Path, standin: SpotifyStandIn, tmp_path: Path) -> None:
@@ -308,13 +326,12 @@ def test_the_slash_command(home: Path, standin: SpotifyStandIn) -> None:
     assert slash(home, standin, "") == "Usage: /spotify play [query] | pause | skip | np | queue <track>"
 
     # An access token about to expire is refreshed before the call, without a 401 first.
-    state = json.loads(tokens_file(home).read_text())
-    tokens_file(home).write_text(json.dumps({**state, "expires_at": "2020-01-01T00:00:00+00:00"}))
+    store(home, {**stored(home), "expires_at": "2020-01-01T00:00:00+00:00"})
     assert slash(home, standin, "np") == "▶ Blackbird — The Beatles · 0:42 / 2:18 · Kitchen Sonos"
-    refreshed = json.loads(tokens_file(home).read_text())
+    refreshed = stored(home)
     assert refreshed["access_token"] != first["access_token"]
     assert standin.seen("GET", "/v1/me/player/currently-playing")[-1]["bearer"] == refreshed["access_token"]
-    assert stat.S_IMODE(tokens_file(home).stat().st_mode) == 0o600
+    assert stat.S_IMODE(auth_file(home).stat().st_mode) == 0o600
 
     assert slash(home, standin, "queue hey jude") == "Queued: Hey Jude — The Beatles"
     assert slash(home, standin, "skip") == "Skipped · next: Hey Jude — The Beatles"
@@ -324,3 +341,32 @@ def test_the_slash_command(home: Path, standin: SpotifyStandIn) -> None:
     assert configured.returncode == 0, configured.stderr
     assert slash(home, standin, "pause") == "Paused"
     assert standin.seen("PUT", "/v1/me/player/pause")[-1]["query"] == {"device_id": "dev-phone"}
+
+
+def test_a_login_made_under_the_previous_hermes_carries_over(home: Path, standin: SpotifyStandIn) -> None:
+    """`main`'s plugin kept the login in `auth.json` `providers.spotify`; this port reads and refreshes the same
+    entry (the previous Hermes then sees the refresh), and leaves the rest of the store as it was."""
+    first = logged_in(home, standin)
+    document = json.loads(auth_file(home).read_text())
+    document["active_provider"] = "nous"
+    document["providers"]["nous"] = {"access_token": "kept-as-is"}
+    document["providers"]["spotify"] = {**first, "expires_at": "2020-01-01T00:00:00+00:00"}
+    auth_file(home).write_text(json.dumps(document))
+
+    assert slash(home, standin, "np") == "▶ Blackbird — The Beatles · 0:42 / 2:18 · Kitchen Sonos"
+
+    after = json.loads(auth_file(home).read_text())
+    assert after["providers"]["spotify"]["access_token"] != first["access_token"]
+    assert after["providers"]["nous"] == {"access_token": "kept-as-is"} and after["active_provider"] == "nous"
+
+
+def test_a_login_the_previous_port_kept_in_its_data_folder_moves_into_the_store(home: Path,
+                                                                                 standin: SpotifyStandIn) -> None:
+    first = logged_in(home, standin)
+    auth_file(home).unlink()
+    old_tokens_file(home).write_text(json.dumps(first))
+
+    assert slash(home, standin, "np") == "▶ Blackbird — The Beatles · 0:42 / 2:18 · Kitchen Sonos"
+
+    assert stored(home)["refresh_token"] == first["refresh_token"]
+    assert not old_tokens_file(home).exists()

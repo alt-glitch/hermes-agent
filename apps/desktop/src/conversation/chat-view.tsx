@@ -5,7 +5,7 @@
  * Enter is lost.
  */
 
-import type { Attachment, SessionId } from '@hermes/wire'
+import type { Attachment, BusyMode, SessionId } from '@hermes/wire'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { Route } from '../app/routes'
@@ -13,17 +13,32 @@ import { useServices } from '../app/services'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
-import { shownStatus } from '../transcript/view'
+import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
-/** The composer a shell draws, given what it needs to send and stop. */
-export type ComposerSlot = (props: {
-  readonly onSend: (text: string, attachments: readonly Attachment[]) => Promise<boolean>
+/** Send the text and files (how, while a turn runs); resolves false when it was refused (both stay). */
+export type Send = (
+  text: string,
+  attachments: readonly Attachment[],
+  mode: BusyMode | null,
+) => Promise<boolean>
+
+/** What a shell's composer is given: how to send and stop, and the chat it sends into. */
+export interface ComposerProps {
+  readonly onSend: Send
+  /** The agent is working: Enter steers, redirects or queues, and the voice button becomes Stop. */
   readonly busy: boolean
   readonly onStop: () => void
-}) => ReactNode
+  /** The open chat (its queue shows above the composer); null on the new-chat landing. */
+  readonly live: LiveSession | null
+  /** A question card is open on the chat: a send while it waits is queued. */
+  readonly card: boolean
+}
+
+/** The composer a shell draws. */
+export type ComposerSlot = (props: ComposerProps) => ReactNode
 
 /** The open conversation for a session, opened (and followed) on first use. */
 export const useLive = (profile: string | null, session: string): LiveSession | null => {
@@ -45,11 +60,12 @@ export const useLive = (profile: string | null, session: string): LiveSession | 
 
 /** Send from a composer into `live`; false when the server refused. */
 const sender =
-  (live: LiveSession, create: boolean) =>
-  async (text: string, attachments: readonly Attachment[]): Promise<boolean> => {
+  (live: LiveSession, create: boolean): Send =>
+  async (text, attachments, mode) => {
     const receipt = await live.send({
       text,
       attachments,
+      ...(mode === null ? {} : { mode }),
       ...(create ? { create: { source: 'desktop' } } : {}),
     })
     return !('refused' in receipt)
@@ -66,19 +82,19 @@ export const NewChat = ({
   readonly profile?: string | null
 }) => {
   const { conversations, navigate } = useServices()
-  const onSend = async (text: string, attachments: readonly Attachment[]): Promise<boolean> => {
+  const onSend: Send = async (text, attachments) => {
     const live = await conversations.start(profile)
     navigate({
       kind: 'session',
       session: live.id,
       owner: profile === null ? null : { connection: 'local', profile },
     })
-    return sender(live, true)(text, attachments)
+    return sender(live, true)(text, attachments, null)
   }
   return (
     <>
       {landing}
-      {composer({ onSend, busy: false, onStop: () => undefined })}
+      {composer({ onSend, busy: false, onStop: () => undefined, live: null, card: false })}
     </>
   )
 }
@@ -97,6 +113,7 @@ const SessionChat = ({
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
+  const card = useStore(live.transcript, t => prompts(t).length > 0)
   return (
     <>
       <Thread density={density} header={header} live={live} />
@@ -104,6 +121,8 @@ const SessionChat = ({
         onSend: sender(live, !stored),
         busy,
         onStop: () => void live.interrupt().catch(() => undefined),
+        live,
+        card,
       })}
     </>
   )

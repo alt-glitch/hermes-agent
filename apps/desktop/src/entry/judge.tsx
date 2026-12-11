@@ -38,7 +38,7 @@ if (judge !== undefined && root !== null) {
   const home = judge.scenario.seed.profiles[0]?.name ?? 'default'
   judge.push = event => backend.push(event)
   void mount(root, {
-    bridge: fakeBridge(judge.settings, home),
+    bridge: fakeBridge(judge.settings, home, judge.scenario.seed.cwd),
     kv: memoryKeyValue(),
     location: hashLocation(window),
     clock,

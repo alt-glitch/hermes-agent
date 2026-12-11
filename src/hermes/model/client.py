@@ -33,6 +33,8 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
     when *cancel* is set while the request is in flight (the connection is cut at once).
     `stream=False` asks for one JSON reply (chat completions only: the probe a stream's 5xx earns)."""
+    if route.quirks.transport is not None:
+        return _through_transport(route, request, on_delta, cancel or Cancel())
     if not stream and route.api_mode not in (ApiMode.CHAT, ApiMode.BEDROCK):
         raise ValueError("a non-streamed call is built for the chat-completions and Converse wires only")
     accumulator = wire.accumulator(route, request)
@@ -47,6 +49,27 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
                     on_delta(delta)
     except ModelError as error:
         # What the reader already has, for the recovery that follows (an error event mid-stream too).
+        error.text, error.tools = "".join(shown), accumulator.tool_names()
+        raise
+    return accumulator.finish_turn()
+
+
+def _through_transport(route: Route, request: ChatRequest, on_delta: Callable[[Delta], None] | None,
+                       cancel: Cancel) -> AssistantTurn:
+    """A provider that is code (`Provider.transport`): its chunks folded as a chat-completions stream."""
+    from hermes.model.wire import chat
+
+    assert route.quirks.transport is not None
+    accumulator = chat.Accumulator()
+    shown: list[str] = []
+    try:
+        for chunk in route.quirks.transport(route, request, cancel):
+            for delta in accumulator.feed(chunk):
+                if isinstance(delta, TextDelta):
+                    shown.append(delta.text)
+                if on_delta is not None:
+                    on_delta(delta)
+    except ModelError as error:
         error.text, error.tools = "".join(shown), accumulator.tool_names()
         raise
     return accumulator.finish_turn()
