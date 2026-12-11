@@ -1,0 +1,52 @@
+scenario: section-gateway-esc
+what: setup gateway, Esc at the platform list
+command: hermes setup gateway
+answers:
+  wait: Select platforms to configure
+  keys: esc
+exit: 0
+
+=== screen 1 (at 'Select platforms to configure') ===
+Select platforms to configure:
+  ↑↓ navigate  SPACE toggle  ENTER confirm  ESC cancel
+
+ → [ ] 💬 Mattermost  (not configured)
+   [ ] 🧩 A2A  (not configured)
+   [ ] 💬 BlueBubbles (iMessage)  (not configured)
+   [ ] 🐝 Buzz  (not configured)
+   [ ] 🎮 Discord  (not configured)
+   [ ] 📧 Email  (not configured)
+   [ ] 💬 Google Chat  (not configured)
+   [ ] 💬 IRC  (not configured)
+   [ ] 💚 LINE  (not configured)
+   [ ] 🔐 Matrix  (not configured)
+   [ ] 🔔 ntfy  (not configured)
+   [ ] 📱 iMessage via Photon  (not configured)
+   [ ] 🔔 Raft  (not configured)
+   [ ] 📡 Signal  (not configured)
+   [ ] 🔒 SimpleX Chat  (not configured)
+   [ ] 💼 Slack  (not configured)
+   [ ] 📱 SMS (Twilio)  (not configured)
+   [ ] 💼 Microsoft Teams  (not configured)
+   [ ] ✈
+   [ ] 💬 WhatsApp  (not configured)
+   [ ] 📱 WhatsApp Business (Cloud)  (not configured)
+   [ ] 📦 feishu  (not installed · official)
+   [ ] 📦 Hermes Mobile  (not installed · official)
+   [ ] 📦 homeassistant  (not installed · official)
+   [ ] 📦 qqbot  (not installed · official)
+   [ ] 📦 Stream  (not installed · verified)
+   [ ] 📦 weixin  (not installed · official)
+   [ ] 📦 xchat  (not installed · official)
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Messaging Platforms (Gateway)      │
+└─────────────────────────────────────────────────────────┘
+
+◆ Messaging Platforms
+  Connect to messaging platforms to chat with Hermes from anywhere.
+  Toggle with Space, confirm with Enter.
+
+
+  Setup cancelled. Remaining sections were not changed.

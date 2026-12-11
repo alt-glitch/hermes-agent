@@ -1,0 +1,788 @@
+"""`hermes setup` as steps: the first-run chooser and its branches, the full and Blank Slate walks, the
+reconfigure wizard of an existing home, `--quick`, `--portal`, `--reset`, and one section by name.
+
+Each function is a flow (see `flow`): it says `main`'s words through `ctx`, asks through `ask`, and
+writes through `files.apply` at the points where `main` saves, so the files come out in `main`'s order.
+Sections that belong to other packages (messaging platforms, tools, text-to-speech) say they are not in
+this build yet, name the command that will do them, and the walk goes on.
+"""
+
+from __future__ import annotations
+
+import enum
+import os
+import shutil
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+from hermes.services.setup import _model, current
+from hermes.services.setup._files import Files
+from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
+from hermes.services.setup.flow import Cancelled, Ctx, Ending, Flow, Interrupted, ask, sections
+from hermes.services.setup.steps import (
+    Choice,
+    Confirmed,
+    Note,
+    Outcome,
+    Picked,
+    Skip,
+    Text,
+    Tone,
+    Typed,
+    YesNo,
+    env_name,
+)
+
+DOCS = "https://hermes-agent.nousresearch.com/docs"
+_BORDER_TOP = "┌─────────────────────────────────────────────────────────┐"
+_BORDER_MID = "├─────────────────────────────────────────────────────────┤"
+_BORDER_END = "└─────────────────────────────────────────────────────────┘"
+CANCELLED = (None, "Setup cancelled. Remaining sections were not changed.")
+
+
+class Request(enum.Enum):
+    """What a client asked for: `hermes setup` and its flags, one section, or `hermes model`."""
+
+    SETUP = "setup"
+    QUICK = "quick"
+    RECONFIGURE = "reconfigure"
+    RESET = "reset"
+    PORTAL = "portal"
+    MODEL = "model"  # `hermes model`
+    SECTION_MODEL = "section:model"
+    SECTION_TTS = "section:tts"
+    SECTION_TERMINAL = "section:terminal"
+    SECTION_GATEWAY = "section:gateway"
+    SECTION_TOOLS = "section:tools"
+    SECTION_TELEMETRY = "section:telemetry"
+    SECTION_AGENT = "section:agent"
+
+
+SECTION_LABELS = {
+    Request.SECTION_MODEL: "Model & Provider",
+    Request.SECTION_TTS: "Text-to-Speech",
+    Request.SECTION_TERMINAL: "Terminal Backend",
+    Request.SECTION_GATEWAY: "Messaging Platforms (Gateway)",
+    Request.SECTION_TOOLS: "Tools",
+    Request.SECTION_TELEMETRY: "Shared Metrics",
+    Request.SECTION_AGENT: "Agent Settings",
+}
+
+
+def banner(ctx: Ctx, *lines: str) -> None:
+    ctx.say()
+    for line in (_BORDER_TOP, *lines, _BORDER_END):
+        ctx.say(line, Tone.BANNER)
+
+
+def _picked(answer: object) -> int:
+    assert isinstance(answer, Picked)
+    return answer.index
+
+
+def choice(ctx: Ctx, title: str, options: tuple[str, ...], default: int, key: str, description: str = "") -> Flow[int]:
+    """`main`'s setup `prompt_choice`: the menu, then a blank line."""
+    answer = yield from ask(Choice(title, options, default, description), key)
+    ctx.say()
+    return _picked(answer)
+
+
+def yes_no(question: str, default: bool, key: str, description: str = "") -> Flow[bool]:
+    answer = yield from ask(YesNo(question, default, description), key)
+    assert isinstance(answer, Confirmed)
+    return answer.yes
+
+
+def prompt(question: str, default: str, key: str) -> Flow[str]:
+    """`main`'s setup `prompt`: "question [default]: ", Enter gives the default; Ctrl+C leaves (exit 1)."""
+    label = f"{question} [{default}]: " if default else f"{question}: "
+    answer = yield from ask(Text(label, default), key)
+    if isinstance(answer, Skip):
+        raise Interrupted
+    assert isinstance(answer, Typed)
+    return answer.text.strip() or default
+
+
+# -- the run ------------------------------------------------------------------------------------------
+
+
+def setup(ctx: Ctx, request: Request) -> Flow[Ending]:
+    """`hermes setup` with its flags, or one section."""
+    files = Files(ctx.home)
+    backup = _pre_setup_backup(files)
+    if request is Request.RESET:
+        files.apply(Reset())
+        ctx.success("Configuration reset to defaults.")
+        if backup:
+            ctx.info(f"Previous config backed up to: {backup}")
+    if request is Request.PORTAL:
+        yield from portal(ctx, files)
+        return Ending()
+    if request in SECTION_LABELS:
+        yield from section(ctx, files, request)
+        return Ending()
+    if existing(ctx, files):
+        yield from _reconfigure(ctx, files, request, backup)
+        return Ending()
+    banner(ctx, "│             ☤ Hermes Agent Setup Wizard                │", _BORDER_MID,
+           "│  Let's configure your Hermes Agent installation.       │",
+           "│  Press Ctrl+C at any time to exit.                     │")
+    ctx.say()
+    if request in (Request.QUICK, Request.RECONFIGURE):
+        ctx.info("No existing configuration found — running first-time setup.", None)
+    yield from first_time(ctx, files, backup)
+    return Ending()
+
+
+def existing(ctx: Ctx, files: Files) -> bool:
+    """`main`'s "existing installation": OpenRouter's key or a custom base URL, or a login marked active."""
+    now = current.read(files.store, ctx.environ)
+    if now.value("OPENROUTER_API_KEY") or now.value("OPENAI_BASE_URL"):
+        return True
+    from hermes.model import AuthStore
+
+    return AuthStore.at(files.home).read().active_provider is not None
+
+
+def _reconfigure(ctx: Ctx, files: Files, request: Request, backup: Path | None) -> Flow[None]:
+    banner(ctx, "│             ☤ Hermes Agent Setup Wizard                │", _BORDER_MID,
+           "│  Let's configure your Hermes Agent installation.       │",
+           "│  Press Ctrl+C at any time to exit.                     │")
+    if request is Request.QUICK:
+        yield from sections(ctx, [("Quick Setup", lambda: quick(ctx, files))])
+        yield from offer_sharing(ctx, files)
+        return
+    ctx.header("Reconfigure", gap=True)
+    ctx.success("You already have Hermes configured.")
+    ctx.info("Running the full wizard — each prompt shows your current value.",
+             "Press Enter to keep it, or type a new value to change it.", "",
+             "Tip: jump straight to a section with 'hermes setup model|terminal|",
+             "     gateway|tools|agent', or fill only missing items with --quick.")
+    yield from full(ctx, files, is_existing=True, backup=backup)
+
+
+_POWER = (
+    ("free", "Free, start now — no account, no API key"),
+    ("portal", "Sign in to Nous Portal — 300+ models + web, image, browser tools"),
+    ("own", "Use my own API key or a subscription (ChatGPT, OpenCode Go, …)"),
+)
+_MODES = (
+    "Full setup — walk through every provider, tool & option yourself",
+    "Blank Slate — everything off except the bare minimum; opt in to each capability",
+)
+
+
+def first_time(ctx: Ctx, files: Files, backup: Path | None) -> Flow[None]:
+    """"How do you want to power Hermes?" and the branch it picks. A branch that cannot work in this
+    build (the free tier, a sign-in) says so and asks again."""
+    labels = tuple(label for _key, label in _POWER) + _MODES
+    while True:
+        pick = yield from choice(ctx, "How do you want to power Hermes?", labels, 0, "chooser")
+        if pick >= len(_POWER):
+            break
+        key, label = _POWER[pick]
+        done = yield from _quick_first(ctx, files, key, label)
+        if done:
+            return
+    if pick == len(_POWER):
+        yield from full(ctx, files, is_existing=False, backup=backup)
+    else:
+        yield from sections(ctx, [(_MODES[1], lambda: blank_slate(ctx, files))])
+        yield from offer_sharing(ctx, files)
+
+
+def _quick_first(ctx: Ctx, files: Files, key: str, label: str) -> Flow[bool]:
+    """One answer to the chooser, then everything else at its recommended default and the primer.
+    False when the branch could not run here and the chooser should open again."""
+    outcome: list[bool] = [True]
+
+    def body() -> Flow[None]:
+        outcome[0] = yield from _power(ctx, files, key)
+        if not outcome[0]:
+            return
+        recommended_defaults(ctx, files)
+        files.apply(Stamp())
+        primer(ctx, files)
+
+    yield from sections(ctx, [(label, body)])
+    if not outcome[0]:
+        return False
+    files.finish()
+    yield from offer_sharing(ctx, files)
+    return True
+
+
+def _power(ctx: Ctx, files: Files, key: str) -> Flow[bool]:
+    if key == "free":
+        ctx.warning("The free tier is not in this build of Hermes yet.")
+        rest = _POWER[1:]
+        pick = yield from choice(ctx, "Set up a model another way:", tuple(label for _k, label in rest), 0,
+                                 "chooser.other")
+        return (yield from _power(ctx, files, rest[pick][0]))
+    if key == "portal":
+        ctx.header("Nous Portal", gap=True)
+        ctx.info("One subscription, 300+ models, plus the Tool Gateway:",
+                 "  web search, image generation, TTS, browser automation.",
+                 "Sign up: https://portal.nousresearch.com/manage-subscription", None)
+        return (yield from _nous_sign_in(ctx))
+    yield from model_section(ctx, files)
+    return True
+
+
+def _nous_sign_in(ctx: Ctx) -> Flow[bool]:
+    """The Nous Portal sign-in. Not in this build yet: say so, name the command, and go back."""
+    ctx.warning("Signing in to Nous Portal is not in this build of Hermes yet.")
+    ctx.info("Sign in with `hermes auth add nous`, then choose a model with `hermes model`.", None)
+    yield from ask(Note(), "portal.elsewhere")
+    return False
+
+
+def recommended_defaults(ctx: Ctx, files: Files) -> None:
+    files.apply(ClearEnv(env_name("HERMES_MAX_ITERATIONS")))
+    files.apply(SetValue(("agent", "max_turns"), 150), SetValue(("compression", "enabled"), True),
+                SetValue(("compression", "threshold"), 0.5))
+    ctx.success("Applied recommended defaults:")
+    ctx.info("  Max iterations: 150", "  Compression threshold: 0.50", "  Run `hermes setup agent` later to customize.")
+
+
+_PRIMER = (
+    ("hermes model", "switch model or provider (your own key, a subscription, local models)"),
+    ("hermes setup gateway", "chat from Telegram, Discord, Slack, WhatsApp…"),
+    ("hermes tools", "turn tools on or off"),
+    ("hermes desktop", "open the desktop app"),
+    ("hermes setup", "the full wizard, any time"),
+)
+
+
+def primer(ctx: Ctx, files: Files) -> None:
+    """The end of a first run: which model Hermes will use, then where to go next."""
+    now = current.read(files.store, ctx.environ)
+    ctx.say()
+    if _model.active_provider(now, files):
+        ctx.success(f"Hermes is ready. Model: {now.model}" if now.model else "Hermes is ready.")
+    else:
+        ctx.warning("No model is set up yet, so Hermes cannot chat. Pick one with: hermes model")
+    ctx.say()
+    ctx.say("  When you want more:", Tone.HEADER)
+    width = max(len(cmd) for cmd, _ in _PRIMER) + 4
+    for cmd, what in _PRIMER:
+        ctx.say(f"    {cmd.ljust(width)}{what}")
+    ctx.say()
+    ctx.say("  Start chatting:  hermes")
+    ctx.say()
+
+
+# -- the full walk ---------------------------------------------------------------------------------------
+
+
+def full(ctx: Ctx, files: Files, *, is_existing: bool, backup: Path | None) -> Flow[None]:
+    ctx.header("Configuration Location")
+    ctx.info(f"Config file:  {files.store.config_path}", f"Secrets file: {files.store.env_path}",
+             f"Data folder:  {ctx.home}", f"Install dir:  {_install_dir()}", None,
+             "You can edit these files directly or use 'hermes config edit'")
+    if not is_existing:
+        recommended_defaults(ctx, files)
+    yield from sections(ctx, [
+        ("Model & Provider", lambda: model_section(ctx, files)),
+        ("Terminal Backend", lambda: terminal_section(ctx, files)),
+        ("Messaging Platforms", lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY)),
+        ("Tools", lambda: elsewhere(ctx, "Tools", _TOOLS)),
+    ])
+    files.apply(Stamp())
+    if backup is not None and backup.exists():
+        ctx.info(f"Previous config backed up to: {backup}", "If setup changed a value you customized, restore it with:",
+                 f"  cp {backup} {files.store.config_path}")
+    summary(ctx, files)
+    files.finish()
+    yield from offer_sharing(ctx, files)
+
+
+def _install_dir() -> str:
+    return str(Path(__file__).resolve().parents[4])
+
+
+def model_section(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Inference Provider")
+    ctx.info("Choose how to connect to your main chat model.", f"   Guide: {DOCS}/integrations/providers", None)
+    yield from _model.choose(ctx, files)
+
+
+# -- terminal backend --------------------------------------------------------------------------------------
+
+_BACKENDS = (
+    ("local", "Local - run directly on this machine (default)"),
+    ("docker", "Docker/Podman - isolated container with configurable resources"),
+    ("modal", "Modal - serverless cloud sandbox"),
+    ("ssh", "SSH - run on a remote machine"),
+    ("daytona", "Daytona - persistent cloud development environment"),
+    ("vercel_sandbox", "Vercel Sandbox - cloud microVM with snapshot filesystem persistence"),
+)
+
+
+def terminal_section(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Terminal Backend")
+    ctx.info("Choose where Hermes runs shell commands and code.",
+             "This affects tool execution, file access, and isolation.",
+             f"   Guide: {DOCS}/user-guide/configuration#terminal-backend-configuration", None)
+    present = current.read(files.store, ctx.environ).terminal
+    options = tuple(label for _key, label in _BACKENDS) + (f"Keep current ({present})",)
+    pick = yield from choice(ctx, "Select terminal backend:", options, len(_BACKENDS), "terminal.backend")
+    if pick == len(_BACKENDS):
+        ctx.info(f"Keeping current backend: {present}")
+        return
+    backend = _BACKENDS[pick][0]
+    changes: list[SetValue] = [SetValue(("terminal", "backend"), backend)]
+    if backend == "local":
+        ctx.success("Terminal backend: Local")
+        ctx.info("Commands run directly on this machine.")
+    elif backend == "docker":
+        changes += yield from _docker(ctx)
+    elif backend == "ssh":
+        yield from _ssh(ctx, files)
+    else:
+        ctx.say(f"Setting up the {_BACKENDS[pick][1].split(' - ')[0]} backend is not in this build of Hermes yet.")
+        ctx.say("Choose it later with `hermes setup terminal`.")
+        yield from ask(Note(), f"terminal.elsewhere.{backend}")
+        return
+    files.apply(SetEnv(env_name("TERMINAL_ENV"), backend))
+    files.apply(*changes)
+    ctx.say()
+    ctx.success(f"Terminal backend set to: {backend}")
+
+
+def _docker(ctx: Ctx) -> Flow[list[SetValue]]:
+    ctx.success("Terminal backend: Docker / Podman")
+    found = shutil.which("docker") or shutil.which("podman")
+    if found:
+        name = "Podman" if os.path.basename(found).startswith("podman") else "Docker"
+        ctx.info(f"{name} found: {found}")
+    else:
+        ctx.warning("Docker or Podman not found in PATH!")
+        ctx.info("Install Docker: https://docs.docker.com/get-docker/ or Podman: https://podman.io/docs/installation")
+    ctx.info(None, "Docker sandboxes can be protected with the egress credential firewall.",
+             "It routes sandbox traffic through iron-proxy so containers receive proxy tokens instead of real API keys.",
+             "   Docker only for now; Modal, SSH, Daytona and plugin backends are not wired yet.")
+    if (yield from yes_no("  Enable egress firewall for Docker sandboxes?", False, "terminal.egress")):
+        ctx.success("Egress firewall enabled in config")
+        ctx.info("Run `hermes egress setup` then `hermes egress start` to mint tokens and launch the proxy.")
+        return [SetValue(("proxy", "enabled"), True), SetValue(("proxy", "enforce_on_docker"), True)]
+    ctx.info("Skipping egress firewall. You can enable it later with `hermes egress setup`.")
+    return []
+
+
+def _ssh(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.success("Terminal backend: SSH")
+    ctx.info("Run commands on a remote machine via SSH.")
+    now = current.read(files.store, ctx.environ)
+    home = ctx.environ.get("HOME") or str(Path.home())
+    fields = (
+        ("  SSH host (hostname or IP)", "TERMINAL_SSH_HOST", ""),
+        ("  SSH user", "TERMINAL_SSH_USER", ctx.environ.get("USER", "")),
+        ("  SSH port", "TERMINAL_SSH_PORT", "22"),
+        ("  SSH private key path", "TERMINAL_SSH_KEY", str(Path(home) / ".ssh" / "id_rsa")),
+    )
+    host = ""
+    for label, variable, fallback in fields:
+        value = yield from prompt(label, now.env.get(variable) or fallback, f"terminal.ssh.{variable.lower()}")
+        host = host or (value if variable == "TERMINAL_SSH_HOST" else "")
+        if value and (variable != "TERMINAL_SSH_PORT" or value != "22"):
+            files.apply(SetEnv(env_name(variable), value))
+        elif variable == "TERMINAL_SSH_PORT" and value == "22":
+            files.apply(ClearEnv(env_name(variable)))  # the default undoes an earlier non-default port
+    if host and (yield from yes_no("  Test SSH connection?", True, "terminal.ssh.test")):
+        ctx.info("  Testing a connection is not in this build of Hermes yet; `ssh` to the host to check it.")
+
+
+# -- sections of other packages ------------------------------------------------------------------------------
+
+_GATEWAY = ("Setting up messaging platforms is not in this build of Hermes yet.",
+            "`hermes gateway setup` will do it when it lands.")
+_TOOLS = ("Choosing tools is not in this build of Hermes yet.", "`hermes tools` will do it when it lands.")
+_TTS = ("Choosing a text-to-speech provider is not in this build of Hermes yet.",
+        "`hermes setup tts` will do it when it lands.")
+
+
+def elsewhere(ctx: Ctx, title: str, lines: tuple[str, ...]) -> Flow[None]:
+    ctx.header(title)
+    ctx.info(*lines)
+    yield from ask(Note(), f"elsewhere.{title.lower()}")
+
+
+# -- agent settings and shared metrics -------------------------------------------------------------------------
+
+_PROGRESS_HELP = (
+    "Tool Progress Display", "Controls how much tool activity is shown (CLI and messaging).",
+    "  off     — Silent, just the final response",
+    "  new     — Show tool name only when it changes (less noise)",
+    "  all     — Show every tool call with a short preview",
+    "  verbose — Full args, results, and debug logs",
+    "  log     — Silent in chat; write every tool call to ~/.hermes/logs/tool_calls.log (gateway only)",
+)
+
+
+def agent_section(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Agent Settings")
+    ctx.info(f"   Guide: {DOCS}/user-guide/configuration", None)
+    now = current.read(files.store, ctx.environ)
+    ctx.info("Maximum tool-calling iterations per conversation.", "Higher = more complex tasks, but costs more tokens.",
+             f"Press Enter to keep {now.max_turns}. Use 90 for most tasks or 150+ for open exploration.")
+    changes: list[SetValue] = []
+    raw = yield from prompt("Max iterations", now.max_turns, "agent.max_turns")
+    if not raw.lstrip("-").isdigit():
+        ctx.warning("Invalid number, keeping current value")
+    elif int(raw) > 0 and raw != now.max_turns:
+        changes.append(SetValue(("agent", "max_turns"), int(raw)))
+        files.apply(ClearEnv(env_name("HERMES_MAX_ITERATIONS")))
+        ctx.success(f"Max iterations set to {int(raw)}")
+    ctx.info("", *_PROGRESS_HELP)
+    present = now.tool_progress
+    question = "Tool progress mode" if present else "Tool progress mode (Enter keeps per-platform defaults)"
+    mode = yield from prompt(question, present, "agent.tool_progress")
+    if not mode and not present:
+        ctx.info("Keeping each platform's default tool progress")
+    elif mode.lower() in {"off", "new", "all", "verbose", "log"}:
+        changes.append(SetValue(("display", "tool_progress"), mode.lower()))
+        files.apply(*changes)
+        changes = []
+        ctx.success(f"Tool progress set to: {mode.lower()}")
+    else:
+        ctx.warning(f"Unknown mode '{mode}', keeping '{present or 'per-platform defaults'}'")
+    ctx.header("Context Compression")
+    ctx.info("Automatically summarizes old messages when context gets too long.",
+             "Higher threshold = compress later (use more context). Lower = compress sooner.")
+    shown = f"{now.compression:g}" if now.compression != int(now.compression) else f"{now.compression:.1f}"
+    threshold = now.compression
+    raw = yield from prompt("Compression threshold (0.5-0.95)", shown, "agent.compression")
+    try:
+        typed = float(raw)
+    except ValueError:
+        typed = None
+    if typed is not None and 0.5 <= typed <= 0.95:
+        threshold = typed
+    changes += [SetValue(("compression", "enabled"), True), SetValue(("compression", "threshold"), threshold)]
+    ctx.success(f"Context compression threshold set to {threshold:g}")
+    files.apply(*changes)
+
+
+_SHARING_TEXT = (
+    "Shared metrics contain only bounded counters: activity, session length,",
+    "outcomes, error classes (with a fixed-list reason when a memory write or",
+    "context compression is refused, fails or is skipped), model routes and",
+    "token totals, built-in tool, command and catalog names, bucketed setup",
+    "counts, update and install results and timing (with a fixed-list reason",
+    "and the stage when one fails; a fresh install is noted on this machine and",
+    "counted only once you opt in), crashes,",
+    "startup and reply speed, messaging-platform health, Desktop machine",
+    "connections by type, how they sign in and start up, and whether",
+    "connecting works, how Hermes gets used",
+    "(agent accuracy and efficiency, active time per surface, which features and",
+    "settings are used or switched off, provider setup outcomes), and coarse",
+    "machine facts (RAM range, GPU type, version age and channel, updates behind,",
+    "local model server yes/no), and which settings differ from their defaults, by",
+    "name (for an on/off setting the name shows which way it is set, and a setting",
+    "left at a value an older Hermes shipped is marked as such). Never prompts,",
+    "files, paths, error text or any other setting value.",
+    "", "Sharing uploads each daily package to the Nous telemetry",
+    "service. Packages carry your profile-scoped install ID, a",
+    "stable random UUID that identifies this profile across days",
+    "(it contains no personal information and is reset by deleting",
+    "the shared-metrics directory). Only packages whose entire",
+    "collection period falls inside a recorded consent window are",
+    "ever sent. Apart from the fresh-install note (noted on this",
+    "machine and counted only once you opt in), data from before",
+    "you opt in is never sent. Sharing can be turned off again at",
+    "any time.",
+)
+_OFFER = "\n".join((
+    "Shared metrics are bounded counters: activity, outcomes, error classes (with a",
+    "fixed-list reason when a memory write, compression, update or install fails),",
+    "model routes, token totals, feature use, which settings differ from their defaults",
+    "(by name; an on/off setting's name shows which way it is set, and one left at a",
+    "value an older Hermes shipped is marked as such) and coarse machine facts. Never",
+    "prompts, files, paths, error text or other setting values. Sharing sends them to",
+    "Nous once a day. Apart from a one-time install note,",
+    "data from before you opt in is never sent.",
+    f"Details: {DOCS}/developer-guide/relay-shared-metrics",
+    "Change it any time: hermes setup telemetry",
+))
+
+
+def _save_sharing(files: Files, share: bool) -> None:
+    files.apply(SetValue(("telemetry", "shared_metrics", "enabled"), share, always=True),
+                SetValue(("telemetry", "shared_metrics", "send"), share, always=True),
+                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True))
+
+
+def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Shared Metrics")
+    ctx.info(*_SHARING_TEXT)
+    present = current.read(files.store, ctx.environ).sharing
+    share = yield from yes_no("Send shared metrics to Nous?", present, "telemetry.share")
+    _save_sharing(files, share)
+    if share:
+        ctx.success("Shared metrics sent to Nous once a day.")
+    else:
+        ctx.info("Shared metrics off.")
+
+
+def offer_sharing(ctx: Ctx, files: Files) -> Flow[None]:
+    """The one-time offer at the end of every setup flow, when the question was never answered."""
+    if current.read(files.store, ctx.environ).offered:
+        return
+    answer = yield from ask(Choice("Help improve Hermes?", ("Share with Nous", "No thanks"), 1, _OFFER), "offer")
+    share = _picked(answer) == 0
+    _save_sharing(files, share)
+    outcome = "sent to Nous once a day" if share else "off"
+    ctx.success(f"Shared metrics {outcome}. Change it any time with `hermes setup telemetry`.")
+
+
+# -- sections by name, Blank Slate, quick, portal ------------------------------------------------------------
+
+
+def section(ctx: Ctx, files: Files, request: Request) -> Flow[None]:
+    label = SECTION_LABELS[request]
+    banner(ctx, f"│     ☤ Hermes Setup — {label:<34s} │")
+    body: dict[Request, Callable[[], Flow[None]]] = {
+        Request.SECTION_MODEL: lambda: model_section(ctx, files),
+        Request.SECTION_TERMINAL: lambda: terminal_section(ctx, files),
+        Request.SECTION_AGENT: lambda: agent_section(ctx, files),
+        Request.SECTION_TELEMETRY: lambda: telemetry_section(ctx, files),
+        Request.SECTION_TTS: lambda: elsewhere(ctx, "Text-to-Speech Provider (optional)", _TTS),
+        Request.SECTION_GATEWAY: lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY),
+        Request.SECTION_TOOLS: lambda: elsewhere(ctx, "Tools", _TOOLS),
+    }
+    yield from sections(ctx, [(label, body[request])])
+    files.apply(Stamp())
+    files.finish()
+    if request in (Request.SECTION_TTS, Request.SECTION_GATEWAY, Request.SECTION_TOOLS):
+        return
+    ctx.say()
+    ctx.success(f"{label} configuration complete!")
+
+
+_MINIMAL = ("file", "skills", "terminal", "vision")
+
+
+def blank_slate(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Blank Slate Setup", gap=True)
+    ctx.info("Everything starts OFF. First we force-enable only what's required",
+             "to run an agent, then you choose whether to stop there or walk",
+             "through enabling more — opting in to exactly what you want.", "",
+             "Forced on: Provider & Model, File Operations, Terminal, Vision, Skills.",
+             "Everything else (web, browser, code exec, memory,",
+             "delegation, cron, plugins, MCP, …) starts disabled. The",
+             "essential `hermes-agent` skill is always kept so the agent",
+             "can help you drive and configure Hermes itself.", None)
+    ctx.header("Step 1 — Provider & Model (required)")
+    yield from model_section(ctx, files)
+    files.apply(Stamp())
+    ctx.header("Step 2 — Terminal Backend")
+    yield from terminal_section(ctx, files)
+    files.apply(SetValue(("platform_toolsets", "cli"), _MINIMAL),
+                SetValue(("agent", "disabled_toolsets"), _disabled_toolsets()),
+                SetValue(("agent", "max_turns"), 90), SetValue(("compression", "enabled"), False),
+                SetValue(("memory", "memory_enabled"), False), SetValue(("memory", "user_profile_enabled"), False),
+                SetValue(("checkpoints", "enabled"), False), SetValue(("smart_model_routing", "enabled"), False))
+    ctx.say()
+    ctx.success("Minimal baseline applied:")
+    ctx.info("  Toolsets: file, terminal, vision, skills (everything else off)",
+             "  Compression, memory, checkpoints, smart routing: off")
+    ctx.header("How far do you want to go?", gap=True)
+    path = yield from choice(ctx, "Your minimal agent is ready. What next?", (
+        "Start with everything disabled — finish now (most minimal)",
+        "Walk through all configurations — opt in to tools, skills, plugins, MCP"), 0, "blank.next")
+    if path == 0:
+        _no_bundled_skills(files)
+        _blank_done(ctx, files, "  Enable tools:        hermes tools", "  Enable plugins:      hermes plugins",
+                    intro="Enable anything later, on demand:")
+        return
+    yield from _blank_walk(ctx, files)
+
+
+def _blank_walk(ctx: Ctx, files: Files) -> Flow[None]:
+    ctx.header("Bundled Skills", gap=True)
+    ctx.info("Blank Slate ships with NO bundled skills by default.")
+    if (yield from yes_no("Seed the full bundled skill catalog? (No = start with zero skills)", False, "blank.skills")):
+        ctx.info("Seeding the bundled skills is not in this build of Hermes yet; `hermes skills opt-in --sync` "
+                 "will do it.")
+    else:
+        _no_bundled_skills(files)
+        ctx.info("No skills seeded (except the essential `hermes-agent`", "skill). A .no-bundled-skills marker keeps future",
+                 "`hermes update` runs from re-injecting them. Opt back in any", "time with `hermes skills opt-in --sync`.")
+    ctx.header("Tools", gap=True)
+    ctx.info("Pick exactly which additional toolsets to turn on.",
+             "(file and terminal are already on; leave the rest off if you want", " the most minimal agent.)")
+    if (yield from yes_no("Open the tool selector to enable more tools?", False, "blank.tools")):
+        ctx.info(*_TOOLS)
+    else:
+        ctx.info("Keeping the minimal toolset. Add tools later with `hermes tools`.")
+    for header, question, yes, no in (
+        ("Plugins", "Review and enable built-in plugins now?",
+         "Manage plugins with `hermes plugins list` / `hermes plugins install`.",
+         "No plugins enabled. Add later with `hermes plugins`."),
+        ("MCP Servers", "Add an MCP server now?",
+         "Add servers with `hermes mcp add <name> --url ... | --command ...`.",
+         "No MCP servers configured. Add later with `hermes mcp add`."),
+    ):
+        ctx.header(header, gap=True)
+        ctx.info(yes if (yield from yes_no(question, False, f"blank.{header.lower()}")) else no)
+    ctx.say()
+    if (yield from yes_no("Connect a messaging platform (Telegram, Discord, …)?", False, "blank.messaging")):
+        yield from elsewhere(ctx, "Messaging Platforms", _GATEWAY)
+    files.apply(Stamp())
+    _blank_done(ctx, files, "  Enable more tools:   hermes tools")
+
+
+def _blank_done(ctx: Ctx, files: Files, tools_line: str, *extra: str, intro: str | None = None) -> None:
+    ctx.say()
+    ctx.success("Blank Slate setup complete — minimal agent ready.")
+    ctx.info(*([intro] if intro else []), tools_line, "  Seed skills:         hermes skills opt-in --sync",
+             "  Add MCP servers:     hermes mcp add", *extra, "  Tune agent settings: hermes setup agent", None)
+    summary(ctx, files)
+    files.finish()
+
+
+def _no_bundled_skills(files: Files) -> None:
+    """The opt-out marker `hermes update` and the skills sync honour (`main`'s `.no-bundled-skills`)."""
+    marker = files.home / ".no-bundled-skills"
+    if not marker.exists():
+        marker.write_text("")
+
+
+def _disabled_toolsets() -> tuple[str, ...]:
+    """Every toolset a user can switch on, less the minimal four (`main`'s Blank Slate list)."""
+    from hermes.services.setup._model import picker
+
+    names = picker().get("blank_slate_disabled") or ()
+    return tuple(str(name) for name in names)
+
+
+def quick(ctx: Ctx, files: Files) -> Flow[None]:
+    """`--quick` on an existing home: only what is missing. This build checks the model; the tool and
+    messaging key checklists are not in it yet."""
+    ctx.header("Quick Setup — Missing Items Only", gap=True)
+    now = current.read(files.store, ctx.environ)
+    if not _model.active_provider(now, files):
+        yield from model_section(ctx, files)
+    else:
+        ctx.success("Everything is configured! Nothing to do.")
+        ctx.info(None, "Run 'hermes setup' and choose 'Full Setup' to reconfigure,",
+                 "or pick a specific section from the menu.")
+    if False:  # pragma: no cover - keeps this a generator when nothing is asked
+        yield from ask(Note(), "quick")
+
+
+def portal(ctx: Ctx, files: Files) -> Flow[None]:
+    banner(ctx, "│     ☤ Hermes Setup — Nous Portal (one-shot)             │")
+    ctx.info(None, "  One subscription, 300+ models, plus the Tool Gateway:",
+             "    web search, image generation, TTS, browser automation",
+             "    — all routed through your Nous Portal sub.", None,
+             "  Sign up: https://portal.nousresearch.com/manage-subscription", None)
+    signed = yield from _nous_sign_in(ctx)
+    if not signed:
+        return
+    yield from offer_sharing(ctx, files)
+
+
+# -- the end-of-walk summary -------------------------------------------------------------------------------------
+
+
+def summary(ctx: Ctx, files: Files) -> None:
+    now = current.read(files.store, ctx.environ)
+    if not _model.active_provider(now, files):
+        ctx.say()
+        ctx.warning("No inference provider is configured — Hermes cannot chat yet.")
+        ctx.info("  Finish this one step with either of:", "    hermes model            (pick any provider/model)",
+                 "    hermes setup --portal   (Nous Portal OAuth, no API key)")
+    ctx.say()
+    ctx.say()
+    for line in ("┌─────────────────────────────────────────────────────────┐",
+                 "│              ✓ Setup Complete!                          │",
+                 "└─────────────────────────────────────────────────────────┘"):
+        ctx.say(line, Tone.SUCCESS)
+    ctx.say()
+    ctx.say(f"📁 All your files are in {ctx.home}/:", Tone.HEADER)
+    ctx.say()
+    ctx.say(f"   Settings:  {files.store.config_path}")
+    ctx.say(f"   API Keys:  {files.store.env_path}")
+    ctx.say(f"   Data:      {ctx.home}/cron/, sessions/, logs/")
+    ctx.say()
+    rule = "─" * 60
+    for title, rows in (
+        ("📝 To edit your configuration:", (
+            ("hermes setup", "          Re-run the full wizard"), ("hermes setup model", "    Change model/provider"),
+            ("hermes setup terminal", " Change terminal backend"), ("hermes setup gateway", "  Configure messaging"),
+            ("hermes setup tools", "    Configure tool providers"))),
+    ):
+        ctx.say(rule)
+        ctx.say()
+        ctx.say(title, Tone.HEADER)
+        ctx.say()
+        for cmd, desc in rows:
+            ctx.say(f"   {cmd}{desc}")
+        ctx.say()
+    for cmd, desc in (("hermes config", "         View current settings"),
+                      ("hermes config edit", "    Open config in your editor"),
+                      ("hermes config set <key> <value>", "")):
+        ctx.say(f"   {cmd}{desc}")
+    ctx.say("                          Set a specific value")
+    ctx.say()
+    ctx.say("   Or edit the files directly:")
+    ctx.say(f"   nano {files.store.config_path}")
+    ctx.say(f"   nano {files.store.env_path}")
+    ctx.say()
+    ctx.say(rule)
+    ctx.say()
+    ctx.say("🚀 Ready to go!", Tone.HEADER)
+    ctx.say()
+    for cmd, desc in (("hermes", "              Start chatting"), ("hermes gateway", "      Start messaging gateway"),
+                      ("hermes doctor", "       Check for issues")):
+        ctx.say(f"   {cmd}{desc}")
+    ctx.say()
+
+
+def _pre_setup_backup(files: Files) -> Path | None:
+    """`main` copies config.yaml to `backups/config/config.yaml.pre-setup.<time>` before setup changes it."""
+    source = files.store.config_path
+    if not source.exists():
+        return None
+    folder = files.home / "backups" / "config"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"config.yaml.pre-setup.{datetime.now(UTC).astimezone().strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(source, target)
+    target.chmod(0o600)
+    return target
+
+
+def guidance(ctx: Ctx, reason: str | None) -> None:
+    """`main`'s text when setup cannot ask: no terminal, or `--non-interactive`."""
+    ctx.say()
+    ctx.say("☤ Hermes Setup — Non-interactive mode", Tone.HEADER)
+    ctx.say()
+    if reason:
+        ctx.info(reason)
+    ctx.info("The interactive wizard cannot be used here.", None,
+             "Configure Hermes using environment variables or config commands:",
+             "  hermes config set model.provider custom",
+             "  hermes config set model.base_url http://localhost:8080/v1",
+             "  hermes config set model.default your-model-name", None,
+             "Or set OPENROUTER_API_KEY (OpenRouter) / OPENAI_API_KEY (OpenAI) in your environment.",
+             "Run 'hermes setup' in an interactive terminal to use the full wizard.", None)
+
+
+def refused(ctx: Ctx, reason: str | None) -> Flow[Ending]:
+    guidance(ctx, reason)
+    if False:  # pragma: no cover - a flow that asks nothing
+        yield from ask(Note(), "refused")
+    return Ending(Outcome.REFUSED)
+
+
+def model_only(ctx: Ctx) -> Flow[Ending]:
+    """`hermes model`."""
+    files = Files(ctx.home)
+    yield from sections(ctx, [("Model", lambda: _model.choose(ctx, files))])
+    return Ending()
+
+
+__all__ = ["Cancelled", "Request", "existing", "model_only", "refused", "setup"]
