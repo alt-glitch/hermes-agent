@@ -56,6 +56,24 @@ tree, db_path, era = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 sys.path.insert(0, tree)
 
 
+def _no_installed_main():
+    """The interpreter's venv has `main` HEAD installed editable: its finder would serve any module this
+    commit lacks from HEAD. Drop it, so every import comes from the extracted tree or a third-party package."""
+    roots = set()
+    for finder in list(sys.meta_path):
+        mod = getattr(finder, "__module__", "") or ""
+        if mod.startswith("__editable__"):
+            roots |= {str(Path(p).parent) for p in getattr(sys.modules.get(mod), "MAPPING", {}).values()}
+            sys.meta_path.remove(finder)
+    sys.path_hooks[:] = [h for h in sys.path_hooks if "__editable__" not in repr(h)]
+    sys.path[:] = [p for p in sys.path if "__editable__" not in p]
+    sys.path_importer_cache.clear()
+    return roots
+
+
+EDITABLE_ROOTS = _no_installed_main()
+
+
 def _yaml_stand_in():
     """v27..v30 import hermes_cli.config, which imports PyYAML; main's environment has ruamel only."""
     try:
@@ -187,6 +205,10 @@ for i, (sid, _source) in enumerate(SESSIONS):
         conn.execute(f"UPDATE sessions SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
                      (*sets.values(), sid))
 conn.execute("UPDATE messages SET timestamp = 1000.0 + id * 0.25")
+leaked = [m.__file__ for m in list(sys.modules.values())
+          if getattr(m, "__file__", None) and any(m.__file__.startswith(r) for r in EDITABLE_ROOTS)]
+if leaked:
+    raise SystemExit(f"modules loaded from main's installed HEAD, not this commit: {leaked[:5]}")
 version = conn.execute("SELECT version FROM schema_version").fetchone()
 counts = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("sessions", "messages")]
 conn.close()

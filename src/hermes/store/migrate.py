@@ -154,7 +154,8 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
     start = _check_version(path, conn, plan)  # again: another process may have upgraded while we waited
     if not due(conn, plan.steps):
         return UpgradeReport(path, (), None, start, start)
-    copy = backup(path, conn, backup_dir, f"upgrade-from-{start}") if backup_dir is not None else None
+    label = "upgrade" if start is None else f"upgrade-from-{start}"
+    copy = backup(path, conn, backup_dir, label) if backup_dir is not None else None
     applied: list[str] = []
     # Rows are carried over as the file holds them: an orphan row an older Hermes left must not
     # make a table rebuild fail (foreign keys cannot be switched inside a transaction).
