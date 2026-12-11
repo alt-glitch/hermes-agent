@@ -212,3 +212,44 @@ def test_the_worker_refuses_a_claim_that_is_not_its_own(root: Path, tmp_path: Pa
     assert done.returncode == 3 and "is not held" in done.stdout
     assert _task(store, task).status == "ready"
     store.close()
+
+
+def _repo(path: Path) -> Path:
+    import subprocess
+
+    path.mkdir(parents=True)
+    for argv in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                                                  "--allow-empty", "-m", "first"]):
+        subprocess.run(["git", "-C", str(path), *argv], check=True, capture_output=True)
+    return path
+
+
+def test_a_worktree_task_runs_in_its_own_worktree_on_its_branch(root: Path, tmp_path: Path) -> None:
+    from hermes.store.kanban_workflow import Worktree
+
+    store, writer, agent = _board(root, tmp_path)
+    repo = _repo(tmp_path / "repo")
+    task = writer.create("complete", epoch_seconds(time.time()), assignee="default", workspace=Worktree(repo))
+    _pass(root, agent)
+    _until(lambda: _task(store, task).status == "done", "the worktree task to complete")
+    done = _task(store, task)
+    assert done.workspace_path == str(repo / ".worktrees" / task) and done.branch_name == f"wt/{task}"
+    assert (repo / ".worktrees" / task / ".git").is_file()  # a linked worktree, not a copy
+    store.close()
+
+
+def test_a_worktree_task_with_no_path_is_anchored_on_the_boards_workdir(root: Path, tmp_path: Path) -> None:
+    from hermes.services.kanban import point_board_at
+    from hermes.store.kanban_workflow import Worktree
+
+    store, writer, agent = _board(root, tmp_path)
+    repo = _repo(tmp_path / "anchor")
+    task = writer.create("complete", epoch_seconds(time.time()), assignee="default", workspace=Worktree())
+    _pass(root, agent)  # the board names no default_workdir: refused rather than guessed, a spawn failure
+    first = store.runs(task)[0]
+    assert first.outcome == "spawn_failed" and "has no default_workdir set" in (first.error or "")
+    assert point_board_at(root, {}, "default", str(repo))
+    _pass(root, agent)
+    _until(lambda: _task(store, task).status == "done", "the anchored worktree task to complete")
+    assert _task(store, task).workspace_path == str(repo / ".worktrees" / task)
+    store.close()

@@ -68,10 +68,17 @@ def _claim(board: Board, flags: Flags, request: Request) -> int:
     assert found is not None
     slug = request.boards.current(request.board)
     try:
-        workspace = workspace_for(found, request.boards.workspaces(slug, explicit=request.board is not None))
+        default = request.boards.board(slug).meta.get("default_workdir")
+        place = workspace_for(
+            found,
+            request.boards.workspaces(slug, explicit=request.board is not None),
+            slug,
+            default if isinstance(default, str) else None,
+        )
     except WorkerRefused as error:
         return _err(f"kanban: {error}")
-    board.writer.set_workspace(task, str(workspace), _now())
+    workspace = place.path
+    board.writer.set_workspace(task, str(workspace), _now(), branch=place.branch)
     print(f"Claimed {task}\nWorkspace: {workspace}")
     return 0
 

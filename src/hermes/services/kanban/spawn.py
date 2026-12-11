@@ -22,6 +22,8 @@ from hermes.core.ids import TaskId, task_id
 from hermes.core.units import Seconds, seconds
 from hermes.services.kanban.dispatcher import Worker
 from hermes.services.kanban.workers import fingerprint
+from hermes.services.kanban.workspaces import Place, WorkspaceRefused
+from hermes.services.kanban.workspaces import resolve as resolve_workspace
 from hermes.store.kanban import Task
 from hermes.store.kanban_transaction import Claim
 from hermes.store.kanban_workflow import ClaimLock, RunId
@@ -124,21 +126,12 @@ def worker_environ(
     return out
 
 
-def workspace_for(task: Task, scratch_root: Path) -> Path:
-    """Where the worker runs: a scratch directory per task, or the task's own directory. Raises
-    `WorkerRefused` for a workspace this build cannot make yet (a git worktree)."""
-    match task.workspace_kind:
-        case "dir" if task.workspace_path:
-            path = Path(task.workspace_path).expanduser()
-            if not path.is_dir():
-                raise WorkerRefused(f"workspace {path} does not exist")
-            return path
-        case "worktree":
-            raise WorkerRefused("git worktree workspaces are not in this build yet")
-        case _:
-            path = scratch_root / task.id
-            path.mkdir(parents=True, exist_ok=True)
-            return path
+def workspace_for(task: Task, scratch_root: Path, board: str = "default", default_workdir: str | None = None) -> Place:
+    """The task's workspace (`workspaces.resolve`); a workspace it cannot have is a spawn failure."""
+    try:
+        return resolve_workspace(task, scratch_root, board, default_workdir)
+    except WorkspaceRefused as error:
+        raise WorkerRefused(str(error)) from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +146,7 @@ class ProcessSpawner:
     home_of: Mapping[str, Path]  # live profile name -> its home
     own_profile: str
     ttl: Seconds
+    default_workdir: str | None = None  # the board's `default_workdir` (a worktree task's anchor)
     python: str = sys.executable
     agent: tuple[str, ...] = ()  # a stand-in agent command for the whole board (tests); () is the real one
 
@@ -167,7 +161,7 @@ class ProcessSpawner:
             claim.lock,
             self.board,
             self.database,
-            workspace_for(task, self.scratch),
+            (place := workspace_for(task, self.scratch, self.board, self.default_workdir)).path,
             self.logs / f"{task.id}.log",
             profile,
             self.ttl,
@@ -186,7 +180,7 @@ class ProcessSpawner:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,  # the worker outlives the dispatcher, by design
             )
-        return Worker(process.pid, fingerprint(process.pid), str(assignment.workspace))
+        return Worker(process.pid, fingerprint(process.pid), str(assignment.workspace), place.branch)
 
 
 def live_profiles(root: Path) -> dict[str, Path]:

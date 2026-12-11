@@ -614,11 +614,16 @@ class BoardWriter:
 
         return write(self.db, now, change)
 
-    def set_workspace(self, task: TaskId, path: str, now: EpochSeconds) -> None:
-        """Record where a claimed task's worker works (`main`'s `set_workspace_path`: the column only)."""
-        write(
-            self.db, now, lambda tx: tx.conn.execute("UPDATE tasks SET workspace_path = ? WHERE id = ?", (path, task))
-        )
+    def set_workspace(self, task: TaskId, path: str, now: EpochSeconds, *, branch: str | None = None) -> None:
+        """Record where a claimed task's worker works, and a worktree's branch (`main`'s `set_workspace_path`,
+        `set_branch_name`: the columns only)."""
+
+        def change(tx: Transaction) -> None:
+            tx.conn.execute("UPDATE tasks SET workspace_path = ? WHERE id = ?", (path, task))
+            if branch is not None:
+                tx.conn.execute("UPDATE tasks SET branch_name = ? WHERE id = ?", (branch, task))
+
+        write(self.db, now, change)
 
     def note_heartbeat(self, task: TaskId, note: str | None, run: RunId | None, now: EpochSeconds) -> bool:
         """`kanban heartbeat`: a worker outside this host's dispatch says it is alive (`main`'s

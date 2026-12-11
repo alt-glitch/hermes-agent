@@ -38,7 +38,8 @@ class Worker:
 
     pid: int
     fingerprint: str = UNVERIFIED_WORKER
-    workspace: str = ""  # where it runs (shown by `kanban dispatch`)
+    workspace: str = ""  # where it runs (shown by `kanban dispatch`, recorded on the task)
+    branch: str | None = None  # a worktree's branch (recorded on the task)
 
 
 class Processes(Protocol):
@@ -231,6 +232,9 @@ class Dispatcher:
             # The claim ended between the spawn and now (a person reclaimed it): the worker must not run.
             self.processes.stop(worker)
             return False
+        if worker.workspace:
+            with contextlib.suppress(KanbanRefused):
+                self.board.set_workspace(claim.task, worker.workspace, now, branch=worker.branch)
         result.spawned.append((claim.task, assignee, worker))
         return True
 

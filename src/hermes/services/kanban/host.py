@@ -139,6 +139,7 @@ def one_pass(
                     profiles,
                     me,
                     plan.ttl,
+                    _default_workdir(boards, slug),
                     agent=agent,
                 )
                 dispatcher = Dispatcher(
@@ -158,6 +159,11 @@ def one_pass(
         finally:
             os.close(fd)
     return done
+
+
+def _default_workdir(boards: Boards, slug: str) -> str | None:
+    found = boards.board(slug).meta.get("default_workdir")
+    return found if isinstance(found, str) and found.strip() else None
 
 
 def singleton(root: Path, environ: Mapping[str, str]) -> int | None:
