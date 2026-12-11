@@ -259,8 +259,14 @@ class Rewriter:
         local = self.names.by_dir.get(old_dir)
         if local and rel.endswith(".py"):
             names = _alternation(list(local))
-            new = re.sub(rf"(?<=`)({names})(?=[`.:(])", lambda m: local[m.group(1)], new)
-            if self.names.origin.get(rel, rel).endswith("/__init__.py"):
+            is_init = self.names.origin.get(rel, rel).endswith("/__init__.py")
+            # `_x`, `_x.f`, `_x:f` can only mean the module; a plain old name (`platform`, `json`) can also be
+            # the standard library's (`platform.machine()`), so only the package's own "`platform`" is renamed
+            private = _alternation([k for k in local if k.startswith("_")])
+            if private:
+                new = re.sub(rf"(?<=`)({private})(?=[`.:(])", lambda m: local[m.group(1)], new)
+            if is_init:
+                new = re.sub(rf"(?<=`)({names})(?=`)", lambda m: local[m.group(1)], new)
                 new = re.sub(rf"(?<=[\"'])({names})(?=[\"'])", lambda m: local[m.group(1)], new)
         siblings = self.names.file_names.get(old_dir)
         if siblings and rel.endswith(".py"):
@@ -317,7 +323,10 @@ class Rewriter:
         if not rewrites:
             return text
         taken = _identifiers(tree) | set(dir(builtins))
-        blocked = {old for old, new in renames.items() if new in taken}
+        # the old name also bound another way (a field `platform: str`, a loop variable, a parameter): renaming
+        # every use of it would rename those too, so the import keeps the old name with `as`
+        rebound = _bound_otherwise(tree, {id(node) for node, _ in rewrites})
+        blocked = {old for old, new in renames.items() if new in taken or old in rebound}
         for old in sorted(blocked):
             report.aliased.append(f"{rel}: `{renames.pop(old)} as {old}`, since that name is taken in the file")
         edits: list[tuple[int, int, str]] = []
@@ -339,6 +348,25 @@ class Rewriter:
 
 def _alias(name: str, asname: str | None) -> str:
     return f"{name} as {asname}" if asname else name
+
+
+def _bound_otherwise(tree: ast.AST, rewritten: set[int]) -> set[str]:
+    """Names the file binds other than by the `from ... import` statements being rewritten."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            names.add(node.id)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Global | ast.Nonlocal):
+            names.update(node.names)
+        elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name:
+            names.add(node.name)
+        elif isinstance(node, ast.Import | ast.ImportFrom) and id(node) not in rewritten:
+            names.update((a.asname or a.name).split(".")[0] for a in node.names)
+    return names
 
 
 def _identifiers(tree: ast.AST) -> set[str]:
