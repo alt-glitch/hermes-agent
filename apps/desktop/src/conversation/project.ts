@@ -25,6 +25,8 @@ export interface PromptBlock {
   readonly pending: boolean
   /** The prompt of the turn running now. */
   readonly running: boolean
+  /** Its stored message: what a restore or an edit takes the conversation back from. */
+  readonly stored: MessageId | null
 }
 
 export interface ResponseBlock {
@@ -45,6 +47,8 @@ export interface ResponseBlock {
   readonly through: MessageId | null
   /** This window saw its turn run (not read back from history): main shows how long it took. */
   readonly timed: boolean
+  /** The stored prompt it answers: Refresh runs that prompt again. Null before it is stored. */
+  readonly prompt: PromptBlock | null
 }
 
 export type Block = PromptBlock | ResponseBlock | Extract<Row, { kind: 'turn-end' | 'notice' | 'gap' }>
@@ -108,6 +112,7 @@ export const project = (
       copy: texts.at(-1) ?? '',
       through: (open.rows.findLast(row => row.state === 'stored')?.key ?? null) as MessageId | null,
       timed: running || open.rows.some(row => live.has(row.key)),
+      prompt: open.prompt === null || open.prompt.stored === null ? null : open.prompt,
     })
     open = null
   }
@@ -127,6 +132,7 @@ export const project = (
         at: row.at,
         pending: row.pending,
         running: status.running && status.request === row.key,
+        stored: row.pending ? null : row.id,
       }
       blocks.push(prompt)
     } else blocks.push(row)

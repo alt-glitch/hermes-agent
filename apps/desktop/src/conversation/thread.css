@@ -487,3 +487,48 @@
 .work-dismiss[data-open='true'] {
   opacity: 0.8;
 }
+
+/* A sent image, drawn from the bytes this window holds for it. */
+.prompt-image {
+  display: block;
+  max-width: 240px;
+  max-height: 180px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+/* The prompt opened for editing: the bubble's box, a field and its send arrow. */
+.prompt-edit {
+  position: relative;
+  display: flex;
+  min-width: 240px;
+  padding: 5px 32px 5px 9px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 6px;
+  background: var(--ui-chat-surface-background, var(--portal-surface-field));
+}
+
+.prompt-edit-field {
+  width: 100%;
+  max-height: 192px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 22.4px;
+  color: var(--ui-text-primary);
+  white-space: pre-wrap;
+  outline: none;
+}
+
+.prompt-edit-field:empty::before {
+  content: attr(data-placeholder);
+  color: var(--ui-text-tertiary);
+}
+
+.prompt-edit-send {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+}

@@ -5,7 +5,7 @@
  */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type { ConfigSnapshot, ModelCatalog, Profiles, SessionPage } from '@hermes/wire'
+import type { AttachmentId, ConfigSnapshot, ModelCatalog, Profiles, SessionPage } from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
 import type { KeyValue } from '../core/kv'
@@ -83,6 +83,12 @@ export interface Services extends WindowBasics {
   readonly statusBarOpen: Store<boolean>
   /** Settings: config per profile, schema defaults, unconfirmed edits. */
   readonly settings: SettingsStore
+  /**
+   * What this window can draw for an image the user attached: a URL for its bytes (the file on
+   * this machine, or the pasted image held in memory), kept for the window's life. The wire's
+   * stored attachment names no path yet, so history read back after a restart has none.
+   */
+  readonly previews: Store<ReadonlyMap<AttachmentId, string>>
   /** Show the app in `locale` and save it as the agent's `display.language`. */
   setLocale(locale: string): Promise<void>
 }
@@ -205,6 +211,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     settings,
+    previews: createStore<ReadonlyMap<AttachmentId, string>>(new Map()),
     setLocale: async locale => {
       await window.speak(locale)
       await settings.write(scope, 'display.language', locale)

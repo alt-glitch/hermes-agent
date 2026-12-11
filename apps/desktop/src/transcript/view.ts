@@ -37,6 +37,7 @@ const textOf = (message: Message, kind: 'text' | 'reasoning'): string =>
 const userFromMessage = (message: Message): UserRow => ({
   kind: 'user',
   key: message.id,
+  id: message.id,
   text: textOf(message, 'text'),
   attachments: message.parts.flatMap(part =>
     part.kind === 'attachment' ? [{ id: part.attachment, name: part.name, mime: part.mime }] : [],
@@ -48,6 +49,7 @@ const userFromMessage = (message: Message): UserRow => ({
 const userFromPending = (prompt: PendingPrompt): UserRow => ({
   kind: 'user',
   key: prompt.request,
+  id: messageOf(prompt.request),
   text: prompt.text,
   attachments: prompt.attachments.map((a): AttachmentView => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: true,
@@ -137,6 +139,17 @@ const storedRow = (c: Context, id: MessageId): Row | null => {
     const pending = c.t.pending.get(requestOf(id))
     return pending === undefined ? null : userFromPending(pending)
   }
+  // Rows the agent stored for the model only (continuations, the iteration-cap request).
+  if (message.display_kind === 'hidden') return null
+  // The notice a turn that got no answer leaves: the failure card, as the live end draws it.
+  if (message.display_kind === 'failed_turn')
+    return {
+      kind: 'turn-end',
+      key: message.id,
+      turn: null,
+      outcome: 'failed',
+      error: textOf(message, 'text'),
+    }
   if (message.role === 'user') return userFromMessage(message)
   if (message.role === 'assistant') return assistantFromMessage(c, message)
   return null

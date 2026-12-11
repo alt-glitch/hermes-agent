@@ -178,6 +178,8 @@ export interface ToolView {
 export interface UserRow {
   readonly kind: 'user'
   readonly key: RowKey
+  /** Its message id (the request id its send carried), stored or not yet. */
+  readonly id: MessageId
   readonly text: string
   readonly attachments: readonly AttachmentView[]
   /** Drawn at Enter; the server has not stored it yet (or this client has not read it back). */
@@ -200,7 +202,8 @@ export interface AssistantRow {
 export interface TurnEndRow {
   readonly kind: 'turn-end'
   readonly key: RowKey
-  readonly turn: TurnId
+  /** Null for a stored failed turn read from a page (the wire names no turn there). */
+  readonly turn: TurnId | null
   readonly outcome: TurnOutcome
   readonly error: string | null
 }

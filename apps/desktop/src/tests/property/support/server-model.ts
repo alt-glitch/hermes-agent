@@ -337,6 +337,7 @@ const promptFor = (kind: Prompt['kind'], id: PromptId, turn: TurnId, call: ToolC
 const userDraft = (message: Message, text: string, attachments: readonly Attachment[]): Draft => ({
   kind: 'user',
   key: message.id,
+  id: message.id,
   text,
   attachments: attachments.map(a => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: false,
