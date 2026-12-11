@@ -5,7 +5,7 @@
  * classic shell lists the general switches under sub-pages.
  */
 
-import { IconChevronDown, IconSearch, IconWorld } from '@tabler/icons-react'
+import { IconChevronDown, IconWorld } from '@tabler/icons-react'
 import { Popover } from 'radix-ui'
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 
@@ -17,6 +17,8 @@ import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
+import { PageSearchField, Searchable, usePageSearch } from '../page-search'
+import { APPEARANCE_SEARCH, searchEntries } from '../search'
 import type { PageViewProps } from './views'
 import './appearance.css'
 
@@ -261,19 +263,6 @@ const FlagRow = ({
   )
 }
 
-const SearchBox = ({
-  placeholder,
-  shell,
-}: {
-  readonly placeholder: string
-  readonly shell: 'portal' | 'classic'
-}) => (
-  <label className="s-search-box">
-    {shell === 'portal' ? <IconSearch aria-hidden size={16} /> : <IconSearch size={16} />}
-    <input aria-label={placeholder} placeholder={placeholder} type="text" />
-  </label>
-)
-
 /** A labelled group of radios; each radio is named, its visible caption is optional. */
 const RadioGroup = ({
   name,
@@ -510,17 +499,39 @@ const PortalReading = () => {
   )
 }
 
+/** The appearance rows `shell` draws, as search hits (translucency only where it can show). */
+const useAppearanceSearch = (shell: 'portal' | 'classic') => {
+  const { t, bridge } = useServices()
+  const glass = bridge.boot.translucency?.supported === true
+  const entries = useMemo(
+    () =>
+      searchEntries(
+        t,
+        shell,
+        'config:appearance',
+        APPEARANCE_SEARCH.filter(row => glass || row.id !== 'appearance.translucency'),
+      ),
+    [glass, shell, t],
+  )
+  return usePageSearch(entries)
+}
+
 const PortalAppearance = () => {
   const { t } = useServices()
+  const search = useAppearanceSearch('portal')
   return (
     <div className="s-appearance">
-      <div className="s-search-wrap">
-        <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="portal" />
-      </div>
-      <div className="s-stack">
-        <PortalTheme />
-        <PortalReading />
-      </div>
+      <PageSearchField
+        placeholder={t.t('settings.search.appearancePlaceholder')}
+        search={search}
+        shell="portal"
+      />
+      <Searchable search={search} shell="portal" tab="config:appearance">
+        <div className="s-stack">
+          <PortalTheme />
+          <PortalReading />
+        </div>
+      </Searchable>
     </div>
   )
 }
@@ -561,22 +572,31 @@ const PreferenceRows = () => (
   </>
 )
 
-const ClassicGeneral = () => {
+const ClassicGeneral = () => (
+  <div className="sc-rows" data-flush>
+    <ShellRow />
+    <LanguageRow shell="classic" />
+    <PreferenceRows />
+  </div>
+)
+
+/** Classic: every sub-page starts with the page's search, which looks across all of them. */
+const ClassicAppearance = ({ page }: { readonly page: string | null }) => {
   const { t } = useServices()
+  const search = useAppearanceSearch('classic')
   return (
     <>
-      <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="classic" />
-      <div className="sc-rows" data-flush>
-        <ShellRow />
-        <LanguageRow shell="classic" />
-        <PreferenceRows />
-      </div>
+      <PageSearchField
+        placeholder={t.t('settings.search.appearancePlaceholder')}
+        search={search}
+        shell="classic"
+      />
+      <Searchable search={search} shell="classic" tab="config:appearance">
+        {page === null || page === 'general' ? <ClassicGeneral /> : null}
+      </Searchable>
     </>
   )
 }
 
-export const AppearancePage = ({ page, shell }: PageViewProps) => {
-  if (shell === 'portal') return <PortalAppearance />
-  if (page === null || page === 'general') return <ClassicGeneral />
-  return null
-}
+export const AppearancePage = ({ page, shell }: PageViewProps) =>
+  shell === 'portal' ? <PortalAppearance /> : <ClassicAppearance page={page} />

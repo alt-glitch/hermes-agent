@@ -3,7 +3,7 @@
  * also holds config export/import/reset and links to the pages that moved out of Advanced.
  */
 
-import { IconSearch } from '@tabler/icons-react'
+import { useMemo } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, LinkRow, Section } from '../blocks'
@@ -15,6 +15,8 @@ import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 import { CONFIG_ROWS } from './config-rows'
 import { ResetConfirm, useConfigTransfer } from '../transfer'
+import { PageSearchField, Searchable, usePageSearch } from '../page-search'
+import { ADVANCED_SEARCH, fieldEntries, searchEntries } from '../search'
 import type { PageViewProps } from './views'
 
 /** Main's own English copy for the links (not in the catalog). */
@@ -25,15 +27,17 @@ const MORE = {
   plugins: 'Configure installed desktop and agent plugins',
 } as const
 
-const Search = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+/** The page's own rows and the config fields it draws, as search hits. */
+const useAdvancedSearch = (shell: 'portal' | 'classic') => {
   const { t } = useServices()
-  const placeholder = t.t('settings.search.advancedPlaceholder')
-  return (
-    <label className="s-search-box">
-      {shell === 'portal' ? <IconSearch aria-hidden size={16} /> : <IconSearch size={16} />}
-      <input aria-label={placeholder} placeholder={placeholder} type="text" />
-    </label>
+  const entries = useMemo(
+    () => [
+      ...fieldEntries(t, 'config:advanced', CONFIG_ROWS['config:advanced'] ?? {}),
+      ...searchEntries(t, shell, 'config:advanced', ADVANCED_SEARCH),
+    ],
+    [shell, t],
   )
+  return usePageSearch(entries)
 }
 
 const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => {
@@ -103,17 +107,23 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
 
 export const AdvancedPage = ({ page, shell }: PageViewProps) => {
   const { t } = useServices()
+  const search = useAdvancedSearch(shell)
   const def = tabDef('config:advanced')
   const current = subpageOf(def, page)?.id ?? 'desktop'
   const rows = CONFIG_ROWS['config:advanced']?.[current] ?? []
+  const field = (
+    <PageSearchField placeholder={t.t('settings.search.advancedPlaceholder')} search={search} shell={shell} />
+  )
   if (shell === 'classic')
     return (
       <>
         <AppliesTo />
-        <Search shell="classic" />
-        <div className="sc-rows">
-          <Rows rows={rows} />
-        </div>
+        {field}
+        <Searchable search={search} shell="classic" tab="config:advanced">
+          <div className="sc-rows">
+            <Rows rows={rows} />
+          </div>
+        </Searchable>
       </>
     )
   return (
@@ -121,16 +131,16 @@ export const AdvancedPage = ({ page, shell }: PageViewProps) => {
       <AppliesTo />
       <PortalTabs def={def} page={page} title={t.t('settings.sections.advanced')} />
       <div className="s-stack">
-        <div className="s-search-wrap">
-          <Search shell="portal" />
-        </div>
-        {current === 'desktop' ? (
-          <PortalDesktopExtras rows={rows} />
-        ) : (
-          <Card>
-            <Rows rows={rows} />
-          </Card>
-        )}
+        {field}
+        <Searchable search={search} shell="portal" tab="config:advanced">
+          {current === 'desktop' ? (
+            <PortalDesktopExtras rows={rows} />
+          ) : (
+            <Card>
+              <Rows rows={rows} />
+            </Card>
+          )}
+        </Searchable>
       </div>
     </>
   )

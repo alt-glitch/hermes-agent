@@ -1,0 +1,127 @@
+.s-search-box:focus-within {
+  border-color: var(--color-ring);
+}
+
+.s-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-muted-foreground) 85%, transparent);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.s-search-clear:hover {
+  background: color-mix(in srgb, var(--dt-accent) 60%, transparent);
+  color: var(--color-foreground);
+}
+
+.s-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.s-search-group h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+:root[data-shell='portal'] .s-search-hits {
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border-radius: 15px;
+  background: var(--portal-settings-card, rgb(0 0 0 / 0.05));
+}
+
+:root[data-shell='classic'] .s-search-hits {
+  display: grid;
+  gap: 4px;
+}
+
+.s-search-hit {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.s-search-hit:hover,
+.s-search-hit:focus-visible {
+  background: color-mix(in srgb, var(--dt-accent) 50%, transparent);
+  outline: none;
+}
+
+.s-search-hit > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-muted-foreground);
+}
+
+.s-search-hit-copy {
+  min-width: 0;
+}
+
+.s-search-hit-label,
+.s-search-hit-desc {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.s-search-hit-label {
+  font-size: var(--conversation-text-font-size, 14px);
+  color: var(--color-foreground);
+}
+
+.s-search-hit-desc {
+  margin-top: 2px;
+  font-size: var(--conversation-caption-font-size, 12px);
+  color: var(--color-muted-foreground);
+}
+
+.s-search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 8px;
+  text-align: center;
+  color: var(--color-muted-foreground);
+}
+
+.s-search-empty p {
+  margin: 0;
+  font-size: var(--conversation-text-font-size, 14px);
+  color: var(--color-foreground);
+}
+
+.s-search-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--color-foreground);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
