@@ -34,12 +34,24 @@ WORKERS=${MAIN_E2E_WORKERS:-1}
 export XDG_CACHE_HOME=/home/dev/workspaces/_refs/tmp/cache
 export ELECTRON_CACHE=/home/dev/workspaces/_refs/tmp/cache/electron
 STORE=/home/dev/workspaces/_refs/tmp/pnpm-store
+# Main's runtime holds Playwright's full Chromium but not its headless shell, which the core lane's
+# harness self-tests launch: a browsers directory of our own (main's Chromium linked, the shell fetched).
+BROWSERS=/home/dev/workspaces/_refs/tmp/cache/ms-playwright
 
-# Run in main's environment (its node, pnpm, python) with a given working directory.
+# Run in main's environment (its node, pnpm, python) with a given working directory; b.sh exports
+# main's environment file, so what must differ from it is set after, through env.
 in_main() {
   local cwd=$1
   shift
-  BENCH_CWD=$cwd BENCH_HOME=$SCRATCH/home-build "$B" "$@"
+  BENCH_CWD=$cwd BENCH_HOME=$SCRATCH/home-build "$B" env PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" "$@"
+}
+
+browsers() {
+  mkdir -p "$BROWSERS"
+  for b in /home/dev/workspaces/_refs/baseline-runtime/chromium-*; do
+    [[ -e $BROWSERS/$(basename "$b") ]] || ln -s "$b" "$BROWSERS/$(basename "$b")"
+  done
+  in_main "$COPY/apps/desktop" pnpm exec playwright install chromium-headless-shell >&2
 }
 
 prepare() {
@@ -56,10 +68,12 @@ prepare() {
   in_main "$COPY" pnpm install --frozen-lockfile --prefer-offline --store-dir "$STORE" --filter 'hermes...' --filter @hermes/root-tests >&2
   in_main "$COPY/apps/desktop/node_modules/electron" node install.js >&2
   in_main "$COPY/apps/desktop" pnpm run build >&2
+  browsers
   touch "$COPY/.prepared"
 }
 
 prepare
+if ! compgen -G "$BROWSERS/chromium_headless_shell-*" >/dev/null; then browsers; fi
 
 RUN=$SCRATCH/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$
 mkdir -p "$RUN/home" "$SCRATCH/t"
