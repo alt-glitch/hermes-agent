@@ -36,16 +36,51 @@ const NOUS = {
   pitch: 'One subscription, 300+ frontier models — the recommended way to run Hermes',
 } as const
 
+/** The recommended sign-in. Signing in needs a method the wire does not have yet. */
+const FeaturedProvider = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+  const { t } = useServices()
+  return (
+    <button className="s-provider-card" type="button">
+      <span className="s-provider-copy">
+        <span className="s-block-title">
+          <img alt="" className="s-provider-logo" src={nousPortal} />
+          <span className="s-provider-name">{NOUS.name}</span>{' '}
+          <span className="s-provider-tag">
+            <span aria-hidden className="s-dither" />
+            {t.t('settings.localModels.recommended')}
+          </span>
+        </span>
+        <p>{NOUS.pitch}</p>
+      </span>
+      {shell === 'portal' ? (
+        <IconChevronRight aria-hidden className="s-provider-go" size={16} />
+      ) : (
+        <IconChevronRight className="s-provider-go" size={16} />
+      )}
+    </button>
+  )
+}
+
+const MoreProviders = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
+  const { t } = useServices()
+  return (
+    <button className="s-provider-more" type="button">
+      <span>{t.t('settings.providers.connectAnother')}</span>
+      {shell === 'portal' ? <IconChevronDown aria-hidden size={14} /> : <IconChevronDown size={14} />}
+    </button>
+  )
+}
+
 const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
   const { t } = useServices()
   return (
-    <div className={shell === 'portal' ? 's-section' : 's-stack'}>
+    <div className={shell === 'portal' ? 's-section' : 's-accounts'}>
       <div className="s-section-head">
         {shell === 'portal' ? (
           <h3>{t.t('settings.providers.connectAccount')}</h3>
         ) : (
           <span className="s-block-title">
-            <IconUser size={14} /> {t.t('settings.providers.connectAccount')}
+            <IconUser size={16} /> {t.t('settings.providers.connectAccount')}
           </span>
         )}
         <div className="s-section-aside">
@@ -58,41 +93,16 @@ const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
       {shell === 'portal' ? (
         <Card>
           <div className="s-provider-featured">
-            <button className="s-provider-card" type="button">
-              <span className="s-provider-copy">
-                <span className="s-block-title">
-                  <img alt="" className="s-provider-logo" src={nousPortal} />
-                  <span className="s-provider-name">{NOUS.name}</span>{' '}
-                  <span className="s-provider-tag">
-                    <span aria-hidden className="s-dither" />
-                    {t.t('settings.localModels.recommended')}
-                  </span>
-                </span>
-                <p>{NOUS.pitch}</p>
-              </span>
-              <IconChevronRight aria-hidden className="s-provider-go" size={16} />
-            </button>
+            <FeaturedProvider shell={shell} />
           </div>
           <div className="s-provider-actions">
-            <button className="s-provider-more" type="button">
-              <span>{t.t('settings.providers.connectAnother')}</span>
-              <IconChevronDown aria-hidden size={14} />
-            </button>
+            <MoreProviders shell={shell} />
           </div>
         </Card>
       ) : (
         <>
-          <button className="s-provider-card" type="button">
-            <span className="s-block-title">
-              {NOUS.name} <span className="s-pill">{t.t('settings.localModels.recommended')}</span>
-            </span>
-            <p>{NOUS.pitch}</p>
-            <IconChevronRight size={14} />
-          </button>
-          <button className="s-provider-more" type="button">
-            <span>{t.t('settings.providers.connectAnother')}</span>
-            <IconChevronRight size={14} />
-          </button>
+          <FeaturedProvider shell={shell} />
+          <MoreProviders shell={shell} />
         </>
       )}
     </div>

@@ -1048,7 +1048,82 @@
   min-width: 0;
 }
 
-:root[data-shell='portal'] .s-provider-card .s-block-title {
+/* Classic Accounts: the same recommended card standing alone, rounded, under a tight head. */
+
+.s-accounts {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.s-accounts .s-section-head {
+  align-items: flex-start;
+  gap: 0 12px;
+}
+
+.s-accounts .s-section-head > .s-block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 500;
+}
+
+.s-accounts .s-section-head > .s-block-title svg {
+  color: var(--color-muted-foreground);
+}
+
+.s-accounts .s-section-aside .s-text-button {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+.s-accounts .s-section-head > p {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-provider-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+:root[data-shell='classic'] .s-provider-card p {
+  margin-top: 4px;
+  line-height: 20px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-provider-tag {
+  color: var(--dt-primary-foreground, #fff);
+}
+
+:root[data-shell='classic'] .s-provider-more {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 2.5px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-provider-card .s-block-title {
   display: flex;
   align-items: center;
   gap: 8px;
