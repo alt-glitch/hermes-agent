@@ -484,6 +484,16 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
     return found[:q.limit], len(found) > q.limit, table
 
 
+def pinned_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[SessionRow], Cursor | None]:
+    """A sidebar's page: on the first page every pinned conversation *q* selects, then `q.limit` unpinned ones;
+    later pages (`q.after`) hold unpinned ones only. The cursor is the unpinned list's."""
+    pinned = () if q.after is not None else select(
+        conn, replace(q, filters=(*q.filters, Pinned(True)), limit=2**62)).ids
+    rest = select(conn, replace(q, filters=(*q.filters, Pinned(False))))
+    rows = rows_by_id(conn, [*pinned, *rest.ids])
+    return [rows[ident] for ident in (*pinned, *rest.ids) if ident in rows], rest.next
+
+
 def count(conn: sqlite3.Connection, q: SessionQuery) -> int:
     """How many rows *q* selects over every page (no text search: a count of matches is not a list's)."""
     if q.text:
