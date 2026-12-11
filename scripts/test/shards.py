@@ -33,7 +33,8 @@ def main() -> int:
     parser.add_argument("paths", nargs="*", default=["tests", "plugins"])
     args = parser.parse_args()
 
-    files = sorted({f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}, key=lambda f: -f.stat().st_size)
+    found = (f for p in args.paths for f in ([ROOT / p] if (ROOT / p).is_file() else (ROOT / p).rglob("test_*.py")))
+    files = sorted(set(found), key=lambda f: -f.stat().st_size)
     shards = [files[i::args.jobs] for i in range(args.jobs)]
     args.homes.mkdir(parents=True, exist_ok=True)
     # The commit under test and one JUnit file per shard: the parity ledger reads which tests passed from them.
