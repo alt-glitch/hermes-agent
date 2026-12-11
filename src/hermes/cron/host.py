@@ -4,7 +4,6 @@ The gateway hosts it, one per served profile (as `main`'s gateway ticks cron), a
 the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch_up_missed`,
 `cron.wrap_response`, `cron.output_retention`.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
@@ -67,11 +66,12 @@ class Work:
             result = turns.Result(False, "", f"{type(error).__name__}: {error}")
         turns.write_document(self.home.path / "cron" / "output" / job.id, turns.document(job, message, result, now),
                            now, job, self.config.output_retention)
-        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text)
+        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, execution.id,
+                       result.session)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
-        result = turns.Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error)
-        got = turns.deliver(job, result, self.courier, self.config.wrap_response)
+        result = turns.Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.session)
+        got = turns.deliver(job, result, self.courier, self.config.wrap_response, outcome.execution)
         return got.outcome, got.errors
 
 

@@ -12,13 +12,12 @@ yourself; `bot`: a number of its own), `dm_policy`/`WHATSAPP_DM_POLICY` and
 
 The bridge (`scripts/whatsapp-bridge/bridge.js`, carried over from `main` unchanged with its pinned
 Baileys, so the paired session keeps opening) is started with `node bridge.js --port P --session DIR
---mode M` and spoken to over `http://127.0.0.1:P` with the session's bearer token (`_bridge`).
-In: `GET /messages` once a second; each message becomes an `Inbound` (`_inbound`), and a read receipt
+--mode M` and spoken to over `http://127.0.0.1:P` with the session's bearer token (`bridge`).
+In: `GET /messages` once a second; each message becomes an `Inbound` (`inbound`), and a read receipt
 follows when `send_read_receipts` is on. Out: `POST /send`, `/edit`, `/send-media`, `/typing`.
-Markdown is rendered as WhatsApp markup (`_format`). The bridge prefixes replies in self-chat mode
+Markdown is rendered as WhatsApp markup (`markup`). The bridge prefixes replies in self-chat mode
 and splits at 4096 UTF-16 units, so a part's budget is 4096 less the prefix (at least 1024).
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -29,12 +28,12 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.text import utf16_len
 from hermes.gateway.adapter import Command, Sink
-from hermes.gateway.platforms._web import Reply, Web, write
-from hermes.gateway.platforms.whatsapp import _ids
-from hermes.gateway.platforms.whatsapp._bridge import Bridge, Down
-from hermes.gateway.platforms.whatsapp._format import render
-from hermes.gateway.platforms.whatsapp._inbound import Gate, Where, translate
-from hermes.gateway.platforms.whatsapp._setup import setup
+from hermes.gateway.platforms.http_client import Reply, Web, write
+from hermes.gateway.platforms.whatsapp import identities
+from hermes.gateway.platforms.whatsapp.bridge import Bridge, Down
+from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
+from hermes.gateway.platforms.whatsapp.markup import render
+from hermes.gateway.platforms.whatsapp.settings import setup
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -43,6 +42,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
     Settle,
@@ -178,7 +178,7 @@ class WhatsAppAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("WhatsApp shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         text = render(out.text)
         if not text.strip():
             return SendResult.ok(message_id)
@@ -186,14 +186,14 @@ class WhatsAppAdapter:
         result = _result(await write(self.bridge.call("POST", "/edit", body, timeout=15.0)))
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         with contextlib.suppress(Exception):
             await self.bridge.call("POST", "/typing", {"chatId": address(chat)}, timeout=5.0)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -218,8 +218,8 @@ class WhatsAppAdapter:
 def address(chat: ChatRef) -> str:
     """The JID to write to: a group's or a given JID as is, a DM's number in its own namespace."""
     if "@" in chat.chat_id:
-        return _ids.jid(chat.chat_id)
-    return f"{chat.chat_id}@lid" if chat.scope_id == "lid" else _ids.jid(chat.chat_id)
+        return identities.jid(chat.chat_id)
+    return f"{chat.chat_id}@lid" if chat.scope_id == "lid" else identities.jid(chat.chat_id)
 
 
 def _read_file(path: str, limit: int) -> bytes:

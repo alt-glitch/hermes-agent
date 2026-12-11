@@ -6,7 +6,6 @@ asks for something this build cannot do yet (said on stderr before anything runs
 gateway is started: nothing a one-shot prints depends on one. `--usage-file` gets `main`'s JSON usage
 report, written whatever the outcome.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -19,6 +18,7 @@ from typing import Any
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
+from hermes.core.ids import SessionId, new_local_session_id
 from hermes.model import RouteError
 from hermes.store import ChatColumns
 
@@ -31,11 +31,12 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     if missing:
         sys.stderr.write(f"hermes: {', '.join(missing)} is not supported by this build yet\n")
         return 2
-    session_id, options = _local(replace(options, source="oneshot", oneshot=True))
+    session_id = new_local_session_id()
+    options = local_chat(replace(options, source="oneshot", oneshot=True), session_id)
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
     except RouteError as error:
-        message = str(error)  # names an unloaded previous-API plugin the provider comes from (`_open`)
+        message = str(error)  # names an unloaded previous-API plugin the provider comes from (`setup`)
         sys.stderr.write(f"hermes: {message}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": message})
         return 1
@@ -59,17 +60,18 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 
 
-def _local(options: SessionOptions) -> tuple[str, SessionOptions]:
-    """A one-shot is a local chat of its own, named and filed as `main` files one: id `local-` and 64 hex
-    digits (as `hermes chat` names its sessions here), a direct chat of the local user. `main` derives the
-    hex from its gateway's create request (`local_session_id`), a retry key no one-shot reuses."""
-    session_id = "local-" + os.urandom(32).hex()
+def local_chat(options: SessionOptions, session_id: SessionId, *, filed_as: str | None = None) -> SessionOptions:
+    """*options* for a conversation of the local user at this terminal (`hermes`, `chat -q`, `-z`), named
+    and filed as `main` files one: a direct chat whose id is *session_id* (`local-` and 64 hex digits;
+    `main` derives the hex from its gateway's create request, a retry key nothing reads back), owned by
+    `uid:<uid>`. *filed_as* is the `sessions.source` label when it is not the surface (`main` files a
+    REPL chat under `local`, a one-shot under `oneshot`)."""
     user = f"uid:{os.getuid()}" if hasattr(os, "getuid") else None
     origin = {"platform": "local", "chat_id": session_id, "chat_name": None, "chat_type": "dm", "user_id": user,
               "user_name": None, "thread_id": None, "chat_topic": None}
     chat = ChatColumns(session_key=f"agent:main:local:dm:{session_id}", chat_id=session_id, chat_type="dm",
                        origin=origin)
-    return session_id, replace(options, user_id=user, chat=chat)
+    return replace(options, user_id=user, chat=chat, filed_as=filed_as)
 
 
 # The `--usage-file` report's counters per side task, as `main` sums them (`_AUX_COUNTERS`).

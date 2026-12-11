@@ -8,8 +8,6 @@ CV-3: the checked-in `views.py` is what the generator writes from the schema tab
 CV-4: a secret field is a `Secret` and the view's repr never shows it.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

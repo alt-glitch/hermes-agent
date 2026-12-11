@@ -9,7 +9,6 @@ slash command's reply replaces its "Running" line, seen only by its sender; `!ne
 Block Kit buttons and a press is acknowledged and acted on; a file sent in reaches the model and
 a file the model names is uploaded into the thread; a rejected token keeps Slack down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

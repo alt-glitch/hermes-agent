@@ -9,7 +9,6 @@ Shapes follow Home Assistant's REST and WebSocket API documentation: every REST 
 `state_changed` events with that id, and answers the three `config/*_registry/list` commands. A change of
 state (by a service call or `set_state`) is pushed to every subscriber, as Home Assistant does.
 """
-from __future__ import annotations
 
 import copy
 import json

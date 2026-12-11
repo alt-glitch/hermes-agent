@@ -1,7 +1,5 @@
 """Every provider's `RefreshSpec`, by provider id: the table `oauth.refresh` and `credential_for` consult."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from types import MappingProxyType
 

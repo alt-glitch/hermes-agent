@@ -9,16 +9,15 @@ read: `SIGNAL_GROUP_ALLOWED_USERS` (group ids the bot answers in; unset = none, 
 the gateway's.
 
 In: `GET /api/v1/events?account=<number>`, server-sent events, one envelope per `data:` line
-(`_inbound` decides what is a message); signal-cli sends a keepalive comment about every 15 s, so a
+(`inbound` decides what is a message); signal-cli sends a keepalive comment about every 15 s, so a
 stream silent for two minutes is dropped and opened again. Signal has no acknowledgement: an
 envelope signal-cli streamed is not streamed again. Out: JSON-RPC 2.0 on `POST /api/v1/rpc`:
-`send` (text with style ranges, `_format`; files by local path, the daemon reads them),
+`send` (text with style ranges, `markup`; files by local path, the daemon reads them),
 `sendTyping`, `sendReaction`, `getAttachment`, `listContacts` (a DM to a phone number goes to the
 contact's service id when Signal knows one). A message is at most 8,000 UTF-16 units; sent messages
 cannot be edited here (as on `main`). signal-cli's rate limit (code -5, `RATE_LIMIT_FAILURE`,
 "Retry after N seconds") is a wait; an unregistered recipient or a group the bot left is gone.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -35,9 +34,9 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.signal._format import plain, to_signal
-from hermes.gateway.platforms.signal._inbound import MAX_FILE, Memory, Policy, as_map, translate
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.signal.inbound import MAX_FILE, Memory, Policy, as_map, translate
+from hermes.gateway.platforms.signal.markup import plain, to_signal
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -46,6 +45,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
     Wait,
@@ -230,7 +230,7 @@ class SignalAdapter:
     async def typing(self, chat: ChatRef) -> None:
         await self._call("sendTyping", await self._target(chat, {"account": self.account}), timeout=10.0)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         author = self.memory.authors.get(message_id) or (None if chat.chat_id.startswith("group:") else chat.chat_id)
         if not self.reactions or not author or not message_id.isdigit():
             return
@@ -261,10 +261,10 @@ class SignalAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Signal shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("Signal messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def resolve(self, out: Outbound) -> SendResult:

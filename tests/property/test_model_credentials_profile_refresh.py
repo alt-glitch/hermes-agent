@@ -20,7 +20,6 @@ more refresh runs from profile `a`, then:
 The `@example` is the race `main` fixed in #100339: two profiles borrow the root's Codex login, the
 first rotates it; had it saved the new pair in its own store, the second would POST the spent token.
 """
-from __future__ import annotations
 
 import json
 import subprocess

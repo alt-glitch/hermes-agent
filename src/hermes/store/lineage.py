@@ -21,7 +21,6 @@ damaged file, or a row hanging below one) is its own root and its conversation's
 The SQL here is text over table aliases for other queries to embed, plus the three questions a
 caller asks of one conversation: `root_of`, `members`, `activity`.
 """
-from __future__ import annotations
 
 import json
 import sqlite3

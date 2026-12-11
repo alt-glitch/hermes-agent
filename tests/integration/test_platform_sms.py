@@ -6,7 +6,6 @@ stripped), even when Twilio posts the same message again; a post that is not sig
 refused and never reaches the agent; a reply Twilio refuses for a burst (429) still arrives once,
 after the wait; without the public webhook URL the platform refuses to start and says why.
 """
-from __future__ import annotations
 
 import sys
 import time
@@ -69,8 +68,10 @@ def test_an_unsigned_post_is_refused(world: tuple[World, StandIn]) -> None:
     assert text(webhook, standin.token, "signed for the local URL") == 403
     with_port = PUBLIC.replace("sms.example.com", "sms.example.com:443")
     assert text(webhook, standin.token, "signed with the port", signed_url=with_port) == 200
-    time.sleep(1.0)
-    assert user_texts(log) == ["signed with the port"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not user_texts(log):
+        time.sleep(0.1)
+    assert user_texts(log) == ["signed with the port"], (home / "logs" / "gateway.log").read_text()
     content = (home / "logs" / "gateway.log").read_text()
     assert "missing X-Twilio-Signature header" in content and "invalid Twilio signature" in content
 

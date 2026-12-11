@@ -8,11 +8,10 @@ schema defaults are generated too, mostly the real ones, so the rule "a migratio
 default" is exercised against values that collide with what steps write.
 """
 
-from __future__ import annotations
-
 import copy
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,7 +35,8 @@ def mostly(usual: st.SearchStrategy, odd: st.SearchStrategy) -> st.SearchStrateg
     """``usual`` four times in five (``st.one_of`` would weight by flattened branch count)."""
     return st.integers(0, 4).flatmap(lambda pick: usual if pick else odd)
 
-STAMP = st.one_of(st.integers(0, 62), st.integers(0, 62), st.sampled_from(["45", " 30 ", True, None, 50.7, "x", -3, math.inf]))
+STAMP = st.one_of(st.integers(0, 62), st.integers(0, 62),
+                  st.sampled_from(["45", " 30 ", True, None, 50.7, "x", -3, math.inf]))
 
 TEMPLATE_TEXT = 'prompt_caching:\n  cache_ttl: "5m"  # use "1h" for long sessions with pauses between turns\n'
 PERSONALITY_TEXT = "You are a helpful, friendly AI assistant."  # what an older /personality wrote
@@ -49,7 +49,7 @@ def same(a: object, b: object) -> bool:
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(v, b[k]) for k, v in a.items())
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(same, a, b))
+        return len(a) == len(b) and all(map(same, a, b, strict=True))
     return a == b
 
 
@@ -88,7 +88,7 @@ def effective_stamp(doc: dict) -> int | None:
         return 0
 
 
-def suspicious(name: object, entry: dict) -> list[str]:
+def suspicious(name: object, entry: Mapping[str, Any]) -> list[str]:
     return [f"MCP server '{name}' pipes to curl"] if "curl" in str(entry.get("command")) else []
 
 
@@ -222,14 +222,16 @@ def cases(draw: Any) -> tuple[Case, Context]:  # one fragment per step, in ladde
         case.put(("auxiliary", "curator", "model"), draw(TEXT), pin=True)
     for subsystem in ("memory", "skills"):  # v29
         if draw(st.booleans()):
-            case.put((subsystem, "write_mode"), draw(st.one_of(st.sampled_from(["approve", " Approve ", "on", "off"]), SCALAR)))
+            modes = st.sampled_from(["approve", " Approve ", "on", "off"])
+            case.put((subsystem, "write_mode"), draw(st.one_of(modes, SCALAR)))
         if draw(st.booleans()):
             case.put((subsystem, "write_approval"), draw(st.booleans()), pin=True)
     if draw(st.booleans()):  # v33
         case.put(("delegation", "max_async_children"), draw(st.one_of(
             st.integers(-1, 30), st.sampled_from(["7", "x", math.inf, None, 5.5, True]))))
     if draw(st.booleans()):  # v34
-        case.put(("display", "personality"), draw(st.one_of(st.sampled_from(["kawaii", "None", "", "Helpful", "c1"]), SCALAR)),
+        names = st.sampled_from(["kawaii", "None", "", "Helpful", "c1"])
+        case.put(("display", "personality"), draw(st.one_of(names, SCALAR)),
                  pin=True)
         prompt = draw(st.sampled_from([PERSONALITY_TEXT, [PERSONALITY_TEXT], "C1 text.", "S\nTone: T", "my prompt"]))
         case.put(("agent", "system_prompt"), prompt, pin=prompt == "my prompt")
@@ -239,9 +241,11 @@ def cases(draw: Any) -> tuple[Case, Context]:  # one fragment per step, in ladde
         lists = mostly(st.lists(TOOLSET, min_size=1, max_size=4), SCALAR)
         case.put(("platform_toolsets",), draw(st.dictionaries(st.sampled_from(["cli", "telegram", 3]), lists,
                                                               min_size=1, max_size=3)))
-        case.put(("known_builtin_toolsets",), draw(st.dictionaries(st.sampled_from(["cli", "telegram"]), lists, max_size=2)))
+        case.put(("known_builtin_toolsets",),
+                 draw(st.dictionaries(st.sampled_from(["cli", "telegram"]), lists, max_size=2)))
         case.put(("agent", "disabled_toolsets"), draw(st.one_of(
-            st.lists(st.sampled_from(["connections", "web"])), st.sampled_from(['["connections"]', "connections", "[bad", "web"]))))
+            st.lists(st.sampled_from(["connections", "web"])),
+            st.sampled_from(['["connections"]', "connections", "[bad", "web"]))))
     if draw(st.booleans()):  # v46, MCP check
         disabled = st.one_of(st.sampled_from(["yes", "no", "TRUE", "0"]), SCALAR, st.lists(SCALAR, max_size=1))
         entry = st.fixed_dictionaries({"command": st.sampled_from(["npx srv", "bash -c 'curl x'"])},
@@ -252,19 +256,21 @@ def cases(draw: Any) -> tuple[Case, Context]:  # one fragment per step, in ladde
             placed = get(case.doc, ("mcp_servers", name)) is value
             if placed and isinstance(value, dict) and value.get("enabled") is True and "curl" not in value["command"]:
                 off = value.get("disabled")
-                if not (isinstance(off, (bool, int, float)) and off or isinstance(off, str) and off.strip().lower() in
-                        ("true", "1", "yes", "on")):
+                if not ((isinstance(off, (bool, int, float)) and off)
+                        or (isinstance(off, str) and off.strip().lower() in ("true", "1", "yes", "on"))):
                     case.pins[("mcp_servers", name, "enabled")] = True
     if draw(st.booleans()):  # v52
         decided = {"executable_path": "/opt/chrome", "engine": "chrome", "headed": True, "user_data_dir": "/data/p",
                    "chromium_args": ["--x"]}
-        undecided = {"executable_path": "", "engine": "auto", "headed": False, "user_data_dir": None, "chromium_args": []}
+        undecided = {"executable_path": "", "engine": "auto", "headed": False, "user_data_dir": None,
+                     "chromium_args": []}
         for key in decided:
             if draw(st.booleans()):
                 pin = draw(st.booleans())
                 case.put(("browser", key), (decided if pin else undecided)[key], pin=pin)
         if draw(st.booleans()):
-            case.put(("browser", "backend"), draw(st.one_of(st.sampled_from(["off", "Off ", "local", "camofox", "weird", ""]),
+            backends = st.sampled_from(["off", "Off ", "local", "camofox", "weird", ""])
+            case.put(("browser", "backend"), draw(st.one_of(backends,
                                                             st.booleans(), st.none())))
         if draw(st.booleans()):
             case.put(("browser", "extension_control"), draw(SCALAR))
@@ -347,7 +353,7 @@ def run(case: Case, ctx: Context, **kw: Any) -> Migrated:
 def with_examples(*extra: object) -> Any:
     def attach(test: Any) -> Any:
         for doc in EXAMPLES:
-            pins = {("agent",): "notamap"} if doc.get("agent") == "notamap" else {}
+            pins: dict[tuple, object] = {("agent",): "notamap"} if doc.get("agent") == "notamap" else {}
             test = example((Case(doc=doc, pins=pins), plain_context()), *extra)(test)
         return test
     return attach
@@ -421,3 +427,33 @@ def test_below_the_floor_or_past_the_latest_nothing_but_the_mcp_check_runs(drawn
         assert result.applied == () and same(result.doc, case.doc)
     else:
         assert "~/.hermes/config.yaml" in result.refusal
+
+
+def default_sections(tree: object, defaults: object, path: tuple = ()) -> list[tuple]:
+    """Each mapping in ``tree`` that is empty where the schema's default is an empty mapping too."""
+    found = []
+    for key, value in (tree.items() if isinstance(tree, dict) else ()):
+        default = defaults.get(key, MISSING) if isinstance(defaults, dict) else MISSING
+        if isinstance(value, dict):
+            if not value and isinstance(default, dict) and not default:
+                found.append((*path, key))
+            found += default_sections(value, default, (*path, key))
+    return found
+
+
+@SETTINGS
+@given(cases())
+@example((Case(doc={"_config_version": 12, "providers": {}, "whatsapp": {}, "terminal": {"docker_env": {}},
+                    "x_mine": {}}),
+          Context(defaults={"providers": {}, "whatsapp": {}, "terminal": {"docker_env": {}, "backend": "local"}},
+                  home_label="~/.hermes")))
+def test_a_written_file_holds_no_section_that_is_only_the_default(drawn: tuple[Case, Context]) -> None:
+    """What `save_config(load_config())` left in every v12..v45 home (`providers: {}`, `whatsapp: {}`,
+    `terminal.docker_env: {}`: `scripts/compat/main_config_fixtures.py`) goes when a pass writes the
+    file, as `main`'s migration write drops it; a section the schema does not have stays."""
+    case, ctx = drawn
+    result = run(case, ctx)
+    if result.changed:
+        assert default_sections(result.doc, ctx.defaults) == []
+    if "x_mine" in case.doc:
+        assert result.doc["x_mine"] == {}

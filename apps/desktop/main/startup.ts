@@ -5,7 +5,7 @@
 
 import { homedir } from 'node:os'
 import { posix, resolve, win32 } from 'node:path'
-import { PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
+import { isProfileId } from '@hermes/desktop-ipc'
 import type { Platform, ProfileId } from '@hermes/desktop-ipc'
 
 export const DEEP_LINK_SCHEMES = ['hermes'] as const
@@ -87,7 +87,7 @@ export function parseArgs(argv: readonly string[]): LaunchArgs {
         ? argv[++i]
         : undefined
     if (value !== undefined) {
-      if (PROFILE_ID_PATTERN.test(value)) profile = value as ProfileId
+      if (isProfileId(value)) profile = value
     } else if (arg === '--local') {
       local = true
     } else if (arg === '--fresh-install') {

@@ -13,7 +13,6 @@ IRC has no message ids and never redelivers, so each line gets a fresh one. Out:
 plain text the IRC way (links as `text (url)`, images as their URL), one `PRIVMSG` per non-empty
 line, each cut to fit the 512-byte protocol line, 0.3 s apart (servers drop flooding clients).
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -26,6 +25,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.types import (
     AdapterCaps,
@@ -35,9 +35,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -110,8 +112,8 @@ def _parse(raw: str) -> tuple[str, str, list[str]]:
 class IrcAdapter:
     caps = CAPS
 
-    def __init__(self, server: str, port: int, *, tls: bool, nickname: str, channel: str, password: str,
-                 nickserv: str, limit: int) -> None:
+    def __init__(self, server: str, port: int, *, tls: bool, nickname: str, channel: str,
+                 password: Secret | None, nickserv: Secret | None, limit: int) -> None:
         self.server, self.port, self.tls = server, port, tls
         self.nickname = self.nick = nickname
         self.channel, self.password, self.nickserv, self.limit = channel, password, nickserv, limit
@@ -126,12 +128,12 @@ class IrcAdapter:
             asyncio.open_connection(self.server, self.port, ssl=context), timeout=30.0)
         self.nick = self.nickname
         if self.password:
-            await self._raw(f"PASS {self.password}")
+            await self._raw(f"PASS {self.password.reveal()}")
         await self._raw(f"NICK {self.nickname}")
         await self._raw(f"USER {self.nickname} 0 * :Hermes Agent")
         await asyncio.wait_for(self._registered(), timeout=30.0)
         if self.nickserv:
-            await self._raw(f"PRIVMSG NickServ :IDENTIFY {self.nickserv}")
+            await self._raw(f"PRIVMSG NickServ :IDENTIFY {self.nickserv.reveal()}")
             await asyncio.sleep(2)   # NickServ answers before the channel sees us identified
         await self._raw(f"JOIN {self.channel}")
         log.info("irc: connected to %s:%s as %s, joined %s", self.server, self.port, self.nick, self.channel)
@@ -192,9 +194,10 @@ class IrcAdapter:
                     break
             else:
                 addressed = False
-        chat = ChatRef("irc", target if channel else nick, ChatType.GROUP if channel else ChatType.DM,
+        chat = ChatRef("irc", ids.chat_id(target if channel else nick), ChatType.GROUP if channel else ChatType.DM,
                        name=target if channel else nick)
-        return Inbound(chat=chat, sender=Sender(nick, nick), message_id=uuid.uuid4().hex, text=text, at=time.time(),
+        return Inbound(chat=chat, sender=Sender(ids.user_id(nick), nick),
+                       message_id=ids.platform_message_id(uuid.uuid4().hex), text=text, at=time.time(),
                        addressed=addressed)
 
     # --- out ---------------------------------------------------------------------------------
@@ -227,16 +230,16 @@ class IrcAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("IRC has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("IRC lines cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -271,6 +274,6 @@ def create(settings: PlatformSettings, home: Home) -> IrcAdapter:
     tls = tls_env.strip().lower() in ("1", "true", "yes") if tls_env else parse_bool(extra.get("use_tls"), default=True)
     return IrcAdapter(server, parse_int(setting("IRC_PORT", "port", "6697"), 6697), tls=tls,
                       nickname=setting("IRC_NICKNAME", "nickname", "hermes-bot"), channel=channel,
-                      password=setting("IRC_SERVER_PASSWORD", "server_password"),
-                      nickserv=setting("IRC_NICKSERV_PASSWORD", "nickserv_password"),
+                      password=settings.secret("IRC_SERVER_PASSWORD", "server_password"),
+                      nickserv=settings.secret("IRC_NICKSERV_PASSWORD", "nickserv_password"),
                       limit=parse_int(extra.get("max_message_length"), 450, lo=16))

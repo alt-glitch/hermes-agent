@@ -13,7 +13,6 @@ A login is stored the way `main` stores it, in one locked write each (`AuthStore
 provider's own `providers.<id>` login where `main` keeps one (Nous, MiniMax, Qwen), and a pool row per
 account (`manual:<flow>`), so a second account never replaces the first.
 """
-from __future__ import annotations
 
 import dataclasses
 import enum
@@ -24,7 +23,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.model.credentials.login._flow import Cancelled, Console, LoginFailed, Prompt, transport
+from hermes.core.json import JsonMapping
+from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed, Prompt, transport
 from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
 from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
 from hermes.model.credentials.store import AuthStore, PoolRow, pool_rows
@@ -125,7 +125,7 @@ class Context:
 # Storing ----------------------------------------------------------------------------------------
 
 
-def add_row(store: AuthStore, provider: str, fields: Mapping[str, Any]) -> tuple[PoolRow, int]:
+def add_row(store: AuthStore, provider: str, fields: Mapping[str, object]) -> tuple[PoolRow, int]:
     """Append a self-contained row to *provider*'s pool, after every row there; returns it and the
     pool's size. A row the file does not hold after the write raises `NotSaved`."""
     row_id = secrets.token_hex(3)
@@ -150,7 +150,7 @@ def add_row(store: AuthStore, provider: str, fields: Mapping[str, Any]) -> tuple
     return added, len(held)
 
 
-def set_login(store: AuthStore, provider: str, state: Mapping[str, Any], *, active: bool = True) -> None:
+def set_login(store: AuthStore, provider: str, state: Mapping[str, object], *, active: bool = True) -> None:
     def change(document: dict[str, Any]) -> None:
         document.setdefault("providers", {})[provider] = dict(state)
         if active:
@@ -167,7 +167,7 @@ def _activate_if_unset(store: AuthStore, provider: str) -> None:
     store.transact(change)
 
 
-def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[str, Any]) -> SignedIn:
+def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[str, object]) -> SignedIn:
     provider = ctx.provider
     label = (ctx.options.label or "").strip() or label_from_token(token, f"{provider}-oauth-{len(before) + 1}")
     added, size = add_row(ctx.store, provider, {"label": label, "access_token": token, **fields})
@@ -289,7 +289,7 @@ def _nous(ctx: Context, before: list[PoolRow]) -> SignedIn:
     return _save_nous(ctx, state, "Saved")
 
 
-def grant_expiring(state: Mapping[str, Any], now: float) -> bool:
+def grant_expiring(state: Mapping[str, object], now: float) -> bool:
     """The Nous grant behind a login ends within three days (its refresh horizon, else 30 days after approval)."""
     from hermes.model.credentials.store import epoch
 
@@ -299,7 +299,7 @@ def grant_expiring(state: Mapping[str, Any], now: float) -> bool:
     return deadline is not None and deadline - now <= 3 * 86400
 
 
-def _offer_shared(ctx: Context, shared: Mapping[str, Any], timeout: float) -> dict[str, Any] | None:
+def _offer_shared(ctx: Context, shared: Mapping[str, object], timeout: float) -> dict[str, Any] | None:
     from hermes.model.credentials.login import nous
 
     console = ctx.console
@@ -323,7 +323,7 @@ def _offer_shared(ctx: Context, shared: Mapping[str, Any], timeout: float) -> di
         return None
 
 
-def _save_nous(ctx: Context, state: Mapping[str, Any], verb: str) -> SignedIn:
+def _save_nous(ctx: Context, state: Mapping[str, object], verb: str) -> SignedIn:
     from hermes.model.credentials.login import nous
 
     label = (ctx.options.label or "").strip()
@@ -354,7 +354,7 @@ class Credential:
     refresh_token: str = ""
     expires_at: float | None = None    # epoch seconds
     label: str = ""
-    extra: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+    extra: JsonMapping = dataclasses.field(default_factory=dict)
 
 
 class SignInUI:
@@ -412,8 +412,10 @@ def sign_in(provider: str, store: AuthStore, sources: Sources, console: Console,
 # Words -------------------------------------------------------------------------------------------
 
 
-def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_profile: bool = False) -> Failure:
-    """`main`'s words for a sign-in that ended in *error*, as the terminal prints them."""
+def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_profile: bool = False,
+               retry: str = "hermes auth add nous") -> Failure:
+    """`main`'s words for a sign-in that ended in *error*, as the terminal prints them. *retry*: the command
+    the Nous words tell the person to run again (`hermes portal` from setup and `hermes model --portal`)."""
     if isinstance(error, Cancelled | KeyboardInterrupt):
         return Failure("cancelled", "Login cancelled.")
     if isinstance(error, LoginFailed):
@@ -422,7 +424,7 @@ def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_p
         from hermes.model.credentials.login import nous
 
         code = getattr(error, "code", "") or ("code_expired" if isinstance(error, nous.CodeExpired) else "")
-        return Failure(code or type(error).__name__, "\n".join(_nous_failure_lines(error, "hermes auth add nous")))
+        return Failure(code or type(error).__name__, "\n".join(_nous_failure_lines(error, retry)))
     if isinstance(error, NotSaved | Unfinished):
         return Failure("not_saved" if isinstance(error, NotSaved) else "unfinished", str(error))
     return Failure(type(error).__name__, str(error) or type(error).__name__)
@@ -506,7 +508,7 @@ class Attempt:
         self._thread.join(timeout)
         return self.progress()
 
-    def _move(self, state: State, **changes: Any) -> None:
+    def _move(self, state: State, **changes: object) -> None:
         with self._changed:
             if state is not self._state and state not in MOVES[self._state]:
                 return

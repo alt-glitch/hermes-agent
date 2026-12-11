@@ -12,7 +12,6 @@ data. Out: `sendMessage` with `parse_mode=HTML` (a message Telegram cannot parse
 plain text), `editMessageText` ("message is not modified" is success), `sendChatAction`,
 `setMessageReaction`, `setMyCommands`. Lengths are UTF-16 code units, 4096 per message.
 """
-from __future__ import annotations
 
 import asyncio
 import dataclasses
@@ -24,8 +23,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.telegram._bot import Bot, Lost, NotSent, Refused
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.bot_api import Bot, Lost, NotSent, Refused
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -37,11 +36,13 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     OutFile,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Settle,
     Wait,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -134,12 +135,15 @@ class TelegramAdapter:
         reply = message.get("reply_to_message") or {}
         quote = (message.get("quote") or {}).get("text")
         return Inbound(
-            chat=ChatRef("telegram", str(chat.get("id")), kind,
-                         thread_id=str(thread) if thread is not None and kind is not ChatType.DM else None, name=title),
-            sender=Sender(str(sender["id"]) if sender.get("id") is not None else None, name,
+            chat=ChatRef("telegram", ids.chat_id(str(chat.get("id"))), kind, name=title,
+                         thread_id=ids.thread_id(str(thread)) if thread is not None and kind is not ChatType.DM
+                         else None),
+            sender=Sender(ids.user_id(str(sender["id"])) if sender.get("id") is not None else None, name,
                           is_bot=bool(sender.get("is_bot"))),
-            message_id=ident, text=text, at=float(message.get("edit_date") or message.get("date") or 0), edit=edit,
-            media=_media(message), reply_to=str(reply["message_id"]) if reply.get("message_id") else None,
+            message_id=ids.platform_message_id(ident), text=text,
+            at=float(message.get("edit_date") or message.get("date") or 0), edit=edit,
+            media=_media(message),
+            reply_to=ids.platform_message_id(str(reply["message_id"])) if reply.get("message_id") else None,
             reply_text=quote or reply.get("text") or reply.get("caption"),
             reply_own=bool(reply) and (reply.get("from") or {}).get("id") == self.me.get("id"), addressed=addressed)
 
@@ -207,7 +211,7 @@ class TelegramAdapter:
         result = await self._write("sendMessageDraft", params, text)
         return SendResult.ok(None) if result.outcome.value == "ok" else result
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         params = {"chat_id": out.target.chat.chat_id, "message_id": int(message_id), "text": to_html(out.text),
                   "parse_mode": "HTML"}
         result = await self._write("editMessageText", params, out.text)
@@ -246,7 +250,7 @@ class TelegramAdapter:
             params["message_thread_id"] = int(chat.thread_id)
         return params
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quietly("deleteMessage", {"chat_id": chat.chat_id, "message_id": int(message_id)})
 
     async def typing(self, chat: ChatRef) -> None:
@@ -255,7 +259,7 @@ class TelegramAdapter:
             params["message_thread_id"] = int(chat.thread_id)
         await self._quietly("sendChatAction", params)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         reaction = [{"type": "emoji", "emoji": emoji}] if emoji else []
         await self._quietly("setMessageReaction", {"chat_id": chat.chat_id, "message_id": int(message_id),
                                                    "reaction": reaction})
@@ -298,7 +302,7 @@ def _media(message: dict[str, Any]) -> tuple[MediaRef, ...]:
 
 
 def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
-    token = settings.token or settings.env("TELEGRAM_BOT_TOKEN")
+    token = settings.token or settings.secret("TELEGRAM_BOT_TOKEN")
     if not token:
         raise Fatal("Telegram needs TELEGRAM_BOT_TOKEN")
     base = str(settings.extra.get("base_url") or settings.env("TELEGRAM_BASE_URL") or "https://api.telegram.org")

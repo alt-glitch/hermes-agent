@@ -12,7 +12,6 @@ Conventions:
 - Every result is an object, so a field can be added without breaking a caller.
 - Errors are JSON-RPC errors whose `data.kind` is one of `ErrorKind`.
 """
-from __future__ import annotations
 
 import enum
 from collections.abc import Mapping
@@ -20,7 +19,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.rpc import events as ev
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Answer,
     Attachment,
@@ -321,6 +320,9 @@ class Send:
     mode: BusyMode = "queue"
     create: NewSession | None = None
     """Create the session with these settings if it does not exist."""
+    notice: bool = False
+    """Not the user's words but a notice written into the chat (a routine's result, another
+    agent's message); answered like any message, stored as `main`'s `internal_notification` row."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

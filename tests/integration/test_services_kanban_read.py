@@ -3,8 +3,6 @@ SQLite boards on `main`'s schema (created by the store, rows written with SQL as
 The same commands on copies of real homes are judged against `main` by `_refs/tmp/services/homes/judge_kanban.sh`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sqlite3
@@ -72,3 +70,24 @@ def test_list_and_boards(tmp_path: Path) -> None:
     assert boards[-2:] == ["Current board: default", "Switch boards with `hermes kanban boards switch <slug>`."]
     (home / "kanban" / "current").write_text("side-work\n")
     assert "Current board: side-work" in _run(home, "boards", "list").stdout
+
+
+def test_stats(tmp_path: Path) -> None:
+    """`hermes kanban stats`: every default column in board order (archived tasks left out), counts per
+    assignee, and the oldest ready task's age; `--json` carries the same numbers. Judged against `main` on
+    copies of the real homes (4 of 4 identical)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    _board(home / "kanban.db", [("t_a", "a", "ready", "alice", 1), ("t_b", "b", "archived", "alice", 0),
+                                ("t_c", "c", "todo", None, 5), ("t_d", "d", "ready", "bob", 0)])
+    shown = _run(home, "stats")
+    assert shown.returncode == 0, shown.stderr
+    lines = shown.stdout.splitlines()
+    assert lines[:9] == ["By status:", "  triage    0", "  todo      1", "  scheduled  0", "  ready     2",
+                         "  running   0", "  blocked   0", "  review    0", "  done      0"]
+    assert lines[9:13] == ["", "By assignee:", f"  {'alice':20s}  ready=1", f"  {'bob':20s}  ready=1"]
+    assert lines[13] == "" and lines[14].startswith("Oldest ready task age: ") and lines[14].endswith("s")
+    data = json.loads(_run(home, "stats", "--json").stdout)
+    assert data["by_status"] == {"ready": 2, "todo": 1}
+    assert data["by_assignee"] == {"alice": {"ready": 1}, "bob": {"ready": 1}}
+    assert data["oldest_ready_age_seconds"] == data["now"] - 1_700_000_000

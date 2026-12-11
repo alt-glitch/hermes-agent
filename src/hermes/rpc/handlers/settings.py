@@ -5,7 +5,6 @@ read-modify-write per change, literal secrets moved to `.env`); profiles through
 `hermes.core.home.ProfileStore`, the only code that creates, deletes or renames a profile home.
 One server serves one profile (`services.home`); `profiles.*` manage the others of its root.
 """
-from __future__ import annotations
 
 import os
 from collections.abc import Mapping
@@ -16,16 +15,16 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc._codec import Json
-from hermes.rpc.handlers import _config
-from hermes.rpc.handlers._gateway import read as read_gateway
+from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, ModelChoice, ModelEntry, Profile, ProviderEntry, SecretEntry
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home, ProfileId, ProfileStore
-    from hermes.rpc._app import Services
+    from hermes.rpc.assembly import Services
 
 _KINDS: Mapping[schema.Kind, Any] = {
     schema.Kind.TEXT: "string", schema.Kind.STR: "string", schema.Kind.INT: "integer", schema.Kind.FLOAT: "number",
@@ -62,7 +61,7 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def models_list(call: Call[Services], params: m.Empty) -> m.ModelCatalog:
-    return _catalog(call.services.home, _config.read(call.services.home).merged)
+    return _catalog(call.services.home, config_files.read(call.services.home).merged)
 
 
 def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.ModelCatalog:
@@ -70,7 +69,7 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
     home = call.services.home
     if not choice.model.strip():
         raise Fail("invalid_params", "name a model", path="$.choice.model")
-    offered = {provider.id for provider in _catalog(home, _config.read(home).merged).providers}
+    offered = {provider.id for provider in _catalog(home, config_files.read(home).merged).providers}
     if choice.provider not in offered:
         raise Fail("not_found", f"provider {choice.provider!r} is not offered here", path="$.choice.provider")
 
@@ -85,14 +84,14 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
         doc.set(("model", "default"), choice.model.strip())
         doc.set(("model", "provider"), choice.provider)
 
-    snapshot = _config.write(home, change)
-    _config.changed(call.services, "model.default", "model.provider")
+    snapshot = config_files.write(home, change)
+    config_files.changed(call.services, "model.default", "model.provider")
     return _catalog(home, snapshot.merged)
 
 
 def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
-    """Every provider of the model layer's table in its order, with its label and whether it has a
-    usable credential (`hermes.model.inventory`, read-only), then the user's named endpoints."""
+    """The providers `main`'s picker lists, in its order, with their labels and whether each has a
+    usable credential (`hermes.model.inventory(...).picker`, read-only), then the user's named endpoints."""
     from hermes.model import inventory
 
     raw = merged.get("model")
@@ -101,8 +100,8 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
     current_provider = str(section.get("provider") or "").strip() or "auto"
     context = section.get("context_length") if isinstance(section.get("context_length"), int) else None
     entries: dict[str, ProviderEntry] = {}
-    seen = inventory(home.path, merged, _config.environ(home))
-    for view in seen.providers:
+    seen = inventory(home.path, merged, config_files.environ(home))
+    for view in seen.picker:
         models = tuple(ModelEntry(id=model, name=model) for model in view.models)
         if current_model and current_provider == view.id and current_model not in view.models:
             models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)
@@ -151,7 +150,7 @@ def _entry_models(entry: Mapping[str, Any]) -> tuple[ModelEntry, ...]:
 
 
 def _names(value: Any) -> list[str]:
-    from hermes.tools.skills import string_list
+    from hermes.tools.knowledge.skills import string_list
 
     return string_list(value)
 
@@ -160,7 +159,7 @@ def _names(value: Any) -> list[str]:
 
 
 def config_get(call: Call[Services], params: m.GetConfig) -> m.ConfigSnapshot:
-    snapshot = _config.read(call.services.home)
+    snapshot = config_files.read(call.services.home)
     values = _values(snapshot.merged, params.keys)
     return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision)
 
@@ -182,9 +181,9 @@ def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
             except ValueError as error:
                 raise Fail("invalid_params", str(error), path=f"$.changes.{key}") from None
 
-    snapshot = _config.write(call.services.home, change, params.revision)
+    snapshot = config_files.write(call.services.home, change, params.revision)
     keys = tuple(key for key, _path_, _value in changes)
-    _config.changed(call.services, *keys)
+    config_files.changed(call.services, *keys)
     values = _values(snapshot.merged, keys)
     return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision)
 
@@ -192,21 +191,21 @@ def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
 def config_schema(call: Call[Services], params: m.Empty) -> m.ConfigSchema:
     return m.ConfigSchema(fields=tuple(
         ConfigField(key=".".join(field.path), type=_KINDS[field.kind], secret=field.secret, description=field.doc,
-                    default=None if field.secret else _config.public(field.default, field.path))
+                    default=None if field.secret else config_files.public(field.default, field.path))
         for field in schema.fields()))
 
 
 def _values(merged: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Json]:
     if not keys:
-        return {key: _config.public(value, (key,)) for key, value in merged.items()
-                if not key.startswith("_") and not _config.is_secret((key,))}
+        return {key: config_files.public(value, (key,)) for key, value in merged.items()
+                if not key.startswith("_") and not config_files.is_secret((key,))}
     values: dict[str, Json] = {}
     for key in keys:
         path = _path(key, "$.keys")
         missing = object()
         value = layers.get(merged, *path, default=missing)
-        if value is not missing and not _config.is_secret(path):
-            values[key] = _config.public(value, path)
+        if value is not missing and not config_files.is_secret(path):
+            values[key] = config_files.public(value, path)
     return values
 
 
@@ -241,8 +240,8 @@ def _check_kind(key: str, path: tuple[str, ...], value: Json) -> None:
 
 def secrets_list(call: Call[Services], params: m.Empty) -> m.Secrets:
     home = call.services.home
-    names = set(_config.store(home).env().raw) | set(layers.refs(_config.read(home).user)) | set(_PROVIDER_KEYS)
-    environ = _config.environ(home)
+    names = set(config_files.store(home).env().raw) | set(layers.refs(config_files.read(home).user)) | set(_PROVIDER_KEYS)
+    environ = config_files.environ(home)
     return m.Secrets(secrets=tuple(_secret_entry(name, environ) for name in sorted(names)))
 
 
@@ -251,7 +250,7 @@ def secrets_set(call: Call[Services], params: m.SetSecret) -> SecretEntry:
         raise Fail("invalid_params", "a name is letters, digits and _, not starting with a digit", path="$.name")
     if params.value is not None and UNWRITABLE.search(params.value):
         raise Fail("invalid_params", "a value cannot hold line breaks or NUL", path="$.value")
-    store = _config.store(call.services.home)
+    store = config_files.store(call.services.home)
     try:
         if params.value is None:
             store.delete_secret(params.name)
@@ -259,7 +258,7 @@ def secrets_set(call: Call[Services], params: m.SetSecret) -> SecretEntry:
             store.set_secret(params.name, params.value)
     except LockTimeout:
         raise Fail("busy", "another program is writing .env; retry") from None
-    return _secret_entry(params.name, _config.environ(call.services.home))
+    return _secret_entry(params.name, config_files.environ(call.services.home))
 
 
 def _secret_entry(name: str, environ: Mapping[str, str]) -> SecretEntry:
@@ -290,14 +289,13 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     from hermes.core.fs import write_secret
     from hermes.core.home import RESERVED_NAMES, ProfileExists
 
-    if params.clone_from is not None:
-        raise Fail("unsupported", "cloning a profile must strip its messaging credentials, which this build "
-                   "cannot do yet; create an empty profile instead", path="$.clone_from")
     profile = _profile_id(params.name, "$.name")
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     home = call.services.home
-    seed = _config.read(home).user.get("model")
+    if params.clone_from is not None:
+        return _clone_profile(home, profile, params.clone_from)
+    seed = config_files.read(home).user.get("model")
 
     def build(staging: Any) -> None:
         for name in _PROFILE_DIRS:
@@ -308,6 +306,35 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
 
     try:
         home.store.create(profile, build)
+    except ProfileExists as error:
+        raise Fail("conflict", str(error), path="$.name") from None
+    return _profile(home.store, profile, _active(home.store))
+
+
+def _clone_profile(home: Home, profile: ProfileId, raw_source: str) -> Profile:
+    """`profiles.create{clone_from}`: `hermes profile create --clone-from` without its messaging
+    channels (bot tokens, allowlists and platform sections stay with the source)."""
+    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+    from hermes.core.home import ProfileExists, ProfileState
+    from hermes.core.profiles import clone
+
+    source = _profile_id(raw_source, "$.clone_from")
+    if not source.is_default and home.store.state(source) is not ProfileState.LIVE:
+        raise Fail("not_found", f"no profile named {source.name!r}", path="$.clone_from")
+    request = clone.CloneRequest(source=home.store.home(source), launch=home, soul=DEFAULT_IDENTITY,
+                                 seeded_souls=SEEDED_SOULS)
+
+    def build(staging: Path) -> None:
+        clone.build(staging, prepared)
+
+    try:
+        prepared = clone.prepare(request)
+        home.store.create(profile, build)
+    except clone.CloneRefused as refused:
+        if refused.reason is clone.Refusal.SOURCE_MISSING:
+            raise Fail("not_found", f"no profile named {source.name!r}", path="$.clone_from") from None
+        raise Fail("unsupported", f"this build cannot clone {source.name!r} yet: {refused.reason.value}",
+                   path="$.clone_from") from None
     except ProfileExists as error:
         raise Fail("conflict", str(error), path="$.name") from None
     return _profile(home.store, profile, _active(home.store))

@@ -30,7 +30,6 @@ Patched, and why:
     queued-lane send; C: _ensure_active_session_slot inside the auto-continue kickoff; C2:
     _claim_submit_turn after prompt.submit's idle check; D/D2: right after _stamp_event).
 """
-from __future__ import annotations
 
 import asyncio
 import io
@@ -101,10 +100,10 @@ def gateway_section(section):
         return 100_000
     mm.get_model_context_length_async = ctx_len
 
+    import run_agent
     from agent.agent_init import _CONTROL_STATE, _TURN_STATE, _set_defaults
     from agent.interrupt_control import InterruptControlMixin
     from agent.turn_finalizer import _settle_leftover_steer
-    import run_agent
 
     class FakeAgent(InterruptControlMixin):
         """Only the model call is fake. steer()/interrupt() and the turn-end hand-back of a

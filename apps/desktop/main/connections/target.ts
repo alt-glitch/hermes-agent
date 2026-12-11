@@ -11,6 +11,7 @@
 import type { Entry, SshTarget } from './registry.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { findEntry, LOCAL_ID } from './registry.ts'
+import { textOf } from '../json-file.ts'
 
 export type Override =
   | { readonly kind: 'env'; readonly url: string; readonly token: string }
@@ -56,7 +57,7 @@ export function targetOf(entry: Entry): BackendTarget {
       return { kind: 'ssh', id: entry.id, ssh: entry.ssh }
     case 'remote':
     case 'cloud': {
-      const token = entry.token?.['encoding'] === 'plain' ? String(entry.token['value'] ?? '') : ''
+      const token = entry.token?.['encoding'] === 'plain' ? textOf(entry.token['value']) : ''
       const agentId = entry.rest['cloudMachineId']
       return {
         kind: entry.kind,

@@ -1,0 +1,219 @@
+surface	id	label	where
+platforms	a2a	A2A	plugins/platforms/a2a/adapter.py:284
+platforms	api_server	aiohttp server routing OpenAI-format requests through hermes-agent's AIAgent.	gateway/platforms/api_server.py:1031
+platforms	bluebubbles	BlueBubbles (iMessage)	plugins/platforms/bluebubbles/adapter.py:123
+platforms	bluebubbles:inbound:document	receives document messages	plugins/platforms/bluebubbles/adapter.py:565
+platforms	bluebubbles:inbound:image	receives image messages	plugins/platforms/bluebubbles/adapter.py:564
+platforms	bluebubbles:inbound:video	receives video messages	plugins/platforms/bluebubbles/adapter.py:565
+platforms	bluebubbles:inbound:voice	receives voice messages	plugins/platforms/bluebubbles/adapter.py:564
+platforms	bluebubbles:outbound:animation	sends animations (GIF) natively	plugins/platforms/bluebubbles/adapter.py:463
+platforms	bluebubbles:outbound:document	sends documents natively	plugins/platforms/bluebubbles/adapter.py:460
+platforms	bluebubbles:outbound:image	sends images natively	plugins/platforms/bluebubbles/adapter.py:441
+platforms	bluebubbles:outbound:video	sends video natively	plugins/platforms/bluebubbles/adapter.py:457
+platforms	bluebubbles:outbound:voice	sends voice/audio natively	plugins/platforms/bluebubbles/adapter.py:452
+platforms	bluebubbles:typing	shows a typing indicator	plugins/platforms/bluebubbles/adapter.py:468
+platforms	buzz	Buzz	plugins/platforms/buzz/adapter.py:511
+platforms	buzz:delete	deletes sent messages	plugins/platforms/buzz/adapter.py:888
+platforms	buzz:edit	edits sent messages (streaming previews)	plugins/platforms/buzz/adapter.py:869
+platforms	buzz:inbound:audio	receives audio messages	plugins/platforms/buzz/adapter.py:507
+platforms	buzz:inbound:document	receives document messages	plugins/platforms/buzz/adapter.py:508
+platforms	buzz:inbound:image	receives image messages	plugins/platforms/buzz/adapter.py:507
+platforms	buzz:inbound:video	receives video messages	plugins/platforms/buzz/adapter.py:507
+platforms	buzz:outbound:document	sends documents natively	plugins/platforms/buzz/adapter.py:943
+platforms	buzz:outbound:image	sends images natively	plugins/platforms/buzz/adapter.py:903
+platforms	buzz:outbound:video	sends video natively	plugins/platforms/buzz/adapter.py:949
+platforms	buzz:outbound:voice	sends voice/audio natively	plugins/platforms/buzz/adapter.py:955
+platforms	buzz:reactions	reacts to messages	plugins/platforms/buzz/adapter.py:859
+platforms	discord	Discord	plugins/platforms/discord/adapter.py:1187
+platforms	discord:buttons	approval prompts with native buttons	plugins/platforms/discord/adapter.py:5446
+platforms	discord:delete	deletes sent messages	plugins/platforms/discord/adapter_media.py:88
+platforms	discord:edit	edits sent messages (streaming previews)	plugins/platforms/discord/adapter.py:3188
+platforms	discord:inbound:audio	receives audio messages	plugins/platforms/discord/adapter.py:5861
+platforms	discord:inbound:document	receives document messages	plugins/platforms/discord/adapter.py:5862
+platforms	discord:inbound:image	receives image messages	plugins/platforms/discord/adapter.py:5857
+platforms	discord:inbound:video	receives video messages	plugins/platforms/discord/adapter.py:5859
+platforms	discord:inbound:voice	receives voice messages	plugins/platforms/discord/adapter.py:5861
+platforms	discord:outbound:animation	sends animations (GIF) natively	plugins/platforms/discord/adapter_media.py:539
+platforms	discord:outbound:document	sends documents natively	plugins/platforms/discord/adapter_media.py:562
+platforms	discord:outbound:image	sends images natively	plugins/platforms/discord/adapter_media.py:524
+platforms	discord:outbound:video	sends video natively	plugins/platforms/discord/adapter_media.py:551
+platforms	discord:outbound:voice	sends voice/audio natively	plugins/platforms/discord/adapter_media.py:355
+platforms	discord:reactions	reacts to messages	plugins/platforms/discord/adapter_reactions.py:21
+platforms	discord:threads	opens a thread for a conversation	plugins/platforms/discord/adapter.py:5313
+platforms	discord:typing	shows a typing indicator	plugins/platforms/discord/adapter.py:4093
+platforms	discord:voice	plays speech natively (voice channel)	plugins/platforms/discord/adapter.py:3341
+platforms	email	Email	plugins/platforms/email/adapter.py:463
+platforms	email:inbound:document	receives document messages	plugins/platforms/email/adapter.py:846
+platforms	email:inbound:image	receives image messages	plugins/platforms/email/adapter.py:852
+platforms	email:outbound:document	sends documents natively	plugins/platforms/email/adapter.py:965
+platforms	email:outbound:image	sends images natively	plugins/platforms/email/adapter.py:929
+platforms	google_chat	Google Chat	plugins/platforms/google_chat/adapter.py:396
+platforms	google_chat:delete	deletes sent messages	plugins/platforms/google_chat/adapter.py:1213
+platforms	google_chat:edit	edits sent messages (streaming previews)	plugins/platforms/google_chat/adapter.py:1195
+platforms	google_chat:inbound:audio	receives audio messages	plugins/platforms/google_chat/adapter.py:172
+platforms	google_chat:inbound:document	receives document messages	plugins/platforms/google_chat/adapter.py:259
+platforms	google_chat:inbound:image	receives image messages	plugins/platforms/google_chat/adapter.py:172
+platforms	google_chat:inbound:video	receives video messages	plugins/platforms/google_chat/adapter.py:172
+platforms	google_chat:outbound:animation	sends animations (GIF) natively	plugins/platforms/google_chat/adapter.py:1452
+platforms	google_chat:outbound:document	sends documents natively	plugins/platforms/google_chat/adapter.py:1438
+platforms	google_chat:outbound:image	sends images natively	plugins/platforms/google_chat/adapter.py:1411
+platforms	google_chat:outbound:video	sends video natively	plugins/platforms/google_chat/adapter.py:1448
+platforms	google_chat:outbound:voice	sends voice/audio natively	plugins/platforms/google_chat/adapter.py:1444
+platforms	google_chat:typing	shows a typing indicator	plugins/platforms/google_chat/adapter.py:1324
+platforms	irc	IRC	plugins/platforms/irc/adapter.py:122
+platforms	line	LINE	plugins/platforms/line/adapter.py:379
+platforms	line:inbound:document	receives document messages	plugins/platforms/line/adapter.py:87
+platforms	line:inbound:image	receives image messages	plugins/platforms/line/adapter.py:86
+platforms	line:inbound:location	receives location messages	plugins/platforms/line/adapter.py:87
+platforms	line:inbound:sticker	receives sticker messages	plugins/platforms/line/adapter.py:87
+platforms	line:inbound:video	receives video messages	plugins/platforms/line/adapter.py:86
+platforms	line:inbound:voice	receives voice messages	plugins/platforms/line/adapter.py:86
+platforms	line:outbound:image	sends images natively	plugins/platforms/line/adapter.py:823
+platforms	line:outbound:video	sends video natively	plugins/platforms/line/adapter.py:845
+platforms	line:outbound:voice	sends voice/audio natively	plugins/platforms/line/adapter.py:835
+platforms	line:typing	shows a typing indicator	plugins/platforms/line/adapter.py:687
+platforms	matrix	Matrix	plugins/platforms/matrix/adapter.py:624
+platforms	matrix:buttons	approval prompts with native buttons	plugins/platforms/matrix/adapter.py:1511
+platforms	matrix:edit	edits sent messages (streaming previews)	plugins/platforms/matrix/adapter.py:1319
+platforms	matrix:inbound:audio	receives audio messages	plugins/platforms/matrix/adapter.py:2131
+platforms	matrix:inbound:document	receives document messages	plugins/platforms/matrix/adapter.py:2134
+platforms	matrix:inbound:image	receives image messages	plugins/platforms/matrix/adapter.py:2128
+platforms	matrix:inbound:video	receives video messages	plugins/platforms/matrix/adapter.py:2133
+platforms	matrix:inbound:voice	receives voice messages	plugins/platforms/matrix/adapter.py:2131
+platforms	matrix:outbound:document	sends documents natively	plugins/platforms/matrix/adapter.py:1437
+platforms	matrix:outbound:image	sends images natively	plugins/platforms/matrix/adapter.py:1345
+platforms	matrix:outbound:video	sends video natively	plugins/platforms/matrix/adapter.py:1469
+platforms	matrix:outbound:voice	sends voice/audio natively	plugins/platforms/matrix/adapter.py:1442
+platforms	matrix:reactions	reacts to messages	plugins/platforms/matrix/adapter.py:2293
+platforms	matrix:threads	opens a thread for a conversation	plugins/platforms/matrix/adapter.py:1261
+platforms	matrix:typing	shows a typing indicator	plugins/platforms/matrix/adapter.py:1313
+platforms	mattermost	Mattermost	plugins/platforms/mattermost/adapter.py:110
+platforms	mattermost:edit	edits sent messages (streaming previews)	plugins/platforms/mattermost/adapter.py:329
+platforms	mattermost:inbound:document	receives document messages	plugins/platforms/mattermost/adapter.py:658
+platforms	mattermost:inbound:image	receives image messages	plugins/platforms/mattermost/adapter.py:54
+platforms	mattermost:inbound:voice	receives voice messages	plugins/platforms/mattermost/adapter.py:54
+platforms	mattermost:outbound:document	sends documents natively	plugins/platforms/mattermost/adapter.py:341
+platforms	mattermost:outbound:image	sends images natively	plugins/platforms/mattermost/adapter.py:333
+platforms	mattermost:outbound:video	sends video natively	plugins/platforms/mattermost/adapter.py:350
+platforms	mattermost:outbound:voice	sends voice/audio natively	plugins/platforms/mattermost/adapter.py:346
+platforms	mattermost:typing	shows a typing indicator	plugins/platforms/mattermost/adapter.py:326
+platforms	msgraph_webhook	Receive Microsoft Graph change notifications and surface them internally.	gateway/platforms/msgraph_webhook.py:101
+platforms	ntfy	ntfy	plugins/platforms/ntfy/adapter.py:118
+platforms	photon	iMessage via Photon	plugins/platforms/photon/adapter.py:676
+platforms	photon:inbound:audio	receives audio messages	plugins/platforms/photon/adapter.py:1681
+platforms	photon:inbound:document	receives document messages	plugins/platforms/photon/adapter.py:581
+platforms	photon:inbound:image	receives image messages	plugins/platforms/photon/adapter.py:1681
+platforms	photon:inbound:video	receives video messages	plugins/platforms/photon/adapter.py:1681
+platforms	photon:inbound:voice	receives voice messages	plugins/platforms/photon/adapter.py:549
+platforms	photon:outbound:document	sends documents natively	plugins/platforms/photon/adapter.py:1439
+platforms	photon:outbound:image	sends images natively	plugins/platforms/photon/adapter.py:1415
+platforms	photon:outbound:video	sends video natively	plugins/platforms/photon/adapter.py:1434
+platforms	photon:outbound:voice	sends voice/audio natively	plugins/platforms/photon/adapter.py:1429
+platforms	photon:reactions	reacts to messages	plugins/platforms/photon/adapter.py:1512
+platforms	photon:typing	shows a typing indicator	plugins/platforms/photon/adapter.py:1455
+platforms	raft	Raft	plugins/platforms/raft/adapter.py:309
+platforms	relay	Generic relay adapter advertising a connector-negotiated capability profile.	gateway/relay/adapter.py:119
+platforms	relay:buttons	approval prompts with native buttons	gateway/relay/adapter.py:1880
+platforms	relay:delete	deletes sent messages	gateway/relay/adapter.py:1499
+platforms	relay:drafts	streams a reply as a draft	gateway/relay/adapter.py:503
+platforms	relay:edit	edits sent messages (streaming previews)	gateway/relay/adapter.py:1466
+platforms	relay:outbound:document	sends documents natively	gateway/relay/adapter.py:1739
+platforms	relay:outbound:image	sends images natively	gateway/relay/adapter.py:1700
+platforms	relay:outbound:video	sends video natively	gateway/relay/adapter.py:1732
+platforms	relay:outbound:voice	sends voice/audio natively	gateway/relay/adapter.py:1725
+platforms	relay:reactions	reacts to messages	gateway/relay/adapter.py:2095
+platforms	relay:threads	opens a thread for a conversation	gateway/relay/adapter.py:2142
+platforms	relay:typing	shows a typing indicator	gateway/relay/adapter.py:1522
+platforms	signal	Signal	plugins/platforms/signal/adapter.py:177
+platforms	signal:inbound:document	receives document messages	plugins/platforms/signal/adapter.py:486
+platforms	signal:inbound:image	receives image messages	plugins/platforms/signal/adapter.py:57
+platforms	signal:inbound:video	receives video messages	plugins/platforms/signal/adapter.py:57
+platforms	signal:inbound:voice	receives voice messages	plugins/platforms/signal/adapter.py:57
+platforms	signal:outbound:document	sends documents natively	plugins/platforms/signal/adapter.py:907
+platforms	signal:outbound:image	sends images natively	plugins/platforms/signal/adapter.py:876
+platforms	signal:outbound:video	sends video natively	plugins/platforms/signal/adapter.py:918
+platforms	signal:outbound:voice	sends voice/audio natively	plugins/platforms/signal/adapter.py:914
+platforms	signal:reactions	reacts to messages	plugins/platforms/signal/adapter.py:942
+platforms	signal:typing	shows a typing indicator	plugins/platforms/signal/adapter.py:757
+platforms	simplex	SimpleX Chat	plugins/platforms/simplex/adapter.py:175
+platforms	simplex:inbound:document	receives document messages	plugins/platforms/simplex/adapter.py:622
+platforms	simplex:inbound:image	receives image messages	plugins/platforms/simplex/adapter.py:55
+platforms	simplex:inbound:voice	receives voice messages	plugins/platforms/simplex/adapter.py:55
+platforms	simplex:outbound:document	sends documents natively	plugins/platforms/simplex/adapter.py:824
+platforms	simplex:outbound:image	sends images natively	plugins/platforms/simplex/adapter.py:794
+platforms	simplex:outbound:video	sends video natively	plugins/platforms/simplex/adapter.py:819
+platforms	simplex:outbound:voice	sends voice/audio natively	plugins/platforms/simplex/adapter.py:831
+platforms	slack	Slack	plugins/platforms/slack/adapter.py:999
+platforms	slack:buttons	approval prompts with native buttons	plugins/platforms/slack/adapter.py:5074
+platforms	slack:delete	deletes sent messages	plugins/platforms/slack/adapter.py:2414
+platforms	slack:drafts	streams a reply as a draft	plugins/platforms/slack/adapter.py:2457
+platforms	slack:edit	edits sent messages (streaming previews)	plugins/platforms/slack/adapter.py:2369
+platforms	slack:inbound:document	receives document messages	plugins/platforms/slack/adapter.py:4466
+platforms	slack:inbound:image	receives image messages	plugins/platforms/slack/adapter.py:4462
+platforms	slack:inbound:video	receives video messages	plugins/platforms/slack/adapter.py:4462
+platforms	slack:inbound:voice	receives voice messages	plugins/platforms/slack/adapter.py:4463
+platforms	slack:outbound:document	sends documents natively	plugins/platforms/slack/adapter.py:3469
+platforms	slack:outbound:image	sends images natively	plugins/platforms/slack/adapter.py:3409
+platforms	slack:outbound:video	sends video natively	plugins/platforms/slack/adapter.py:3461
+platforms	slack:outbound:voice	sends voice/audio natively	plugins/platforms/slack/adapter.py:3448
+platforms	slack:reactions	reacts to messages	plugins/platforms/slack/adapter.py:3194
+platforms	slack:threads	opens a thread for a conversation	plugins/platforms/slack/adapter.py:1862
+platforms	slack:typing	shows a typing indicator	plugins/platforms/slack/adapter.py:2698
+platforms	sms	SMS (Twilio)	plugins/platforms/sms/adapter.py:87
+platforms	teams	Microsoft Teams	plugins/platforms/teams/adapter.py:563
+platforms	teams:buttons	approval prompts with native buttons	plugins/platforms/teams/adapter.py:922
+platforms	teams:inbound:audio	receives audio messages	plugins/platforms/teams/adapter.py:543
+platforms	teams:inbound:document	receives document messages	plugins/platforms/teams/adapter.py:540
+platforms	teams:inbound:image	receives image messages	plugins/platforms/teams/adapter.py:542
+platforms	teams:inbound:video	receives video messages	plugins/platforms/teams/adapter.py:543
+platforms	teams:outbound:document	sends documents natively	plugins/platforms/teams/adapter.py:1030
+platforms	teams:outbound:image	sends images natively	plugins/platforms/teams/adapter.py:1014
+platforms	teams:outbound:video	sends video natively	plugins/platforms/teams/adapter.py:1022
+platforms	teams:outbound:voice	sends voice/audio natively	plugins/platforms/teams/adapter.py:1026
+platforms	teams:typing	shows a typing indicator	plugins/platforms/teams/adapter.py:979
+platforms	telegram	Telegram	plugins/platforms/telegram/adapter.py:412
+platforms	telegram:buttons	approval prompts with native buttons	plugins/platforms/telegram/adapter.py:3862
+platforms	telegram:delete	deletes sent messages	plugins/platforms/telegram/adapter.py:3729
+platforms	telegram:drafts	streams a reply as a draft	plugins/platforms/telegram/adapter.py:3743
+platforms	telegram:edit	edits sent messages (streaming previews)	plugins/platforms/telegram/adapter.py:3542
+platforms	telegram:inbound:audio	receives audio messages	plugins/platforms/telegram/adapter.py:5637
+platforms	telegram:inbound:document	receives document messages	plugins/platforms/telegram/adapter.py:5640
+platforms	telegram:inbound:image	receives image messages	plugins/platforms/telegram/adapter.py:5636
+platforms	telegram:inbound:location	receives location messages	plugins/platforms/telegram/adapter.py:5935
+platforms	telegram:inbound:sticker	receives sticker messages	plugins/platforms/telegram/adapter.py:5636
+platforms	telegram:inbound:video	receives video messages	plugins/platforms/telegram/adapter.py:5636
+platforms	telegram:inbound:voice	receives voice messages	plugins/platforms/telegram/adapter.py:5637
+platforms	telegram:outbound:animation	sends animations (GIF) natively	plugins/platforms/telegram/adapter.py:5043
+platforms	telegram:outbound:document	sends documents natively	plugins/platforms/telegram/adapter.py:4959
+platforms	telegram:outbound:image	sends images natively	plugins/platforms/telegram/adapter.py:5005
+platforms	telegram:outbound:video	sends video natively	plugins/platforms/telegram/adapter.py:4971
+platforms	telegram:outbound:voice	sends voice/audio natively	plugins/platforms/telegram/adapter.py:4833
+platforms	telegram:reactions	reacts to messages	plugins/platforms/telegram/adapter.py:6498
+platforms	telegram:threads	opens a thread for a conversation	plugins/platforms/telegram/adapter.py:2346
+platforms	telegram:typing	shows a typing indicator	plugins/platforms/telegram/adapter.py:5142
+platforms	webhook	Generic webhook receiver that triggers agent runs from HTTP POSTs.	gateway/platforms/webhook.py:204
+platforms	whatsapp	WhatsApp	plugins/platforms/whatsapp/adapter.py:646
+platforms	whatsapp:edit	edits sent messages (streaming previews)	plugins/platforms/whatsapp/adapter.py:1237
+platforms	whatsapp:inbound:audio	receives audio messages	plugins/platforms/whatsapp/adapter.py:624
+platforms	whatsapp:inbound:document	receives document messages	plugins/platforms/whatsapp/adapter.py:628
+platforms	whatsapp:inbound:image	receives image messages	plugins/platforms/whatsapp/adapter.py:624
+platforms	whatsapp:inbound:location	receives location messages	plugins/platforms/whatsapp/adapter.py:622
+platforms	whatsapp:inbound:sticker	receives sticker messages	plugins/platforms/whatsapp/adapter.py:622
+platforms	whatsapp:inbound:video	receives video messages	plugins/platforms/whatsapp/adapter.py:624
+platforms	whatsapp:inbound:voice	receives voice messages	plugins/platforms/whatsapp/adapter.py:624
+platforms	whatsapp:outbound:document	sends documents natively	plugins/platforms/whatsapp/adapter.py:1311
+platforms	whatsapp:outbound:image	sends images natively	plugins/platforms/whatsapp/adapter.py:1288
+platforms	whatsapp:outbound:video	sends video natively	plugins/platforms/whatsapp/adapter.py:1300
+platforms	whatsapp:outbound:voice	sends voice/audio natively	plugins/platforms/whatsapp/adapter.py:1303
+platforms	whatsapp:typing	shows a typing indicator	plugins/platforms/whatsapp/adapter.py:1315
+platforms	whatsapp_cloud	WhatsApp Business (Cloud)	plugins/platforms/whatsapp_cloud/adapter.py:169
+platforms	whatsapp_cloud:buttons	approval prompts with native buttons	plugins/platforms/whatsapp_cloud/adapter.py:524
+platforms	whatsapp_cloud:inbound:document	receives document messages	plugins/platforms/whatsapp_cloud/adapter.py:102
+platforms	whatsapp_cloud:inbound:image	receives image messages	plugins/platforms/whatsapp_cloud/adapter.py:101
+platforms	whatsapp_cloud:inbound:video	receives video messages	plugins/platforms/whatsapp_cloud/adapter.py:101
+platforms	whatsapp_cloud:inbound:voice	receives voice messages	plugins/platforms/whatsapp_cloud/adapter.py:102
+platforms	whatsapp_cloud:outbound:document	sends documents natively	plugins/platforms/whatsapp_cloud/adapter.py:634
+platforms	whatsapp_cloud:outbound:image	sends images natively	plugins/platforms/whatsapp_cloud/adapter.py:625
+platforms	whatsapp_cloud:outbound:video	sends video natively	plugins/platforms/whatsapp_cloud/adapter.py:631
+platforms	whatsapp_cloud:outbound:voice	sends voice/audio natively	plugins/platforms/whatsapp_cloud/adapter.py:641
+platforms	whatsapp_cloud:typing	shows a typing indicator	plugins/platforms/whatsapp_cloud/adapter.py:412

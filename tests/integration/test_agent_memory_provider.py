@@ -2,7 +2,6 @@
 HTTP): its recall rides only on what the model is sent for the message it was recalled for, every later
 request (and a resumed session's) replays those bytes, the store keeps the user's words; a provider that
 raises costs the turn nothing."""
-from __future__ import annotations
 
 import sqlite3
 import threading
@@ -12,7 +11,7 @@ from typing import Any
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import EndReason, Session, SessionOptions
-from hermes.agent.memory import FENCE_OPEN, MemoryProvider
+from hermes.agent.memory import RECALL_NOTE, MemoryProvider
 
 
 class Recall(MemoryProvider):
@@ -64,9 +63,10 @@ def test_the_recall_rides_its_message_and_is_replayed_byte_for_byte(tmp_path: Pa
         first, second, third = (users(b) for b in bodies(log))
         with sqlite3.connect(home.path / "state.db") as db:
             stored = db.execute("SELECT content, api_content FROM messages WHERE role = 'user' ORDER BY id").fetchall()
-    assert first == ["What did I say about tea?\n\n" + FENCE_OPEN + "Recalled for: What did I say about tea?"
-                     "\n</memory-context>"]
-    assert second[0] == first[0] and second[1].startswith("And about coffee?\n\n" + FENCE_OPEN)
+    opened = f'<hermes-notice kind="memory-recall" intent="inform">\n{RECALL_NOTE}\n\n'
+    assert first == ["What did I say about tea?\n\n" + opened + "Recalled for: What did I say about tea?"
+                     "\n</hermes-notice>"]
+    assert second[0] == first[0] and second[1].startswith("And about coffee?\n\n" + opened)
     assert third[:2] == second and third[2] == "ok"   # "ok" is trivial: nothing recalled
     assert [content for content, _ in stored] == ["What did I say about tea?", "And about coffee?", "ok"]
     assert [api for _, api in stored] == [first[0], second[1], None]

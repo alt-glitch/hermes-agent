@@ -9,8 +9,6 @@ writes, so a change to the table is followed by running this.
     .venv/bin/python scripts/core/config_views.py --check  # exit 1 when views.py is stale
 """
 
-from __future__ import annotations
-
 import keyword
 import sys
 from pathlib import Path
@@ -35,8 +33,6 @@ from the schema table (`hermes.core.config.table`): do not edit; change the tabl
 How values are read (null, numbers written as text, YAML words, unknown keys, secrets):
 `hermes.core.config.section`. `ConfigRoot` is the whole file.
 """
-
-from __future__ import annotations
 
 from hermes.core.config.section import Section
 from hermes.core.json import JsonObject, JsonValue

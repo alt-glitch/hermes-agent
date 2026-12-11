@@ -13,18 +13,18 @@ Baseline counterexample (`main`'s `format_message`, GD-02): ``"`a` \\x00SL0\\x00
 ``"`a` `a`"``: the reply's own text collides with `main`'s placeholder and the code span is pasted
 twice. The `@example` feeds that input.
 """
-from __future__ import annotations
 
 import re
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway._egress import Lane
+from hermes.core.secret import Secret
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.slack import MAX_LEN, SlackAdapter
-from hermes.gateway.platforms.slack._api import Api
-from hermes.gateway.platforms.slack._format import to_mrkdwn
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
+from hermes.gateway.platforms.slack.options import Options
 
 TOKENS = st.sampled_from(["word", "x2", " ", "\n", "**", "*", "_", "__", "~~", "`", "```", "```py\n", "\n```\n",
                           "> ", ">> ", "# ", "## ", "<", ">", "&", "&amp;", "&lt;", "<@U1>", "<#C1|gen>",
@@ -89,7 +89,7 @@ LONG = st.lists(st.sampled_from(["&" * 700, "<" * 400, "word " * 300, "\n```\n" 
 @settings(max_examples=60, deadline=None)
 @given(LONG)
 def test_every_cut_part_fits_once_rendered(source: str) -> None:
-    lane = Lane(SlackAdapter(Api("http://127.0.0.1:9"), ["xoxb-x"], "xapp-x", Options()))
+    lane = Lane(SlackAdapter(Api("http://127.0.0.1:9"), [Secret("xoxb-x")], Secret("xapp-x"), Options()))
     for part in lane.cut(source):
         rendered = to_mrkdwn(part)
         assert len(rendered) <= MAX_LEN

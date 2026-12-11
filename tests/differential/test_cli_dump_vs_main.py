@@ -2,9 +2,8 @@
 code must be identical but for the two lines that name the install itself (`version:`, this tree's
 commit; `openai_sdk:`, a package this build does not use). New code must leave the home as it was."""
 
-from __future__ import annotations
-
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,7 +53,9 @@ def tree(root: Path) -> dict[str, bytes | None]:
     for dirpath, dirs, files in os.walk(root):
         found.update({os.path.join(dirpath, d): None for d in dirs})
         found.update({os.path.join(dirpath, f): Path(dirpath, f).read_bytes() for f in files})
-    return found
+    # The kernel keeps a copy of the last config.yaml that parsed (`main` de2d6a1b93): not dump writing.
+    return {path: data for path, data in found.items()
+            if not re.search(r"/h/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
 
 
 @pytest.mark.parametrize("name", list(HOMES))

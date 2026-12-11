@@ -13,8 +13,6 @@ kept as `@example`s are the class's "demote unanswered cards on Stop" (e4dac8415
 asked and the turn stopped, both ways.
 """
 
-from __future__ import annotations
-
 import os
 import time
 from collections import Counter, deque
@@ -25,9 +23,9 @@ from hypothesis import strategies as st
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import Outcome, QuestionClosed, QuestionOpened, Session, TurnEnded
+from hermes.cli.repl.display.skins import load
 from hermes.cli.repl.host import Host, TurnState
 from hermes.cli.repl.prompts import Prompts
-from hermes.cli.repl.skins import load
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
 

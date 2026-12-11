@@ -13,7 +13,6 @@ Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-02): `main`'s
 `to_markdown_v2("\\n> word\\n- item\\x00PH0\\x00")` duplicates content through a placeholder collision;
 the `@example` feeds that input.
 """
-from __future__ import annotations
 
 import re
 from html.parser import HTMLParser
@@ -21,11 +20,12 @@ from html.parser import HTMLParser
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.core.text import utf16_len
-from hermes.gateway._egress import Lane
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.telegram import TelegramAdapter
-from hermes.gateway.platforms.telegram._bot import Bot
-from hermes.gateway.platforms.telegram._format import to_html, to_plain
+from hermes.gateway.platforms.telegram.bot_api import Bot
+from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 
 ALLOWED = {"b": set(), "i": set(), "s": set(), "code": {"class"}, "pre": set(), "a": {"href"},
            "blockquote": {"expandable"}, "tg-spoiler": set()}
@@ -95,6 +95,6 @@ def test_html_is_valid_and_keeps_the_text(source: str) -> None:
 @settings(max_examples=200, deadline=None)
 @given(st.lists(TOKENS, min_size=200, max_size=1500).map("".join))
 def test_every_cut_part_fits_once_rendered(source: str) -> None:
-    lane = Lane(TelegramAdapter(Bot("0:x", "http://127.0.0.1:9")))
+    lane = Lane(TelegramAdapter(Bot(Secret("0:x"), "http://127.0.0.1:9")))
     for part in lane.cut(source):
         assert utf16_len(to_html(part)) <= 4096

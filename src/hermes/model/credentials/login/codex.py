@@ -7,14 +7,12 @@ is taken it falls back to the device login. Either way Hermes holds its own sess
 Codex CLI's.
 """
 
-from __future__ import annotations
-
 import hmac
 import secrets
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.model.credentials.login._flow import (
+from hermes.model.credentials.login.flow import (
     Console,
     LoginFailed,
     Loopback,
@@ -157,7 +155,7 @@ def _exchange(console: Console, post: Post, code: str, redirect_uri: str, verifi
     return tokens
 
 
-def _creds(console: Console, tokens: Mapping[str, Any], source: str) -> dict[str, Any]:
+def _creds(console: Console, tokens: Mapping[str, object], source: str) -> dict[str, Any]:
     return {
         "tokens": {"access_token": tokens.get("access_token", ""), "refresh_token": tokens.get("refresh_token", "")},
         "base_url": base_url(console.environ),

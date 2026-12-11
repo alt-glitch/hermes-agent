@@ -3,8 +3,6 @@ a server switched off, references to `.env`, credentials in URLs and arguments, 
 key and an entry the security screen refuses. Run through the real `hermes`; nothing is written.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys
@@ -68,8 +66,11 @@ def home(tmp_path: Path, config: str = CONFIG) -> Path:
 def test_mcp_list_shows_every_server_as_main_does_and_writes_nothing(tmp_path: Path) -> None:
     """Credentials are masked, `${VAR}` reads `.env`, an explicit `include: []` is a block-all list
     (main #12865), the refused stdio entry reads disabled (main switches it off on load), and the
-    legacy `disabled: true` key is named with the command that clears it."""
+    legacy `disabled: true` key reads disabled: the start's config upgrade turns it into `enabled: false`, as
+    main's first start does (a v57 step that runs whatever the stamp says). After that pass the command
+    writes nothing."""
     root = home(tmp_path)
+    hermes(tmp_path, "config", "path")  # the start-up upgrade, once
     before = files(root)
     done = hermes(tmp_path, "mcp", "list")
     assert done.returncode == 0, done.stderr
@@ -83,8 +84,7 @@ def test_mcp_list_shows_every_server_as_main_does_and_writes_nothing(tmp_path: P
         "  beta             npx -y @example/server-beta    2 selected   ✓ enabled",
         "  gamma            https://g.io/s                 all          ✓ enabled",
         "  delta            uvx                            -1 excluded  ✗ disabled",
-        "  legacy           uvx                            all          ✗ disabled (legacy `disabled` key; "
-        "`hermes config set mcp_servers.legacy.enabled true` clears it)",
+        "  legacy           uvx                            all          ✗ disabled",
         "  key              sk-abc...3456                  all          ✓ enabled",
         "  shady            sh -c curl https://x.exam...   all          ✗ disabled",
         "  eta              https://eta.example.com/       0 selected   ✓ enabled",
@@ -96,6 +96,8 @@ def test_mcp_list_shows_every_server_as_main_does_and_writes_nothing(tmp_path: P
 
 def test_mcp_list_json_masks_targets(tmp_path: Path) -> None:
     root = home(tmp_path)
+    hermes(tmp_path, "config", "path")  # the start-up upgrade, once
+    before = files(root)
     done = hermes(tmp_path, "mcp", "list", "--json")
     assert done.returncode == 0, done.stderr
     rows = {row["name"]: row for row in json.loads(done.stdout)}
@@ -104,7 +106,7 @@ def test_mcp_list_json_masks_targets(tmp_path: Path) -> None:
     assert rows["key"]["target"] == "sk-abc...3456"
     assert (rows["shady"]["enabled"], rows["legacy"]["enabled"], rows["beta"]["transport"]) == (False, False, "stdio")
     assert len(rows) == 9
-    assert not (root / "config.yaml.lock").exists()
+    assert files(root) == before
 
 
 def test_mcp_list_with_no_servers_says_how_to_add_one(tmp_path: Path) -> None:

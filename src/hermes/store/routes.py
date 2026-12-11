@@ -4,13 +4,12 @@
 in (`scope` is the absolute `<home>/sessions` path of the profile whose chats they are), so an
 upgraded gateway keeps every chat in its conversation. `entry_json` is `main`'s SessionEntry
 document; readers need its `session_id` and its `origin` (the chat that made the route, which
-tells two chats with one key apart, `hermes.gateway._routing`), writers keep the rest of `main`'s
+tells two chats with one key apart, `hermes.gateway.inbound.routing`), writers keep the rest of `main`'s
 fields so a route written here still opens in `main`.
 
 `stamp` fills the peer columns of a gateway session's `sessions` row (`main` re-stamped them each
 turn), which `hermes sessions list` and the desktop show.
 """
-from __future__ import annotations
 
 import json
 import sqlite3
@@ -97,10 +96,19 @@ class Routes:
         return self.db.write(change)
 
     def is_open(self, session_id: str) -> bool | None:
-        """Whether the session exists and has not ended (None: it does not exist)."""
-        row = self.sessions.read(lambda conn: conn.execute("SELECT ended_at FROM sessions WHERE id = ?",
-                                                     (session_id,)).fetchone())
-        return None if row is None else row[0] is None
+        """Whether the session exists and has not ended (None: not stored yet, as a route made before its
+        conversation's first turn). A deleted session is not open: its route is spent, and the chat's next
+        message starts a new conversation (`main` drops a deleted session's routes, #42422)."""
+        from hermes.store.sessions import RETIRED_PREFIX
+
+        def query(conn: sqlite3.Connection) -> bool | None:
+            row = conn.execute("SELECT ended_at FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            if row is not None:
+                return row[0] is None
+            deleted = conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (RETIRED_PREFIX + session_id,)).fetchone()
+            return False if deleted else None
+
+        return self.sessions.read(query)
 
     def stamp(self, session_id: str, peer: Peer) -> bool:
         def change(conn: sqlite3.Connection) -> bool:

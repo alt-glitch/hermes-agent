@@ -16,7 +16,6 @@ Target: within 2% of `main`'s rows part on every request. The rewrite's figure e
 `Gauge.reading` (no event carries it below the trigger), so it is read by wrapping that method;
 the wrapper calls through and changes nothing.
 """
-from __future__ import annotations
 
 import json
 import os

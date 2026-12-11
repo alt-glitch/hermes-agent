@@ -1,8 +1,6 @@
 """A command group typed without a subcommand (`hermes project`): its help page, exit 0, as `main`'s
 argparse groups that print their parser's help."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

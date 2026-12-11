@@ -3,15 +3,9 @@
  *
  * A pure state machine over code points. It never looks at how the bytes were chunked: feeding a
  * stream in any number of pieces yields the same events as feeding it whole (the UTF-8 decoder
- * holds a split character, every escape sequence state survives the end of a chunk). What a
- * terminal leaves ambiguous is settled only by `idle()`, which the caller invokes when no byte has
- * arrived for a while (`pending` says how long):
- * - a lone Esc is the Esc key;
- * - a sequence cut off mid-way (a report split by a slow read or a stalled loop) survives the first
- *   idle, so its rest still joins it, and is dropped, never typed, at the second with no byte
- *   between (main's f354323547);
- * - a bracketed paste whose end marker never comes is delivered as it stands and input goes back
- *   to keys (main's afb20a1d67).
+ * holds a split character, every escape sequence state survives the end of a chunk). The one
+ * ambiguity a terminal has, a lone Esc versus the start of a sequence, is settled only by
+ * `idle()`, which the caller invokes when no byte has arrived for a short while.
  *
  * Understood: UTF-8 text, C0 controls, CSI and SS3 keys with xterm modifiers, kitty keyboard
  * (`CSI u`), xterm modifyOtherKeys (`CSI 27;m;c~`), bracketed paste, SGR mouse, focus reports,
@@ -81,9 +75,6 @@ export interface Reply {
 
 export type InputEvent = Key | Paste | Mouse | Focus | Reply
 
-/** What `idle()` would settle: a lone Esc, a sequence cut off mid-way, or a paste with no end yet. */
-export type Pending = 'escape' | 'sequence' | 'paste'
-
 const ESC = '\x1b'
 const PASTE_END = `${ESC}[201~`
 
@@ -116,8 +107,6 @@ export function key(
 export class InputParser {
   private state: State = GROUND
   private readonly decoder = new TextDecoder('utf-8')
-  /** An idle has passed since the last byte with a sequence open: the next idle drops it. */
-  private stale = false
 
   /** Parse a chunk of bytes; events completed by it are returned in order. */
   feed(bytes: Uint8Array): InputEvent[] {
@@ -127,64 +116,43 @@ export class InputParser {
   /** Parse already-decoded text (code points; a trailing high surrogate waits for its pair). */
   feedText(text: string): InputEvent[] {
     const out: InputEvent[] = []
-    if (text !== '') this.stale = false
     for (const char of this.carry(text)) this.step(char, out)
     return out
   }
 
-  /** No input for a while: settle what is pending (see the module comment). */
+  /** No input for a while: a pending lone Esc is the Esc key; a cut-off sequence is given up. */
   idle(): InputEvent[] {
+    const out: InputEvent[] = []
     const state = this.state
+    this.state = GROUND
     switch (state.s) {
-      case 'ground':
-        return []
       case 'esc':
-        this.state = GROUND
-        return [key('escape')]
-      case 'paste':
-        this.state = GROUND
-        return state.body === '' ? [] : [pasteOf(state.body)]
+        out.push(key('escape'))
+        break
       case 'csi':
+        out.push(key('char', { text: '[', alt: true }))
+        for (const char of state.body) this.step(char, out)
+        break
       case 'ss3':
+        out.push(key('char', { text: 'O', alt: true }))
+        break
+      case 'ground':
       case 'string':
       case 'mouse-x10':
-        if (!this.stale) {
-          this.stale = true
-          return []
-        }
-        this.stale = false
-        this.state = GROUND
-        // `Esc [` and `Esc O` with nothing after them were Alt+[ and Alt+O; anything longer was a
-        // sequence cut off, and its pieces are not keys.
-        if (state.s === 'csi' && state.body === '') return [key('char', { text: '[', alt: true })]
-        if (state.s === 'ss3') return [key('char', { text: 'O', alt: true })]
-        return []
+      case 'paste':
+        this.state = state // strings, mouse bytes and pastes wait for their end
+        break
       default: {
         const _exhaustive: never = state
         return _exhaustive
       }
     }
+    return out
   }
 
-  /** Whether `idle()` would change anything, and how long the caller should wait before it. */
-  get pending(): Pending | null {
-    switch (this.state.s) {
-      case 'ground':
-        return null
-      case 'esc':
-        return 'escape'
-      case 'paste':
-        return 'paste'
-      case 'csi':
-      case 'ss3':
-      case 'string':
-      case 'mouse-x10':
-        return 'sequence'
-      default: {
-        const _exhaustive: never = this.state
-        return _exhaustive
-      }
-    }
+  /** Whether `idle()` would change anything (the caller arms its timer only then). */
+  get pending(): boolean {
+    return this.state.s === 'esc' || this.state.s === 'csi' || this.state.s === 'ss3'
   }
 
   private high = '';
@@ -235,7 +203,7 @@ export class InputParser {
         const body = state.body + char
         if (body.endsWith(PASTE_END)) {
           this.state = GROUND
-          out.push(pasteOf(body.slice(0, -PASTE_END.length)))
+          out.push({ kind: 'paste', text: body.slice(0, -PASTE_END.length).replace(/\r\n?/g, '\n') })
         } else {
           this.state = { s: 'paste', body }
         }
@@ -296,10 +264,6 @@ export class InputParser {
     }
     this.state = char === ESC ? { ...state, sawEsc: true } : { ...state, body: state.body + char }
   }
-}
-
-function pasteOf(body: string): Paste {
-  return { kind: 'paste', text: body.replace(/\r\n?/g, '\n') }
 }
 
 /** A character outside any sequence. */
@@ -384,25 +348,15 @@ function csi(body: string, final: string): InputEvent | null {
   return null
 }
 
-/**
- * `CSI code[:shifted[:base]];mods[:event][;text] u`: the kitty keyboard protocol. The code is the
- * unshifted key; the shifted one comes only when the program asked for alternates.
- */
+/** `CSI code[:alternates];mods[:event][;text] u`: the kitty keyboard protocol. */
 function kitty(params: readonly string[]): Key | null {
-  const [unshifted, shifted] = (params[0] ?? '').split(':').map(n => Number.parseInt(n, 10))
+  const code = Number.parseInt((params[0] ?? '').split(':')[0] ?? '', 10)
   const [modifier, event] = (params[1] ?? '1').split(':')
   if (event === '3') return null // key release
-  if (unshifted === undefined || !Number.isFinite(unshifted)) return null
-  const m = mods(modifier)
-  const code = m.shift && shifted !== undefined && Number.isFinite(shifted) ? shifted : unshifted
-  return codepointKey(code, m)
+  if (!Number.isFinite(code)) return null
+  return codepointKey(code, mods(modifier))
 }
 
-/**
- * A key reported by code point (kitty, modifyOtherKeys). Shift without Ctrl is typing: the text is
- * the shifted character, as a legacy terminal would have sent it (`R` for Shift+r; main's
- * c3ce41645c). With Ctrl the key stays a chord on the unshifted name (`ctrl+shift+z`).
- */
 function codepointKey(code: number, m: Pick<Key, 'ctrl' | 'alt' | 'shift' | 'meta'>): Key | null {
   if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return null
   if (code === 13) return key('enter', m)
@@ -410,11 +364,7 @@ function codepointKey(code: number, m: Pick<Key, 'ctrl' | 'alt' | 'shift' | 'met
   if (code === 27) return key('escape', m)
   if (code === 127 || code === 8) return key('backspace', m)
   if (code >= 57344 && code <= 63743) return null // kitty's private-use function keys: not bound here
-  const text = String.fromCodePoint(code)
-  const upper = text.toUpperCase()
-  // A capital that is more than one character (ß -> SS) is not one key's text: keep the key's own.
-  const shifted = m.shift && !m.ctrl && [...upper].length === 1 ? upper : text
-  return key('char', { ...m, text: shifted })
+  return key('char', { ...m, text: String.fromCodePoint(code) })
 }
 
 function sgrMouse(body: string, release: boolean): Mouse | null {

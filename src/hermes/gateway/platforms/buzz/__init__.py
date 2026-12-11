@@ -9,15 +9,14 @@ when empty), `BUZZ_TRANSPORT`/`transport` (`auto`, `websocket`, `poll`), `BUZZ_P
 environment wins over the platform's block, as on `main`.
 
 `connect` asks the CLI who we are (`users get`) and which conversations exist (`channels list`,
-`dms list`), and puts each watched one at its cursor (`_cursors`, kept where `main` kept it) or at its
-newest events. `listen` signs the relay's NIP-42 challenge (`_nostr`) and subscribes to every
+`dms list`), and puts each watched one at its cursor (`cursors`, kept where `main` kept it) or at its
+newest events. `listen` signs the relay's NIP-42 challenge (`nostr`) and subscribes to every
 conversation from its cursor, or polls `messages get` when the socket cannot authenticate (`auto`)
-or `poll` is set; events become messages in `_inbound`, and each message is marked 👀 once handed on.
+or `poll` is set; events become messages in `inbound`, and each message is marked 👀 once handed on.
 Out: `messages send` (Markdown, which Buzz renders; mentions of members resolved to tags) threaded
 under the conversation's thread root, `messages edit`, `messages delete`, `reactions add`, files with
 `--file`. 4,096 characters per message.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -34,11 +33,12 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Web
-from hermes.gateway.platforms.buzz import _cursors, _nostr
-from hermes.gateway.platforms.buzz._cli import Cli, Ran
-from hermes.gateway.platforms.buzz._inbound import KINDS, Channel, Me, Policy, names_me, tags_me, translate
-from hermes.gateway.platforms.buzz._settings import Settings, read
+from hermes.gateway.platforms.buzz import cursors as _cursors
+from hermes.gateway.platforms.buzz import nostr
+from hermes.gateway.platforms.buzz.client import Cli, Ran
+from hermes.gateway.platforms.buzz.inbound import KINDS, Channel, Me, Policy, names_me, tags_me, translate
+from hermes.gateway.platforms.buzz.settings import Settings, read
+from hermes.gateway.platforms.http_client import Lost, NotSent, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -46,9 +46,11 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -105,7 +107,7 @@ class BuzzAdapter:
         if not profile.get("pubkey"):
             raise ConnectionError("Buzz: 'users get' returned no profile — is the key a member of this community?")
         pubkey = str(profile["pubkey"]).lower()
-        self.me = Me(pubkey, _nostr.npub(pubkey) or "", str(profile.get("display_name") or "").strip())
+        self.me = Me(pubkey, nostr.npub(pubkey) or "", str(profile.get("display_name") or "").strip())
         listed = await self.cli.run("channels", "list")
         if not listed.ok:
             raise (ConnectionError if listed.code == 2 else Fatal)(f"Buzz: failed to list channels — {listed.error}")
@@ -232,7 +234,7 @@ class BuzzAdapter:
         if pubkey not in self._people:
             profile = next(iter((await self.cli.run("users", "get", "--pubkey", pubkey)).rows()), {})
             name = str(profile.get("display_name") or "").strip()
-            self._people[pubkey] = name or (_nostr.npub(pubkey) or pubkey)[:16]
+            self._people[pubkey] = name or (nostr.npub(pubkey) or pubkey)[:16]
         return replace(sender, name=self._people[pubkey])
 
     def _later(self, work: Any) -> None:
@@ -289,8 +291,8 @@ class BuzzAdapter:
             raise Unauthenticated("the relay sent no NIP-42 AUTH challenge") from None
         if not isinstance(challenge, list) or len(challenge) < 2 or challenge[0] != "AUTH":
             raise Unauthenticated("Buzz relay did not send a NIP-42 AUTH challenge")
-        tag = _nostr.auth_tag(self.cli.auth_tag) if self.cli.auth_tag else None
-        event = _nostr.auth_event(self.cli.key, str(challenge[1]), socket_url(self.config.relay), tag)
+        tag = nostr.auth_tag(self.cli.auth_tag) if self.cli.auth_tag else None
+        event = nostr.auth_event(self.cli.key.reveal(), str(challenge[1]), socket_url(self.config.relay), tag)
         await ws.send(json.dumps(["AUTH", event], separators=(",", ":")))
         deadline = time.monotonic() + AUTH_SECONDS
         while True:
@@ -433,7 +435,7 @@ class BuzzAdapter:
         for pubkey in await self._channel_members(chat):
             if pubkey == self.me.pubkey:
                 continue
-            name = (await self._sender(Sender(pubkey))).name or ""
+            name = (await self._sender(Sender(ids.user_id(pubkey)))).name or ""
             if name and not name.startswith("npub1"):
                 names.setdefault(name.lower(), (name, []))[1].append(pubkey)
         found: list[str] = []
@@ -460,7 +462,7 @@ class BuzzAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Buzz shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         if not out.text:
             return SendResult.refused("Empty message")
         # `messages edit` takes the text literally (no stdin); `=` keeps a leading `-` from being a flag.
@@ -474,7 +476,7 @@ class BuzzAdapter:
         accepted = not isinstance(data, dict) or data.get("accepted", True)
         return SendResult.ok(message_id) if accepted else SendResult.refused("edit not accepted")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         ran = await self.cli.run("messages", "delete", "--event", message_id)
         data = ran.json({})
         if ran.ok and isinstance(data, dict) and data.get("event_id") and chat.chat_id in self.channels:
@@ -484,7 +486,7 @@ class BuzzAdapter:
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         if emoji:
             await self._react(message_id, emoji)
 

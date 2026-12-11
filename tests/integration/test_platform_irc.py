@@ -5,7 +5,6 @@ joins the channel; a private message is answered privately, one PRIVMSG per line
 reduced to plain text; in the channel only a line addressed `nick: ...` is answered, in the channel,
 and the agent receives it without the address; other channel chatter is left alone.
 """
-from __future__ import annotations
 
 import sys
 import time

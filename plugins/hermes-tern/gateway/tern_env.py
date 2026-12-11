@@ -16,8 +16,6 @@ conversation that delegated it, and a conversation resumed in another pane follo
 live pane shows keeps the gateway's own values.
 """
 
-from __future__ import annotations
-
 import logging
 
 from hermes_plugin import Plugin

@@ -6,7 +6,6 @@ network replaced (`_refs/tmp/model-wire/scripts/capture_context.py`): the window
 `_resolve_endpoint_context_length` takes from each `/models` payload (one GET of `{base}/models`), and
 the windows its `get_cached_context_length` reads from a `context_length_cache.yaml` this module wrote.
 """
-from __future__ import annotations
 
 import json
 import threading

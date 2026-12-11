@@ -13,10 +13,9 @@ and binds the webhook server: `POST <path>` (signed; each event handed on, then 
 <path>/health`, `GET /line/media/<token>/<name>` (files we send, for LINE to fetch). Out: the
 message's reply token while it is fresh (free, single use, about a minute), else a push; text with
 Markdown stripped (`[label](url)` as `label (url)`), 4,500 characters per bubble. A turn running past
-the threshold spends the reply token on a "Get answer" button and holds its answer (`_answers`).
+the threshold spends the reply token on a "Get answer" button and holds its answer (`answers`).
 Typing is LINE's loading animation, which exists in one-to-one chats only.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -31,11 +30,12 @@ from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway._http import Request, Response, Stream, serve_on
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.line._answers import Answers, State
-from hermes.gateway.platforms.line._inbound import Gate, as_map, chat_of, plain, signed, translate
+from hermes.gateway.listener.server import Request, Response, Stream, serve_on
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.line.answers import Answers, State
+from hermes.gateway.platforms.line.inbound import Gate, as_map, chat_of, plain, signed, translate
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -44,6 +44,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -85,7 +86,7 @@ class LineAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
-    def __init__(self, api: Web, data: Web, secret: str, *, host: str | None, port: int, path: str, public: str,
+    def __init__(self, api: Web, data: Web, secret: Secret, *, host: str | None, port: int, path: str, public: str,
                  gate: Gate, threshold: float, texts: dict[str, str], roots: tuple[Path, ...]) -> None:
         self.api, self.data, self.secret = api, data, secret
         self.host, self.port, self.path, self.public = host, port, path, public.rstrip("/")
@@ -337,13 +338,13 @@ class LineAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("LINE shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("LINE messages cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def resolve(self, out: Outbound) -> SendResult:
@@ -388,12 +389,8 @@ def _ids(settings: PlatformSettings, env: str, key: str) -> frozenset[str]:
 
 
 def create(settings: PlatformSettings, home: Home) -> LineAdapter:
-    def credential(env: str, key: str) -> str:
-        value = settings.env(env) or settings.extra.get(key)
-        return value.strip() if isinstance(value, str) else ""   # never key the HMAC with "True"
-
-    token, secret = credential("LINE_CHANNEL_ACCESS_TOKEN", "channel_access_token"), credential(
-        "LINE_CHANNEL_SECRET", "channel_secret")
+    token = settings.secret("LINE_CHANNEL_ACCESS_TOKEN", "channel_access_token")
+    secret = settings.secret("LINE_CHANNEL_SECRET", "channel_secret")
     if not token or not secret:
         raise Fatal("LINE_CHANNEL_ACCESS_TOKEN and LINE_CHANNEL_SECRET must be set")
     allow_all = settings.env("LINE_ALLOW_ALL_USERS")
@@ -413,7 +410,7 @@ def create(settings: PlatformSettings, home: Home) -> LineAdapter:
     texts = {name: _setting(settings, env, key, TEXTS[name]) for name, env, key in (
         ("pending", "LINE_PENDING_TEXT", "pending_text"), ("button", "LINE_BUTTON_LABEL", "button_label"),
         ("delivered", "LINE_DELIVERED_TEXT", "delivered_text"), ("expired", "LINE_EXPIRED_TEXT", "expired_text"))}
-    bearer = {"Authorization": f"Bearer {token}"}
+    bearer = {"Authorization": f"Bearer {token.reveal()}"}
     roots = tuple({Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(), Path(home.path).resolve()})
     adapter = LineAdapter(
         Web(str(settings.extra.get("api_base_url") or "https://api.line.me"), headers=bearer, timeout=15.0),

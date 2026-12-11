@@ -7,12 +7,12 @@ Microsoft's hosts are accepted), `TEAMS_REQUIRE_MENTION` / `require_mention` (fa
 and the block's `botframework_url` / `login_url` (Microsoft's sign-in services, moved for a stand-in).
 Needs the `teams` extra (PyJWT, for RS256).
 
-In: `POST /api/messages` on the gateway's loop (`hermes.gateway._http`), each activity's bearer token
-verified (`_auth.Verifier`) before it is read, translated (`_inbound`), handed to the sink and only then
+In: `POST /api/messages` on the gateway's loop (`hermes.gateway.listener.server`), each activity's bearer token
+verified (`auth.Verifier`) before it is read, translated (`inbound`), handed to the sink and only then
 answered 200, so the Bot Framework redelivers what was not admitted and the ledger drops what was.
 `GET /health` answers `ok`. At most four activities are handled at once (503 past that).
 
-Out: `POST <serviceUrl>/v3/conversations/<id>/activities` with a client-credentials token (`_auth.Tokens`).
+Out: `POST <serviceUrl>/v3/conversations/<id>/activities` with a client-credentials token (`auth.Tokens`).
 The service URL is the one the conversation's last verified activity named. Text is Markdown as written
 (Teams renders it); a reply to a numeric message id goes into that message's thread
 (`<id>;messageid=<message>`), falling back to the conversation when Teams refuses the thread. Files go as
@@ -20,7 +20,6 @@ a data-URI attachment with the caption; buttons as an Adaptive Card whose `Actio
 back as an `invoke` we answer with the pressed label. 4,096 characters per message, as `main`'s send cut
 them. No edits, deletes or reactions.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -34,10 +33,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_int
-from hermes.gateway._http import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web
-from hermes.gateway.platforms.teams._inbound import Reading, message, press
+from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
+from hermes.gateway.platforms.teams.inbound import Reading, message, press
 from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
@@ -47,6 +46,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -54,7 +54,7 @@ from hermes.gateway.types import (
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
-    from hermes.gateway.platforms.teams._auth import Endpoints, Tokens, Verifier
+    from hermes.gateway.platforms.teams.auth import Endpoints, Tokens, Verifier
 
 log = logging.getLogger("hermes.gateway.platforms.teams")
 
@@ -97,7 +97,7 @@ class TeamsAdapter:
         self._sent: OrderedDict[str, None] = OrderedDict()      # our activity ids, for reply-to-bot
 
     async def connect(self) -> Identity:
-        from hermes.gateway.platforms.teams._auth import Rejected
+        from hermes.gateway.platforms.teams.auth import Rejected
 
         self._closed.clear()
         try:
@@ -139,7 +139,7 @@ class TeamsAdapter:
             self._pending -= 1
 
     async def _activity(self, request: Request, sink: Sink) -> Response:
-        from hermes.gateway.platforms.teams._auth import Busy, Unauthorized
+        from hermes.gateway.platforms.teams.auth import Busy, Unauthorized
 
         try:
             activity = json.loads(request.body or b"null")
@@ -212,7 +212,7 @@ class TeamsAdapter:
         return activity
 
     async def _post(self, conversation: str, activity: Mapping[str, Any]) -> SendResult:
-        from hermes.gateway.platforms.teams._auth import Rejected
+        from hermes.gateway.platforms.teams.auth import Rejected
 
         try:
             token = await self.tokens.get()
@@ -260,13 +260,13 @@ class TeamsAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Teams has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("Teams messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -312,11 +312,11 @@ def _setting(settings: PlatformSettings, key: str, env: str) -> str:
 
 def create(settings: PlatformSettings, home: Home) -> TeamsAdapter:
     try:
-        from hermes.gateway.platforms.teams._auth import Endpoints, Tokens, Verifier
+        from hermes.gateway.platforms.teams.auth import Endpoints, Tokens, Verifier
     except ModuleNotFoundError as error:
         raise Fatal("Microsoft Teams needs the 'teams' extra: hermes pm install --extra teams") from error
     client_id = _setting(settings, "client_id", "TEAMS_CLIENT_ID")
-    secret = _setting(settings, "client_secret", "TEAMS_CLIENT_SECRET")
+    secret = settings.secret(None, "client_secret") or settings.secret("TEAMS_CLIENT_SECRET")
     tenant = _setting(settings, "tenant_id", "TEAMS_TENANT_ID")
     if not (client_id and secret and tenant):
         raise Fatal("TEAMS_CLIENT_ID, TEAMS_CLIENT_SECRET, and TEAMS_TENANT_ID are all required")

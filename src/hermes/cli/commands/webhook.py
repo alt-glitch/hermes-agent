@@ -7,8 +7,6 @@ command says how to turn it on and exits 1. "On" is decided as the gateway decid
 Every route in the file is listed, also one the gateway would skip (it says why in its log).
 """
 
-from __future__ import annotations
-
 import json
 import shlex
 from typing import TYPE_CHECKING, Any
@@ -52,15 +50,16 @@ _REPAIR_TEXT = (("prompt", "--prompt"), ("description", "--description"), ("scri
 
 
 def list_routes(ctx: Context) -> int:
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders
     from hermes.gateway.config import platform_settings
     from hermes.gateway.platforms import BY_NAME
 
-    seen = _effective.secrets(ctx)
-    config = _effective.config(ctx, "hermes webhook list", seen)
+    seen = effective.secrets(ctx)
+    config = effective.config(ctx, "hermes webhook list", seen)
     spec = BY_NAME["webhook"]
-    settings = platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix)
+    settings = platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix,
+                                 requires=spec.requires)
     if settings is None:
         print(SETUP_HINT.format(home=placeholders(ctx.home, ctx.environ)["home"]))
         return 1
@@ -93,13 +92,13 @@ def remove_route(ctx: Context) -> int:
 
 def _off(ctx: Context, command: str) -> int | None:
     """The setup hint and exit 1 while the gateway would not serve the webhook platform."""
-    from hermes.cli.commands import _effective
+    from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders
     from hermes.gateway.config import platform_settings
     from hermes.gateway.platforms import BY_NAME
 
-    seen = _effective.secrets(ctx)
-    config = _effective.config(ctx, command, seen)
+    seen = effective.secrets(ctx)
+    config = effective.config(ctx, command, seen)
     spec = BY_NAME["webhook"]
     if platform_settings(config.data, config.user, seen, spec.name, spec.env, spec.env_prefix) is None:
         print(SETUP_HINT.format(home=placeholders(ctx.home, ctx.environ)["home"]))

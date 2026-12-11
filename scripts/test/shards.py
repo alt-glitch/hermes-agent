@@ -12,7 +12,6 @@ summary lists every FAILED and ERROR line, the totals, and why tests were skippe
 compare against the original and skip silently without it, so a run without --main says so loudly.
 Exit status is 0 only when every shard passed.
 """
-from __future__ import annotations
 
 import argparse
 import re
@@ -37,6 +36,9 @@ def main() -> int:
     files = sorted({f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}, key=lambda f: -f.stat().st_size)
     shards = [files[i::args.jobs] for i in range(args.jobs)]
     args.homes.mkdir(parents=True, exist_ok=True)
+    # The commit under test and one JUnit file per shard: the parity ledger reads which tests passed from them.
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    (args.homes / "RUN").write_text(f"{head.stdout.strip()}\n", encoding="utf-8")
     main_env: list[str] = []
     if args.main:
         site = next(part for line in (args.main.parent / "baseline.env").read_text().splitlines()
@@ -52,7 +54,8 @@ def main() -> int:
         log = (args.homes / f"shard-{index}.log").open("w")
         env_home = args.homes / f"home-{index}"
         command = ["env", f"BENCH_HOME={env_home}", *main_env, args.wrapper, str(ROOT / ".venv/bin/python"),
-                   "-m", "pytest", "-rfEs", "-p", "no:randomly", *[str(f.relative_to(ROOT)) for f in shard]]
+                   "-m", "pytest", "-rfEs", "-p", "no:randomly",
+                   f"--junitxml={args.homes / f'shard-{index}.xml'}", *[str(f.relative_to(ROOT)) for f in shard]]
         running.append((index, log, subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)))
     totals: dict[str, int] = {}
     skips: dict[str, int] = {}

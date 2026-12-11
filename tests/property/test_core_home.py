@@ -1,8 +1,6 @@
 """Home identity (PP-01, PP-02, PP-04, PP-05, PP-06): one directory, one answer, whatever the
 spelling, the enumerator, or the thread that asks."""
 
-from __future__ import annotations
-
 import asyncio
 import os
 import tempfile

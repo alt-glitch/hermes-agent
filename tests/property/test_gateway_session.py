@@ -1,7 +1,7 @@
 """GD-04/GD-11 (a platform message id acts once, across redeliveries, adapter replacement and
 restarts), GD-10 (a redelivered control command acts once), GD-08 (follow-ups processed once, in
 order), GD-09 (no output of a stopped turn after "Stopped"), GD-06 at the chat (each answer shown
-once), GD-16 (nothing crosses profiles), over the real gateway runtime (`hermes.gateway._assemble`):
+once), GD-16 (nothing crosses profiles), over the real gateway runtime (`hermes.gateway.process.assembly`):
 the durable ledger, the router, `hermes.rpc`'s live registry on a real `state.db`, the feeds, and
 the loopback adapter. Only the agent is scripted: each turn stores its user row, then parks at a
 gate the test opens; an opened turn answers `echo:<text>`. Two profiles run side by side in one
@@ -29,7 +29,6 @@ an adapter reconnect, while the turn runs, joins the running admission as a seco
 answer is posted twice. Here: `send`, `restart` (replay of the running message), `release`; the
 `@example`-equivalent schedule is `test_redelivery_while_running_answers_once`.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -46,8 +45,8 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 
 from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
-from hermes.gateway._assemble import Running, start, stop
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.assembly import Running, start, stop
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, TextPart
 from hermes.store.records import MessageRecord, SessionRecord
@@ -376,11 +375,19 @@ class GatewaySessions(RuleBasedStateMachine):
                 assert len(turns) == (1 if busy else len(turns)) and len(turns) <= 2, (busy, turns)
 
     def _drain(self, profile: Profile) -> None:
-        for _ in range(64):
+        sent = {text for _chat, _id, text in self.sent[profile.name]}
+        deadline = time.monotonic() + 30
+        for _ in range(700):
             with profile.world.lock:
                 waiting = list(profile.world.waiting)
+                started = {part for _session, text in profile.world.started for part in parts(text)}
             if not waiting:
-                break
+                # `quiet` cannot see a resend still on its way to the registry (a restart's replay runs
+                # on a thread): under load it may not have started yet, so wait for it, not past it
+                if sent <= started or time.monotonic() > deadline:
+                    break
+                self.loop.run_until_complete(asyncio.sleep(0.05))
+                continue
             for text in waiting:
                 profile.world.gates[text].set()
             self.loop.run_until_complete(profile.quiet())

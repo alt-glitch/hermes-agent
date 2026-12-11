@@ -5,8 +5,6 @@ home (`scripts/compat/homes.py`). The homes themselves are private, so each test
 shape with invented values: the same stale file, the same legacy key, the same machine state.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -116,7 +114,7 @@ def test_status_on_a_long_lived_home_states_every_row_and_writes_nothing(tmp_pat
             if line.startswith("  ") and ":" in line}
     assert rows["Provider"].startswith("old-provider (a plugin written for the previous plugin API: not loaded")
     assert rows["Providers"] == "DeepSeek, OpenRouter, Anthropic, Lab Endpoint, Side Box"
-    assert rows["Platforms"] == "Webhook"
+    assert rows["Platforms"] == "webhook"  # a core platform by its id, as main's registry
     assert rows["Web"] == "gateway Webapp on (not served by this build's gateway yet)"
     work_rows = [line.split() for line in work.stdout.splitlines()]
     assert ["Providers:", "OpenRouter,", "Anthropic"] in work_rows

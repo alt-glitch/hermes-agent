@@ -2,10 +2,9 @@
 a local stand-in for a provider's models endpoint, the summary and exit code those answers make,
 and a home and user directory left exactly as they were."""
 
-from __future__ import annotations
-
 import http.server
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -59,7 +58,10 @@ def _tree(root: Path) -> dict[str, bytes | None]:
             dirs[:] = [d for d in dirs if d != "gh"]
         found.update({os.path.join(dirpath, d): None for d in dirs})
         found.update({os.path.join(dirpath, f): Path(dirpath, f).read_bytes() for f in files})
-    return found
+    # The kernel keeps a copy of the last config.yaml that parsed on each read of a new content, as `main` does
+    # (de2d6a1b93): the config's safety net, not doctor writing.
+    return {path: data for path, data in found.items()
+            if not re.search(r"/h/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
 
 
 def _doctor(root: Path, dotenv: str, *argv: str) -> subprocess.CompletedProcess[str]:

@@ -9,7 +9,6 @@
  */
 
 import type { Line } from '../text/styled'
-import type { ColorDepth } from './color'
 import { Frame, rowBytes } from './screen'
 
 const ESC = '\x1b'
@@ -25,11 +24,11 @@ export interface InlineFrame {
   readonly cursor: { readonly row: number; readonly col: number } | null
 }
 
-function bytesOf(lines: readonly Line[], cols: number, depth: ColorDepth): string[] {
+function bytesOf(lines: readonly Line[], cols: number): string[] {
   if (lines.length === 0) return []
   const frame = new Frame(cols, lines.length)
   lines.forEach((line, y) => frame.put(y, 0, line))
-  return lines.map((_, y) => rowBytes(frame, y, depth))
+  return lines.map((_, y) => rowBytes(frame, y))
 }
 
 export class InlineWriter {
@@ -40,21 +39,17 @@ export class InlineWriter {
   /** Rows of the live region last drawn. */
   private height = 0
 
-  /** `depth` defaults to 24-bit only for callers not yet handed the terminal's depth. */
-  constructor(private readonly depth: ColorDepth = 'truecolor') {}
-
   /** Bytes that bring the screen from the last draw to `next`. */
   draw(next: InlineFrame, cols: number, rows: number): string {
     let out = `${ESC}[?25l`
     if (this.drawn) out += `${this.cursorUp > 0 ? `${ESC}[${this.cursorUp}A` : ''}\r${ESC}[J`
     // A transcript cleared (/new) starts the count again; what was printed stays in scrollback.
     if (next.committed.length < this.printed) this.printed = 0
-    for (const bytes of bytesOf(next.committed.slice(this.printed).flat(), cols, this.depth))
-      out += `${bytes}\r\n`
+    for (const bytes of bytesOf(next.committed.slice(this.printed).flat(), cols)) out += `${bytes}\r\n`
     this.printed = next.committed.length
     const room = Math.max(1, rows - 1)
     const skip = Math.max(0, next.live.length - room)
-    const live = bytesOf(next.live.slice(skip), cols, this.depth)
+    const live = bytesOf(next.live.slice(skip), cols)
     out += live.join('\r\n')
     const last = Math.max(0, live.length - 1)
     this.height = live.length

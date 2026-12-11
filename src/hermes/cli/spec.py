@@ -13,11 +13,9 @@ The types are named tuples: a table module builds dozens of rows when it is impo
 named tuple is the cheapest immutable record Python has.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Final, NamedTuple
+from typing import Final, NamedTuple, Self
 
 SUPPRESS: Final = "==SUPPRESS=="  # equal to argparse.SUPPRESS; the builder swaps in argparse's object
 _EMPTY: Final[Mapping[str, object]] = MappingProxyType({})
@@ -55,6 +53,81 @@ class Sub(NamedTuple):
     options: Mapping[str, object] = _EMPTY
 
 
+class Args:
+    """A command path's arguments as one typed value. Each field is `name: Annotated[T, A(...)]` (the
+    subcommand slot: `Annotated[str | None, S(dest="name")]`), in the order argparse adds them: the class
+    is the declaration, so help, parsing and the handler's type all come from it (uv's clap structs).
+    A field's name is argparse's `dest` for its argument. The handler gets `Context[ThisClass]` and reads
+    attributes; `parse` builds the value once from argparse's answer.
+
+    Annotations are evaluated only when the path is chosen (`declarations`): a table module that
+    declares a class per path pays for the classes, not for their fields, when it is imported."""
+
+    @classmethod
+    def declarations(cls) -> tuple[Arg | Sub, ...]:
+        found = _DECLARED.get(cls)
+        if found is None:
+            found = tuple(_declaration(cls, name, kind) for name, kind in _fields(cls).items())
+            _DECLARED[cls] = found
+        return found
+
+    @classmethod
+    def parse(cls, namespace: object) -> Self:
+        """The typed value of argparse's answer (an option argparse left out reads as None)."""
+        value = cls.__new__(cls)
+        for name in _fields(cls):
+            setattr(value, name, getattr(namespace, name, None))
+        return value
+
+    @classmethod
+    def defaults(cls) -> Self:
+        """The value argparse gives when no argument is typed (another path that runs this one's handler
+        without its arguments, as bare `hermes sessions` runs the list)."""
+        value = cls.__new__(cls)
+        for name, declared in zip(_fields(cls), cls.declarations(), strict=True):
+            options = declared.options
+            action = options.get("action")
+            default = options.get("default", action == "store_false" if action in ("store_true", "store_false")
+                                  else None)
+            setattr(value, name, default)
+        return value
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({', '.join(f'{n}={getattr(self, n)!r}' for n in _fields(type(self)))})"
+
+
+_DECLARED: dict[type[Args], tuple[Arg | Sub, ...]] = {}
+
+
+def _fields(cls: type[Args]) -> dict[str, object]:
+    from annotationlib import get_annotations
+
+    return get_annotations(cls)
+
+
+def _declaration(cls: type[Args], name: str, kind: object) -> Arg | Sub:
+    metadata = getattr(kind, "__metadata__", ())
+    found = next((m for m in metadata if isinstance(m, (Arg, Sub))), None)
+    if found is None:
+        raise TypeError(f"{cls.__name__}.{name}: not Annotated[T, A(...)] or Annotated[T, S(...)]")
+    if dest_of(found) != name:
+        raise TypeError(f"{cls.__name__}.{name}: argparse names this argument {dest_of(found)!r}")
+    return found
+
+
+def dest_of(declared: Arg | Sub) -> str | None:
+    """The attribute argparse stores an argument under (`dest`, else the first long flag, else the
+    first flag, dashes made underscores; a positional's name)."""
+    given = declared.options.get("dest")
+    if isinstance(given, str) or isinstance(declared, Sub):
+        return given if isinstance(given, str) else None
+    flags = declared.flags
+    if not flags[0].startswith("-"):
+        return flags[0]
+    long = next((f for f in flags if f.startswith("--")), flags[0])
+    return long.lstrip("-").replace("-", "_")
+
+
 class CommandSpec(NamedTuple):
     """One command path.
 
@@ -69,13 +142,24 @@ class CommandSpec(NamedTuple):
     path: tuple[str, ...]
     aliases: tuple[str, ...] = ()
     help: str | Home | None = None
-    arguments: tuple[Arg | Sub, ...] = ()
+    declared: tuple[Arg | Sub, ...] | type[Args] = ()
     handler: str | None = None
     parser: Mapping[str, object] = _EMPTY
     groups: tuple[bool, ...] = ()
     defaults: Mapping[str, object] = _EMPTY
     flags: Mapping[str, str] = MappingProxyType({})
     config_free: bool | tuple[str, ...] = False
+
+    @property
+    def arguments(self) -> tuple[Arg | Sub, ...]:
+        """Its arguments in order (from its `Args` class when it declares one)."""
+        declared = self.declared
+        return declared if isinstance(declared, tuple) else declared.declarations()
+
+    @property
+    def shape(self) -> type[Args] | None:
+        """The typed value its handler gets, when it declares one."""
+        return None if isinstance(self.declared, tuple) else self.declared
 
 
 class TopRow(NamedTuple):
@@ -92,7 +176,7 @@ _PARSER_KEYS: Final = frozenset({"prog", "usage", "description", "epilog", "form
                                  "add_help", "allow_abbrev", "exit_on_error", "suggest_on_error", "color"})
 
 
-def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] = (), groups: tuple[bool, ...] = (),
+def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] | type[Args] = (), groups: tuple[bool, ...] = (),
       defaults: Mapping[str, object] | None = None, aliases: tuple[str, ...] = (),
       help: str | Home | None = None, handler: str | None = None, flags: Mapping[str, str] | None = None,
       config_free: bool | tuple[str, ...] = False, **parser: object) -> CommandSpec:

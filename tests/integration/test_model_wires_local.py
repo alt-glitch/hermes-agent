@@ -1,6 +1,5 @@
 """Each wire against a local stand-in server that speaks it: `complete` sends the request `build_request`
 describes (path, headers, body) and folds the server's stream into the turn."""
-from __future__ import annotations
 
 import json
 import threading
@@ -180,7 +179,7 @@ class RawStandIn(StandIn):
 
 
 def frames(*events: tuple[str, dict[str, Any]], kind: str = "event") -> bytes:
-    from hermes.model.wire._eventstream import encode
+    from hermes.model.wire.eventstream import encode
 
     header = ":event-type" if kind == "event" else ":exception-type"
     return b"".join(encode({header: name, ":content-type": "application/json", ":message-type": kind},
@@ -191,7 +190,7 @@ def assert_signed_as_sent(sent: dict[str, Any]) -> None:
     """The signature covers the bytes and Host this request carried (recomputed at its own X-Amz-Date)."""
     import datetime
 
-    from hermes.model._aws import Credentials, sign
+    from hermes.model.aws_auth import Credentials, sign
 
     headers = {k: v for k, v in sent["headers"].items() if k.lower() not in ("authorization", "content-length",
                                                                            "accept-encoding")}

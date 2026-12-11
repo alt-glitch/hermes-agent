@@ -1,7 +1,6 @@
 """Approval gate properties: TS03 (every prompt ends in exactly one outcome, and only the user's own
 "deny" reads as a denial) and TS04 (an "always" answer patches `command_allowlist` without losing
 what anyone else wrote there, and never truncates a file it cannot read)."""
-from __future__ import annotations
 
 import os
 import tempfile

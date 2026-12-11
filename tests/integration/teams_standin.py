@@ -8,7 +8,6 @@ with the bearer token, answering `{"id"}`; `refuse` queues failures with a `Retr
 serves files for attachments (`/files/<name>`). `activity` builds a message activity; `deliver` posts
 one to a bot's webhook with a token signed by the stand-in's key, as the Bot Framework does.
 """
-from __future__ import annotations
 
 import itertools
 import json

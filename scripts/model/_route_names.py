@@ -3,8 +3,6 @@
 `names(value, environ, homes)`: every environment variable and every `auth.json` (and Nous shared
 store) path whose value equals *value*. Only names leave the probe."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path
@@ -31,7 +29,7 @@ def names(value: Any, environ: dict[str, str], homes: list[Path]) -> list[str]:
         for name in ("auth.json", "shared/nous_auth.json", ".copilot_jwt.json"):
             try:
                 document = json.loads((home / name).read_text(encoding="utf-8"))
-            except OSError, ValueError:
+            except (OSError, ValueError):
                 continue
             tag = "root" if home == homes[-1] and len(homes) > 1 else "home"
             found += [f"{tag}:{name}{path}" for path, text in _walk(document, "") if text == value]

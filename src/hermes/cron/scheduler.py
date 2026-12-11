@@ -12,7 +12,6 @@ Derived fields (`next_run_at`, `last_run_at`, `last_status`, `repeat.completed`,
 back to `jobs.json` for display and for `main`; nothing here reads them as truth except
 `next_run_at` as the lower bound of what is owed and an interval's phase.
 """
-from __future__ import annotations
 
 import contextlib
 import logging
@@ -95,6 +94,8 @@ class Outcome:
     status: Status            # COMPLETED or FAILED
     error: str | None = None
     text: str = ""            # the answer to deliver
+    execution: str | None = None   # the execution row's id and the run's session: a delivery's identity
+    session: str | None = None
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]

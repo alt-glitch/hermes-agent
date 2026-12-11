@@ -13,8 +13,6 @@ targeted queries (``name``, ``entity_ids``, ``max``) and resolves areas and devi
 registries, so ``area`` filters work even when an entity's name does not mention its room.
 """
 
-from __future__ import annotations
-
 import fnmatch
 import json
 import logging

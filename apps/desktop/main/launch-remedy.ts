@@ -19,10 +19,13 @@
  * `plan()` and `LaunchRemedy.on()` are pure transitions over the record; entry and app apply them.
  */
 
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { renameSync, writeFileSync } from 'node:fs'
+import { s } from '@hermes/desktop-ipc'
 import type { Switch } from './desktop-config.ts'
+import { readJson } from './json-file.ts'
 
-export type Remedy = 'disable-gpu' | 'no-sandbox' | 'swiftshader'
+const REMEDIES = ['disable-gpu', 'no-sandbox', 'swiftshader'] as const
+export type Remedy = (typeof REMEDIES)[number]
 
 export const SWITCH: Readonly<Record<Remedy, Switch>> = {
   'disable-gpu': { name: 'disable-gpu' },
@@ -157,13 +160,14 @@ export class LaunchRemedy {
 
 /** Parses the user-data file; anything unexpected reads as no record. */
 export function parseRecord(value: unknown): RemedyRecord | null {
-  if (typeof value !== 'object' || value === null) return null
-  const raw = value as Record<string, unknown>
-  const known = new Set<unknown>(Object.keys(SWITCH))
-  if (typeof raw['version'] !== 'string' || !Array.isArray(raw['remedies'])) return null
-  const remedies = (raw['remedies'] as unknown[]).filter((r): r is Remedy => known.has(r))
-  const unrevealed = Number.isInteger(raw['unrevealed']) ? Math.max(0, raw['unrevealed'] as number) : 0
-  return { version: raw['version'], remedies, unrevealed }
+  if (!s.isRecord(value)) return null
+  const { version, remedies, unrevealed } = value
+  if (typeof version !== 'string' || !Array.isArray(remedies)) return null
+  return {
+    version,
+    remedies: remedies.filter((remedy): remedy is Remedy => s.isOneOf(REMEDIES, remedy)),
+    unrevealed: typeof unrevealed === 'number' && Number.isInteger(unrevealed) ? Math.max(0, unrevealed) : 0,
+  }
 }
 
 /** A session on a display that is not this machine's: no GPU worth trying. */
@@ -179,11 +183,7 @@ export function isRemoteDisplay(platform: NodeJS.Platform, env: NodeJS.ProcessEn
 export const REMEDY_FILE = 'launch-remedy.json'
 
 export function readRecord(path: string): RemedyRecord | null {
-  try {
-    return parseRecord(JSON.parse(readFileSync(path, 'utf8')))
-  } catch {
-    return null
-  }
+  return parseRecord(readJson(path, s.unknown))
 }
 
 /** Synchronous: it runs before `ready` and must be on disk before anything can crash. */

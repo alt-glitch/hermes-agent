@@ -3,8 +3,7 @@ spelling a user or a chat app sends (`/Name`, `name`, `set_home` for `set-home`)
 resolves to no command and answers what replaced it; a unique prefix expands the way completion
 does; and a command with no handler in this build says so instead of doing something else."""
 
-from __future__ import annotations
-
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -13,6 +12,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from hermes.cli.slash import HANDLERS
+from hermes.core.home import Home
 from hermes.core.i18n import Strings
 from hermes.slash import Host, Reply
 from hermes.slash import dispatch as shared_dispatch
@@ -29,11 +29,16 @@ NAMES = sorted({name for command in TABLE.commands for name in command.names})
 CLI_NAMES = sorted({f"/{n}" for c in TABLE.commands if c.runs_on(Surface.CLI) for n in c.names})
 
 
+# Every surface runs in a profile, so a host always has a home (`Host.home: Home`); this one is empty: no
+# plugins, no skills, no config.
+EMPTY_HOME = Home.at(tempfile.mkdtemp(prefix="hermes-slash-"))
+
+
 def _host(**settings: object) -> Host:
-    """A host without the optional members (`environ`, `queued`): the commands that need them say so."""
-    return cast(Host, SimpleNamespace(surface=Surface.CLI, home=None, config={}, strings=Strings("en"), cwd=Path("."),
-                           busy=False, session_id=None, messages=lambda: (), setting=settings.get,
-                           set_setting=lambda name, value: None))
+    """A host without the optional members (`queued`, `rewind`): the commands that need them say so."""
+    return cast(Host, SimpleNamespace(surface=Surface.CLI, home=EMPTY_HOME, config={}, environ={},
+                                      strings=Strings("en"), cwd=Path("."), busy=False, session_id=None,
+                                      messages=lambda: (), setting=settings.get, set_setting=lambda name, value: None))
 
 
 @given(st.data())

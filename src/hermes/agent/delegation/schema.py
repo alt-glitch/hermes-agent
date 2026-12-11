@@ -1,12 +1,11 @@
 """A task's `output_schema`: checked once at the call, stated to the child as an output contract,
 its final answer validated with one bounded correction turn (`main`'s wording and error shape)."""
-from __future__ import annotations
 
 import json
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 
 _MAX_ERRORS = 10
 

@@ -13,21 +13,48 @@ Not covered here: OAuth refresh on 401 (main's token endpoints are fixed URLs; t
 test `test_model_recovery.py` drives the rewrite's refresh against a stand-in token endpoint), and
 the recovery cycles past the first (main waits 15/30/60/60/60 s; one cycle is compared).
 """
-from __future__ import annotations
 
+import base64
 import itertools
+import json
 import os
 import signal
 import subprocess
 import sys
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import hermes, launcher, requires_main
+from main_tree import environment, hermes, requires_main
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
+
+@dataclass(frozen=True)
+class Case:
+    """One scripted provider behavior. `auth` is the `auth.json` both homes start from and `tokens`
+    the token endpoint's script (both route the providers' fixed token URLs here through the shim);
+    `runs` is how many `-z` conversations run one after the other on the same home; `seconds` the
+    tolerance for the bench lengths (`last_error_reset_at`) the two programs store."""
+
+    config: str
+    env: str
+    steps: list[dict[str, Any]]
+    auth: dict[str, Any] | None = None
+    tokens: list[dict[str, Any]] | None = None
+    runs: int = 1
+    # An intended difference (`contracts/intended/REASONS.md`): (requests `main` sends, requests this build
+    # sends, how this build's words begin); the exit code is still `main`'s.
+    intended: tuple[int, int, str] | None = None
+    # A difference left in another owner's code: the requests and words are judged, and the test is an
+    # expected failure (strict) on `auth.json` until that code changes.
+    pending: str = ""
+    # A scenario `main` cannot be run on in this harness: skipped with the reason, never counted as a match.
+    unjudged: str = ""
+
 
 PRIMARY = "model:\n  provider: deepseek\n  default: deepseek-chat\n"
 FALLBACK = ("fallback_providers:\n  - provider: custom\n    model: backup-model\n    base_url: $URL\n"
@@ -43,7 +70,7 @@ REFUSED = {"status": 401, "body": {"error": {"message": "Authentication Fails, Y
 DOWN = {"status": 500, "body": {"error": {"message": "Internal server error"}}}
 MISSING = {"status": 404, "body": {"error": {"message": "The model `deepseek-flash` does not exist"}}}
 
-SCENARIOS: dict[str, tuple[str, str, list[dict[str, Any]]]] = {
+SCENARIOS: dict[str, Case | tuple[str, str, list[dict[str, Any]]]] = {
     "429 twice, two keys: retry once, then the second key": (PRIMARY, TWO_KEYS, [LIMITED, LIMITED, OK]),
     "402, two keys: the second key at once": (PRIMARY, TWO_KEYS, [BROKE, OK]),
     "401 on an API key, two keys: the second key at once": (PRIMARY, TWO_KEYS, [REFUSED, OK]),
@@ -71,28 +98,162 @@ SCENARIOS: dict[str, tuple[str, str, list[dict[str, Any]]]] = {
 }
 
 
-def run(side: str, root: Path, config: str, env: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+
+def jwt(claims: dict[str, Any]) -> str:
+    def part(obj: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part(claims)}.sig"
+
+
+NOW = time.time()
+CODEX_CLAIMS = {"exp": int(NOW + 86400), "email": "me@example.com",
+                "https://api.openai.com/auth": {"chatgpt_account_id": "acct", "chatgpt_user_id": "u1"}}
+CODEX_OLD, CODEX_NEW = jwt({**CODEX_CLAIMS, "jti": "old"}), jwt({**CODEX_CLAIMS, "jti": "new"})
+CODEX = "model:\n  provider: openai-codex\n  default: gpt-6-sol\n"
+CODEX_ENV = "HERMES_CODEX_BASE_URL=$ORIGIN/backend-api/codex\n"
+CODEX_AUTH = {"version": 1, "active_provider": "openai-codex", "providers": {"openai-codex": {
+    "tokens": {"access_token": CODEX_OLD, "refresh_token": "rt-codex-1"}, "auth_mode": "chatgpt",
+    "last_refresh": "2026-12-01T00:00:00Z"}}}
+CODEX_EXPIRED = {"status": 401, "body": {"error": {
+    "message": "Provided authentication token is expired. Please try signing in again.", "type": None,
+    "code": "token_expired", "param": None}}}
+CODEX_RENEWED = {"status": 200, "body": {"access_token": CODEX_NEW, "refresh_token": "rt-codex-2",
+                                         "id_token": jwt(CODEX_CLAIMS)}}
+GRANT_GONE = {"status": 400, "body": {"error": "invalid_grant",
+                                      "error_description": "Refresh token is invalid or expired."}}
+CODEX_SPENT = {"status": 429, "body": {"error": {"type": "usage_limit_reached",
+                                                 "message": "The usage limit has been reached",
+                                                 "plan_type": "plus", "resets_in_seconds": 30995}},
+               "clock": {"body.resets_at": ["epoch", 30995]}}
+
+NOUS_CLAIMS = {"exp": int(NOW + 3600), "iat": int(NOW - 60), "scope": "inference:invoke", "email": "n@example.com"}
+NOUS_OLD, NOUS_NEW = jwt({**NOUS_CLAIMS, "jti": "old"}), jwt({**NOUS_CLAIMS, "jti": "new"})
+NOUS = "model:\n  provider: nous\n  default: deepseek/deepseek-v4.1-flash\n"
+NOUS_ENV = "NOUS_INFERENCE_BASE_URL=$URL\n"
+NOUS_AUTH = {"version": 1, "active_provider": "nous", "providers": {"nous": {
+    "access_token": NOUS_OLD, "refresh_token": "rt-nous-1", "client_id": "hermes-cli",
+    "portal_base_url": "https://portal.nousresearch.com", "scope": "inference:invoke",
+    "inference_base_url": "$ORIGIN/v1", "token_type": "Bearer",
+    "obtained_at": datetime.fromtimestamp(NOW - 60, UTC).isoformat(),
+    "expires_at": "2099-01-01T00:00:00+00:00", "agent_key": NOUS_OLD}}}
+NOUS_EXPIRED = {"status": 401, "body": {"error": {"message": "Invalid or expired token",
+                                                  "type": "invalid_request_error", "code": "invalid_api_key"}}}
+NOUS_RENEWED = {"status": 200, "body": {"access_token": NOUS_NEW, "refresh_token": "rt-nous-2", "token_type": "Bearer",
+                                        "expires_in": 3600, "scope": "inference:invoke",
+                                        "inference_base_url": "$ORIGIN/v1"}}
+
+THREE_KEYS = TWO_KEYS + "DEEPSEEK_API_KEY_3=sk-key-three-0003\n"
+RESET_HOUR = {**LIMITED, "clock": {"x-ratelimit-reset": ["epoch_ms", 3600]}}
+
+
+SHIM = """
+import os
+_target = os.environ.get("HERMES_TEST_STANDIN")
+if _target:
+    from urllib.parse import urlsplit
+    import urllib.request as _ur
+
+    def _move(url):
+        parts = urlsplit(url)
+        if parts.hostname in ("127.0.0.1", "localhost", "::1"):
+            return url, None
+        return _target + parts.path + ("?" + parts.query if parts.query else ""), parts.netloc
+
+    _urlopen = _ur.urlopen
+
+    def urlopen(request, *args, **kwargs):
+        if isinstance(request, str):
+            request = _ur.Request(request)
+        moved, host = _move(request.full_url)
+        if host:
+            request.full_url = moved
+            request.add_header("X-original-host", host)
+            kwargs.pop("context", None)
+        return _urlopen(request, *args, **kwargs)
+
+    _ur.urlopen = urlopen
+    try:
+        import httpx as _hx
+    except ImportError:
+        _hx = None
+    if _hx is not None:
+        _send = _hx.Client.send
+
+        def send(self, request, *args, **kwargs):
+            moved, host = _move(str(request.url))
+            if host:
+                request.url = _hx.URL(moved)
+                request.headers["Host"] = request.url.netloc.decode()
+                request.headers["X-Original-Host"] = host
+            return _send(self, request, *args, **kwargs)
+
+        _hx.Client.send = send
+"""
+
+
+def _environ(side: str, root: Path, home: Path, work: Path, stand_in: str, shim: bool) -> dict[str, str]:
+    environ = dict(os.environ, HERMES_HOME=str(home), HOME=str(root / side), TZ="UTC", NO_COLOR="1", TERM="dumb",
+                   HERMES_NO_UPDATE_CHECK="1")
+    paths: list[str] = []
+    if shim:
+        (root / "shim").mkdir(exist_ok=True)
+        (root / "shim" / "sitecustomize.py").write_text(SHIM)
+        paths.append(str(root / "shim"))
+        # No dead proxy as a net: `main` builds its inference client with the environment's proxy
+        # explicitly, so a proxy would also catch the requests the shim moved to this machine.
+        environ["HERMES_TEST_STANDIN"] = stand_in
+        for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
+            environ.pop(name, None)
+    if side == "main":
+        found = environment()
+        environ.update({k: v for k, v in found.items() if k != "HERMES_HOME"})
+        paths.append(found["PYTHONPATH"])
+    else:
+        environ.pop("PYTHONPATH", None)
+    if paths:
+        environ["PYTHONPATH"] = ":".join(paths)
+    return environ
+
+
+def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
-    server = failing_provider.serve(steps, log)
-    url = f"http://127.0.0.1:{server.server_address[1]}/v1"
-    (home / "config.yaml").write_text(config.replace("$URL", url))
-    (home / ".env").write_text(env.replace("$URL", url))
-    environ = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), HOME=str(root / side),
-                   TZ="UTC", NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
-    argv = [str(launcher()), str(hermes())] if side == "main" else [str(Path(sys.executable).parent / "hermes")]
+    server = failing_provider.serve(case.steps, log, case.tokens)
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    url = f"{origin}/v1"
+    (home / "config.yaml").write_text(case.config.replace("$URL", url))
+    (home / ".env").write_text(case.env.replace("$URL", url).replace("$ORIGIN", origin))
+    if case.auth is not None:
+        (home / "auth.json").write_text(json.dumps(case.auth, indent=2).replace("$ORIGIN", origin))
+    environ = _environ(side, root, home, work, origin, shim=case.auth is not None)
+    argv = [str(hermes())] if side == "main" else [str(Path(sys.executable).parent / "hermes")]
+    outputs: list[tuple[int, str]] = []
+    starts: list[int] = []                         # the first turn request of each run
     try:
-        proc = subprocess.run([*argv, "-z", "hi"], env=environ, cwd=work, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=600)
+        for _ in range(case.runs):
+            starts.append(sum(1 for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]))
+            proc = subprocess.run([*argv, "-z", "hi"], env=environ, cwd=work, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=600)
+            outputs.append((proc.returncode, proc.stdout.strip()))
+            _stop_gateways(home)
     finally:
         server.shutdown()
         server.server_close()
         _stop_gateways(home)
-    sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
-    gaps = [later["at"] - earlier["at"] for earlier, later in itertools.pairwise(sent)]
-    return {"exit": proc.returncode, "stdout": proc.stdout.strip(), "gaps": gaps,
-            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent]}
+    logged = failing_provider.requests(log)
+    sent = [r for r in logged if r["method"] == "POST" and r["turn"]]
+    # Waits within a run; the time between runs is each program's start-up, not recovery.
+    gaps = [later["at"] - earlier["at"] for i, (earlier, later) in enumerate(itertools.pairwise(sent))
+            if i + 1 not in starts]
+    written = home / "auth.json"
+    stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None
+    return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
+            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent],
+            "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
+                       for r in logged if r.get("token")],
+            "auth": stored}
 
 
 def _stop_gateways(home: Path) -> None:
@@ -112,12 +273,159 @@ def same_wait(main: float, ours: float) -> bool:
     return 0.6 <= ours / main <= 1.65
 
 
+# Clock readings: compared as lengths from the moment the row was benched (`last_status_at`), within a few
+# seconds; the rest of each document as data. Ids a run mints are compared by position.
+CLOCK_KEYS = {"updated_at", "last_status_at", "last_refresh", "obtained_at", "status_cleared_at", "transient_at",
+              "agent_key_obtained_at", "expires_at", "agent_key_expires_at", "at", "expires_in", "agent_key_expires_in"}
+BENCH_KEYS = {"last_error_reset_at"}
+# Not recovery's to judge: `request_count` counts picks (`main` picks several times per process, at start-up and per
+# client it builds), `row_version` is the store's per-row write counter (`credentials/store.py`, ignored by `main`).
+NOT_JUDGED = {"request_count", "row_version"}
+# What a refresh writes beside the tokens, the sign-in code's (`credentials/oauth.py`, the model lead's) and not yet
+# as `main` writes it (`plans/model.md`, "Recovery helper (round 3)"): Nous's `tls` block, and the inference URL
+# `main` heals to its default when a Nous refresh is refused. (`last_auth_error.reason` is judged since rw/model
+# wrote `main`'s `credential_pool_refresh_failure` for a refresh during a turn.)
+ELSEWHERE = {"tls", "inference_base_url"}
+STATUS = ("last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
+          "last_error_reset_at")
+
+
+def recovered_state(document: Any) -> Any:
+    """`auth.json` as recovery leaves it: `main` also loads every pool when a conversation starts, which
+    gives each environment key an unbenched row; those rows say nothing about recovery and are left out
+    (a missing file reads as empty)."""
+    document = json.loads(json.dumps(document or {}))
+    pools = document.get("credential_pool") or {}
+    for provider, rows in list(pools.items()):
+        rows[:] = [r for r in rows if not (str(r.get("source", "")).startswith("env:")
+                                           and all(r.get(k) is None for k in STATUS))]
+        if not rows:
+            del pools[provider]
+    for key, empty in (("credential_pool", {}), ("providers", {})):
+        if document.get(key) == empty:
+            del document[key]
+    document.pop("version", None)
+    return document
+
+
+def same_auth(main: Any, ours: Any, path: str = "", benched_at: float | None = None) -> list[str]:
+    """Where the two `auth.json` documents differ, modulo clock readings (see CLOCK_KEYS)."""
+    if isinstance(main, dict) and isinstance(ours, dict):
+        at = main.get("last_status_at") if isinstance(main.get("last_status_at"), int | float) else benched_at
+        ours_at = ours.get("last_status_at") if isinstance(ours.get("last_status_at"), int | float) else benched_at
+        out = []
+        for key in sorted(set(main) | set(ours)):
+            if key in CLOCK_KEYS or key in NOT_JUDGED or key in ELSEWHERE \
+                    or (key == "id" and key in main and key in ours):
+                continue
+            left, right = main.get(key), ours.get(key)
+            if key in BENCH_KEYS and isinstance(left, int | float) and isinstance(right, int | float) \
+                    and at is not None and ours_at is not None:
+                if abs((left - at) - (right - ours_at)) > 5:
+                    out.append(f"{path}.{key}: main benches {left - at:.0f}s, ours {right - ours_at:.0f}s")
+                continue
+            out += same_auth(left, right, f"{path}.{key}", at)
+        return out
+    if isinstance(main, list) and isinstance(ours, list) and len(main) == len(ours):
+        return [d for i, (m, o) in enumerate(zip(main, ours, strict=True)) for d in same_auth(m, o, f"{path}[{i}]")]
+    return [] if main == ours else [f"{path}: main {main!r}, ours {ours!r}"]
+
+
+def check(main: dict[str, Any], ours: dict[str, Any]) -> None:
+    assert ours["sent"] == main["sent"]
+    assert ours["tokens"] == main["tokens"]
+    assert ours["outputs"] == main["outputs"]
+    assert all(same_wait(m, o) for m, o in zip(main["gaps"], ours["gaps"], strict=True)), (main["gaps"], ours["gaps"])
+    differences = same_auth(recovered_state(main["auth"]), recovered_state(ours["auth"]))
+    assert differences == [], "\n".join(differences)
+
+
+def case(entry: Case | tuple[str, str, list[dict[str, Any]]]) -> Case:
+    return entry if isinstance(entry, Case) else Case(*entry)
+
+
+ANTHROPIC = "model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n"
+ANTHROPIC_LIMITED = {"status": 429, "body": {"type": "error", "error": {
+    "type": "rate_limit_error", "message": "This request would exceed the rate limit for your organization of 30,000 "
+                                           "input tokens per minute."}},
+    "clock": {"anthropic-ratelimit-tokens-reset": ["iso", 3600]}}
+RETIRED = {"status": 404, "body": {"error": {
+    "message": "This model is no longer free. To continue using the paid variant, switch to 'deepseek-v4-pro'.",
+    "code": 404}}}
+DEPRECATED = {"status": 404, "body": {"error": {"message": "The model `deepseek-chat` has been deprecated and is no "
+                                                          "longer available.", "type": "invalid_request_error"}}}
+SCENARIOS.update({
+    # 1. An OAuth login refused mid-conversation.
+    "Codex 401 token expired, the refresh succeeds: refreshed once, resent": Case(
+        CODEX, CODEX_ENV, [CODEX_EXPIRED, OK], CODEX_AUTH, [CODEX_RENEWED]),
+    "Codex 401 token expired, the refresh is refused: sign in again": Case(
+        CODEX, CODEX_ENV, [CODEX_EXPIRED], CODEX_AUTH, [GRANT_GONE],
+        pending="credentials/seed.py keeps a Codex `device_code` row whose login was cleared (benched dead, "
+                "no token); main's next load drops it"),
+    "Nous 401, the refresh succeeds: refreshed once, resent": Case(
+        NOUS, NOUS_ENV, [NOUS_EXPIRED, OK], NOUS_AUTH, [NOUS_RENEWED]),
+    "Nous 401, the refresh is refused: sign in again": Case(NOUS, NOUS_ENV, [NOUS_EXPIRED], NOUS_AUTH, [GRANT_GONE]),
+    # 2. A quota error that names its reset.
+    "Codex usage_limit_reached with resets_in_seconds on the only login": Case(
+        CODEX, CODEX_ENV, [CODEX_SPENT, OK], CODEX_AUTH),
+    "429 with X-RateLimit-Reset an hour out, two keys: the second key, the first benched": (
+        PRIMARY, TWO_KEYS, [RESET_HOUR, OK]),
+    "429 with X-RateLimit-Reset an hour out on the only key": (PRIMARY + NO_CYCLES, ONE_KEY, [RESET_HOUR, OK]),
+    "429 with anthropic-ratelimit-tokens-reset 20 s out on the only key": (
+        PRIMARY, ONE_KEY, [{**LIMITED, "clock": {"anthropic-ratelimit-tokens-reset": ["iso", 20]}}, OK]),
+    "429 with anthropic-ratelimit-tokens-reset an hour out, two keys": (
+        PRIMARY, TWO_KEYS, [{**LIMITED, "clock": {"anthropic-ratelimit-tokens-reset": ["iso", 3600]}}, OK]),
+    "402 naming a window, two keys: the second key, the first benched until then": (PRIMARY, TWO_KEYS, [
+        {"status": 402, "body": {"error": {"message": "Usage limit reached for this window. Resets in 4 hours."}}},
+        OK]),
+    "402 naming a window on the only key": (PRIMARY, ONE_KEY, [
+        {"status": 402, "body": {"error": {"message": "Usage limit reached for this window. Resets in 4 hours."}}}]),
+    # 3. A model the provider retired.
+    "404 a retired free route: the words at once": (PRIMARY, ONE_KEY, [RETIRED]),
+    "404 a retired free route with a fallback: switch at once": (PRIMARY + FALLBACK, ONE_KEY, [RETIRED, OK]),
+    "404 a deprecated model: the words at once (intended)": Case(
+        PRIMARY + NO_CYCLES, ONE_KEY, [DEPRECATED],
+        intended=(3, 1, "Model 'deepseek-flash' isn't available on DeepSeek. Pick a different model")),
+    # 4. Rate limits and the provider's wait.
+    "429 with Retry-After as an HTTP date: wait until then": (
+        PRIMARY, ONE_KEY, [{**LIMITED, "clock": {"Retry-After": ["http_date", 5]}}, OK]),
+    "429 with retry-after-ms only: main reads no such header": (
+        PRIMARY, ONE_KEY, [{**LIMITED, "headers": {"retry-after-ms": "4000"}}, OK]),
+    # 5. Rotation across three keys, and the next conversation.
+    "three keys: a reset bench, a refused key, the third; the next run starts from the third": Case(
+        PRIMARY, THREE_KEYS, [RESET_HOUR, REFUSED, OK], runs=2),
+    "Anthropic 429 with anthropic-ratelimit-tokens-reset, two keys: the model benched on the first, the second key":
+        Case(ANTHROPIC, "ANTHROPIC_API_KEY=sk-ant-api03-one\nANTHROPIC_API_KEY_2=sk-ant-api03-two\n"
+                        "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK],
+             unjudged="main ends with its generic 'Something went wrong' before its first request at the stand-in "
+                      "(cause not found); the reset header itself is judged on the DeepSeek scenarios"),
+    "Codex usage_limit_reached every time on the only login: the words name the reset": Case(
+        CODEX + NO_CYCLES, CODEX_ENV, [CODEX_SPENT], CODEX_AUTH),
+})
+
+
 @pytest.mark.parametrize("name", list(SCENARIOS))
 def test_recovery_sends_what_main_sends(tmp_path: Path, name: str) -> None:
-    config, env, steps = SCENARIOS[name]
-    main = run("main", tmp_path, config, env, steps)
-    ours = run("ours", tmp_path, config, env, steps)
-    assert ours["sent"] == main["sent"]
-    assert ours["stdout"] == main["stdout"]
-    assert ours["exit"] == main["exit"]
-    assert all(same_wait(m, o) for m, o in zip(main["gaps"], ours["gaps"], strict=True)), (main["gaps"], ours["gaps"])
+    scenario = case(SCENARIOS[name])
+    if scenario.unjudged:
+        pytest.skip(scenario.unjudged)
+    main, ours = run("main", tmp_path, scenario), run("ours", tmp_path, scenario)
+    if scenario.pending:
+        assert (ours["sent"], ours["tokens"], ours["outputs"]) == (main["sent"], main["tokens"], main["outputs"])
+        with pytest.raises(AssertionError):
+            check(main, ours)
+        pytest.xfail(scenario.pending)
+    if scenario.intended is None:
+        check(main, ours)
+        return
+    main_sent, ours_sent, words = scenario.intended
+    assert (len(main["sent"]), len(ours["sent"])) == (main_sent, ours_sent)
+    assert ours["stdout"].startswith(words) and ours["exit"] == main["exit"]
+
+
+if os.environ.get("HERMES_RECOVERY_DEBUG"):  # both sides of one scenario, printed, while developing
+
+    def test_debug(tmp_path: Path) -> None:
+        scenario = case(SCENARIOS[os.environ["HERMES_RECOVERY_DEBUG"]])
+        for side in os.environ.get("HERMES_RECOVERY_SIDES", "main,ours").split(","):
+            print(side, json.dumps(run(side, tmp_path, scenario), indent=1, ensure_ascii=False))

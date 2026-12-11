@@ -8,7 +8,6 @@ provider writes back the exact script it was handed.
 Baseline counterexample (`main`'s `prepare_spoken_text` hardcodes `<think`):
 `<thinking>SECRET PLAN</thinking>Hello there.` became `<thinking>SECRET PLAN< >Hello there.`.
 """
-from __future__ import annotations
 
 import json
 import tempfile

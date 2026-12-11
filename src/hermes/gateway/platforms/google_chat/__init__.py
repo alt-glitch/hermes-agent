@@ -14,25 +14,24 @@ block's `http_events_url`, `http_events_audience`, `http_events_service_account_
 `chat_url` / `pubsub_url` / `certs_url` move Google's APIs and signing certificates to a stand-in.
 
 In (Pub/Sub): `projects/*/subscriptions/*:pull` over HTTPS, one message at a time by default; each is
-decoded (`_inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
+decoded (`inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
 admitted and the ledger drops what was. Chat sends a space's messages to an app only when it is
 mentioned (Google strips the mention into `argumentText`), so every message is addressed.
 
 In (HTTP push): `POST /api/platforms/google_chat/events` on the gateway's one listener (the API
 server's port; `/p/<profile>/...` for a named profile), as `main`'s API server routed it. Its bearer
-token is checked (`_idtoken`), the event decoded as a Pub/Sub one and handed to the sink before the
+token is checked (`id_token`), the event decoded as a Pub/Sub one and handed to the sink before the
 answer, so Chat's retry of an unanswered push reaches the ledger, which drops a repeat. The route is
 mounted whenever the adapter runs (`main` answered it for any connected Google Chat adapter: without
 the push settings it refuses as not configured).
 
-Out: `POST v1/<space>/messages` with Chat's markup (`_format`), into the conversation's thread. Chat has
+Out: `POST v1/<space>/messages` with Chat's markup (`markup`), into the conversation's thread. Chat has
 no typing indicator: the first `typing` of a turn posts a "Hermes is thinking…" message and the first
 reply replaces its text, as `main` did, so no "message deleted" mark is left. Edits patch the text;
 deletes delete. 4,000 characters per message. Files go up as the user who asked (Chat refuses service
 accounts there), with the OAuth token `main`'s `/setup-files` stored; without one the chat is told how
 to enable it. Inbound files are fetched with the bot's token from Chat's media endpoint.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -51,10 +50,9 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
-from hermes.gateway._http import Request, Response
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web
-from hermes.gateway.platforms.google_chat._auth import (
+from hermes.gateway.listener.server import Request, Response
+from hermes.gateway.platforms.google_chat.auth import (
     Rejected,
     ServiceAccount,
     Tokens,
@@ -62,9 +60,8 @@ from hermes.gateway.platforms.google_chat._auth import (
     UserTokens,
     grant_from,
 )
-from hermes.gateway.platforms.google_chat._format import render
-from hermes.gateway.platforms.google_chat._idtoken import CERTS, Certificates, Verifier
-from hermes.gateway.platforms.google_chat._inbound import (
+from hermes.gateway.platforms.google_chat.id_token import CERTS, Certificates, Verifier
+from hermes.gateway.platforms.google_chat.inbound import (
     PLATFORM,
     Joined,
     Message,
@@ -73,6 +70,8 @@ from hermes.gateway.platforms.google_chat._inbound import (
     stamp,
     translate,
 )
+from hermes.gateway.platforms.google_chat.markup import render
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -81,6 +80,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
     Wait,
@@ -389,14 +389,14 @@ class GoogleChatAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Google Chat has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return (await self._call("PATCH", f"v1/{_path(message_id)}?updateMask=text",
                                  {"text": self.render(out.text)}))[0]
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return (await self._call("DELETE", f"v1/{_path(message_id)}", None))[0].outcome is Outcome.OK
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

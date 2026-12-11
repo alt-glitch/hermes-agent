@@ -9,13 +9,12 @@ variables win, then `project_id`/`project_secret` in the platform's block, then 
 `mention_patterns`/`PHOTON_MENTION_PATTERNS` (group wake words), and the sidecar's own
 `PHOTON_READ_RECEIPTS`, `PHOTON_TELEMETRY`, `PHOTON_MAX_INLINE_ATTACHMENT_BYTES`.
 
-`connect` starts the sidecar (`_sidecar`) and waits for it; `listen` reads its `GET /inbound`
-stream, one JSON event per line (`_inbound` turns each into a message). Out: `POST /send` (Markdown,
+`connect` starts the sidecar (`sidecar_process`) and waits for it; `listen` reads its `GET /inbound`
+stream, one JSON event per line (`inbound` turns each into a message). Out: `POST /send` (Markdown,
 which iMessage renders, unless the text holds a URL or `PHOTON_MARKDOWN` is off: then plain text),
 `/send-richlink` for a reply that is only a URL (a preview card), `/send-attachment`, `/typing`,
 `/react`. 8,000 characters per message; no edits.
 """
-from __future__ import annotations
 
 import contextlib
 import json
@@ -30,11 +29,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._plain import strip_markdown
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, url_only, wake_words
-from hermes.gateway.platforms.photon._sidecar import Launch, Sidecar, folder_for
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, url_only, wake_words
+from hermes.gateway.platforms.photon.sidecar_process import Launch, Sidecar, folder_for
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -42,6 +42,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -157,17 +158,17 @@ class PhotonAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("iMessage shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("iMessage messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         with contextlib.suppress(NotSent, Lost):
             await self.sidecar.web.request("POST", "/typing", json_body={"spaceId": chat.chat_id, "state": "start"})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         path, body = (("/react", {"spaceId": chat.chat_id, "messageId": message_id, "emoji": emoji}) if emoji
                       else ("/unreact", {"spaceId": chat.chat_id, "messageId": message_id}))
         with contextlib.suppress(NotSent, Lost):
@@ -192,10 +193,10 @@ class PhotonAdapter:
         await self.sidecar.stop()
 
 
-def credentials(settings: PlatformSettings, home: Home) -> tuple[str, str]:
+def credentials(settings: PlatformSettings, home: Home) -> tuple[str, Secret | None]:
     """The Spectrum project id and secret: the variables, the block, then `auth.json`."""
     project = settings.env("PHOTON_PROJECT_ID") or str(settings.extra.get("project_id") or "")
-    secret = settings.env("PHOTON_PROJECT_SECRET") or str(settings.extra.get("project_secret") or "")
+    secret = settings.secret("PHOTON_PROJECT_SECRET", "project_secret")
     if project and secret:
         return project, secret
     try:
@@ -205,7 +206,8 @@ def credentials(settings: PlatformSettings, home: Home) -> tuple[str, str]:
         entry = {}
     if isinstance(entry, dict):
         project = project or str(entry.get("spectrum_project_id") or entry.get("project_id") or "")
-        secret = secret or str(entry.get("project_secret") or "")
+        stored = str(entry.get("project_secret") or "")
+        secret = secret or (Secret(stored) if stored else None)
     return project, secret
 
 
@@ -223,9 +225,9 @@ def create(settings: PlatformSettings, home: Home) -> PhotonAdapter:
     npm = str(Path(node).with_name("npm")) if node and Path(node).with_name("npm").exists() else shutil.which(
         "npm", path=path)
     folder, mirror = folder_for(settings.env("PHOTON_SIDECAR_DIR"), home.path / "photon" / "sidecar")
-    env = {**settings.secrets, "PHOTON_PROJECT_ID": project, "PHOTON_PROJECT_SECRET": secret}
+    env = {**settings.secrets, "PHOTON_PROJECT_ID": project, "PHOTON_PROJECT_SECRET": secret.reveal()}   # the child's
     launch = Launch(folder=folder, node=node, npm=npm, port=port,
-                    token=settings.env("PHOTON_SIDECAR_TOKEN") or secrets.token_hex(16), env=env,
+                    token=settings.secret("PHOTON_SIDECAR_TOKEN") or Secret(secrets.token_hex(16)), env=env,
                     autostart=parse_bool(settings.env("PHOTON_SIDECAR_AUTOSTART"), default=True), mirror=mirror)
     mention = extra.get("require_mention")
     if mention is None:

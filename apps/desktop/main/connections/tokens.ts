@@ -24,6 +24,8 @@ import type { LegacyTokens, TokenSet } from './legacy.ts'
 import { parseTokenSet } from './legacy.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { normalizeUrl } from './registry.ts'
+import { errorMessage } from '../errors.ts'
+import { textOf } from '../json-file.ts'
 
 /** Whose sign-in: a saved connection (bound to its URL), or a URL alone. */
 export interface TokenKey {
@@ -44,9 +46,10 @@ export class SignInAgain extends Error {}
 
 const section = (doc: Doc | null, key: string): Record<string, Doc> => {
   const value = doc?.[key]
-  return isObject(value)
-    ? (Object.fromEntries(Object.entries(value).filter(([, v]) => isObject(v))) as Record<string, Doc>)
-    : {}
+  const docs = new Map<string, Doc>()
+  if (isObject(value))
+    for (const [name, item] of Object.entries(value)) if (isObject(item)) docs.set(name, item)
+  return Object.fromEntries(docs)
 }
 
 const parseDoc = (doc: Doc | null): TokensDoc => ({
@@ -92,7 +95,7 @@ function locate(
   const url = urlKey(key.url)
   if (url === null) return null
   const bound = key.id === null ? undefined : doc.tokens[key.id]
-  if (key.id !== null && bound !== undefined && urlKey(String(bound['baseUrl'] ?? '')) === url)
+  if (key.id !== null && bound !== undefined && urlKey(textOf(bound['baseUrl'])) === url)
     return { where: 'tokens', name: key.id, raw: bound }
   const loose = doc.unbound[url] ?? doc.unbound[key.url]
   if (loose !== undefined)
@@ -176,7 +179,7 @@ export class TokenStore {
           next = await rotate(set)
         } catch (error) {
           // The POST went out: whatever it did to the token, it is not sent again.
-          throw new SignInAgain(`The sign-in could not be renewed: ${(error as Error).message}`, {
+          throw new SignInAgain(`The sign-in could not be renewed: ${errorMessage(error)}`, {
             cause: error,
           })
         }

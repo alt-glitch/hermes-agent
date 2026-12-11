@@ -1,8 +1,6 @@
 """`hermes chat -q` without a terminal, `-Q`, and `--resume` / `--continue`, through the real process
 with `fake_provider.py` as the model: what is printed, the exit code, and what is sent."""
 
-from __future__ import annotations
-
 import importlib.util
 import json
 import os
@@ -100,3 +98,15 @@ def test_a_missing_session_is_named(world: World) -> None:
                            "Use a session ID from a previous CLI run (hermes sessions list).\n\nGoodbye! ☤\n")
     assert world.requests() == []
     assert not (world.home / "state.db").exists()
+
+
+def test_a_resumed_session_is_announced_with_its_title(world: World) -> None:
+    """`↻ Resumed session ID "title" (...)`: on a real home every resumed session has a stored title and
+    `main` shows it; this build left it out."""
+    first = world.run([{"text": "First."}], "chat", "-q", "One")
+    sid = SID.search(first.stdout).group(0)
+    named = world.run([], "sessions", "rename", sid, "Invented title")
+    assert named.returncode == 0, named.stderr
+    again = world.run([{"text": "Second."}], "chat", "-Q", "-q", "Two", "--resume", sid)
+    assert again.returncode == 0, again.stderr
+    assert f'↻ Resumed session {sid} "Invented title" (1 user message, 2 total messages)' in again.stderr

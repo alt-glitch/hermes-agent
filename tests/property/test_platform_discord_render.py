@@ -11,7 +11,6 @@ Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-01): `main` s
 Discord's limit and each continuation began `return process(event)` where the input had
 `        return process(event)`; the `@example` feeds that input.
 """
-from __future__ import annotations
 
 import re
 from pathlib import Path
@@ -19,13 +18,14 @@ from pathlib import Path
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway._egress import Lane
+from hermes.core.secret import Secret
+from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.discord import DiscordAdapter
-from hermes.gateway.platforms.discord._chats import Chats, Joined
-from hermes.gateway.platforms.discord._format import render
-from hermes.gateway.platforms.discord._policy import Policy
-from hermes.gateway.platforms.discord._rest import Rest
-from hermes.gateway.platforms.discord._socket import Socket
+from hermes.gateway.platforms.discord.chats import Chats, Joined
+from hermes.gateway.platforms.discord.format import render
+from hermes.gateway.platforms.discord.gateway_socket import Socket
+from hermes.gateway.platforms.discord.policy import Policy
+from hermes.gateway.platforms.discord.rest import Rest
 
 TOKENS = st.sampled_from(["word", " ", "\n", "**", "`", "```", "```py\n", "\n```\n", "> ", "# ", "- ", "|", "| a | b |",
                           "\n|---|---|\n", "| 1 | 2 |\n", "|:-:|", "\\|", "😀", "x2", "    return x\n", "\t"])
@@ -70,8 +70,8 @@ def _fences(text: str) -> int:
 
 
 def _adapter(tmp: Path) -> DiscordAdapter:
-    rest = Rest("token", "http://127.0.0.1:9")
-    return DiscordAdapter(rest, Socket("token", 0), Chats(rest), Joined(tmp / "threads.json"), Policy())
+    rest = Rest(Secret("token"), "http://127.0.0.1:9")
+    return DiscordAdapter(rest, Socket(Secret("token"), 0), Chats(rest), Joined(tmp / "threads.json"), Policy())
 
 
 @settings(max_examples=1500, deadline=None)

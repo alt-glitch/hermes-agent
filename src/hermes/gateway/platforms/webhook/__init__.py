@@ -4,24 +4,24 @@ agent runs, and the answer goes where the route says.
 Configured by `WEBHOOK_ENABLED=true` (or a `webhook:` block), `WEBHOOK_PORT` / `port` (8644), `host`
 (every interface), `WEBHOOK_SECRET` / `secret` (the routes' default secret), `rate_limit` (30 a minute
 per route), `max_body_bytes` (1 MiB), `script_timeout_seconds` (30), `gh_command` (`gh`) and `routes`
-(`_routes`), plus the dynamic routes in `<home>/webhook_subscriptions.json`.
+(`routes`), plus the dynamic routes in `<home>/webhook_subscriptions.json`.
 
-In: `POST /webhooks/<route>`: the body cap, then the signature (`_sign`; a bad one is the same 404
+In: `POST /webhooks/<route>`: the body cap, then the signature (`signatures`; a bad one is the same 404
 as an unknown route, so route names cannot be probed), the rate limit, the body (JSON, else a form),
 the route's `events` (`X-GitHub-Event`, `X-GitLab-Event`, the body's `event_type` or `type`), its
-filters and script (`_payload`), then the prompt. Each delivery is its own conversation: the chat id
+filters and script (`payload`), then the prompt. Each delivery is its own conversation: the chat id
 is `webhook:v2:<base64 of [profile, route, delivery id]>` and the message id the provider's delivery
 id (`X-GitHub-Delivery`, `svix-id`, `webhook-id`, `X-Request-ID`, else a fresh one), so a provider's
 retry is answered from the ledger, not run again. The run is admitted before the 202 answer.
 `GET /health` answers `{"status": "ok", "platform": "webhook"}`.
 
-Out: the route's `deliver`: `log` writes the answer to the gateway log, `github_comment` posts it with
-`gh pr comment` (`deliver_extra.repo`, `.pr_number`, rendered from the payload). `deliver_only` routes
-post the rendered prompt without a run (200 delivered, 502 refused). Delivery to another chat
-platform, `cron_job` routes, route `skills`/`toolsets`, `coalesce` and `mirror_to_session` need the
-gateway (see the platform's report); such routes are refused or run plainly, and say so in the log.
+Out: the route's `deliver`: `log` writes the answer to the gateway log, `github_comment` posts it
+with `gh pr comment` (`deliver_extra.repo`, `.pr_number`, rendered from the payload). `deliver_only`
+routes post the rendered prompt without a run (200 delivered, 502 refused). `cron_job` routes queue
+a run of that job for the profile's scheduler (202). Delivery to another chat platform, route
+`skills`/`toolsets`, `coalesce` and `mirror_to_session` need the gateway (see the platform's
+report); such routes are refused or run plainly, and say so in the log.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -37,11 +37,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.gateway._http import Request, Response, serve_on
-from hermes.gateway.adapter import Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.webhook import _sign
-from hermes.gateway.platforms.webhook._payload import Filters, child_env, render, render_extra, run_script
-from hermes.gateway.platforms.webhook._routes import INSECURE, SUBSCRIPTIONS, Route, RouteError, Table, parse
+from hermes.core.secret import Secret
+from hermes.gateway.adapter import Command, Fatal, JobTrigger, Listener, Sink
+from hermes.gateway.listener.server import Request, Response, serve_on
+from hermes.gateway.platforms.webhook import signatures
+from hermes.gateway.platforms.webhook.payload import Filters, child_env, render, render_extra, run_script
+from hermes.gateway.platforms.webhook.routes import SUBSCRIPTIONS, Route, RouteError, Table, parse, usable
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -51,9 +52,11 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -103,6 +106,7 @@ def _error(message: str, status: int) -> Response:
 
 class WebhookAdapter:
     listener: Listener | None = None   # set by `create` from the settings (run 3)
+    jobs: JobTrigger | None = None     # the profile's scheduler, for `cron_job` routes (run 4)
     caps = CAPS
 
     def __init__(self, table: Table, options: Options, filters: Filters, home: Home, env: Mapping[str, str],
@@ -133,6 +137,7 @@ class WebhookAdapter:
             raise OSError(f"[webhook] Could not bind {self.options.host or 'all interfaces'}:{self.options.port}: "
                           f"{error}. Set a different host or port in config.yaml under platforms.webhook.extra.") \
                 from None
+        self.table.reload()   # the routes `hermes webhook subscribe` wrote count from the start, as on `main`
         log.info("[webhook] Listening on %s:%d — routes: %s", self.options.host or "* (all interfaces, IPv4+IPv6)",
                  self.options.port, ", ".join(self.table.names()) or "(none configured)")
         try:
@@ -153,7 +158,7 @@ class WebhookAdapter:
             return _error(f"Route disabled: {name}", 403)
         if len(request.body) > self.options.max_body:
             return _error("Payload too large", 413)
-        if route.secret != INSECURE and not _sign.valid(request.headers, request.body, route.secret, route.signature,
+        if not route.unsigned and not signatures.valid(request.headers, request.body, route.secret.reveal(), route.signature,
                                                         name, self._warned):
             log.warning("[webhook] Invalid signature for route %s", name)
             return _error(f"Unknown route: {name}", 404)
@@ -196,23 +201,39 @@ class WebhookAdapter:
         prompt = render(route.prompt, payload, event, route.name)
         target = Destination(route.name, route.deliver, render_extra(route.deliver_extra, payload))
         if route.cron_job:
-            log.error("[webhook] cron-trigger route=%s job=%s: firing cron jobs from webhooks is not available in this "
-                      "gateway yet", route.name, route.cron_job)
-            return _error("cron_job routes are not available yet", 501)
+            return self._fire(route, prompt, event, delivery)
         if route.deliver_only:
             return await self._direct(prompt, target, event, delivery)
         self._unsupported(route)
         chat = chat_id(None, route.name, delivery)
         self._remember(chat, target)
         log.info("[webhook] POST event=%s route=%s prompt_len=%d delivery=%s", event, route.name, len(prompt), delivery)
-        inbound = Inbound(chat=ChatRef("webhook", chat, ChatType.WEBHOOK, name=f"webhook/{route.name}"),
-                          sender=Sender(f"webhook:{route.name}", route.name), message_id=delivery, text=prompt, at=0.0)
+        inbound = Inbound(chat=ChatRef("webhook", ids.chat_id(chat), ChatType.WEBHOOK, name=f"webhook/{route.name}"),
+                          sender=Sender(ids.user_id(f"webhook:{route.name}"), route.name),
+                          message_id=ids.platform_message_id(delivery), text=prompt, at=0.0)
         try:
             await sink(inbound)
         except Exception:
             log.exception("[webhook] Durable admission failed for %s", delivery)
             return _error("Admission unavailable; retry this delivery", 503)
         return _answer(202, {"status": "accepted", "route": route.name, "event": event, "delivery_id": delivery})
+
+    def _fire(self, route: Route, prompt: str, event: str, delivery: str) -> Response:
+        """`cron_job`: run that existing job now, the rendered prompt as this run's context; the job's
+        own prompt, model and delivery apply. 202 at once; the run is the scheduler's (`main`'s
+        `_handle_cron_trigger`)."""
+        job = str(route.cron_job)
+        if self.jobs is None:
+            log.error("[webhook] cron-trigger route=%s job=%s: no scheduler serves this profile", route.name, job)
+            return _error("cron_job routes need the profile's scheduler", 501)
+        log.info("[webhook] cron-trigger event=%s route=%s job=%s delivery=%s", event, route.name, job, delivery)
+        context = (f"This run was triggered by webhook event '{event}' on route '{route.name}' "
+                   f"(not the schedule).\n\n{prompt}")
+        refused = self.jobs.fire(job, context)
+        if refused is not None:
+            log.warning("[webhook] cron-trigger job=%s route=%s did not complete cleanly: %s", job, route.name, refused)
+        return _answer(202, {"status": "accepted", "route": route.name, "cron_job": job, "event": event,
+                             "delivery_id": delivery})
 
     def _unsupported(self, route: Route) -> None:
         missing = [what for what, used in (("skills", route.skills), ("coalesce", route.coalesce),
@@ -298,16 +319,16 @@ class WebhookAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("webhooks have no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("webhook deliveries cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -347,7 +368,8 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
     if parse_bool(settings.env("WEBHOOK_ENABLED"), default=True) is False and not extra:
         raise Fatal("WEBHOOK_ENABLED is off")
     host = str(extra.get("host") or "")
-    secret = settings.env("WEBHOOK_SECRET") or extra.get("secret", "")
+    block_secret = extra.get("secret")
+    secret = settings.secret("WEBHOOK_SECRET") or (Secret(block_secret) if usable(block_secret) else None)
     options = Options(host=host, port=parse_int(settings.env("WEBHOOK_PORT") or extra.get("port"), 8644, lo=0,
                                                  hi=65535),
                       rate_limit=parse_int(extra.get("rate_limit"), 30, lo=1),
@@ -369,4 +391,5 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
                     if k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")}
     adapter = WebhookAdapter(table, options, Filters(home.path), home, env, gh_env)
     adapter.listener = settings.listener
+    adapter.jobs = settings.jobs
     return adapter

@@ -11,8 +11,6 @@ TABLE-CLOSED: every handler and value parser a row names exists; the table holds
 the 444 paths `main`'s help pages list.
 """
 
-from __future__ import annotations
-
 import contextlib
 import importlib
 import io
@@ -62,7 +60,9 @@ def test_every_row_renders_its_golden_help_page(path, monkeypatch):
 
 
 def golden_output(name: str) -> str:
-    return (GOLDEN / "outputs" / f"{name}.txt").read_text().split("\n", 2)[2]
+    """`main`'s captured output, or its intended copy (a difference with a row in `contracts/intended/REASONS.md`)."""
+    intended = GOLDEN / "intended" / "outputs" / f"{name}.txt"
+    return (intended if intended.is_file() else GOLDEN / "outputs" / f"{name}.txt").read_text().split("\n", 2)[2]
 
 
 homes = st.sampled_from(["/root/.hermes", "/home/u/.hermes/profiles/work", "/tmp/x y/home", "~/h", "C:\\h", ""])

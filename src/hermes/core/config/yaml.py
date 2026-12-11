@@ -12,8 +12,6 @@ when a precise splice cannot express it (aliases, merge keys), the enclosing top
 rendered again, and as a last resort the whole document.
 """
 
-from __future__ import annotations
-
 import math
 import re
 from collections.abc import Callable
@@ -556,8 +554,10 @@ class Document:
             return None
         owner, parent = chain[-2]
         key_node, node = chain[-1]
-        if key_node is None or not isinstance(parent, MappingNode) or parent.flow_style:
+        if key_node is None or not isinstance(parent, MappingNode):
             return None
+        if parent.flow_style:
+            return self._splice_delete_flow(parent, key_node)
         start = _line_start(text, key_node.start_mark.index)
         if text[start:key_node.start_mark.index].strip():
             return None  # the key shares its line with a list dash
@@ -572,6 +572,19 @@ class Document:
         if colon < 0:
             return None
         return text[:colon + 1] + " {}" + text[colon + 1:start] + text[end:]
+
+    def _splice_delete_flow(self, parent: Any, key_node: Any) -> str | None:
+        """Drop one pair from a flow mapping (``{a: 1, b: 2}``) with its comma; the mapping stays a
+        flow mapping, and an emptied one is written ``{}``."""
+        text, pairs = self._text, parent.value
+        index = next((i for i, (k, _) in enumerate(pairs) if k is key_node), None)
+        if index is None:
+            return None
+        if len(pairs) == 1:
+            return text[:parent.start_mark.index] + "{}" + text[parent.end_mark.index:]
+        if index + 1 < len(pairs):
+            return text[:key_node.start_mark.index] + text[pairs[index + 1][0].start_mark.index:]
+        return text[:pairs[index - 1][1].end_mark.index] + text[pairs[index][1].end_mark.index:]
 
     def _rerender_entry(self, top: str, expected: dict[str, Any]) -> str | None:
         """Write one top-level entry afresh; the text around it keeps its bytes."""

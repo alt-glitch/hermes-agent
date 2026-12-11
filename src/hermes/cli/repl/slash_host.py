@@ -1,7 +1,5 @@
 """The REPL as a slash-command host (`hermes.slash.Host`)."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -9,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.slash.registry import Surface
 
 if TYPE_CHECKING:
+    from hermes.agent import ContextBreakdown
     from hermes.cli.repl.app import Repl
     from hermes.slash.reports import Facts
 
@@ -70,7 +69,7 @@ class SlashHost:
         turns = agent.get("max_turns") if isinstance(agent, Mapping) else None
         return Facts(
             model=route.model if route else conversation.model, provider=route.provider if route else "",
-            base_url=route.endpoint.url if route else "", api_key=route.api_key.value if route else "",
+            base_url=route.endpoint.url if route else "", api_key=route.api_key.reveal() if route else "",
             toolsets=self._toolsets(), started=time.time() - conversation.elapsed(),
             context_tokens=snap.context_tokens, context_length=snap.context_length, estimated=snap.estimated,
             prompt_tokens=repl._meter.prompt or 0,
@@ -78,6 +77,11 @@ class SlashHost:
             verbose=self.setting("tool_progress") == "verbose",
             messages=sum(1 for row in self.messages() if row.get("role") != "system"),
             compressions=int(getattr(repl, "compressions", 0) or 0))
+
+    def context_breakdown(self) -> ContextBreakdown | None:
+        """`/context`: the open conversation's window by category (None before it opens)."""
+        host = self._repl.host
+        return host.session.context_breakdown() if host is not None else None
 
     def _toolsets(self) -> tuple[str, ...]:
         """The toolsets this chat enables: `-t`, else `platform_toolsets.cli`, else the platform's default."""

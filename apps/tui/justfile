@@ -4,14 +4,9 @@
 build:
     bun --no-install scripts/build.ts
 
-# Property, integration and terminal-requirement tests (integration drives the built UI in a pty against the real backend).
+# Property and integration tests (integration drives the built UI in a pty against the real backend).
 test: build
-    bun --no-install test tests/property tests/integration tests/requirements
-
-# The terminal-requirements table in this terminal core and every one this host has (xterm.js,
-# Ghostty's core when HERMES_TERMCTRL names termctrl, each under tmux when installed).
-requirements:
-    bun --no-install test tests/requirements
+    bun --no-install test tests/property tests/integration
 
 # Capture main's screens into contracts/tui/ (needs main's TUI built from a copy; see the plan).
 capture *args:

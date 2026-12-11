@@ -34,26 +34,26 @@ Modules:
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from pm._api import Extras as Extras
-    from pm._api import ensure_tool as ensure_tool
-    from pm._api import environment_python as environment_python
-    from pm._api import find_tool as find_tool
-    from pm._api import lazy_installs_allowed as lazy_installs_allowed
-    from pm._api import tool_env as tool_env
-    from pm._errors import InstallError as InstallError
-    from pm._install import Tool as Tool
-    from pm._layout import Layout as Layout
-    from pm._ledger import ObligationLedger as ObligationLedger
-    from pm._proc import ProcessId as ProcessId
-    from pm._target import Target as Target
-    from pm._version import Version as Version
+    from pm.api import Extras as Extras
+    from pm.api import ensure_tool as ensure_tool
+    from pm.api import environment_python as environment_python
+    from pm.api import find_tool as find_tool
+    from pm.api import lazy_installs_allowed as lazy_installs_allowed
+    from pm.api import tool_env as tool_env
+    from pm.artifacts.target import Target as Target
+    from pm.artifacts.version import Version as Version
+    from pm.disk.ledger import ObligationLedger as ObligationLedger
+    from pm.disk.proc import ProcessId as ProcessId
+    from pm.environments.install import Tool as Tool
+    from pm.errors import InstallError as InstallError
+    from pm.layout import Layout as Layout
 
 # Resolved on first use, so `hermes pm status` pays for the modules it reads and no others.
 _HOME = {
-    "Extras": "pm._api", "ensure_tool": "pm._api", "environment_python": "pm._api", "find_tool": "pm._api",
-    "lazy_installs_allowed": "pm._api", "tool_env": "pm._api", "InstallError": "pm._errors",
-    "Tool": "pm._install", "Layout": "pm._layout", "ObligationLedger": "pm._ledger", "ProcessId": "pm._proc",
-    "Target": "pm._target", "Version": "pm._version",
+    "Extras": "pm.api", "ensure_tool": "pm.api", "environment_python": "pm.api", "find_tool": "pm.api",
+    "lazy_installs_allowed": "pm.api", "tool_env": "pm.api", "InstallError": "pm.errors",
+    "Tool": "pm.environments.install", "Layout": "pm.layout", "ObligationLedger": "pm.disk.ledger", "ProcessId": "pm.disk.proc",
+    "Target": "pm.artifacts.target", "Version": "pm.artifacts.version",
 }
 
 __all__ = sorted(_HOME)
@@ -66,3 +66,6 @@ def __getattr__(name: str) -> Any:
     import importlib
 
     return getattr(importlib.import_module(module), name)
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["cli"]

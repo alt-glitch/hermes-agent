@@ -16,25 +16,23 @@
 Standard library only. Names load on first use, so importing the package costs nothing.
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING, Any
 
 _WHERE = {
-    "API_VERSION": "_api", "ApiVersion": "_api",
-    "Backend": "_manifest", "CliCommand": "_manifest", "Command": "_manifest", "Hook": "_manifest",
-    "MANIFEST_NAME": "_manifest", "Manifest": "_manifest", "ManifestError": "_manifest",
-    "McpServer": "_manifest", "ModelProvider": "_manifest", "Page": "_manifest", "Platform": "_manifest",
-    "Problem": "_manifest", "PromptSection": "_manifest", "Ref": "_manifest", "Rpc": "_manifest",
-    "Secret": "_manifest", "SessionEnv": "_manifest", "Setting": "_manifest", "Task": "_manifest",
-    "Tool": "_manifest",
-    "CliContext": "_context", "CommandCall": "_context", "Completion": "_context", "NoModel": "_context",
-    "Plugin": "_context", "PluginError": "_context", "PromptFacts": "_context", "RpcCall": "_context",
-    "RpcError": "_context", "SessionFacts": "_context", "Sessions": "_context", "ToolCall": "_context",
-    "ToolError": "_context",
+    "API_VERSION": "_internal.api_version", "ApiVersion": "_internal.api_version",
+    "Backend": "_internal.manifest", "CliCommand": "_internal.manifest", "Command": "_internal.manifest", "Hook": "_internal.manifest",
+    "MANIFEST_NAME": "_internal.manifest", "Manifest": "_internal.manifest", "ManifestError": "_internal.manifest",
+    "McpServer": "_internal.manifest", "ModelProvider": "_internal.manifest", "Page": "_internal.manifest", "Platform": "_internal.manifest",
+    "Problem": "_internal.manifest", "PromptSection": "_internal.manifest", "Ref": "_internal.manifest", "Rpc": "_internal.manifest",
+    "Secret": "_internal.manifest", "SessionEnv": "_internal.manifest", "Setting": "_internal.manifest", "Task": "_internal.manifest",
+    "Tool": "_internal.manifest",
+    "CliContext": "_internal.context", "CommandCall": "_internal.context", "Completion": "_internal.context", "NoModel": "_internal.context",
+    "Plugin": "_internal.context", "PluginError": "_internal.context", "PromptFacts": "_internal.context", "RpcCall": "_internal.context",
+    "RpcError": "_internal.context", "SessionFacts": "_internal.context", "Sessions": "_internal.context", "ToolCall": "_internal.context",
+    "ToolError": "_internal.context",
 }
-_RENAMED = {"load_manifest": ("_manifest", "load"), "parse_manifest": ("_manifest", "parse")}
+_RENAMED = {"load_manifest": ("_internal.manifest", "load"), "parse_manifest": ("_internal.manifest", "parse")}
 
 __all__ = [
     "API_VERSION",
@@ -90,8 +88,8 @@ def __getattr__(name: str) -> Any:
 
 
 if TYPE_CHECKING:
-    from hermes_plugin._api import API_VERSION, ApiVersion
-    from hermes_plugin._context import (
+    from hermes_plugin._internal.api_version import API_VERSION, ApiVersion
+    from hermes_plugin._internal.context import (
         CliContext,
         CommandCall,
         Completion,
@@ -106,7 +104,7 @@ if TYPE_CHECKING:
         ToolCall,
         ToolError,
     )
-    from hermes_plugin._manifest import (
+    from hermes_plugin._internal.manifest import (
         MANIFEST_NAME,
         Backend,
         CliCommand,
@@ -128,5 +126,8 @@ if TYPE_CHECKING:
         Task,
         Tool,
     )
-    from hermes_plugin._manifest import load as load_manifest
-    from hermes_plugin._manifest import parse as parse_manifest
+    from hermes_plugin._internal.manifest import load as load_manifest
+    from hermes_plugin._internal.manifest import parse as parse_manifest
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["hooks", "ids", "platform", "provider", "testing"]

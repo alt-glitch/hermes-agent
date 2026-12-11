@@ -3,8 +3,6 @@ on its own home. After every command stdout, stderr and the exit code must be id
 end the profile's `skins/` files byte for byte and config.yaml's data (main stamps a version on
 every write: an intended difference)."""
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

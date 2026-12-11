@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('insights',),
+      handler='hermes.services.insights:insights_command',
       config_free=True,
       help='Show usage insights and analytics',
       description='Analyze session history to show token usage, costs, tool patterns, and activity trends',

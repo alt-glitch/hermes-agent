@@ -14,7 +14,6 @@
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import asyncio
 import random
@@ -22,12 +21,13 @@ from typing import Any
 
 from baseline import requires_baseline, run_baseline
 
+from hermes.core.secret import Secret
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
-from hermes.gateway.platforms.slack._api import Api
-from hermes.gateway.platforms.slack._format import to_mrkdwn
-from hermes.gateway.platforms.slack._inbound import Memory, Reader, Workspace
-from hermes.gateway.platforms.slack._options import Options
+from hermes.gateway.platforms.slack.api import Api
+from hermes.gateway.platforms.slack.inbound import Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
+from hermes.gateway.platforms.slack.options import Options
 
 CORPUS = [
     "Sure! I've set a reminder for 5 p.m. tomorrow.",
@@ -195,8 +195,8 @@ SLASHES: list[tuple[str, dict[str, Any]]] = [
 
 def _reader(extra: dict[str, Any]) -> Reader:
     options = Options.parse(PlatformSettings(name="slack", extra=extra))
-    reader = Reader(Api("http://127.0.0.1:9"), options, {"T1": Workspace("T1", "xoxb-1", "UBOT", "BBOT", "hermes")},
-                    Memory())
+    space = Workspace("T1", Secret("xoxb-1"), "UBOT", "BBOT", "hermes")
+    reader = Reader(Api("http://127.0.0.1:9"), options, {"T1": space}, Memory())
     reader.commands = frozenset({"stop", "queue", "new", "model", "help"})
     return reader
 

@@ -2,8 +2,6 @@
 record (the process that published it, by pid and start time), and asking changes nothing in the
 home while the gateway runs or after it stops."""
 
-from __future__ import annotations
-
 import os
 import signal
 import subprocess
@@ -28,7 +26,10 @@ def _status(env: dict[str, str]) -> str:
 
 
 def _files(home: Path) -> dict[str, bytes]:
-    return {str(p): p.read_bytes() for p in home.rglob("*") if p.is_file() and p.name.startswith("gateway")}
+    """The gateway's lock and pid files (its `gateway_state.json` is the running gateway's own, rewritten as its
+    cron scheduler and adapters change state: not something `status` may touch, and not stable to compare)."""
+    return {str(p): p.read_bytes() for p in home.rglob("*")
+            if p.is_file() and p.name.startswith("gateway") and p.name != "gateway_state.json"}
 
 
 def test_the_gateway_line_follows_a_real_gateway(tmp_path: Path) -> None:

@@ -7,13 +7,18 @@ Contract (what the `platforms` adapters code against):
   `Listener` (where an HTTP-receiving adapter is served).
 - `config`: `PlatformSettings` and the parse of a profile's config and secrets.
 - `keys`: `Address`, a conversation's identity, and `session_key`, the label `main` stored it under
-  (the route store resolves an address to its label, `_routing.Router.resolve`).
+  (the route store resolves an address to its label, `inbound.routing.Router.resolve`).
 - `platforms`: the registry (`SPECS`) and the adapters themselves.
+- `ondemand`: `start_if_installed` and `restart_running`, for other commands (`hermes import`, setup,
+  `hermes update`) that need a gateway up, or on new code, by `main`'s rules.
+- `inbound.profile_routes`: `gateway.profile_routes`, a chat one profile's bot receives run by another.
+- `cron_host`: each served profile's cron loop, hosted by the gateway.
 """
 
 from hermes.gateway.adapter import Adapter, Command, Fatal, Listener, PlatformSpec, Sink
 from hermes.gateway.config import HomeChannel, PlatformSettings
 from hermes.gateway.keys import Address, KeyPolicy, address, session_key
+from hermes.gateway.ondemand import GatewayStart, StartOutcome, restart_running, start_if_installed
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -36,8 +41,53 @@ from hermes.gateway.types import (
 )
 
 __all__ = [
-    "Adapter", "AdapterCaps", "Address", "Button", "Buttons", "ChatRef", "ChatType", "Command", "Fatal",
-    "HomeChannel", "Identity", "Inbound", "KeyPolicy", "Length", "Listener", "MediaKind", "MediaRef", "OutFile",
-    "Outbound", "Outcome", "PlatformSettings", "PlatformSpec", "ReplyTarget", "SendResult", "Sender", "Settle",
-    "Sink", "Wait", "address", "session_key",
+    "Adapter",
+    "AdapterCaps",
+    "Address",
+    "Button",
+    "Buttons",
+    "ChatRef",
+    "ChatType",
+    "Command",
+    "Fatal",
+    "GatewayStart",
+    "HomeChannel",
+    "Identity",
+    "Inbound",
+    "KeyPolicy",
+    "Length",
+    "Listener",
+    "MediaKind",
+    "MediaRef",
+    "OutFile",
+    "Outbound",
+    "Outcome",
+    "PlatformSettings",
+    "PlatformSpec",
+    "ReplyTarget",
+    "SendResult",
+    "Sender",
+    "Settle",
+    "Sink",
+    "StartOutcome",
+    "Wait",
+    "address",
+    "restart_running",
+    "session_key",
+    "start_if_installed",
+]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "adapter",
+    "api",
+    "commands",
+    "config",
+    "cron_host",
+    "inbound",
+    "keys",
+    "ondemand",
+    "pairing",
+    "platforms",
+    "types",
 ]

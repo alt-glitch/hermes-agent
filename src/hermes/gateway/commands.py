@@ -1,15 +1,14 @@
 """The `hermes gateway ...` commands this package answers; the cli table's rows name these.
 
-- `run`: the gateway in the foreground (`_serve.run`); exits 0, 1, 75 or 78.
+- `run`: the gateway in the foreground (`process.serve.run`); exits 0, 1, 75 or 78.
 - `status`: whether this profile's gateway runs, from its lock and state file.
 - `stop`: signal this profile's running gateway to stop (SIGTERM) and wait for it.
 
-One gateway, launched from the default profile, serves every profile of the root (`_host`). From
+One gateway, launched from the default profile, serves every profile of the root (`process.host`). From
 a named profile `run`, `start`, `restart` and `install` therefore attach to it or are refused (exit
 78) unless `--force`; `stop`, `start` and `restart` park, unpark and restart that profile inside
-the host (`_fleet`).
+the host (`process.fleet`).
 """
-from __future__ import annotations
 
 import sys
 import time
@@ -33,8 +32,8 @@ class Invocation(Protocol):
 
 
 def run(ctx: Invocation) -> int:
-    from hermes.gateway._serve import Options
-    from hermes.gateway._serve import run as serve
+    from hermes.gateway.process.serve import Options
+    from hermes.gateway.process.serve import run as serve
 
     args = ctx.args
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
@@ -43,9 +42,15 @@ def run(ctx: Invocation) -> int:
 
 
 def running(home: Home) -> ProcessId | None:
-    """The live gateway of *home*, judged by its lock (never by a pid file alone)."""
-    from hermes.core.proc import Lease, acquire
+    """The live gateway of *home*, judged by its lock (never by a pid file alone): one `main` started
+    first, by `main`'s lock, looked at before ours (taking ours rewrites `gateway.lock`, which would
+    hide `main`'s lock from every later look)."""
+    from hermes.core.proc import Lease, ProcessId, acquire
+    from hermes.gateway.ondemand import legacy_holder
 
+    older = legacy_holder(home)
+    if older is not None:
+        return ProcessId.read(older)
     held = acquire(home.path / "gateway.lock", timeout=5)
     if isinstance(held, Lease):
         held.release()
@@ -59,7 +64,10 @@ def _observed(home: Home) -> ProcessId | None:
     could make a gateway starting at that moment believe another one holds it). A process this
     namespace cannot judge counts when the kernel lock on the lease file is held."""
     from hermes.core import fs, proc
+    from hermes.gateway.ondemand import legacy_holder
 
+    if (older := legacy_holder(home)) is not None:   # a gateway `main` started
+        return proc.ProcessId.read(older)
     record = fs.read_state(home.path / "gateway.lock", proc.LeaseRecord.parse)
     if not isinstance(record, proc.LeaseRecord):
         return None
@@ -93,9 +101,9 @@ def _hosted(home: Home) -> Any:
     """The root's gateway when it serves this named profile (None for the default profile)."""
     if home.profile.is_default:
         return None
-    from hermes.gateway import _fleet
+    from hermes.gateway.process import fleet
 
-    host = _fleet.serving(home)
+    host = fleet.serving(home)
     return host if host is not None and home.profile.name in host.served else None
 
 
@@ -104,13 +112,14 @@ def _refuse(ctx: Invocation, verb: str) -> int | None:
     `gateway.standalone: true`; None when it may go ahead."""
     if ctx.home.profile.is_default or getattr(ctx.args, "force", False):
         return None
-    from hermes.gateway import _fleet, _host
-    from hermes.gateway._serve import load_config, profile_environ
+    from hermes.gateway.process import fleet
+    from hermes.gateway.process import host as _host
+    from hermes.gateway.process.serve import load_config, profile_environ
 
     tree, _user = load_config(ctx.home, profile_environ(ctx.home, ctx.environ), quiet=True)
     if _host.standalone(tree):
         return None
-    sys.stdout.write(_fleet.refusal(ctx.home, _fleet.serving(ctx.home), verb))
+    sys.stdout.write(fleet.refusal(ctx.home, fleet.serving(ctx.home), verb))
     return 78
 
 
@@ -118,8 +127,8 @@ def _ingress(home: Home, environ: Mapping[str, str], served: list[str], *, only:
     """`main`'s "Inbound callback URLs on the shared listener" block: each other served profile's
     API routes on the launch profile's listener."""
     from hermes.core.home import ProfileId
-    from hermes.gateway._api import ApiSettings
-    from hermes.gateway._serve import load_config, profile_environ
+    from hermes.gateway.api.openai import ApiSettings
+    from hermes.gateway.process.serve import load_config, profile_environ
 
     root = home.store.home(ProfileId.DEFAULT)
     tree, _user = load_config(root, profile_environ(root, environ), quiet=True)
@@ -139,12 +148,12 @@ def _ingress(home: Home, environ: Mapping[str, str], served: list[str], *, only:
 
 
 def status(ctx: Invocation) -> int:
-    from hermes.gateway import _fleet
+    from hermes.gateway.process import fleet
 
     home = ctx.home
     if not home.profile.is_default:
-        host = _fleet.serving(home)
-        if host is not None and _fleet.parked(home):
+        host = fleet.serving(home)
+        if host is not None and fleet.parked(home):
             sys.stdout.write(f"Profile '{home.profile.name}': parked (hermes -p {home.profile.name} gateway start)\n")
             return 0
         if host is not None and home.profile.name in host.served:
@@ -162,12 +171,26 @@ def status(ctx: Invocation) -> int:
                          "  nohup hermes gateway run > ~/.hermes/logs/gateway.log 2>&1 &  # background\n")
         return 0
     sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n  (Running manually, not as a system service)\n"
-                     + _health(home))
+                     + _cron_line(home) + _health(home))
     if home.profile.is_default:
-        host = _fleet.serving(home)
+        host = fleet.serving(home)
         if host is not None:
             sys.stdout.write(_ingress(home, ctx.environ, list(host.served)))
     return 0
+
+
+def _cron_line(home: Home) -> str:
+    """Whose cron jobs this gateway runs (jobs run only while a gateway serves the profile)."""
+    from hermes.core.fs import read_json
+
+    state = read_json(home.path / "gateway_state.json")
+    cron = state.get("cron") if isinstance(state, dict) else None
+    if not isinstance(cron, dict) or not cron:
+        return ""
+    running = [name for name, what in cron.items() if what in ("running", "starting")]
+    lines = [f"  Cron jobs: run here for {', '.join(running)}\n"] if running else []
+    lines += [f"  ⚠ Cron for {name}: {what}\n" for name, what in cron.items() if what not in ("running", "starting")]
+    return "".join(lines)
 
 
 _STALE_AFTER = 120  # seconds without a re-stamp before a live-claiming record is old (main's TTL)
@@ -239,12 +262,12 @@ def stop(ctx: Invocation) -> int:
     import signal
 
     from hermes.core.proc import send_signal
-    from hermes.gateway._service import active, control, installed
+    from hermes.gateway.service.systemd import active, control, installed
 
     if _hosted(ctx.home) is not None:
-        from hermes.gateway import _fleet
+        from hermes.gateway.process import fleet
 
-        print(_fleet.park(ctx.home))
+        print(fleet.park(ctx.home))
         return 0
 
     if installed(ctx.home, ctx.environ) and active(ctx.home, ctx.environ):
@@ -256,7 +279,7 @@ def stop(ctx: Invocation) -> int:
     if owner is None:
         sys.stdout.write("✗ No gateway running for this profile\n")
         return 0
-    from hermes.gateway._serve import planned_stop
+    from hermes.gateway.process.serve import planned_stop
 
     planned_stop(ctx.home, owner.pid)
     send_signal(owner, signal.SIGTERM)
@@ -373,7 +396,7 @@ def _allow(home: Home, platform: str, user: str, *, remove: bool = False) -> Non
 
 
 def install(ctx: Invocation) -> int:
-    from hermes.gateway._service import install as do_install
+    from hermes.gateway.service.systemd import install as do_install
 
     refused = _refuse(ctx, "install")
     if refused is not None:
@@ -385,17 +408,17 @@ def install(ctx: Invocation) -> int:
 
 
 def uninstall(ctx: Invocation) -> int:
-    from hermes.gateway._service import uninstall as do_uninstall
+    from hermes.gateway.service.systemd import uninstall as do_uninstall
 
     return do_uninstall(ctx.home, ctx.environ, keep_running=bool(getattr(ctx.args, "keep_running", False)))
 
 
 def start(ctx: Invocation) -> int:
-    from hermes.gateway import _fleet
-    from hermes.gateway._service import control, installed
+    from hermes.gateway.process import fleet
+    from hermes.gateway.service.systemd import control, installed
 
-    if not ctx.home.profile.is_default and _fleet.parked(ctx.home) and _fleet.serving(ctx.home) is not None:
-        print(_fleet.unpark(ctx.home))
+    if not ctx.home.profile.is_default and fleet.parked(ctx.home) and fleet.serving(ctx.home) is not None:
+        print(fleet.unpark(ctx.home))
         return 0
     if not installed(ctx.home, ctx.environ) or _hosted(ctx.home) is not None:
         refused = _refuse(ctx, "start")
@@ -415,11 +438,11 @@ def start(ctx: Invocation) -> int:
 def restart(ctx: Invocation) -> int:
     """With a service: its manager restarts it. Without one: stop the gateway that runs, then run one
     here in the foreground, as `main` does (`--detach`: start it in the background instead)."""
-    from hermes.gateway import _fleet
-    from hermes.gateway._service import control, installed
+    from hermes.gateway.process import fleet
+    from hermes.gateway.service.systemd import control, installed
 
     if _hosted(ctx.home) is not None and not getattr(ctx.args, "force", False):
-        print(_fleet.unpark(ctx.home) if _fleet.parked(ctx.home) else _fleet.restart_profile(ctx.home))
+        print(fleet.unpark(ctx.home) if fleet.parked(ctx.home) else fleet.restart_profile(ctx.home))
         return 0
     if not installed(ctx.home, ctx.environ):
         refused = _refuse(ctx, "restart")
@@ -430,12 +453,21 @@ def restart(ctx: Invocation) -> int:
         print("✓ Service restarted" if result.returncode == 0 else
               f"✗ Could not restart the gateway service: {result.stderr.strip()}")
         return 0 if result.returncode == 0 else 1
+    from hermes.gateway.ondemand import StartOutcome, legacy_holder, restart_running
+
+    if getattr(ctx.args, "detach", False):   # in the background; a gateway `main` started is replaced too
+        done = restart_running(ctx.home, ctx.environ)
+        if done.outcome is StartOutcome.NOT_RUNNING:
+            from hermes.rpc.commands import gateway_ensure
+
+            return gateway_ensure(ctx)
+        print("\n".join(done.lines))
+        return 0 if done.running else 1
     if running(ctx.home) is not None:
         stop(ctx)
-    if getattr(ctx.args, "detach", False):
-        from hermes.rpc.commands import gateway_ensure
-
-        return gateway_ensure(ctx)
+    if legacy_holder(ctx.home) is not None:
+        args = ctx.args
+        args.replace = True   # `main`'s gateway, which `stop` cannot see: the run below replaces it
     print("Starting gateway...")
     return run(ctx)
 

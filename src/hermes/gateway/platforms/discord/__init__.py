@@ -10,7 +10,7 @@ Configured by `DISCORD_BOT_TOKEN` (or `discord.token`). Read from the `discord:`
 
 In: `connect` asks REST for the Gateway URL (a rejected token is `Fatal`) and identifies, or
 resumes the last session so Discord replays what the bot missed with the same message ids.
-MESSAGE_CREATE passes `main`'s gates (`_policy`) and becomes an `Inbound`: a DM, a guild channel
+MESSAGE_CREATE passes `main`'s gates (`policy`) and becomes an `Inbound`: a DM, a guild channel
 (`group`), or a thread whose chat id is the thread's. A top-level message that would open an
 auto-thread is keyed by the thread it opens: Discord gives a thread started from a message that
 message's id, so the chat is known before the thread exists, and the thread is opened at the first
@@ -23,7 +23,6 @@ Out: `POST /channels/{id}/messages` with the rendered text (tables as bullets), 
 write whose answer was lost is settled by sending it again (`resolve`). Lengths are characters,
 2,000 per message. Edits, deletes, typing, reactions, and files (voice as native voice messages).
 """
-from __future__ import annotations
 
 import asyncio
 import datetime
@@ -34,13 +33,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.discord import _commands, _files
-from hermes.gateway.platforms.discord._chats import Channel, Chats, Joined
-from hermes.gateway.platforms.discord._format import render, strip_mention, thread_name
-from hermes.gateway.platforms.discord._policy import Policy, Route, Seen
-from hermes.gateway.platforms.discord._rest import API, Rest, refusal
-from hermes.gateway.platforms.discord._socket import (
+from hermes.gateway.platforms.discord import commands as _commands
+from hermes.gateway.platforms.discord import uploads
+from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
+from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
+from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
     GUILD_MESSAGES,
@@ -49,6 +46,9 @@ from hermes.gateway.platforms.discord._socket import (
     TOKEN_REJECTED,
     Socket,
 )
+from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
+from hermes.gateway.platforms.discord.rest import API, Rest, refusal
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -60,10 +60,12 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -180,7 +182,7 @@ class DiscordAdapter:
             text = f"{block}\n\n{text}" if text else block
         if route is Route.THREAD:
             guild = await self.chats.guild_name(channel.guild_id) if channel.guild_id else None
-            chat = self.chats.thread(str(m["id"]), name, channel, guild)
+            chat = self.chats.thread(ids.chat_id(str(m["id"])), name, channel, guild)
             if str(m["id"]) not in self.chats.channels:   # a replay of a message whose thread is open
                 self._pending[str(m["id"])] = (channel.id, name)
         else:
@@ -189,9 +191,10 @@ class DiscordAdapter:
                 await self.joined.mark(channel.id)
         reference = m.get("message_reference") or {}
         return Inbound(
-            chat=chat, sender=_sender(m, seen.bot), message_id=str(m["id"]), text=text or EMPTY_TEXT,
+            chat=chat, sender=_sender(m, seen.bot), message_id=ids.platform_message_id(m["id"]),
+            text=text or EMPTY_TEXT,
             at=_when(m), media=media,
-            reply_to=str(reference["message_id"]) if reference.get("message_id") else None,
+            reply_to=ids.platform_message_id(str(reference["message_id"])) if reference.get("message_id") else None,
             reply_text=referenced.get("content") or None,
             reply_own=bool(referenced) and str((referenced.get("author") or {}).get("id")) == me)
 
@@ -249,7 +252,7 @@ class DiscordAdapter:
         acked = await self._respond(data, ack)
         chat = await self.chats.chat(channel, author=user.get("username"))
         sender = _sender({"author": user, "member": data.get("member")}, bool(user.get("bot")))
-        await sink(Inbound(chat=chat, sender=sender, message_id=f"i{data['id']}", text=text,
+        await sink(Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(f"i{data['id']}"), text=text,
                            at=_snowflake_time(str(data["id"]))))
         if kind == 2 and acked:
             await self._finish(data, _commands.followup(str(body.get("name") or "")))
@@ -287,9 +290,9 @@ class DiscordAdapter:
         known = self.chats.channels.get(channel_id)
         forum = known is not None and known.forum
         if out.file is not None:
-            limit = max(_files.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
+            limit = max(uploads.DEFAULT_UPLOAD_LIMIT, self.chats.upload_limits.get(known.guild_id or "", 0)
                         if known is not None else 0)
-            result = await _files.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
+            result = await uploads.upload(self.rest, channel_id, out.file, base, limit=limit, forum=forum)
         elif forum:
             result = await self._forum_post(channel_id, base, out.text)
         else:
@@ -304,7 +307,7 @@ class DiscordAdapter:
             body["nonce"] = hashlib.blake2b(out.key.encode(), digest_size=8).hexdigest()
             body["enforce_nonce"] = True
         if out.silent:
-            body["flags"] = _files.SILENT_FLAG
+            body["flags"] = uploads.SILENT_FLAG
         reply_to = out.target.reply_to
         if reply_to and reply_to.isdigit() and reply_to != channel_id:   # an auto-thread's starter is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
@@ -322,7 +325,7 @@ class DiscordAdapter:
 
     async def _forum_post(self, forum_id: str, base: dict[str, Any], text: str) -> SendResult:
         """A forum takes no plain messages: the text starts a new post, titled by its first line."""
-        from hermes.gateway.platforms.discord._format import forum_title
+        from hermes.gateway.platforms.discord.format import forum_title
 
         message = {k: v for k, v in base.items() if k not in ("nonce", "enforce_nonce", "message_reference")}
         answer = await write(self.rest.call("POST", f"/channels/{forum_id}/threads", body={
@@ -369,7 +372,7 @@ class DiscordAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Discord shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
         if out.buttons:
             body["components"] = components(out.buttons)
@@ -378,7 +381,7 @@ class DiscordAdapter:
         result = _result(answer)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quiet_call("DELETE", f"/channels/{chat.chat_id}/messages/{message_id}")
 
     async def typing(self, chat: ChatRef) -> None:
@@ -387,7 +390,7 @@ class DiscordAdapter:
                 and chat.chat_type is ChatType.THREAD:
             await self.joined.mark(channel_id)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """Set the bot's one reaction on a message (`main`'s 👀, then ✅ or ❌); an auto-thread's
         first message lives in the channel the thread was opened from."""
         if not self.policy.reactions:
@@ -470,7 +473,7 @@ def _sender(m: dict[str, Any], bot: bool) -> Sender:
     author = m.get("author") or {}
     member = m.get("member") or {}
     name = member.get("nick") or author.get("global_name") or author.get("username")
-    return Sender(str(author["id"]) if author.get("id") else None, name, is_bot=bot)
+    return Sender(ids.user_id(str(author["id"])) if author.get("id") else None, name, is_bot=bot)
 
 
 def _when(m: dict[str, Any]) -> float:
@@ -507,7 +510,7 @@ def _quote(emoji: str) -> str:
 
 
 def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
-    token = settings.token or settings.env("DISCORD_BOT_TOKEN")
+    token = settings.token or settings.secret("DISCORD_BOT_TOKEN")
     if not token:
         raise Fatal("Discord needs DISCORD_BOT_TOKEN")
     policy = Policy.read(settings.extra, settings.secrets)

@@ -5,7 +5,7 @@
  * its rows and only the open block is laid out again.
  */
 
-import type { Message, ToolCallId, ToolResultPart } from '@hermes/wire'
+import { isJsonObject, parseJson, type Message, type ToolCallId, type ToolResultPart } from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
 import { truncate } from '../text/width'
@@ -34,12 +34,20 @@ export interface ToolLive {
   readonly seconds: number | null
 }
 
+export interface ToolCall {
+  readonly call: ToolCallId
+  readonly name: string
+  readonly arguments: string
+}
+
 export interface LayoutInput {
   readonly message: Message | null
   /** Live text and reasoning for a message being written. */
   readonly live: { readonly text: string; readonly reasoning: string } | null
   readonly result: (call: ToolCallId) => ToolResultPart | undefined
   readonly tool: (call: ToolCallId) => ToolLive | undefined
+  /** Calls the live turn started for this message (a stored message carries its own). */
+  readonly calls: readonly ToolCall[]
 }
 
 const USER_FOLD = 12
@@ -110,29 +118,62 @@ function clip(block: string, width: number): string {
     .join('\n')
 }
 
-function toolRows(
-  call: { readonly call: ToolCallId; readonly name: string; readonly arguments: string },
-  input: LayoutInput,
-  o: LayoutOptions,
-): Line[] {
+/** One line saying what a call does: its command, path or query, not its JSON. */
+export function toolPreview(name: string, args: string): string {
+  const value = parseJson(args)
+  if (!isJsonObject(value)) return args.replace(/\s+/g, ' ')
+  const get = (k: string): string | undefined => {
+    const v = value[k]
+    return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined
+  }
+  const command = get('command') ?? get('cmd')
+  if (command !== undefined) return `$ ${command}`
+  const path = get('path') ?? get('file') ?? get('file_path')
+  const pattern = get('pattern') ?? get('query') ?? get('url')
+  if (pattern !== undefined) return path === undefined ? pattern : `${pattern}  in ${path}`
+  if (path !== undefined) return get('offset') === undefined ? path : `${path}:${get('offset')}`
+  const strings = Object.values(value).filter(v => typeof v === 'string')
+  return strings.length > 0 ? strings.join(' · ') : name
+}
+
+/** What a tool's result says to a reader: a JSON envelope's output (and error, exit code) as text. */
+export function resultText(content: string): string {
+  const value = content.startsWith('{') ? parseJson(content) : undefined
+  if (!isJsonObject(value)) return content
+  const out = value['output'] ?? value['content'] ?? value['result']
+  const error = value['error']
+  const code = value['exit_code']
+  const parts: string[] = []
+  if (typeof out === 'string' && out !== '') parts.push(out)
+  if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
+  if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
+  return parts.length > 0 ? parts.join('\n') : content
+}
+
+function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
   const live = input.tool(call.call)
   const result = input.result(call.call)
-  const state: ToolState = live?.state ?? (result === undefined ? 'running' : result.is_error ? 'error' : 'done')
+  const state: ToolState =
+    live?.state ?? (result === undefined ? 'running' : result.is_error ? 'error' : 'done')
   const mark = state === 'running' ? '◌' : state === 'error' ? '✗' : '●'
   const markStyle: Style = { fg: state === 'error' ? t.error : state === 'running' ? t.warn : t.ok }
-  const args = sanitize(call.arguments).replace(/\s+/g, ' ')
+  const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
   const secs = live?.seconds
-  const tail = secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
+  const tail =
+    secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
   const head: Line = [
     gutter('  '),
     { text: `${mark} `, style: markStyle },
     { text: call.name, style: { fg: t.text, bold: true } },
-    { text: ' ' + truncate(args, Math.max(0, o.width - call.name.length - 8 - tail.length)), style: { fg: t.muted } },
+    {
+      text: ' ' + truncate(args, Math.max(0, o.width - call.name.length - 8 - tail.length)),
+      style: { fg: t.muted },
+    },
     { text: tail, style: { fg: t.muted } },
   ]
   const out: Line[] = [head]
-  const body = result?.content ?? live?.progress ?? ''
+  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
   if (body === '') return out
   const lines = sanitize(body).split('\n')
   const whole = o.expanded.has(call.call)
@@ -140,11 +181,18 @@ function toolRows(
   const rail: Span = gutter('    ⎿ ', { fg: t.border })
   const cont: Span = gutter('      ', {})
   shown.forEach((l, i) => {
-    const rows = wrap([{ text: l.slice(0, o.width * 2), style: { fg: t.muted } }], Math.max(4, o.width - 6), { edgeSpace: false })
-    rows.slice(0, whole ? rows.length : 2).forEach((w, j) => out.push([i === 0 && j === 0 ? rail : cont, ...w.spans]))
+    const rows = wrap([{ text: l.slice(0, o.width * 2), style: { fg: t.muted } }], Math.max(4, o.width - 6), {
+      edgeSpace: false,
+    })
+    rows
+      .slice(0, whole ? rows.length : 2)
+      .forEach((w, j) => out.push([i === 0 && j === 0 ? rail : cont, ...w.spans]))
   })
   if (lines.length > shown.length)
-    out.push([cont, { text: `… ${lines.length - shown.length} more lines`, style: { fg: t.muted, italic: true } }])
+    out.push([
+      cont,
+      { text: `… ${lines.length - shown.length} more lines`, style: { fg: t.muted, italic: true } },
+    ])
   return out
 }
 
@@ -155,19 +203,31 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
   const out: Line[] = []
   if (m !== null && (m.display_kind === 'hidden' || m.role === 'tool')) return out
   if (m !== null && m.role === 'user') {
-    const text = m.parts.map(p => (p.kind === 'text' ? p.text : p.kind === 'attachment' ? `[${p.name}]` : '')).join('')
-    const rows = wrapped(text, { fg: t.label }, o.width, gutter('❯ ', { fg: t.prompt, bold: true }), gutter('  '))
+    const text = m.parts
+      .map(p => (p.kind === 'text' ? p.text : p.kind === 'attachment' ? `[${p.name}]` : ''))
+      .join('')
+    const rows = wrapped(
+      text,
+      { fg: t.label },
+      o.width,
+      gutter('❯ ', { fg: t.prompt, bold: true }),
+      gutter('  '),
+    )
     const whole = o.expanded.has(m.id)
     out.push(...(whole ? rows : rows.slice(0, USER_FOLD)))
     if (!whole && rows.length > USER_FOLD)
-      out.push([gutter('  '), { text: `… ${rows.length - USER_FOLD} more lines`, style: { fg: t.muted, italic: true } }])
+      out.push([
+        gutter('  '),
+        { text: `… ${rows.length - USER_FOLD} more lines`, style: { fg: t.muted, italic: true } },
+      ])
     return out
   }
   if (m !== null && m.role === 'system') {
     const text = m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
     return wrapped(text, { fg: t.muted }, o.width, gutter('· ', { fg: t.muted }), gutter('  '))
   }
-  const reasoning = input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
+  const reasoning =
+    input.live?.reasoning ?? m?.parts.map(p => (p.kind === 'reasoning' ? p.text : '')).join('') ?? ''
   const text = input.live?.text ?? m?.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') ?? ''
   if (reasoning !== '') {
     const tokens = Math.ceil(reasoning.length / 4)
@@ -177,6 +237,9 @@ export function messageRows(input: LayoutInput, o: LayoutOptions, cache: BlockCa
     const md = cache.markdown(text, t, Math.max(8, o.width - 2))
     for (const line of md) out.push([gutter('  '), ...line])
   }
-  for (const p of m?.parts ?? []) if (p.kind === 'tool_call') out.push(...toolRows(p, input, o))
+  const stored = (m?.parts ?? []).filter(p => p.kind === 'tool_call')
+  const seen = new Set(stored.map(p => p.call))
+  for (const p of stored) out.push(...toolRows(p, input, o))
+  for (const c of input.calls) if (!seen.has(c.call)) out.push(...toolRows(c, input, o))
   return out
 }

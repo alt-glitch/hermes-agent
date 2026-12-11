@@ -10,8 +10,6 @@ files; main runs after. stdout, stderr and exit code must be identical, and neit
 the output and what each leaves in `state.db` and `sessions/` must be the same.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import random
@@ -52,6 +50,24 @@ USER_TEXTS = [
     f"{SUMMARY}\n{END}\n  ",
     f"carried prior text{MERGED}{SUMMARY} body", f"{PRIOR}\n  unwrapped prior{MERGED}  {SUMMARY}", f"{MERGED}{SUMMARY}",
     "[CONTEXT SUMMARY]: legacy summary only", "tab\there and a long tail " + "z" * 80, "x\x1ey joint",
+]
+# A first user row that is a `/skill` invocation or a channel's auto-loaded skill (main's scaffolds): the list
+# shows it as typed. Found on a real home, where `sessions list` refused the whole listing over one such row.
+INVOKED = ('[IMPORTANT: The user has invoked the "{name}" skill, indicating they want you to follow its '
+           "instructions. The full skill content is loaded below.]\n\n{body}")
+INSTRUCTION = "\n\nThe user has provided the following instruction alongside the skill invocation: {text}"
+AUTO = ('[IMPORTANT: The "{name}" skill is auto-loaded. Follow its instructions for this session.]\n\n{body}\n\n'
+        "[Skill directory: /s] then run them with the terminal tool using the absolute path.\n\n{text}")
+USER_TEXTS += [
+    INVOKED.format(name="work", body="# Work\nDo the work.") + INSTRUCTION.format(text="fix the title leak"),
+    INVOKED.format(name="work", body="# Work\nDo the work."),
+    INVOKED.format(name="long", body="lorem ipsum " * 120) + INSTRUCTION.format(text="after a long body")
+    + "\n\n[Runtime note: x]",
+    INVOKED.format(name="/clean /work", body="").replace(" skill,", " skill bundle,")
+    + "\nUser instruction: tidy up\n\n[Loaded as part of the stacked skill invocation \"clean\".]",
+    AUTO.format(name="triage", body="Triage body.", text="please triage this"),
+    AUTO.format(name="triage", body="Triage body.", text=""),
+    INVOKED.format(name="x", body="y").lower(),
 ]
 
 

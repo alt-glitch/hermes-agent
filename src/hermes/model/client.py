@@ -6,23 +6,23 @@ The stdlib client on purpose: a one-shot pays for every import before its first 
 bundle only where the interpreter finds none); proxies come from the caller's environment, never
 for loopback.
 """
-from __future__ import annotations
 
 import contextlib
 import datetime
 import http.client
 import json
 import socket
+import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.model import wire
 from hermes.model.cancel import Cancel
-from hermes.model.errors import ModelError, classify
+from hermes.model.errors import ModelError, classify, limit_resets_at
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
-from hermes.model.wire._sse import Decoder
 from hermes.model.wire.bedrock import converse_events
+from hermes.model.wire.sse import Decoder
 
 MAX_ERROR_BODY = 64 * 1024
 
@@ -81,10 +81,10 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
     headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
     target = Endpoint.parse(request.url)
     if target.host.endswith(".amazonaws.com"):  # the AWS modules load only for AWS
-        from hermes.model import _aws
+        from hermes.model import aws_auth
 
-        if _aws.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
-            headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
+        if aws_auth.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
+            headers = aws_auth.authorize(request.method, target.request_url, headers, data, environ,
                                      datetime.datetime.now(datetime.UTC))
     connection = _connect(target, request.timeout.read, environ)
     # The socket as connected: http.client drops `connection.sock` once a closing response is being
@@ -146,14 +146,24 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
         parsed = json.loads(raw)
         error = parsed.get("error")
         message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
-        code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
+        # The error's own name, as `main` keeps it on a benched key: `code`, else `type`, else a bare
+        # string `error` beside them (xAI); a number is not a name.
+        holder = error if isinstance(error, dict) else parsed if isinstance(parsed, dict) else {}
+        named = holder.get("code") or holder.get("type") or holder.get("error")
+        code = named.strip() if isinstance(named, str) else ""
         if error is None and isinstance(aws := parsed.get("message") or parsed.get("Message"), str):
             # AWS names the error in a header and puts only `message` in the body.
             kind = (response.getheader("x-amzn-errortype") or "").partition(":")[0]
             message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
-    return classify(response.status, message, _retry_after(response.getheader("retry-after"), parsed), code=code)
+    headers, now = {name.lower(): value for name, value in response.getheaders()}, time.time()
+    # A 429 names its own window in its body, its `Retry-After` or its words (a 403 only in its words).
+    named = {"retry-after": headers["retry-after"]} if "retry-after" in headers and response.status == 429 else {}
+    window = limit_resets_at(named, parsed if response.status == 429 else None, message, now) \
+        if response.status in (403, 429) else None
+    return classify(response.status, message, _retry_after(response.getheader("retry-after"), parsed), code=code,
+                    resets_at=limit_resets_at(headers, parsed, message, now), window_at=window)
 
 
 def _retry_after(header: str | None, body: Any) -> float | None:
@@ -196,9 +206,9 @@ def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
 
 def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
     """Bedrock's framed stream: Converse events, or the Anthropic events InvokeModel chunks carry."""
-    from hermes.model.wire import _eventstream
+    from hermes.model.wire import eventstream
 
-    decoder = _eventstream.Decoder()
+    decoder = eventstream.Decoder()
     while True:
         try:
             chunk = response.read1(65536)
@@ -208,7 +218,7 @@ def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
             decoder.close()
             return
         for message in decoder.feed(chunk):
-            if (event := _eventstream.bedrock_event(message)) is not None:
+            if (event := eventstream.bedrock_event(message)) is not None:
                 yield _checked(event)
 
 

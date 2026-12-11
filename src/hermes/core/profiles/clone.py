@@ -1,0 +1,405 @@
+"""A new profile from an existing home: data in (`CloneRequest`), files out (a staging directory
+that `ProfileStore.create` publishes with one rename).
+
+`CloneMode.CLONE` takes the source's config.yaml, `.env`, SOUL.md, skills and its two memory files;
+`CloneMode.CLONE_ALL` takes the whole home except its history (sessions, `state.db`, checkpoints,
+backups, cron jobs) and, from the default home, the installation around it. Either leaves the
+source's messaging channels behind unless `keep_channels`: bot keys and allowlists in `.env`,
+platform sections in config.yaml, and (`CLONE_ALL`) the bots' runtime state, because two gateways on
+one bot token fight over it. A `CLONE` config is migrated to the current schema; a `CLONE_ALL` copy
+stays as it was.
+
+`prepare` reads the source and decides every refusal before anything is written; a refusal is a
+`CloneRefused` carrying a `Refusal`, which the caller words. The refusals that are not "no such
+source" name forms whose outcome depends on parts not rebuilt: a copy of logins (their single-use
+grants must be dropped), a keychain vault, plugins or a memory provider in a `CLONE` source, a
+launch model or voice settings the clone would inherit, a config the migration cannot settle
+without effects.
+"""
+
+import contextlib
+import enum
+import os
+import re
+import shutil
+import stat
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from hermes.core.home import Home
+from hermes.core.profiles import channels
+from hermes.core.profiles.channels import Tree
+
+if TYPE_CHECKING:
+    from hermes.core.config import yaml
+
+# What a created profile starts with, fresh or cloned: these folders, made at the umask ...
+PROFILE_DIRS = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
+# ... and, when it has no keys of its own, this `.env`.
+PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
+                   "# API keys and tokens set here override the shell environment.\n"
+                   "# Behavioral settings belong in config.yaml, not here.\n")
+
+# Never copied by CLONE_ALL, from any source: history, and state bound to the source (its cron
+# jobs would run twice, its sign-ins and migrations are its own).
+_HISTORY = frozenset({"state.db", "state.db-wal", "state.db-shm", "sessions", "backups", "state-snapshots",
+                      "checkpoints", "cron", "webapp", "backend_migration", "backend_migration.json"})
+# ... and from the default home only: the installation and what lives beside the profile.
+_INSTALL = frozenset({"hermes-agent", ".worktrees", "profiles", "bin", "node_modules", ".hermes-runtime", "node",
+                      "models", "runtimes", "portal-recovery", "lost+found"})
+_GATEWAY_STORES = re.compile(r"gateway-connections?(?:-tokens)?\.json(?:\..+)?")
+# Runtime identity of the source's processes: a clone that kept them could stop the source's.
+_RUNTIME = ("gateway.pid", "gateway_state.json", "processes.json", "bot-desktop/launcher.pid", "bot-desktop/env",
+            "bot-desktop/rfb.sock", "bot-desktop/lease.json", "bot-desktop/lease.lock",
+            "bot-desktop/browser-profile/DevToolsActivePort", "bot-desktop/browser-profile/SingletonLock",
+            "bot-desktop/browser-profile/SingletonCookie", "bot-desktop/browser-profile/SingletonSocket")
+_UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
+_CORE_MEMORY = frozenset({"", "builtin", "built-in", "core", "default", "local", "none"})
+
+
+class CloneMode(enum.Enum):
+    CLONE = "clone"  # the identity: config, keys, SOUL.md, skills, memories
+    CLONE_ALL = "clone-all"  # the whole home but its history
+
+
+class Refusal(enum.Enum):
+    """Why a clone is refused, before anything is written."""
+
+    SOURCE_MISSING = "the source home does not exist"
+    ENV_REFERENCE = "a .env value naming another variable"
+    UNREADABLE_CONFIG = "a config.yaml this build cannot read"
+    SOURCE_LOGINS = "logins and vaults of the source"  # CLONE_ALL
+    SOURCE_PLUGINS = "plugins of the source"  # CLONE
+    MEMORY_PROVIDER = "a memory provider"  # CLONE
+    COPIES_LOGINS = "copying logins"
+    LAUNCH_VOICE = "voice settings of the launch profile"
+    LAUNCH_MODEL = "a launch model the clone would inherit"
+    NEEDS_EFFECTS = "a config.yaml that needs more than a migration"  # CLONE
+
+
+class CloneRefused(Exception):
+    """A clone this build will not make; *reason* is for the caller to word, *source* the home asked for."""
+
+    def __init__(self, reason: Refusal, source: Path) -> None:
+        super().__init__(f"{reason.value}: {source}")
+        self.reason, self.source = reason, source
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CloneRequest:
+    source: Home  # the home cloned from
+    launch: Home  # the profile the caller runs as: an empty clone takes its keys
+    mode: CloneMode = CloneMode.CLONE
+    keep_channels: bool = False  # copy bot tokens, allowlists and platform sections too
+    isolated_auth: bool = False  # the clone would not share the default profile's logins
+    sync_imports: bool = False  # carry `import-sync.json` (CLONE)
+    soul: str  # SOUL.md for a clone whose source has none, and in place of a seeded one
+    seeded_souls: frozenset[str] = frozenset()  # SOUL.md texts Hermes wrote and the user never changed
+
+
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    """A request whose source was read and every refusal decided; `build` only writes."""
+
+    request: CloneRequest
+    config: Tree  # the source's config.yaml ({} when absent or unreadable)
+    env: bytes  # the source's `.env` (b"" when absent)
+    running: frozenset[str]  # the shared-prefix platforms the source runs
+
+    def channels_left(self) -> list[str]:
+        """The platforms whose settings the clone leaves behind, sorted; [] when they are kept."""
+        if self.request.keep_channels:
+            return []
+        return channels.configured(self.config, self.env, _env_values(self.env))
+
+
+def prepare(request: CloneRequest) -> Prepared:
+    """Read the source and refuse, before anything is written, what this build cannot clone."""
+    source = request.source.path
+    if not _same(source, request.launch.path) and not source.is_dir():
+        raise CloneRefused(Refusal.SOURCE_MISSING, source)
+    env = _read(source / ".env")
+    config = _tree(source / "config.yaml")
+    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)))
+    reason = _refusal(prepared)
+    if reason is not None:
+        raise CloneRefused(reason, source)
+    return prepared
+
+
+def _refusal(prepared: Prepared) -> Refusal | None:
+    request, source = prepared.request, prepared.request.source.path
+    launch, root = request.launch.path, request.launch.root
+    for env in (prepared.env, _read(launch / ".env")):  # the launch keys may fill an empty .env
+        if any("${" in value for value in _env_values(env).values()):
+            return Refusal.ENV_REFERENCE
+    if (source / "config.yaml").exists() and not prepared.config and _read(source / "config.yaml").strip():
+        return Refusal.UNREADABLE_CONFIG
+    if request.mode is CloneMode.CLONE_ALL:
+        if any(os.path.lexists(source / held) for held in ("auth.json", ".anthropic_oauth.json", "vault")):
+            return Refusal.SOURCE_LOGINS
+    else:
+        if _has_entries(source / "plugins"):
+            return Refusal.SOURCE_PLUGINS
+        memory = prepared.config.get("memory")
+        provider = memory.get("provider") if isinstance(memory, dict) else None
+        if isinstance(provider, str) and provider.strip().lower() not in _CORE_MEMORY:
+            return Refusal.MEMORY_PROVIDER
+    auth_home = source if (source / "auth.json").exists() else root
+    shared = not request.isolated_auth and _same(auth_home, root)
+    if not shared and (auth_home / "auth.json").is_file():
+        return Refusal.COPIES_LOGINS
+    clone_tree = _configured(prepared, _read(source / "config.yaml").decode("utf-8", errors="replace"),
+                             dry_run=True)[1]
+    launch_tree = prepared.config if _same(launch, source) else _tree(launch / "config.yaml")
+    if any(launch_tree.get(k) and k not in clone_tree for k in ("stt", "tts", "voice")):
+        return Refusal.LAUNCH_VOICE
+    if _inherits_model(launch_tree.get("model"), clone_tree.get("model")):
+        return Refusal.LAUNCH_MODEL
+    return None
+
+
+def _inherits_model(launch: object, clone: object) -> bool:
+    """Whether the old command would copy the launch model into the clone (not ported)."""
+    if isinstance(clone, str) or (isinstance(clone, dict) and clone.get("provider") and clone.get("default")):
+        return False  # its own pin stays (a string the old code crashed on, leaving it as it was)
+    if isinstance(launch, dict):
+        return bool(launch.get("provider") and launch.get("default"))
+    return bool(launch)  # the old loader's view of another shape is not ported: refuse rather than guess
+
+
+# --- the build ---------------------------------------------------------------------------------------
+
+
+def build(staging: Path, prepared: Prepared) -> bool:
+    """Fill *staging* with the clone. True when its `.env` took the launch profile's keys."""
+    request, source = prepared.request, prepared.request.source.path
+    whole = request.mode is CloneMode.CLONE_ALL
+    if whole:
+        _copy_everything(source, staging, is_root=_same(source, request.launch.root))
+    else:
+        _copy_identity(source, staging, sync_imports=request.sync_imports)
+    if not request.keep_channels:
+        _write_if_changed(staging / ".env", channels.strip_env(_read(staging / ".env"), prepared.running))
+        if whole:
+            for entry in channels.state_entries(staging):
+                _remove(entry)
+    _finish(staging, prepared)
+    return _mirror_launch_env(staging, request)
+
+
+def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
+    for part in PROFILE_DIRS:
+        (staging / part).mkdir(parents=True, exist_ok=True)
+    for relative in ("config.yaml", ".env", "SOUL.md"):
+        _copy_file(source, staging, relative)
+    if (source / "skills").is_dir():
+        shutil.copytree(source / "skills", staging / "skills", symlinks=True, ignore=_uncopyable, dirs_exist_ok=True)
+    for relative in ("memories/MEMORY.md", "memories/USER.md", *(("import-sync.json",) if sync_imports else ())):
+        _copy_file(source, staging, relative)
+
+
+def _copy_file(source: Path, staging: Path, relative: str) -> None:
+    if not (source / relative).exists():
+        return
+    (staging / relative).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source / relative, staging / relative)
+    if relative == ".env":
+        with contextlib.suppress(OSError):
+            os.chmod(staging / relative, 0o600)
+
+
+def _copy_everything(source: Path, staging: Path, *, is_root: bool) -> None:
+    shutil.copytree(source, staging, symlinks=True, ignore=_whole_home_skip(source, is_root), dirs_exist_ok=True)
+    for name in (".env", "config.yaml", "auth.json", "SOUL.md"):  # edited below: never through a link
+        path = staging / name
+        if path.is_symlink():
+            target = Path(os.path.realpath(source / name))
+            path.unlink()
+            if target.is_file():
+                shutil.copy2(target, path)
+    with contextlib.suppress(OSError):
+        os.chmod(staging / ".env", 0o600)
+    for part in PROFILE_DIRS:  # the history folders left out still exist, empty, so the clone runs
+        (staging / part).mkdir(parents=True, exist_ok=True)
+    for stale in _RUNTIME:
+        (staging / stale).unlink(missing_ok=True)
+
+
+def _whole_home_skip(source: Path, is_root: bool) -> Callable[[str, list[str]], set[str]]:
+    top = source.resolve()
+    excluded = _HISTORY | (_INSTALL if is_root else frozenset())
+
+    def skip(parent: str, entries: list[str]) -> set[str]:
+        skipped = _uncopyable(parent, entries)
+        try:
+            here = Path(parent).resolve()
+        except (OSError, ValueError):
+            return skipped  # over-copy rather than drop the user's files
+        if "provider-plugins" in entries and here == top / "runtime":
+            skipped.add("provider-plugins")  # per-process snapshots, rebuilt from plugins/
+        if here == top:
+            skipped |= excluded & set(entries)
+            skipped |= {e for e in entries if _GATEWAY_STORES.fullmatch(e.casefold())}
+        return skipped
+
+    return skip
+
+
+def _uncopyable(parent: str, entries: list[str]) -> set[str]:
+    """Caches, sockets and temp files by name, and anything that is not a file, folder or link.
+    (`shutil.copytree`'s `ignore` signature: *parent* is the folder holding *entries*.)"""
+    skipped = set()
+    for entry in entries:
+        try:
+            mode = os.lstat(os.path.join(parent, entry)).st_mode
+        except OSError:
+            skipped.add(entry)
+            continue
+        if entry == "__pycache__" or entry.endswith(_UNCOPYABLE_SUFFIXES) or not (
+                stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+            skipped.add(entry)
+    return skipped
+
+
+def _remove(entry: Path) -> None:
+    if entry.is_symlink() or not entry.is_dir():
+        entry.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(entry, ignore_errors=True)
+
+
+def _finish(staging: Path, prepared: Prepared) -> None:
+    from hermes.core.home import initialize
+
+    request = prepared.request
+    if not os.path.lexists(staging / ".env"):
+        _write_private(staging / ".env", PLACEHOLDER_ENV.encode("utf-8"))
+    config = staging / "config.yaml"
+    if config.is_file():
+        text, _, migrated = _configured(prepared, _read(config).decode("utf-8", errors="replace"))
+        _write_if_changed(config, text.encode("utf-8"))
+        # The old migration wrote it owner-only; its other edits kept the mode. No access for others either way.
+        os.chmod(config, (0o600 if migrated else stat.S_IMODE(config.stat().st_mode)) & ~0o007)
+    if not os.path.lexists(staging / "SOUL.md"):
+        (staging / "SOUL.md").write_text(request.soul, encoding="utf-8")
+    if request.mode is CloneMode.CLONE:  # the old --clone reached the home skeleton reading what it copied
+        initialize(staging, request.soul, seeded=request.seeded_souls)
+
+
+def _configured(prepared: Prepared, current: str, *, dry_run: bool = False) -> tuple[str, Tree, bool]:
+    """The clone's config.yaml text and data, and whether a migration changed it: *current* with the
+    multiplexer's flag (CLONE) and the channels (unless kept) taken out, no per-install update
+    channels, and (CLONE) migrated to the current schema."""
+    from hermes.core.config import yaml
+
+    request = prepared.request
+    try:
+        doc = yaml.Document(current)
+    except yaml.YamlError:
+        return current, {}, False
+    if request.mode is CloneMode.CLONE:
+        _drop(doc, [("multiplex_profiles",), ("gateway", "multiplex_profiles")])
+    if not request.keep_channels:
+        _drop(doc, channels.config_paths(doc.data))
+    update = doc.data.get("update")
+    if isinstance(update, dict) and "installs" in update:
+        doc.delete(("update", "installs")) if len(update) > 1 else doc.delete(("update",))
+    migrated = request.mode is CloneMode.CLONE and _migrate(doc, current, prepared, dry_run=dry_run)
+    if doc.text == current:
+        return current, doc.data, migrated
+    # The old writers wrote what they changed as plain UTF-8 with LF line ends.
+    return doc.text.removeprefix("﻿").replace("\r\n", "\n"), doc.data, migrated
+
+
+def _drop(doc: yaml.Document, paths: list[tuple[str, ...]]) -> None:
+    """Delete *paths*; a `gateway` section left empty goes too."""
+    had_gateway = isinstance(doc.data.get("gateway"), dict)
+    for path in paths:
+        doc.delete(path)
+    if had_gateway and doc.data.get("gateway") == {} and any(p[0] == "gateway" for p in paths):
+        doc.delete(("gateway",))
+
+
+def _migrate(doc: yaml.Document, text: str, prepared: Prepared, *, dry_run: bool) -> bool:
+    """Migrate *doc* in place; whether the migration wrote."""
+    from hermes.core.config import migrations, schema
+
+    if not doc.data:
+        return False
+    migrated = migrations.migrate(doc.data, migrations.Context(defaults=schema.defaults(), home_label="",
+                                                               config_text=text))
+    if migrated.effects or (migrated.refusal and dry_run):
+        raise CloneRefused(Refusal.NEEDS_EFFECTS, prepared.request.source.path)
+    if migrated.changed:
+        doc.replace(migrated.doc)
+    return migrated.changed
+
+
+def _mirror_launch_env(staging: Path, request: CloneRequest) -> bool:
+    """A clone whose `.env` assigns nothing takes the launch profile's keys (its bots left out)."""
+    from hermes.core.config.env import EnvFile
+
+    launch = _read(request.launch.path / ".env")
+    mine = EnvFile.parse(_read(staging / ".env")).assignments
+    theirs = EnvFile.parse(launch).assignments
+    if any(a.value is not None for a in mine) or not any(a.value is not None for a in theirs):
+        return False
+    _write_private(staging / ".env", launch if request.keep_channels else channels.strip_env(launch))
+    return True
+
+
+# --- small readers and writers ---------------------------------------------------------------------
+
+
+def _read(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
+
+
+def _tree(path: Path) -> Tree:
+    from hermes.core.config import yaml
+
+    try:
+        return yaml.parse(path.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, yaml.YamlError):
+        return {}
+
+
+def _env_values(raw: bytes) -> Mapping[str, str]:
+    from hermes.core.config.env import EnvFile
+
+    last = {a.name: a.value for a in EnvFile.parse(raw).assignments}
+    return {k: v.strip() for k, v in last.items() if v and v.strip()}
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """*data* in *path*, owner-only when it is created (an existing file keeps its mode)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+
+
+def _write_if_changed(path: Path, data: bytes) -> None:
+    if path.is_file() and data != path.read_bytes():
+        with open(path, "r+b") as handle:  # in place: the file keeps its mode
+            handle.write(data)
+            handle.truncate()
+
+
+def _has_entries(folder: Path) -> bool:
+    try:
+        return any(os.scandir(folder))
+    except OSError:
+        return False
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))

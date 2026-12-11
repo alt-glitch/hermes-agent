@@ -1,6 +1,5 @@
 """`Session.redirect` on a real session (real home, `state.db`, the scripted provider over real
 HTTP): what it answers in each phase of a turn, what it stores, and what a resumed session sends."""
-from __future__ import annotations
 
 import sqlite3
 import threading
@@ -52,7 +51,9 @@ def test_a_redirect_cuts_the_stream_and_the_turn_answers_it(tmp_path: Path) -> N
     assert elapsed < 6.0, "the redirect waited for the cut stream to finish"  # the full stream takes ~9 s
     retry = bodies(log)[-1]["messages"][1:]
     assert retry[1] == {"role": "assistant", "content": "Using S"}
-    assert retry[2]["content"].endswith("Visible response before the interruption:\n\nUsing S\n\nUse Postgres.")
+    assert retry[2]["content"].startswith('<hermes-notice kind="redirect" from="user" intent="act">\n')
+    assert retry[2]["content"].endswith(
+        "Visible response before the interruption:\n\nUsing S\n</hermes-notice>\n\nUse Postgres.")
     with sqlite3.connect(home.path / "state.db") as db:
         rows = db.execute("SELECT role, content, api_content, message_uid FROM messages WHERE session_id = ?"
                           " ORDER BY id", (session_id,)).fetchall()
@@ -99,4 +100,4 @@ def test_while_tools_run_a_redirect_is_a_steer(tmp_path: Path) -> None:
     assert answers == [True] and result.reason is EndReason.ANSWER
     last = bodies(log)[-1]["messages"][-1]
     assert last["role"] == "user" and "also print the date" in last["content"]
-    assert last["content"].startswith("[OUT-OF-BAND USER MESSAGE")
+    assert last["content"].startswith('<hermes-notice kind="steer"')

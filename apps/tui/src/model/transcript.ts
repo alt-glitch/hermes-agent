@@ -124,6 +124,8 @@ export class Transcript {
   /** A tool result row's id to the call it answers (from `tool.finished`), so replays land right. */
   private readonly results = new Map<string, string>()
   private readonly turnInfo = new Map<TurnId, TurnInfo>()
+  /** Messages a running turn took in (busy mode `interrupt`): drawn as a note, never as a prompt. */
+  private readonly corrections = new Set<string>()
   private noteSeq = 0
   version = 0
 
@@ -148,6 +150,20 @@ export class Transcript {
     this.users.delete(request)
     this.order.splice(this.order.indexOf(request), 1)
     this.version += 1
+  }
+
+  /**
+   * A message sent while `turn` ran that the turn took in as a correction (the receipt said
+   * `redirected`): main draws `correction redirected` under the turn's prompt, and no prompt row
+   * for the message itself.
+   */
+  redirected(request: string, turn: TurnId | null): void {
+    if (this.corrections.has(request)) return
+    this.corrections.add(request)
+    if (this.users.delete(request)) this.order.splice(this.order.indexOf(request), 1)
+    const prompt = turn === null ? undefined : this.turnInfo.get(turn)?.request
+    const at = prompt === undefined ? -1 : this.order.indexOf(prompt)
+    this.note('system', 'correction redirected', undefined, at < 0 ? undefined : this.order[at + 1])
   }
 
   /** A client line; `before` puts it ahead of that row (else at the end). */
@@ -175,6 +191,7 @@ export class Transcript {
     this.latest.clear()
     this.results.clear()
     this.turnInfo.clear()
+    this.corrections.clear()
     this.version += 1
   }
 
@@ -329,6 +346,7 @@ export class Transcript {
   /** A stored message: it replaces whatever was drawn for its id. */
   private storeMessage(message: Message, turn: TurnId | null): void {
     if (message.role === 'user') {
+      if (this.corrections.has(message.id)) return
       const text = message.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
       this.place(message.id)
       const local = this.users.get(message.id)

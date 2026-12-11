@@ -9,7 +9,6 @@ tool turns, signed and encrypted reasoning, tool schemas with grammar keywords) 
 wording, repairing again with the same refusal reaches None within two moves (the reasoning setting
 takes two: a level, then none), no resend repeats the request it answers, and the input is unchanged.
 """
-from __future__ import annotations
 
 import copy
 import json

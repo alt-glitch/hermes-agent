@@ -1,4 +1,4 @@
-"""GD-14 (authorization decided by duplicated gates that drift) over `hermes.gateway._access.Access`,
+"""GD-14 (authorization decided by duplicated gates that drift) over `hermes.gateway.inbound.access.Access`,
 the one decision every adapter's messages pass.
 
 Invariants: the same allowlist written as CSV, as a JSON list in a string, or as a YAML list
@@ -11,7 +11,6 @@ it, and only in that chat; a trusted platform (its adapter authenticated the inb
 Baseline counterexample (GD-14 history, 3e2d5b66bb): `main`'s allowlist once admitted any user id
 sharing an `@` localpart with an entry; the `@example` is that pair.
 """
-from __future__ import annotations
 
 import json
 
@@ -19,7 +18,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.gateway import ChatRef, ChatType, PlatformSettings, Sender
-from hermes.gateway._access import Access, Verdict
+from hermes.gateway.inbound.access import Access, Verdict
 
 IDS = st.sampled_from(["111", "1111", "11", "alice", "Alice", "ALİCE", "@u:a.org", "@U:a.org", "-100222", "*"])
 LISTS = st.lists(IDS, max_size=4, unique=True)
@@ -67,9 +66,10 @@ def test_one_decision_whatever_the_spelling(users, chats, allow_all, sender_id, 
 
 
 @given(LISTS, IDS, st.sampled_from([ChatType.DM, ChatType.GROUP]))
-def test_a_trusted_platform_admits_every_inbound(users, sender_id, kind) -> None:
+def test_a_trusted_platform_admits_every_inbound_as_an_event_source(users, sender_id, kind) -> None:
+    """Admitted whatever the lists say, as events (text only), never as a person the lists allow."""
     access = Access.build(_settings("csv", users, [], False), "WEBHOOK", lambda _u: False, trusted=True)
-    assert access.decide(ChatRef("webhook", "c", kind), Sender(sender_id)) is Verdict.ALLOW
+    assert access.decide(ChatRef("webhook", "c", kind), Sender(sender_id)) is Verdict.EVENTS
 
 
 def test_nobody_without_a_list_or_an_open_flag() -> None:

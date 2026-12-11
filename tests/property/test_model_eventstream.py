@@ -9,7 +9,6 @@ SigV4: the signature is a function of the request, not of how its headers are sp
 `sign` reproduces AWS's published test vectors and botocore's output byte for byte (captured with
 `main`'s botocore 1.43.115 under a fixed clock: `_refs/tmp/model/m4/aws_capture.py`).
 """
-from __future__ import annotations
 
 import datetime
 import json
@@ -19,8 +18,8 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.model import ModelError
-from hermes.model._aws import Credentials, sign
-from hermes.model.wire._eventstream import Decoder, Message, bedrock_event, encode
+from hermes.model.aws_auth import Credentials, sign
+from hermes.model.wire.eventstream import Decoder, Message, bedrock_event, encode
 
 NAMES = st.sampled_from([":event-type", ":content-type", ":message-type", "x-é"])
 TEXT = st.text(alphabet=st.characters(codec="utf-8", exclude_categories=("Cs",)), max_size=40)

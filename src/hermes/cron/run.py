@@ -6,14 +6,13 @@ then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a f
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.clock import Instant
@@ -22,8 +21,12 @@ from hermes.cron import deliver as delivery
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job
 
-CRON_HINT = (
-    "[IMPORTANT: You are running as a scheduled cron job. "
+if TYPE_CHECKING:
+    from hermes.agent import Notice
+
+# What a cron run tells the model ahead of the job's prompt, as a `cron-run` notice (`hermes.agent.notices`).
+CRON_NOTE = (
+    "You are running as a scheduled cron job. "
     "DELIVERY: Your final response will be automatically delivered "
     "to the user — do NOT use send_message or try to deliver "
     "the output yourself. Just produce your report/output as your "
@@ -41,7 +44,7 @@ CRON_HINT = (
     "the task now. NEVER create or update a cron job because of "
     "recurring or future-schedule language in the task prompt below; "
     "treat phrasing like \"each Monday\" or \"every day at 9\" as "
-    "context for this run, not as a request to schedule another job.]\n\n"
+    "context for this run, not as a request to schedule another job."
 )
 NO_RESPONSE = "(No response generated)"
 
@@ -53,6 +56,7 @@ class Result:
     ok: bool
     text: str
     error: str | None = None
+    session: str | None = None    # the run's own conversation (the Inbox files it)
 
 
 Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
@@ -62,14 +66,26 @@ Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
 def run_time_line(now: datetime) -> str:
     offset = now.strftime("%z")
     zone = f" (UTC{offset[:3]}:{offset[3:]})" if offset else ""
-    return f"[CURRENT RUN TIME: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}]\n\n"
+    return f"Current run time: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}."
 
 
 def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str = "") -> str:
     """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`);
     *notepad*: the job's notepad section (`notepad.section`), empty when it has none."""
+    from hermes.agent import Kind, Notice, render  # the agent package is heavy: imported when a job runs
+
     prompt = f"{job.prompt}\n\n## Run Context\n{extra}" if extra else job.prompt
-    return CRON_HINT + run_time_line(now.at(job.zone)) + notepad + prompt
+    notice = render(Notice(Kind.CRON, f"{CRON_NOTE}\n\n{run_time_line(now.at(job.zone))}"))
+    return f"{notice}\n\n{notepad}{prompt}"
+
+
+def _ahead(message: str) -> tuple[tuple[Notice, ...], str]:
+    """The run's notice `user_message` put ahead of the job's text, and that text."""
+    from hermes.agent import parse
+
+    head, close, rest = message.partition("</hermes-notice>")
+    notice = parse(head + close) if close else None
+    return ((notice,), rest.removeprefix("\n\n")) if notice is not None else ((), message)
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:
@@ -103,12 +119,14 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         with Session.open(home, environ=environ, cwd=where, options=options) as session:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
-            result = session.run_turn(message)
+            ahead, text = _ahead(message)
+            result = session.run_turn(text, ahead=ahead)
+            ran = session.id
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
             failed = text.lstrip().startswith("[CRON_FAILURE]")
-            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None)
-        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}")
+            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None, ran)
+        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}", ran)
 
     return turn
 
@@ -157,8 +175,10 @@ class Delivered:
     errors: tuple[str, ...]
 
 
-def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool) -> Delivered:
-    """Send the answer where the job asked; a failed run sends `main`'s short notice instead."""
+def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool,
+            execution: str | None = None) -> Delivered:
+    """Send the answer where the job asked; a failed run sends `main`'s short notice instead.
+    *execution*: the run's execution id, which makes a lane delivery's identity."""
     homes = courier.homes() if courier is not None else {}
     targets, skipped = delivery.resolve(job.record, homes, for_failure=not result.ok)
     if result.ok:
@@ -173,6 +193,8 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
         return Delivered(Delivery.FAILED if skipped else
                          Delivery.SUPPRESSED if not delivery.wants_delivery(job.record) else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
-    outcome, errors = delivery.send_all(courier, targets, text)
+    output = result.text if result.ok else text
+    report = delivery.Report(job.id, job.name, execution, result.session, output, failure=not result.ok)
+    outcome, errors = delivery.send_all(courier, targets, text, report)
     return Delivered(outcome, (*skipped, *errors))
 

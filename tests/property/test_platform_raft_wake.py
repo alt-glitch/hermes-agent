@@ -9,7 +9,6 @@ Content-free: a payload holding a content-shaped field at any depth (`text`, `bo
 `message`, `messages`, `preview`, `snippet`, any case) is refused, so no message body or sender ever
 reaches the agent through the wake channel.
 """
-from __future__ import annotations
 
 from typing import Any
 

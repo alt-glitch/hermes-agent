@@ -2,8 +2,6 @@
 answers the metadata flags, refuses installs something else updates, and hands a git checkout to
 `hermes.services.update`, which moves it and installs the new code."""
 
-from __future__ import annotations
-
 import contextlib
 import sys
 from collections.abc import Callable, Mapping

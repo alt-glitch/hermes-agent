@@ -5,8 +5,6 @@ hand in what they read from Hermes (`plugin.settings`, `plugin.secret`, the plat
 reads the process environment, so one process serving two profiles never mixes their instances.
 """
 
-from __future__ import annotations
-
 import json
 import urllib.error
 import urllib.request

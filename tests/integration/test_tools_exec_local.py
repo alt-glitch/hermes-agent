@@ -1,6 +1,5 @@
 """The terminal and process_manage tools on the local backend: real bash, real process trees, a real
 home on disk. Every conversation is closed at the end, which must leave no process behind."""
-from __future__ import annotations
 
 import json
 import os
@@ -14,9 +13,9 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.proc import ProcessId, pid_alive
 from hermes.tools.exec import completions, next_completion
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -95,7 +94,7 @@ def test_background_poll_log_wait_and_one_completion(ctx: ToolContext) -> None:
     assert manage(ctx, action="poll", session_id=sid[5:11])["session_id"] == sid
     notice = next_completion(ctx.state, 10)
     assert notice is not None and notice.kind == "completion" and notice.session_id == sid
-    assert notice.text.startswith(f"[IMPORTANT: Background process {sid} completed normally (exit code 0).")
+    assert notice.text.startswith(f"Background process {sid} completed normally (exit code 0).")
     assert completions(ctx.state) == []
     log = manage(ctx, action="log", session_id=sid, offset=1, limit=1)
     assert (log["output"], log["total_lines"], log["showing"]) == ("line2", 3, "1 lines")

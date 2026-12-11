@@ -15,13 +15,12 @@ the file is the same on every machine.
 
 import json
 import os
-from socket import gethostname
 import sys
 from pathlib import Path
-
-from starlette.testclient import TestClient
+from socket import gethostname
 
 import hermes_cli.web_server as web
+from starlette.testclient import TestClient
 
 FIXED_HOME = "/home/user/.hermes"
 FIXED_CWD = "/home/user"

@@ -11,7 +11,7 @@ In: the first connect takes every message already in the inbox as old (only mail
 is answered); each poll reads the UNSEEN messages not handled yet. Their headers are read first,
 and mail from ourselves, from automated senders (`noreply@`, `Auto-Submitted`, bulk `Precedence`,
 `List-Unsubscribe`, ...) or whose `From:` the user's receiving server does not vouch for
-(`_sender.verify`) is marked seen and dropped without its body being downloaded. The rest becomes
+(`sender.verify`) is marked seen and dropped without its body being downloaded. The rest becomes
 one DM per sender: the chat is the sender's address, the message id its `Message-ID`, the text
 `[Subject: ...]` and the body (no subject line for a `Re:`), the plain-text part or the HTML part
 with its tags stripped. Attachments are files the gateway fetches by UID and part. A message is
@@ -21,7 +21,6 @@ Out: one mail per part, plain text (the model is asked not to write Markdown), `
 the sender's last mail, `In-Reply-To`/`References` to it, a `Message-ID` on our domain; a file is
 an attachment. Lengths are characters, 50,000 per mail.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -45,8 +44,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.email import _sender
-from hermes.gateway.platforms.email._mailbox import Account, Mailbox, Server, quit_quietly, smtp_session
+from hermes.gateway.platforms.email import sender as _sender
+from hermes.gateway.platforms.email.mailbox import Account, Mailbox, Server, quit_quietly, smtp_session
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -56,9 +55,11 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -218,10 +219,13 @@ class EmailAdapter:
         text = f"[Subject: {subject}]\n\n{body}" if subject and not subject.startswith("Re:") else body
         self.threads[sender] = (subject, message_id)
         return Inbound(
-            chat=ChatRef("email", sender, ChatType.DM, name=name), sender=Sender(sender, name),
-            message_id=message_id or f"imap-{mail.uid}", text=text or "(empty email)", at=_date(message),
+            chat=ChatRef("email", ids.chat_id(sender), ChatType.DM, name=name),
+            sender=Sender(ids.user_id(sender), name),
+            message_id=ids.platform_message_id(message_id or f"imap-{mail.uid}"), text=text or "(empty email)",
+            at=_date(message),
             media=() if self.policy.skip_attachments else _media(mail),
-            reply_to=str(message.get("In-Reply-To", "") or "") or None)
+            reply_to=ids.platform_message_id(answered) if (answered := str(message.get("In-Reply-To", "") or ""))
+            else None)
 
     # --- out ---------------------------------------------------------------------------------
 
@@ -286,16 +290,16 @@ class EmailAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("email has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("a sent mail cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -337,7 +341,7 @@ def _decode(payload: bytes, charset: str | None) -> str:
     return payload.decode("latin-1", errors="replace")
 
 
-def _header(raw: Any) -> str:
+def _header(raw: object) -> str:
     """An RFC 2047 header as text; never raises."""
     try:
         parts = decode_header(str(raw))
@@ -429,11 +433,11 @@ def create(settings: PlatformSettings, home: Home) -> EmailAdapter:
     def verify(env: str, key: str) -> bool:
         return parse_bool(settings.env(env), default=parse_bool(extra.get(key), default=True))
 
-    address, password = setting("EMAIL_ADDRESS", "address"), settings.env("EMAIL_PASSWORD") or ""
+    address, password = setting("EMAIL_ADDRESS", "address"), settings.secret("EMAIL_PASSWORD")
     imap_host, smtp_host = setting("EMAIL_IMAP_HOST", "imap_host"), setting("EMAIL_SMTP_HOST", "smtp_host")
     missing = [name for name, value in (("EMAIL_ADDRESS", address), ("EMAIL_PASSWORD", password),
                                         ("EMAIL_IMAP_HOST", imap_host), ("EMAIL_SMTP_HOST", smtp_host)) if not value]
-    if missing:
+    if missing or password is None:
         raise Fatal(f"Not configured — missing {', '.join(missing)}. Set it via `hermes gateway setup` (env) or "
                     "platforms.email in config.yaml.")
     smtp_port = parse_int((settings.env("EMAIL_SMTP_PORT") or "").strip() or 587, 587)

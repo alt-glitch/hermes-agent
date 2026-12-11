@@ -24,7 +24,6 @@ Rules an adapter keeps:
 A platform is registered as a `PlatformSpec` (data). Its module is imported only when the
 platform is configured, so a gateway with no platform imports no adapter.
 """
-from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -34,8 +33,8 @@ from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway._http import Handler
     from hermes.gateway.config import PlatformSettings
+    from hermes.gateway.listener.server import Handler
 
 __all__ = ["Adapter", "Command", "Factory", "Fatal", "PlatformSpec", "Sink"]
 
@@ -46,6 +45,15 @@ class Bound(Protocol):
     def close(self) -> None: ...
 
     async def wait_closed(self) -> None: ...
+
+
+class JobTrigger(Protocol):
+    """The profile's scheduler, for an adapter that fires cron jobs (the webhook platform's `cron_job`
+    routes): run job *ref* (id or unique name) now with *context* as that run's extra prompt."""
+
+    def fire(self, ref: str, context: str) -> str | None:
+        """None when the run is queued, else why not (unknown, ambiguous, paused)."""
+        ...
 
 
 class Listener(Protocol):
@@ -71,10 +79,11 @@ class PlatformSpec:
     """A platform the gateway can serve, as data.
 
     `factory` is `"module:function"`, imported only when the platform is configured. `env` names
-    the variables whose presence configures it (`TELEGRAM_BOT_TOKEN`); `extra` is the `pm` extra
-    that installs its SDK, named in the error when the import fails. `env_prefix` is the prefix of
-    the generic variables (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...); `home_env`
-    names the home-channel variable where it is not `<PREFIX>_HOME_CHANNEL` (`MATRIX_HOME_ROOM`).
+    the variables whose presence switches it on when config.yaml has no `enabled` for it
+    (`TELEGRAM_BOT_TOKEN`); `extra` is the `pm` extra that installs its SDK, named in the error
+    when the import fails. `env_prefix` is the prefix of the generic variables
+    (`<PREFIX>_ALLOWED_USERS`, `<PREFIX>_HOME_CHANNEL`, ...); `home_env` names the
+    home-channel variable where it is not `<PREFIX>_HOME_CHANNEL` (`MATRIX_HOME_ROOM`).
     `tier` and `display` are `main`'s display tier (`high`: edits, personal use; `medium`: edits,
     customer-facing; `low`: no edits; `minimal`: batch delivery) and the display settings it
     overrides (`{"tool_progress": "off"}`), the platform's defaults under the user's config.
@@ -113,6 +122,9 @@ class PlatformSpec:
     """(working, done, failed): the reactions the gateway sets on the message a turn answers, where
     the adapter shows reactions (`caps.reactions`) and `<PREFIX>_REACTIONS`/`reactions` is not off.
     An empty working emoji sets none at the start."""
+    requires: tuple[str, ...] = ()
+    """Variables that must all be set for the credentials to switch the platform on (`main`'s
+    `EnvCred`: email's address, password and both hosts); empty: any of `env` does."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""

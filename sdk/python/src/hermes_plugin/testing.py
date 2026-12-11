@@ -11,8 +11,6 @@ Hermes does (as a package, so its modules import each other relatively).
 (or raises `NoModel`).
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.machinery
 import importlib.util
@@ -25,9 +23,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes_plugin._context import CommandCall, Completion, NoModel, PluginError, RpcCall, SessionFacts, ToolCall
-from hermes_plugin._manifest import Manifest, Ref
-from hermes_plugin._manifest import load as load_manifest
+from hermes_plugin._internal.context import (
+    CommandCall,
+    Completion,
+    NoModel,
+    PluginError,
+    RpcCall,
+    SessionFacts,
+    ToolCall,
+)
+from hermes_plugin._internal.manifest import Manifest, Ref
+from hermes_plugin._internal.manifest import load as load_manifest
 
 
 @dataclass

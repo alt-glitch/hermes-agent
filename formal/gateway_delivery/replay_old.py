@@ -24,8 +24,6 @@ Patched, and why (true externals only):
 The last line is REPRODUCED: <invariants> (exit 0) or NOT REPRODUCED: <invariants> (exit 1).
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import os
@@ -208,6 +206,7 @@ async def case_inbound() -> bool:
 async def case_outbound() -> bool:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
+
     from gateway.platforms.base_chunking import chunk_markdown_message
     from gateway.stream_consumer import GatewayStreamConsumer, StreamConsumerConfig
 

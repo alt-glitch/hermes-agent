@@ -5,12 +5,14 @@
  * laid out; their rows are cached by (message, width, options, revision) for a bounded number.
  */
 
-import type { MessageId, ToolCallId } from '@hermes/wire'
+import type { Message, MessageId, ToolCallId } from '@hermes/wire'
 import type { Line } from '../text/styled'
-import { BlockCache, messageRows, type LayoutOptions, type ToolLive } from './layout'
+import { BlockCache, messageRows, type LayoutOptions, type ToolCall, type ToolLive } from './layout'
 import type { TranscriptStore } from './store'
 
-export type Anchor = { readonly kind: 'bottom' } | { readonly kind: 'at'; readonly id: MessageId; readonly row: number }
+export type Anchor =
+  | { readonly kind: 'bottom' }
+  | { readonly kind: 'at'; readonly id: MessageId; readonly row: number }
 
 export interface Window {
   readonly rows: readonly Line[]
@@ -34,7 +36,10 @@ export class Viewport {
 
   constructor(
     private readonly store: TranscriptStore,
-    private readonly tool: (call: ToolCallId) => ToolLive | undefined,
+    private readonly live: {
+      readonly tool: (call: ToolCallId) => ToolLive | undefined
+      readonly calls: (message: MessageId) => readonly ToolCall[]
+    },
   ) {}
 
   /** The rows of message `index`, gap included, laid out once per (width, options, revision). */
@@ -42,20 +47,22 @@ export class Viewport {
     const id = this.store.idAt(index)
     if (id === undefined) return []
     const live = this.store.liveOf(id)
-    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}`
+    const message = this.store.body(id) ?? null
+    const calls = this.live.calls(id)
+    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message === null ? 0 : 1}|${this.toolKey(message, calls)}`
     const hit = this.cache.get(id)
     if (hit !== undefined && hit.key === key) {
       this.cache.delete(id)
       this.cache.set(id, hit)
       return hit.rows
     }
-    const message = this.store.body(id) ?? null
     const body = messageRows(
       {
         message,
         live: live === undefined ? null : { text: live.text, reasoning: live.reasoning },
         result: call => this.store.result(call),
-        tool: call => this.tool(call),
+        tool: call => this.live.tool(call),
+        calls,
       },
       o,
       this.blocks,
@@ -75,7 +82,22 @@ export class Viewport {
     if (index === 0) return false
     const role = this.roleAt(index)
     if (o.density === 'compact') return role === 'user'
-    return role === 'user' || this.roleAt(index - 1) === 'user'
+    if (role === 'user' || this.roleAt(index - 1) === 'user') return true
+    const id = this.store.idAt(index)
+    const body = id === undefined ? undefined : this.store.body(id)
+    return role === 'assistant' && (body?.parts.some(p => p.kind === 'text' && p.text !== '') ?? false)
+  }
+
+  /** What of a message's tool calls can change after it is stored: state, result, progress, seconds. */
+  private toolKey(message: Message | null, calls: readonly ToolCall[]): string {
+    let key = ''
+    const one = (call: ToolCallId): void => {
+      const t = this.live.tool(call)
+      key += `${t?.state ?? '-'}${this.store.result(call) === undefined ? '' : 'r'}${t?.progress.length ?? 0}${t?.state === 'running' ? Math.floor(t.seconds ?? 0) : ''},`
+    }
+    for (const p of message?.parts ?? []) if (p.kind === 'tool_call') one(p.call)
+    for (const c of calls) one(c.call)
+    return key
   }
 
   private roleAt(index: number): string | undefined {
@@ -183,7 +205,8 @@ export class Viewport {
 
   /** The message and row at the top of the screen, for a bottom anchor too. */
   private top(height: number, o: LayoutOptions, optionsKey: string): { index: number; row: number } {
-    if (this.anchor.kind === 'at') return { index: Math.max(0, this.store.indexOf(this.anchor.id)), row: this.anchor.row }
+    if (this.anchor.kind === 'at')
+      return { index: Math.max(0, this.store.indexOf(this.anchor.id)), row: this.anchor.row }
     let need = height
     for (let i = this.store.count - 1; i >= 0; i--) {
       const len = this.rowsOf(i, o, optionsKey).length

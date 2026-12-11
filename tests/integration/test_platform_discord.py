@@ -8,7 +8,6 @@ answer lands in it, and the thread then needs no mention; a free-response channe
 place; a 429 is waited out and the message still arrives once; slash commands and buttons work; a
 file comes in and goes out; a rejected token or a refused intent keeps Discord down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json
@@ -218,3 +217,39 @@ def test_privileged_intents_not_enabled_keep_discord_down(world: World) -> None:
         time.sleep(0.05)
     assert json.loads(state.read_text())["platforms"]["discord"]["state"] == "fatal"
     assert standin.identifies == 0
+
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c63f8cfc0f01f0005010201a0f6a9e70000000049454e44ae426082")
+
+
+def _model_calls(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+
+
+def test_a_picture_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model(world: World) -> None:
+    """An image attachment (Discord's attachment shape: url, content_type, size) sent while a turn runs
+    in interrupt mode: not redirected (`main` redirects plain text only), the running turn stops, its
+    cut answer is never sent, and the picture reaches the model as an image part with its text."""
+    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "a red dot"}],
+                               block="agent:\n  image_input_mode: native\n")
+    _ready(standin, home)
+    standin.user_says("first")
+    deadline = time.monotonic() + 20
+    while not _model_calls(log):
+        assert time.monotonic() < deadline, "the model was never asked"
+        time.sleep(0.02)
+    picture = standin.attachment("dot.png", PNG, "image/png")
+    asked = standin.user_says("what about this?", attachments=[picture])
+    standin.wait(lambda: "a red dot" in _texts(standin, DM))
+    time.sleep(4.5)
+    assert "slow answer" not in _texts(standin, DM)
+    answer = next(m for m in standin.sent(DM) if m["content"] == "a red dot")
+    assert answer["message_reference"]["message_id"] == asked
+    user = [m for m in _model_calls(log)[-1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert isinstance(user, list), user
+    kinds = [part["type"] for part in user]
+    assert user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
+    assert any(part["type"] == "text" and "what about this?" in part["text"] for part in user)

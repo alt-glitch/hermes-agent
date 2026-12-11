@@ -1,0 +1,184 @@
+/**
+ * The new terminal UI (`dist/hermes-terminal.js`, OpenTUI, under Node with `--experimental-ffi`) in a
+ * pseudo-terminal against the real backend (`python -m hermes.rpc --stdio`) with
+ * `tests/e2e/fake_provider.py` as the model. What is asserted is what a user sees on the screen.
+ */
+import { afterEach, describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { launchFor } from '../../judge/targets'
+import { Pty } from '../../judge/terminal'
+import { makeWorld, REPO, type World } from '../../judge/world'
+
+const NEW = [
+  'node',
+  '--experimental-ffi',
+  '--no-warnings',
+  join(REPO, 'apps', 'tui', 'dist', 'hermes-terminal.js'),
+]
+const worlds: World[] = []
+const ptys: Pty[] = []
+
+afterEach(async () => {
+  for (const pty of ptys.splice(0)) await pty.stop()
+  for (const world of worlds.splice(0)) await world.close()
+})
+
+async function start(
+  name: string,
+  model: unknown[],
+  env: Record<string, string> = {},
+  size: [number, number] = [100, 30],
+) {
+  const world = await makeWorld(`term-${name}`, model, '')
+  worlds.push(world)
+  const launch = launchFor('new', world, [], size, env)
+  const pty = new Pty({ ...launch, argv: NEW })
+  ptys.push(pty)
+  return { world, pty }
+}
+
+async function text(pty: Pty): Promise<string> {
+  return (await pty.screen()).text.join('\n')
+}
+
+async function waitFor(pty: Pty, wanted: string | RegExp, timeout = 20_000): Promise<string> {
+  const deadline = Date.now() + timeout
+  for (;;) {
+    const t = await text(pty)
+    if (typeof wanted === 'string' ? t.includes(wanted) : wanted.test(t)) return t
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${String(wanted)}:\n${t}`)
+    await Bun.sleep(50)
+  }
+}
+
+async function type(pty: Pty, s: string): Promise<void> {
+  for (const ch of s) {
+    pty.write(ch)
+    await Bun.sleep(5)
+  }
+}
+
+describe('the new terminal UI against the real backend', () => {
+  test('a tool turn: the prompt once, one line for the call, the reply once', async () => {
+    const { pty } = await start('tool', [
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'echo hello-from-tool' } }] },
+      { text: 'The tool printed **hello-from-tool**.' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'Run echo for me\r')
+    const t = await waitFor(pty, 'The tool printed hello-from-tool.')
+    expect(t.split('❯ Run echo for me').length - 1).toBe(1)
+    expect(t).toContain('terminal $ echo hello-from-tool')
+    expect(t).toContain('⎿ ')
+    expect(t.split('The tool printed').length - 1).toBe(1)
+  }, 60_000)
+
+  test('a clarifying question answered with a number', async () => {
+    const { pty } = await start('clarify', [
+      {
+        tool_calls: [
+          {
+            name: 'clarify',
+            arguments: { questions: [{ question: 'Which colour?', choices: ['red', 'blue'] }] },
+          },
+        ],
+      },
+      { text: 'Blue it is.' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'ask me\r')
+    await waitFor(pty, 'Which colour?')
+    pty.write('2')
+    await waitFor(pty, 'Blue it is.')
+  }, 60_000)
+
+  test('Esc Esc interrupts a running turn', async () => {
+    const { pty } = await start('interrupt', [
+      { text: 'one two three four five six seven eight nine ten '.repeat(40), chunk_delay: 0.05 },
+      { text: 'after the stop' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'talk\r')
+    await waitFor(pty, 'esc to interrupt')
+    pty.write('\x1b')
+    await Bun.sleep(80)
+    pty.write('\x1b')
+    await waitFor(pty, /stopped|✗|◼/)
+  }, 60_000)
+
+  test('the switcher finds a session by a word inside it and opens it', async () => {
+    const { pty } = await start('switch', [{ text: 'Noted: the word is zanzibar.' }, { text: 'second chat' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'remember the word zanzibar\r')
+    await waitFor(pty, 'Noted: the word is zanzibar.')
+    await type(pty, '/new\r')
+    await waitFor(pty, /❯\s*\n.*● /s)
+    pty.write('\x18')
+    await waitFor(pty, 'sessions')
+    await type(pty, 'zanz')
+    await Bun.sleep(400)
+    pty.write('\r')
+    await waitFor(pty, 'Noted: the word is zanzibar.')
+  }, 60_000)
+
+  test('the mouse wheel scrolls back; the status line says new text is below', async () => {
+    const { pty } = await start('wheel', [
+      { text: Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n\n') },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'long please\r')
+    await waitFor(pty, 'line 79')
+    for (let i = 0; i < 8; i++) pty.write('\x1b[<64;10;5M')
+    await waitFor(pty, '↓ new below')
+  }, 60_000)
+
+  test('typing while busy queues; Up takes the queued message back into the draft', async () => {
+    const { pty } = await start('queue', [
+      { text: 'slow answer '.repeat(60), chunk_delay: 0.05 },
+      { text: 'second answer' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'first\r')
+    await waitFor(pty, 'esc to interrupt')
+    await type(pty, 'follow-up text\r')
+    await waitFor(pty, 'queued follow-up text')
+    pty.write('\x1b[A')
+    await waitFor(pty, /❯ follow-up text/)
+  }, 60_000)
+
+  test('a long paste becomes one chip in the draft and is sent whole', async () => {
+    const { world, pty } = await start('paste', [{ text: 'got it' }])
+    await waitFor(pty, '● ')
+    const body = Array.from({ length: 12 }, (_, i) => `pasted line ${i}`).join('\n')
+    pty.write(`\x1b[200~${body}\x1b[201~`)
+    await waitFor(pty, /\[\[ .*12 lines/)
+    pty.write('\r')
+    await waitFor(pty, 'got it')
+    const sent = await Bun.file(join(world.root, 'requests.jsonl')).text()
+    expect(sent).toContain('pasted line 11')
+  }, 60_000)
+
+  test('a slash command the server runs shows its output', async () => {
+    const { pty } = await start('help', [{ text: 'unused' }])
+    await waitFor(pty, '● ')
+    await type(pty, '/help\r')
+    await waitFor(pty, /· .+/)
+  }, 60_000)
+
+  test('the line fallback never draws a frame', async () => {
+    const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
+    worlds.push(world)
+    const env = launchFor('new', world, [], [80, 24]).env
+    const proc = Bun.spawn(NEW, {
+      env: { ...env, TERM: 'dumb' },
+      cwd: world.work,
+      stdin: new Blob(['hello\n']),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await new Response(proc.stdout).text()
+    await proc.exited
+    expect(out).toContain('plain answer')
+    expect(out).not.toContain('\x1b')
+  }, 60_000)
+})

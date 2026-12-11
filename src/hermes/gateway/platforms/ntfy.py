@@ -12,7 +12,6 @@ events we published (tagged `hermes-agent`) are skipped. A 401 or 404 on the str
 `POST <server>/<publish topic>` with the text as the body, tagged `hermes-agent`, `X-Markdown`
 when markdown is on; 4,096 characters per message.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -23,8 +22,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, Reply, Web, write
+from hermes.gateway.platforms.http_client import Lost, Reply, Web, write
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -33,9 +33,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -102,8 +104,9 @@ class NtfyAdapter:
             return None
         topic = str(event.get("topic") or self.topic)
         at = event.get("time")
-        return Inbound(chat=ChatRef("ntfy", topic, ChatType.DM, name=topic), sender=Sender(topic, topic),
-                       message_id=str(event["id"]), text=text,
+        return Inbound(chat=ChatRef("ntfy", ids.chat_id(topic), ChatType.DM, name=topic),
+                       sender=Sender(ids.user_id(topic), topic), message_id=ids.platform_message_id(str(event["id"])),
+                       text=text,
                        at=float(at) if isinstance(at, int | float) else time.time())
 
     # --- out ---------------------------------------------------------------------------------
@@ -130,16 +133,16 @@ class NtfyAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("ntfy has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("an ntfy message cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -155,10 +158,10 @@ class NtfyAdapter:
         self._closed.set()
 
 
-def _auth(token: str) -> dict[str, str]:
-    token = token.strip()
-    if not token:
+def _auth(secret: Secret | None) -> dict[str, str]:
+    if not secret:
         return {}
+    token = secret.reveal()
     if ":" in token:
         return {"Authorization": "Basic " + base64.b64encode(token.encode()).decode()}
     return {"Authorization": f"Bearer {token}"}
@@ -177,5 +180,5 @@ def create(settings: PlatformSettings, home: Home) -> NtfyAdapter:
         (settings.env("NTFY_MARKDOWN") or "").strip().lower() in ("1", "true", "yes"))
     server = setting("server", "NTFY_SERVER_URL", "https://ntfy.sh").rstrip("/")
     proxy = settings.env("HTTPS_PROXY" if server.startswith("https:") else "HTTP_PROXY")
-    web = Web(server, headers=_auth(setting("token", "NTFY_TOKEN")), proxy=proxy)
+    web = Web(server, headers=_auth(settings.secret(None, "token") or settings.secret("NTFY_TOKEN")), proxy=proxy)
     return NtfyAdapter(web, topic, setting("publish_topic", "NTFY_PUBLISH_TOPIC") or topic, markdown=markdown)

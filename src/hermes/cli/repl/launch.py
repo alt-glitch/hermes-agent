@@ -5,8 +5,6 @@ runs the REPL (seeded with the `-q` text on a terminal). `--resume ID` and `--co
 name a stored session; resolving them reads `state.db` and never creates it.
 """
 
-from __future__ import annotations
-
 import enum
 import sys
 from collections.abc import Mapping
@@ -18,6 +16,7 @@ from hermes.cli.context import Context, NotBuilt
 
 if TYPE_CHECKING:
     from hermes.agent import SessionOptions
+    from hermes.core.ids import SessionId
 
 # Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
@@ -69,12 +68,12 @@ class Options:
         return SessionOptions(**asdict(self))
 
 
-def new_session_id() -> str:
+def new_session_id() -> SessionId:
     """A new conversation's id in main's format: `local-` and 64 hex digits (main derives them
     from its gateway's identities; nothing reads that derivation back)."""
-    import os
+    from hermes.core.ids import new_local_session_id
 
-    return "local-" + os.urandom(32).hex()
+    return new_local_session_id()
 
 
 def parse(ctx: Context) -> Launch:

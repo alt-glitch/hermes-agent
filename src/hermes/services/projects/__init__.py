@@ -8,8 +8,6 @@ Binding a board stores its slug and, as `main` does, points the bound board's `b
 at the project's primary folder through the kanban service's writer (`point_board_at`, best effort).
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -53,3 +51,6 @@ def command(ctx: Invocation) -> int:
 
 
 __all__ = ["Invocation", "command"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["request", "verbs"]

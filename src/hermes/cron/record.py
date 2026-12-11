@@ -8,7 +8,6 @@ quarantined, so a duplicate can never be scheduled twice (CRON-5). The dict as r
 State is one enum derived once from `main`'s three fields (`enabled`, `state`, `paused_at`): a
 record with any pause marker is paused, so a half-paused record never fires (CRON-10).
 """
-from __future__ import annotations
 
 import enum
 from collections.abc import Iterable, Mapping

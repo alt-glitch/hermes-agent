@@ -12,15 +12,14 @@ injective: ids hold `:` (every Matrix id, Signal and SimpleX groups, Teams), a D
 sender reads like a DM keyed by its chat id, a shared thread `t` like a participant `t` (GD-03).
 So a label is never an identity and never parsed back: the route store resolves an address to its
 label by comparing the origin stored under a label with the chat asking, and gives a newcomer whose
-label is taken by another address a suffixed one (`_routing.Router.resolve`).
+label is taken by another address a suffixed one (`inbound.routing.Router.resolve`).
 """
-from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.gateway.types import ChatRef, Sender
+from hermes.gateway.types import ChatRef, Sender, ids
 
 # Platforms whose chat ids are unique only within a workspace, so the key carries the workspace.
 # Discord's guild is left out on purpose: `main` never keyed it and its keys must keep matching.
@@ -116,4 +115,4 @@ def session_key(chat: ChatRef, sender: Sender, policy: KeyPolicy, profile: str) 
 
 def isolates_sender(chat: ChatRef, policy: KeyPolicy) -> bool:
     """Whether the sender's id is part of the conversation's identity."""
-    return address(chat, Sender("-"), policy).participant is not None
+    return address(chat, Sender(ids.user_id("-")), policy).participant is not None

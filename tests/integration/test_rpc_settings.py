@@ -2,7 +2,6 @@
 config and secrets on `config.yaml` and `.env`, profiles beside each other, skills and toolsets
 switched the way `main` reads them, memory files, cron and kanban read from `main`'s files, path
 completion, attachments a send can name, slash commands, the gateway's status."""
-from __future__ import annotations
 
 import base64
 import datetime as dt
@@ -83,11 +82,11 @@ def client(home: Path) -> Iterator[Client]:
 
 
 def test_every_row_of_the_method_table_has_a_handler() -> None:
-    from hermes.rpc import _app, methods
+    from hermes.rpc import assembly, methods
     from hermes.rpc.handlers import table
 
     handlers = table()
-    _app._connection_verbs(handlers)
+    assembly._connection_verbs(handlers)
     assert {row.name for row in methods.METHODS} == handlers.names() | {methods.HELLO.name}
 
 
@@ -141,8 +140,8 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
         catalog = client.ok("models.list")
         assert catalog["current"] == {"provider": "custom", "model": "local-model"}
         rows = {p["id"]: p for p in catalog["providers"]}
-        # Every provider of the model layer's table, in its order, with its label and key state
-        # (`hermes.model.inventory`); then the user's named endpoints.
+        # The providers `main`'s picker lists, in its order, with their labels and key state
+        # (`hermes.model.inventory(...).picker`); then the user's named endpoints.
         assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
         assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
         assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]
@@ -181,7 +180,49 @@ def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, ho
     assert (home / "profiles" / "keep" / "memories" / "MEMORY.md").read_text() == "mine"
     assert [p["name"] for p in client.ok("profiles.list")["profiles"]] == ["default", "keep"]
     assert client.fails("profiles.delete", {"name": "default"}) == "invalid_params"
-    assert client.fails("profiles.create", {"name": "x", "clone_from": "keep"}) == "unsupported"
+    assert client.fails("profiles.create", {"name": "x", "clone_from": "nobody"}) == "not_found"
+
+
+def _tree(folder: Path) -> dict[str, tuple[int, bytes]]:
+    """Every file below *folder*: its mode and bytes. Left out: the kernel's copy of the last config.yaml that
+    parsed, which any later read of the profile keeps (`main` de2d6a1b93), not part of what a clone builds."""
+    return {str(p.relative_to(folder)): (p.stat().st_mode & 0o777, p.read_bytes())
+            for p in sorted(folder.rglob("*"))
+            if p.is_file() and not str(p.relative_to(folder)).startswith("backups/config/config.yaml.good.")}
+
+
+def test_a_clone_through_rpc_leaves_the_bots_behind_as_profile_create_clone_does(client: Client, home: Path) -> None:
+    from hermes.core.config.migrations import CONFIG_VERSION
+
+    client.ok("profiles.create", {"name": "src"})
+    source = home / "profiles" / "src"
+    (source / "config.yaml").write_text(f"_config_version: {CONFIG_VERSION}\nmodel:\n  provider: openrouter\n"
+                                        "  default: m1\nplatforms:\n  telegram:\n    enabled: true\n"
+                                        "display:\n  skin: mono\n")
+    (source / ".env").write_text("OPENROUTER_API_KEY=sk-or-1\nTELEGRAM_BOT_TOKEN=123:abc\n"
+                                 "TELEGRAM_ALLOWED_USERS=42\n")
+    (source / "SOUL.md").write_text("I am the source.\n")
+    (source / "skills" / "notes" / "jot").mkdir(parents=True)
+    (source / "skills" / "notes" / "jot" / "SKILL.md").write_text("---\nname: jot\n---\nJot it down.\n")
+
+    made = client.ok("profiles.create", {"name": "viarpc", "clone_from": "src"})
+    assert made["name"] == "viarpc" and made["model"] == "m1"
+    clone = home / "profiles" / "viarpc"
+    assert (clone / ".env").read_text() == "OPENROUTER_API_KEY=sk-or-1\n"
+    config = (clone / "config.yaml").read_text()
+    assert "telegram" not in config and "platforms" not in config and "skin: mono" in config
+    assert (clone / "SOUL.md").read_text() == "I am the source.\n"
+    assert (clone / "skills" / "notes" / "jot" / "SKILL.md").exists()
+    assert client.fails("profiles.create", {"name": "viarpc", "clone_from": "src"}) == "conflict"
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env.update(HERMES_HOME=str(home), TZ="UTC", HERMES_BUNDLED_SKILLS=str(home / "no-bundled-skills"))
+    done = subprocess.run([str(Path(sys.executable).parent / "hermes"), "profile", "create", "viacli",
+                           "--clone-from", "src", "--no-alias"], env=env, cwd=home, capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Messaging channels were NOT cloned (telegram)" in done.stdout
+    assert _tree(clone) == _tree(home / "profiles" / "viacli")
 
 
 def _skill(home: Path, category: str, name: str, description: str) -> None:
@@ -192,7 +233,7 @@ def _skill(home: Path, category: str, name: str, description: str) -> None:
 
 def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: Client, home: Path) -> None:
     from hermes.core.home import Home
-    from hermes.tools.skills import SkillSettings
+    from hermes.tools.knowledge.skills import SkillSettings
 
     _skill(home, "notes", "daily-log", "Keep a daily log")
     listed = client.ok("skills.list")["skills"]

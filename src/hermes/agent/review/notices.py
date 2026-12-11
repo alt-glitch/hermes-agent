@@ -8,14 +8,13 @@ Which results become lines follows `main`'s summary (`summarize_background_revie
 successful results of the fork's own `memory` and `skill_manage` calls; `on` names what changed
 (the tool's message, or "Memory updated"), `verbose` quotes it, `off` says nothing.
 """
-from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.review._texts import english
+from hermes.agent.review.texts import english
 
 Lookup = Callable[[str], str | None]
 _NOTIFY = frozenset({"memory", "skill_manage"})

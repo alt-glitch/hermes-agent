@@ -4,7 +4,7 @@ Configured by the platform's block (`enabled: true`, `port`, `advertised_toolset
 `A2A_PORT`, with `A2A_HOST` (127.0.0.1; wider only with a token), `A2A_PEER_TOKENS` / `A2A_BEARER_TOKEN`,
 `A2A_TRUSTED_PEERS`, `A2A_ALLOW_ALL_USERS`, `A2A_AGENT_NAME`, `A2A_AGENT_DESCRIPTION`, `A2A_PUBLIC_URL`,
 `A2A_RATE_LIMIT` (60/min), `A2A_MAX_PINGPONG_TURNS` (5, at most 20), `A2A_REPLY_TIMEOUT` (300 s),
-`A2A_PUSH_SECRET`, `A2A_ADVERTISED_TOOLSETS`. The rules of who may connect are `_guard`'s.
+`A2A_PUSH_SECRET`, `A2A_ADVERTISED_TOOLSETS`. The rules of who may connect are `guard`'s.
 
 `connect` binds a standard-library HTTP server (its own threads, as on `main`); it serves the Agent
 Card at `/.well-known/agent-card.json` (and `agent.json`), `/health`, `/metrics`, and JSON-RPC at `/`
@@ -15,7 +15,6 @@ text framed as untrusted peer input; the request waits for the agent's answer, w
 adapter's next `send` to that conversation (oldest task first). A reply starting `[INPUT_REQUIRED]`
 asks the peer for input. Conversations and an audit trail are written where `main` wrote them.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -33,10 +32,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Web
-from hermes.gateway.platforms.a2a import _guard as guard
-from hermes.gateway.platforms.a2a import _wire as wire
-from hermes.gateway.platforms.a2a._store import Limiter, Logs, Task, Tasks, Turns
+from hermes.gateway.platforms.a2a import guard as guard
+from hermes.gateway.platforms.a2a import wire as wire
+from hermes.gateway.platforms.a2a.task_store import Limiter, Logs, Task, Tasks, Turns
+from hermes.gateway.platforms.http_client import Lost, NotSent, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -45,9 +44,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -209,8 +210,9 @@ class A2AAdapter:
         with self._lock:
             self._pending[task.id] = (context, answer)
             self._order.setdefault(context, deque()).append(task.id)
-        inbound = Inbound(chat=ChatRef("a2a", context, ChatType.DM, name=f"a2a:{peer}"), sender=Sender(peer, peer),
-                          message_id=task.id, text=guard.frame(peer, text), at=time.time())
+        inbound = Inbound(chat=ChatRef("a2a", ids.chat_id(context), ChatType.DM, name=f"a2a:{peer}"),
+                          sender=Sender(ids.user_id(peer), peer), message_id=ids.platform_message_id(task.id),
+                          text=guard.frame(peer, text), at=time.time())
         asyncio.run_coroutine_threadsafe(_admitted(sink, inbound), loop)
         self.tasks.working(task.id)
         return task, answer
@@ -321,16 +323,16 @@ class A2AAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("A2A has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("A2A answers are not edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -348,7 +350,7 @@ async def _admitted(sink: Sink, inbound: Inbound) -> None:
 
 
 def _handler(adapter: A2AAdapter) -> type[BaseHTTPRequestHandler]:
-    from hermes.gateway.platforms.a2a._http import Handler
+    from hermes.gateway.platforms.a2a.http_server import Handler
 
     return type("A2AHandler", (Handler,), {"adapter": adapter})
 
@@ -376,6 +378,7 @@ def create(settings: PlatformSettings, home: Home) -> A2AAdapter:
         provider_url=settings.env("A2A_PROVIDER_URL") or "", rate_limit=int(number("A2A_RATE_LIMIT", 60)),
         max_turns=max(1, min(int(number("A2A_MAX_PINGPONG_TURNS", 5)), 20)),
         reply_timeout=max(1.0, number("A2A_REPLY_TIMEOUT", 300.0)))
-    gate = guard.Guard.read(settings.env, [str(p) for p in trusted] if isinstance(trusted, list) else [])
+    gate = guard.Guard.read(settings.env, settings.secret,
+                            [str(p) for p in trusted] if isinstance(trusted, list) else [])
     return A2AAdapter(config, gate, Logs(home.path))
 

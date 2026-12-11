@@ -3,13 +3,13 @@ answer in words, with its tools still on the request; the one-shot prints that a
 scripted conversation through `main` and through this tree sends the same requests and prints the
 same text. The opt-in budget warning (`agent.budget_warning_ratio`) is judged the same way, plus the
 tool rows each side stored."""
-from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -22,7 +22,7 @@ def test_the_cap_asks_for_a_summary_as_main_does(tmp_path: Path, final: str) -> 
     config = "agent:\n  max_turns: 2\n"
     main_out, main_requests = oneshot.run("main", tmp_path, "Keep going.", steps, config)
     our_out, our_requests = oneshot.run("ours", tmp_path, "Keep going.", steps, config)
-    assert [r["messages"][1:] for r in our_requests] == [r["messages"][1:] for r in main_requests]
+    assert [r["messages"][1:] for r in our_requests] == as_intended([r["messages"][1:] for r in main_requests])
     assert our_out == main_out
 
 
@@ -56,9 +56,9 @@ def test_the_budget_warning_lands_where_main_puts_it(tmp_path: Path, ratio: str,
     config = f"agent:\n  max_turns: {cap}\n  budget_warning_ratio: {ratio}\n"
     main_out, main_requests = oneshot.run("main", tmp_path, "Keep going.", steps, config)
     our_out, our_requests = oneshot.run("ours", tmp_path, "Keep going.", steps, config)
-    assert [r["messages"][1:] for r in our_requests] == [r["messages"][1:] for r in main_requests]
+    assert [r["messages"][1:] for r in our_requests] == as_intended([r["messages"][1:] for r in main_requests])
     assert our_out == main_out
     theirs, ours = stored_results(tmp_path / "main" / "home"), stored_results(tmp_path / "ours" / "home")
-    assert ours == theirs
+    assert ours == as_intended(theirs)
     warned = sum("iteration budget checkpoint" in text for text in theirs)
     assert warned == (1 if ratio in ("0.5", "0.99", "'0.4'") and cap > 1 else 0)

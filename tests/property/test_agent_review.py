@@ -17,7 +17,6 @@ two starts racing is a thread interleaving a session's single-threaded turns can
 reliably, so the runner itself is driven from several threads (the one internal unit tested here).
 Broken variants and their failures: `_refs/tmp/agent2/rev/broken/`.
 """
-from __future__ import annotations
 
 import json
 import os

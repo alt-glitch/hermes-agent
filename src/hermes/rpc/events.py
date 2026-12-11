@@ -14,12 +14,11 @@ dropped.
 Text deltas carry their character offset within the message, so a delta is applied by position:
 applying one twice, or after the stored message, changes nothing.
 """
-from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Literal
 
-from hermes.rpc._codec import Json
+from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Epoch,
     LiveState,

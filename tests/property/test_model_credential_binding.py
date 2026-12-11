@@ -6,7 +6,6 @@ endpoint (the provider's, the override, a foreign host, a loopback port), the ke
 picks, and every key a `Caller` rotates to, must have been entered for that origin: a row's own
 `base_url` origin, or (a row without one, an environment key) one of the provider's own origins.
 """
-from __future__ import annotations
 
 import json
 import tempfile
@@ -16,8 +15,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import catalog
 from hermes.model.credentials import AuthStore, Binding, Pool, credential_for
+from hermes.model.provider_table import catalog
 
 PROVIDER = "deepseek"
 OWN = "https://api.deepseek.com/v1"
@@ -48,7 +47,7 @@ def test_a_key_only_goes_where_it_was_entered_for(rows: list[str | None], env_ke
 
     found = credential_for(AuthStore.at(home), PROVIDER, endpoint, environ)
     if found is not None:
-        assert endpoint.origin in entered[found.secret.value], (found.source, target)
+        assert endpoint.origin in entered[found.secret.reveal()], (found.source, target)
 
     binding = Binding.of(catalog().providers[PROVIDER], environ)
     with Pool(AuthStore.at(home), PROVIDER, environ, binding=binding) as view:

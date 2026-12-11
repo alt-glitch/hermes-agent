@@ -1,0 +1,25 @@
+surface	id	label	where
+speech	stt-streaming:elevenlabs	live (streaming) speech-to-text provider elevenlabs	speech/transcription/streaming.py:44
+speech	stt-streaming:openai	live (streaming) speech-to-text provider openai	speech/transcription/streaming.py:44
+speech	stt-streaming:xai	live (streaming) speech-to-text provider xai	speech/transcription/streaming.py:44
+speech	stt:command	speech-to-text through a user-defined `type: command` provider	speech/transcription/command.py:1
+speech	stt:deepinfra	speech-to-text provider deepinfra	speech/transcription/settings.py:66
+speech	stt:elevenlabs	speech-to-text provider elevenlabs	speech/transcription/settings.py:66
+speech	stt:groq	speech-to-text provider groq	speech/transcription/settings.py:66
+speech	stt:local	speech-to-text provider local	speech/transcription/settings.py:66
+speech	stt:local_command	speech-to-text provider local_command	speech/transcription/settings.py:66
+speech	stt:mistral	speech-to-text provider mistral	speech/transcription/settings.py:66
+speech	stt:openai	speech-to-text provider openai	speech/transcription/settings.py:66
+speech	stt:xai	speech-to-text provider xai	speech/transcription/settings.py:66
+speech	tts:command	text-to-speech through a user-defined `type: command` provider	speech/command_provider.py:1
+speech	tts:deepinfra	text-to-speech provider deepinfra	speech/command_provider.py:341
+speech	tts:edge	text-to-speech provider edge	speech/command_provider.py:340
+speech	tts:elevenlabs	text-to-speech provider elevenlabs	speech/command_provider.py:340
+speech	tts:gemini	text-to-speech provider gemini	speech/command_provider.py:340
+speech	tts:kittentts	text-to-speech provider kittentts	speech/command_provider.py:341
+speech	tts:minimax	text-to-speech provider minimax	speech/command_provider.py:340
+speech	tts:mistral	text-to-speech provider mistral	speech/command_provider.py:340
+speech	tts:neutts	text-to-speech provider neutts	speech/command_provider.py:341
+speech	tts:openai	text-to-speech provider openai	speech/command_provider.py:340
+speech	tts:piper	text-to-speech provider piper	speech/command_provider.py:341
+speech	tts:xai	text-to-speech provider xai	speech/command_provider.py:340

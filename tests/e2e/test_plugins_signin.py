@@ -6,7 +6,6 @@
   processes start a turn on the same profile at the same moment, and the fresh token is what the request carries
   and what the store keeps.
 """
-from __future__ import annotations
 
 import json
 import os
