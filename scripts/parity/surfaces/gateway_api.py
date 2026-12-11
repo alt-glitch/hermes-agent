@@ -7,7 +7,9 @@ the dashboard is out by decision (FRESH.md, "The web dashboard is out"), so they
 
 The rewrite routes with `match request.method, path` and `if ... request.method == "..."` in `hermes.gateway.api.openai`
 and `hermes.gateway.process.host` (no table); this module reads those with `ast`: an exact path, or the
-`startswith`/`endswith` literals of a guard joined by `{}`. Least trusted: a guard this reader does not know (a
+`startswith`/`endswith` literals of a guard joined by `{}`. `/api/sessions` (`hermes.gateway.api.sessions`) routes by
+`match method, <path segments>`: each case's list pattern is read as segments (a literal, or `{}` for a capture), and
+a case that hands the rest of the path to another method of the class (`self._one(..., rest)`) is followed into it. Least trusted: a guard this reader does not know (a
 regex, a helper call) would drop a route; the ones in use today are `==`, `in`, `startswith`, `endswith`, `count`.
 
 Proofs: a test in `tests/e2e/` or `tests/differential/` that calls `<client>.<verb>("METHOD", "/path"...)` (an
@@ -107,12 +109,71 @@ def _rows_of(repo: Path, path: Path) -> list[Row]:
     return [Row("gateway-api", f"{m} {p}", f"{m} {p}", f"{rel}:{line}") for m, p, line in found]
 
 
+SEGMENTED = (("src/hermes/gateway/api/sessions.py", "handle", ("api", "sessions")),)
+
+
+def _segments(pattern: ast.pattern) -> tuple[list[str], bool] | None:
+    """The path segments a list pattern matches, and whether it ends in a `*rest` handed on; None if not a list."""
+    if not isinstance(pattern, ast.MatchSequence):
+        return None
+    out: list[str] = []
+    for element in pattern.patterns:
+        if isinstance(element, ast.MatchStar):
+            return out, True
+        if isinstance(element, ast.MatchValue) and _const(element.value):
+            out.append(_const(element.value) or "")
+        elif isinstance(element, ast.MatchAs):
+            out.append("{}")
+        else:
+            return None
+    return out, False
+
+
+def _segmented(rel: str, methods: dict[str, ast.AST], name: str, prefix: tuple[str, ...],
+               method: str | None) -> list[tuple[str, str, int]]:
+    found: list[tuple[str, str, int]] = []
+    for node in ast.walk(methods[name]):
+        if not (isinstance(node, ast.Match) and isinstance(node.subject, ast.Tuple)):
+            continue
+        for case in node.cases:
+            if not isinstance(case.pattern, ast.MatchSequence) or len(case.pattern.patterns) != 2:
+                continue
+            verb, where = case.pattern.patterns
+            here = _const(verb.value) if isinstance(verb, ast.MatchValue) else method
+            read = _segments(where)
+            if read is None:
+                continue
+            segments, handed = read
+            path = (*prefix, *segments)
+            if not handed:
+                found.append((here or "ANY", "/" + "/".join(path), case.pattern.lineno))
+                continue
+            for call in ast.walk(ast.Module(body=case.body, type_ignores=[])):
+                if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                        and call.func.attr in methods and call.func.attr != name):
+                    found.extend(_segmented(rel, methods, call.func.attr, path, here))
+    return found
+
+
+def _segmented_rows(repo: Path, rel: str, entry: str, prefix: tuple[str, ...]) -> list[Row]:
+    tree = ast.parse((repo / rel).read_text(encoding="utf-8"))
+    methods = {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    if entry not in methods:
+        return []
+    return [Row("gateway-api", f"{m} {p}", f"{m} {p}", f"{rel}:{line}")
+            for m, p, line in _segmented(rel, methods, entry, prefix, None)]
+
+
 @functools.cache
 def _rewrite(repo: Path) -> tuple[Row, ...]:
     rows: dict[str, Row] = {}
     for name in FILES:
         if (repo / name).is_file():
             for row in _rows_of(repo, repo / name):
+                rows.setdefault(row.id, row)
+    for rel, entry, prefix in SEGMENTED:
+        if (repo / rel).is_file():
+            for row in _segmented_rows(repo, rel, entry, prefix):
                 rows.setdefault(row.id, row)
     return tuple(rows.values())
 
