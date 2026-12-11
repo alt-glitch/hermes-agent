@@ -7,7 +7,7 @@ retired Bot Chat makes the next delivery create a new one. The title is unique i
 is what makes creation safe against a desktop or a second delivery creating it at the same moment:
 the loser of the insert reads the winner's row.
 
-A message is admitted through the profile's rpc registry (`turn.send`, kind `notification`), under a
+A message is admitted through the profile's rpc registry (`turn.send` with `notice`), under a
 request id that is a pure function of what is delivered (`delivery_id`). The registry stores that id
 before the turn runs and answers a second send of it as a duplicate, so a retried delivery, or one
 repeated after a restart, never puts the message in twice.
@@ -87,6 +87,6 @@ def admit(app: App, request: DeliveryId, text: str, cwd: str) -> Admitted:
     services = app.services
     session = ensure(services.state)
     send = Send(session=SessionId(session), request=RequestId(request), text=text, mode="queue",
-                create=NewSession(source=SOURCE, cwd=cwd), kind="notification")
+                create=NewSession(source=SOURCE, cwd=cwd), notice=True)
     receipt = services.live.send(send, lambda key: services.catalog.get(key) is not None)
     return Admitted(session, receipt.duplicate)

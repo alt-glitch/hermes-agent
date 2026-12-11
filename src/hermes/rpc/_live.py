@@ -103,7 +103,7 @@ class Job:
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
     redirect: Redirect = field(default_factory=Redirect)
-    kind: Literal["user", "notification"] = "user"
+    notice: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +220,7 @@ class Entry:
     mode: BusyMode
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
-    kind: Literal["user", "notification"] = "user"
+    notice: bool = False
 
 
 @dataclass(slots=True)
@@ -233,19 +233,19 @@ class SessionLive:
     lease: Held | None = None
 
 
-def payload_of(text: str, attachments: tuple[str, ...], kind: str = "user") -> dict[str, Any]:
+def payload_of(text: str, attachments: tuple[str, ...], notice: bool = False) -> dict[str, Any]:
     """What the ledger stores and digests for an input: a resend must carry the same content. The
     busy mode is how to deliver it, not what it is (a retry may come with another), so it lives in
     the ledger's intent column instead. Attachments by id: a resend is recognised even if a file
     was deleted since."""
     payload: dict[str, Any] = {"text": text, "attachments": list(attachments)}
-    if kind != "user":   # only then: a user input's digest stays what it always was
-        payload["kind"] = kind
+    if notice:   # only then: a user input's digest stays what it always was
+        payload["notice"] = True
     return payload
 
 
 def _entry_payload(entry: Entry) -> dict[str, Any]:
-    return payload_of(entry.text, tuple(a.id for a in entry.attachments), entry.kind)
+    return payload_of(entry.text, tuple(a.id for a in entry.attachments), entry.notice)
 
 
 _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "interrupt"}
@@ -288,11 +288,11 @@ class Live:
                 return duplicate
             entry = Entry(request=params.request, text=params.text, mode=params.mode,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
-                          kind=params.kind)
+                          notice=params.notice)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
-                if params.kind == "notification" and exists(params.session):
+                if params.notice and exists(params.session):
                     # Nobody watches a notice to resend it: stored before its turn starts, so a stop in
                     # between runs it at the next start (`orphans`, `recover`) instead of losing it. The
                     # session is held first: a notice refused here is not stored to run later.
@@ -339,7 +339,7 @@ class Live:
             # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
             stored_row = self.ledger.stored(params.session, params.request)
             return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
-        if stored.payload != payload_of(params.text, tuple(params.attachments), params.kind):
+        if stored.payload != payload_of(params.text, tuple(params.attachments), params.notice):
             from hermes.store.admissions import Reused
 
             raise Reused(params.request)
@@ -445,7 +445,7 @@ class Live:
             return Receipt(request=request, status="done", duplicate=True)
         entry = Entry(request=request, text=payload.get("text", ""),
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
-                      kind="notification" if payload.get("kind") == "notification" else "user")
+                      notice=payload.get("notice") is True)
         if live.claim is None and not live.inbox:
             return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
                            duplicate=True)
@@ -493,7 +493,7 @@ class Live:
 
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
-                  attachments=entry.attachments, create=entry.create, kind=entry.kind)
+                  attachments=entry.attachments, create=entry.create, notice=entry.notice)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
         from hermes.core.home import carry

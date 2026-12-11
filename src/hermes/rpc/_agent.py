@@ -141,7 +141,7 @@ class AgentEngine:
             try:
                 with job.cancel.on_cancel(stop):
                     result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job),
-                                                     display_kind=NOTIFICATION if job.kind == "notification" else None)
+                                                     display_kind=NOTIFICATION if job.notice else None)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
