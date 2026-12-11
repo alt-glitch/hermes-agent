@@ -13,6 +13,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  display={"tool_progress": "off", "busy_ack_detail": False}),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",
                  env_prefix="LOOPBACK"),
+    PlatformSpec(name="whatsapp", label="WhatsApp", factory="hermes.gateway.platforms.whatsapp:create",
+                 env_prefix="WHATSAPP", env=("WHATSAPP_ENABLED",), tier="medium", allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
