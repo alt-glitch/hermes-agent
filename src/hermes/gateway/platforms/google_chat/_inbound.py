@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import Corrupt, atomic_write, read_json
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 log = logging.getLogger("hermes.gateway.platforms.google_chat")
 
@@ -165,10 +165,12 @@ def translate(found: Message, counts: ThreadCounts, published: float, delivery: 
     counted = thread_name if thread_name and space_name else None
     before = counts.bump(space_name, counted) if counted else 0
     thread = (thread_name if before > 0 else None) if dm else thread_name
-    chat = ChatRef(PLATFORM, space_name, ChatType.DM if dm else ChatType.GROUP, thread_id=thread,
+    chat = ChatRef(PLATFORM, ids.chat_id(space_name), ChatType.DM if dm else ChatType.GROUP,
+                   thread_id=ids.thread_id(thread) if thread is not None else None,
                    name=str(space.get("displayName") or space.get("name") or "") or None)
-    who = Sender(email or name or None, str(sender.get("displayName") or email or name) or None, name or None)
-    ident = str(message.get("name") or "") or delivery
+    who = Sender(ids.user_id(email or name) if email or name else None,
+                 str(sender.get("displayName") or email or name) or None, ids.user_id(name) if name else None)
+    ident = ids.platform_message_id(str(message.get("name") or "") or delivery)
     inbound = Inbound(chat, who, ident, text, stamp(message.get("createTime"), published),
                       media=tuple(media for item in message.get("attachment") or () if (media := _media(item))))
     return Translated(inbound, email.strip().lower(), counted)

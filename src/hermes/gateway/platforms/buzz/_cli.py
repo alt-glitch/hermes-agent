@@ -10,8 +10,10 @@ import asyncio
 import json
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from hermes.core.secret import Secret
 
 log = logging.getLogger("hermes.gateway.platforms.buzz")
 
@@ -58,14 +60,14 @@ class Ran:
 class Cli:
     path: str
     relay: str
-    key: str
+    key: Secret
     auth_tag: str
-    environ: Mapping[str, str]
+    environ: Mapping[str, str] = field(repr=False)
 
     def env(self) -> dict[str, str]:
         env = {name: self.environ[name] for name in _BASICS if self.environ.get(name)}
         env |= {name: value for name, value in self.environ.items() if name.startswith("BUZZ_")}
-        env |= {"BUZZ_RELAY_URL": self.relay, "BUZZ_PRIVATE_KEY": self.key}
+        env |= {"BUZZ_RELAY_URL": self.relay, "BUZZ_PRIVATE_KEY": self.key.reveal()}
         env.pop("BUZZ_AUTH_TAG", None)
         if self.auth_tag:
             env["BUZZ_AUTH_TAG"] = self.auth_tag

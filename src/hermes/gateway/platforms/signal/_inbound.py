@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.text import utf16_len
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 MAX_FILE = 100 * 1024 * 1024
 PLACEHOLDER = "￼"
@@ -110,12 +110,15 @@ def translate(event: Mapping[str, Any], policy: Policy, memory: Memory) -> Inbou
     quote = as_map(data.get("quote"))
     reply_to = str(quote["id"]) if quote.get("id") else None
     name = str(envelope.get("sourceName") or "") or None
-    chat = (ChatRef("signal", f"group:{group_id}", ChatType.GROUP, name=group.get("groupName") or None) if group_id
-            else ChatRef("signal", str(sender), ChatType.DM, name=name))
+    chat = (ChatRef("signal", ids.chat_id(f"group:{group_id}"), ChatType.GROUP, name=group.get("groupName") or None)
+            if group_id else ChatRef("signal", ids.chat_id(str(sender)), ChatType.DM, name=name))
     stamp = envelope.get("timestamp") or 0
-    return Inbound(chat=chat, sender=Sender(str(sender), name or str(sender), id_alt=service_id),
-                   message_id=message_id, text=text, at=stamp / 1000 if isinstance(stamp, int | float) else 0.0,
-                   edit=int(sent_at) if edit and isinstance(sent_at, int) else 0, media=media, reply_to=reply_to,
+    return Inbound(chat=chat, sender=Sender(ids.user_id(str(sender)), name or str(sender),
+                                            id_alt=ids.user_id(str(service_id)) if service_id else None),
+                   message_id=ids.platform_message_id(message_id), text=text,
+                   at=stamp / 1000 if isinstance(stamp, int | float) else 0.0,
+                   edit=int(sent_at) if edit and isinstance(sent_at, int) else 0, media=media,
+                   reply_to=ids.platform_message_id(reply_to) if reply_to is not None else None,
                    reply_text=quote.get("text") or None, reply_own=_own(reply_to, quote, policy, memory),
                    addressed=addressed)
 

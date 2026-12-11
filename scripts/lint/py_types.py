@@ -21,7 +21,9 @@ What is counted (by reading the syntax tree, so strings and comments never count
 - `bare_size`: parameters annotated `int` whose name says size (`*_bytes`, `*_size`, `max_chars`).
 - `optional_bag`: dataclasses with three or more `X | None` fields: usually variants that want a tagged union.
 - `brand_call`: a kernel brand called directly (`SessionId(x)`, `Seconds(x)`, `HomePath(p)`) outside `hermes.core`
-  and `hermes.store`: the way around the validating function (`ids.session_id(x)`, `units.seconds(x)`).
+  and `hermes.store`, or a platform id brand of the plugin SDK (`ChatId(x)`, `PlatformMessageId(x)`) outside
+  `hermes_plugin/ids.py`: the way around the validating function (`ids.session_id(x)`, `units.seconds(x)`,
+  `hermes_plugin.ids.chat_id(x)`).
 - `newtype`: uses of `NewType` (reported, not ratcheted: more is better).
 
 The baseline (`scripts/lint/py_types_baseline.json`) is per package and per count. `--check` (run by
@@ -57,8 +59,11 @@ _SIZE = re.compile(r"(^|_)(bytes|size|max_chars|max_bytes|kb|mb)$")
 _MAPS = frozenset({"dict", "Dict", "Mapping", "MutableMapping"})
 # The kernel's brands (hermes.core.ids, units, layout): made by their checking functions only.
 BRANDS = frozenset({"SessionId", "MessageId", "MessageUid", "TurnId", "ToolCallId", "ProviderId", "ModelId", "JobId",
-                    "TaskId", "Seconds", "Millis", "EpochSeconds", "EpochMillis", "ByteCount", "HomePath"})
+                    "TaskId", "Seconds", "Millis", "EpochSeconds", "EpochMillis", "ByteCount", "HomePath",
+                    "ChatId", "ThreadId", "UserId", "PlatformMessageId"})
 TRUSTED = frozenset({"hermes.core", "hermes.store"})
+# The plugin SDK's platform ids are made by their checking functions in this one module.
+TRUSTED_FILES = frozenset({REPO / "sdk" / "python" / "src" / "hermes_plugin" / "ids.py"})
 
 
 def package_of(path: Path) -> str:
@@ -197,7 +202,7 @@ def count_file(path: Path, *, trusted: bool | None = None) -> tuple[Counter[str]
     source = path.read_text(encoding="utf-8")
     if trusted is None:
         try:
-            trusted = package_of(path) in TRUSTED
+            trusted = package_of(path) in TRUSTED or path.resolve() in TRUSTED_FILES
         except ValueError:
             trusted = False
     visitor = _Counter(trusted)

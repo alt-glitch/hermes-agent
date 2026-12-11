@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.secret import Secret
 from hermes.gateway._http import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._plain import strip_markdown
@@ -38,9 +39,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -70,7 +73,7 @@ class SmsAdapter:
     caps = CAPS
 
     def __init__(self, web: Web, account: str, number: str, *, host: str, port: int, url: str | None,
-                 token: str) -> None:
+                 token: Secret | None) -> None:
         self.web = web
         self.account = account
         self.number = number
@@ -114,8 +117,9 @@ class SmsAdapter:
         sender, text, sid = (form.get(key, [""])[0].strip() for key in ("From", "Body", "MessageSid"))
         if not sender or not text or sender == self.number:
             return _twiml(200)
-        await sink(Inbound(chat=ChatRef("sms", sender, ChatType.DM, name=sender), sender=Sender(sender, sender),
-                           message_id=sid, text=text, at=time.time()))
+        await sink(Inbound(chat=ChatRef("sms", ids.chat_id(sender), ChatType.DM, name=sender),
+                           sender=Sender(ids.user_id(sender), sender), message_id=ids.platform_message_id(sid),
+                           text=text, at=time.time()))
         return _twiml(200)
 
     def _signed(self, url: str, fields: dict[str, str], signature: str) -> bool:
@@ -125,7 +129,8 @@ class SmsAdapter:
         if not self.token:   # an empty key is public: never verify against it
             return False
         signed = url + "".join(key + fields[key] for key in sorted(fields))
-        digest = base64.b64encode(hmac.new(self.token.encode(), signed.encode(), hashlib.sha1).digest()).decode()
+        mac = hmac.new(self.token.reveal().encode(), signed.encode(), hashlib.sha1)
+        digest = base64.b64encode(mac.digest()).decode()
         return hmac.compare_digest(digest.encode(), signature.encode())
 
     # --- out ---------------------------------------------------------------------------------
@@ -151,16 +156,16 @@ class SmsAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("SMS has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("an SMS cannot be edited")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -195,7 +200,7 @@ def _url_variants(url: str) -> list[str]:
 
 def create(settings: PlatformSettings, home: Home) -> SmsAdapter:
     account = settings.env("TWILIO_ACCOUNT_SID") or ""
-    token = (settings.env("TWILIO_AUTH_TOKEN") or settings.api_key or "").strip()
+    token = settings.secret("TWILIO_AUTH_TOKEN") or settings.api_key
     number = settings.env("TWILIO_PHONE_NUMBER") or ""
     url = (settings.env("SMS_WEBHOOK_URL") or "").strip() or None
     insecure = parse_bool(settings.env("SMS_INSECURE_NO_SIGNATURE"), default=False)
@@ -211,7 +216,7 @@ def create(settings: PlatformSettings, home: Home) -> SmsAdapter:
         log.warning("sms: SMS_INSECURE_NO_SIGNATURE=true — Twilio signature validation is DISABLED. Any client that "
                     "can reach port %d can inject messages. Do NOT use this in production.", port)
     base = str(settings.extra.get("base_url") or "https://api.twilio.com/2010-04-01/Accounts")
-    basic = base64.b64encode(f"{account}:{token}".encode()).decode()
+    basic = base64.b64encode(f"{account}:{token.reveal() if token else ''}".encode()).decode()
     web = Web(base, headers={"Authorization": f"Basic {basic}"}, timeout=30.0)
     adapter = SmsAdapter(web, account, number, host=settings.env("SMS_WEBHOOK_HOST") or "127.0.0.1", port=port,
                       url=url, token=token)

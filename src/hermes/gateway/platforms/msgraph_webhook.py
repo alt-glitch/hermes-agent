@@ -40,9 +40,11 @@ from hermes.gateway.types import (
     Inbound,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -133,10 +135,10 @@ def inbound(notification: Mapping[str, Any], template: str) -> Inbound:
     else:
         dumped = json.dumps(notification, indent=2, sort_keys=True)[:4000]
         text = f"Microsoft Graph change notification:\n\n```json\n{dumped}\n```"
-    chat = ChatRef("msgraph_webhook", f"msgraph:{notification.get('subscriptionId', 'unknown')}", ChatType.WEBHOOK,
-                   name="msgraph/webhook")
-    return Inbound(chat=chat, sender=Sender("msgraph", "Microsoft Graph"), message_id=f"id:{given}" if given
-                   else f"sha1:{digest}", text=text, at=0.0)
+    chat = ChatRef("msgraph_webhook", ids.chat_id(f"msgraph:{notification.get('subscriptionId', 'unknown')}"),
+                   ChatType.WEBHOOK, name="msgraph/webhook")
+    return Inbound(chat=chat, sender=Sender(ids.user_id("msgraph"), "Microsoft Graph"),
+                   message_id=ids.platform_message_id(f"id:{given}" if given else f"sha1:{digest}"), text=text, at=0.0)
 
 
 class MSGraphWebhookAdapter:
@@ -236,16 +238,16 @@ class MSGraphWebhookAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("no edits")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

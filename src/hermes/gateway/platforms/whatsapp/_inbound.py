@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.gateway.platforms.whatsapp import _ids
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 OWNER_PREFIX = "[owner reply] "
 _KINDS = {"image": MediaKind.IMAGE, "video": MediaKind.VIDEO, "gif": MediaKind.DOCUMENT, "ptt": MediaKind.VOICE,
@@ -122,7 +122,7 @@ def _inert(text: str) -> str:
     return "".join(chars)
 
 
-def at(raw: Any) -> float:
+def at(raw: object) -> float:
     """Baileys' `messageTimestamp`: seconds as a number, a numeric string or a `Long` object."""
     if isinstance(raw, bool):
         return 0.0
@@ -172,10 +172,10 @@ def translate(event: Mapping[str, Any], gate: Gate, where: Where) -> Inbound | N
         return None
     sender = _ids.canonical(sender_jid, where.session) or None
     if group:
-        chat = ChatRef("whatsapp", chat_jid, ChatType.GROUP, name=str(event.get("chatName") or "") or None)
+        chat = ChatRef("whatsapp", ids.chat_id(chat_jid), ChatType.GROUP, name=str(event.get("chatName") or "") or None)
     else:
         number = _ids.canonical(chat_jid, where.session)
-        chat = ChatRef("whatsapp", number, ChatType.DM, name=str(event.get("chatName") or "") or None,
+        chat = ChatRef("whatsapp", ids.chat_id(number), ChatType.DM, name=str(event.get("chatName") or "") or None,
                        scope_id="lid" if _ids.is_lid(number, chat_jid, where.session) else None)
     text = str(event.get("body") or "")
     if group:
@@ -190,9 +190,11 @@ def translate(event: Mapping[str, Any], gate: Gate, where: Where) -> Inbound | N
     quoted = bool(event.get("hasQuotedMessage"))
     reply_to = event.get("quotedMessageId") if quoted else None
     return Inbound(
-        chat=chat, sender=Sender(sender, str(event.get("senderName") or "") or None), message_id=message_id,
+        chat=chat, sender=Sender(ids.user_id(sender) if sender is not None else None,
+                                 str(event.get("senderName") or "") or None),
+        message_id=ids.platform_message_id(message_id),
         text=text, at=at(event.get("timestamp")), media=media,
-        reply_to=str(reply_to) if reply_to is not None else None,
+        reply_to=ids.platform_message_id(str(reply_to)) if reply_to is not None else None,
         reply_text=str(event.get("quotedText") or "").strip() or None,
         reply_own=quoted and replies_to_bot(event),
         addressed=not group or gate.addressed(event, chat_jid))

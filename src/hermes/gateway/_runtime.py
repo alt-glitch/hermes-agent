@@ -30,7 +30,7 @@ from hermes.gateway._routing import Route, Router
 from hermes.gateway._supervise import Link
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
-from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, ReplyTarget, Sender
+from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import (
@@ -92,7 +92,7 @@ class Pending:
     key: str
     chat: ChatRef
     sender: Sender
-    message_id: str
+    message_id: PlatformMessageId
 
 
 class Forward:
@@ -132,7 +132,7 @@ class Runtime:
     platforms: dict[str, Platform] = field(default_factory=dict)
     feeds: dict[str, Feed] = field(default_factory=dict)
     targets: dict[str, ReplyTarget] = field(default_factory=dict)
-    sources: dict[str, str] = field(default_factory=dict)   # request -> the platform message it came from
+    sources: dict[str, PlatformMessageId] = field(default_factory=dict)   # request -> the platform message
     chains: dict[tuple[str, str, str | None], asyncio.Task[None]] = field(default_factory=dict)   # per chat
     pending: dict[str, Pending] = field(default_factory=dict)
     acked: dict[str, float] = field(default_factory=dict)
@@ -176,7 +176,7 @@ class Runtime:
     def target_of(self, request: str) -> ReplyTarget | None:
         return self.targets.get(request) or self.ledger.target(request)
 
-    def source_of(self, request: str) -> str | None:
+    def source_of(self, request: str) -> PlatformMessageId | None:
         """The platform message *request* came from (where processing reactions go)."""
         return self.sources.get(request) or self.ledger.source(request)
 

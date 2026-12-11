@@ -39,6 +39,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, write
 from hermes.gateway.platforms.matrix import _html, _out
@@ -56,10 +57,12 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -143,7 +146,7 @@ class MatrixAdapter:
             return
         if not (self.options.user_id and self.options.password):
             raise Fatal("Matrix needs MATRIX_ACCESS_TOKEN, or MATRIX_USER_ID and MATRIX_PASSWORD")
-        body: dict[str, Any] = {"type": "m.login.password", "password": self.options.password,
+        body: dict[str, Any] = {"type": "m.login.password", "password": self.options.password.reveal(),
                                 "identifier": {"type": "m.id.user", "user": self.options.user_id},
                                 "initial_device_display_name": "Hermes Agent"}
         if self.options.device_id:
@@ -155,7 +158,7 @@ class MatrixAdapter:
             if refusal.status in (400, 401, 403):
                 raise Fatal(f"Matrix login failed for {self.options.user_id}: {refusal}")
             raise ConnectionError(f"Matrix login failed: {refusal}")
-        self.api.auth(str(token))
+        self.api.auth(Secret(str(token)))
         log.info("Matrix: logged in as %s", self.options.user_id)
 
     async def _ask(self, method: str, path: str, body: Any = None, **more: Any) -> Reply:
@@ -303,8 +306,8 @@ class MatrixAdapter:
         if data is None or chat.chat_id != room_id:
             return None
         stamp = event.get("origin_server_ts")
-        return Inbound(chat=chat, sender=Sender(sender, self.rooms.display_name(room_id, sender)),
-                       message_id=str(event["event_id"]), text=data,
+        return Inbound(chat=chat, sender=Sender(ids.user_id(sender), self.rooms.display_name(room_id, sender)),
+                       message_id=ids.platform_message_id(str(event["event_id"])), text=data,
                        at=stamp / 1000 if isinstance(stamp, int) else time.time())
 
     def _warn_encrypted(self, room_id: str) -> None:
@@ -454,7 +457,7 @@ class MatrixAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Matrix shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         fresh = _html.content(out.text, room_mentions=self.options.room_mentions)
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"* {fresh['body']}", "m.new_content": fresh}
         if "m.mentions" in fresh:
@@ -471,14 +474,14 @@ class MatrixAdapter:
         result = await self._put(out.target.chat.chat_id, "m.room.message", content, "")
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/redact/{q(message_id)}/{txn()}", {})
 
     async def typing(self, chat: ChatRef) -> None:
         await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/typing/{q(self.me)}",
                           {"typing": True, "timeout": TYPING_MS})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """The bot's one reaction on a message (`main`'s 👀, then ✅ or ❌): the new one is sent, the
         old one redacted five seconds later so the reply lands first."""
         if not self.options.reactions:
@@ -544,7 +547,7 @@ class _CursorRejected(Exception):
 _VOICE = "org.matrix.msc3245.voice"
 
 
-def _mapping(value: Any) -> dict[str, Any]:
+def _mapping(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
@@ -601,7 +604,8 @@ def create(settings: PlatformSettings, home: Home) -> MatrixAdapter:
     access = Access.build(settings, "MATRIX", approved=lambda user: store.is_approved("matrix", user))
 
     def may_invite(user: str) -> bool:
-        return access.decide(ChatRef("matrix", user, ChatType.DM), Sender(user)) is Verdict.ALLOW
+        return access.decide(ChatRef("matrix", ids.chat_id(user), ChatType.DM), Sender(ids.user_id(user))) \
+            is Verdict.ALLOW
 
     rooms = Rooms()
     reader = Reader(options, rooms, Threads(home.path / "matrix_threads.json"))

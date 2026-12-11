@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 log = logging.getLogger("hermes.gateway.platforms.photon")
 
@@ -111,7 +111,7 @@ def url_only(text: str) -> str | None:
     return candidate if rest and rest[0] not in "/?#" else None
 
 
-def _dict(value: Any) -> dict[str, Any]:
+def _dict(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
@@ -250,8 +250,9 @@ def translate(event: dict[str, Any], gate: Gate, memory: Memory, *, now: float |
         json.dumps(event, sort_keys=True).encode()).hexdigest()[:24]
     group = space.get("type") == "group"
     sender_id = str(_dict(event.get("sender")).get("id") or space.get("phone") or space_id)
-    chat = ChatRef("photon", space_id, ChatType.GROUP if group else ChatType.DM, name=space_id)
-    base = Inbound(chat=chat, sender=Sender(sender_id, sender_id), message_id=message_id, text="",
+    chat = ChatRef("photon", ids.chat_id(space_id), ChatType.GROUP if group else ChatType.DM, name=space_id)
+    base = Inbound(chat=chat, sender=Sender(ids.user_id(sender_id), sender_id),
+                   message_id=ids.platform_message_id(message_id), text="",
                    at=_when(event.get("timestamp")))
     reply: dict[str, Any] = {}
     inner = _dict(content.get("content"))

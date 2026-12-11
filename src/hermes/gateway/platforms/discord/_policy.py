@@ -152,7 +152,7 @@ class Policy:
         return seen.inline or not self.bots_inline
 
 
-def id_set(value: Any) -> frozenset[str]:
+def id_set(value: object) -> frozenset[str]:
     """A list as users write it: CSV, a YAML list, or a JSON list in a string."""
     if value is None or value is False:
         return frozenset()
@@ -182,7 +182,7 @@ def _mentions(block: Any, env: Mapping[str, str]) -> Mentions:
                     allowed("replied_user", True))
 
 
-def _bytes(value: Any) -> int:
+def _bytes(value: object) -> int:
     if value in (None, ""):
         return 32 * MiB
     return max(0, parse_int(value, 32 * MiB))

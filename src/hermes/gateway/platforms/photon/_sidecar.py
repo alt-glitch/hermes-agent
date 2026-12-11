@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.platforms._web import Lost, NotSent, Web
 
@@ -42,8 +43,8 @@ class Launch:
     node: str | None
     npm: str | None
     port: int
-    token: str
-    env: Mapping[str, str]
+    token: Secret
+    env: Mapping[str, str] = field(repr=False)
     autostart: bool = True
     mirror: Path | None = None
 
@@ -66,8 +67,8 @@ class Sidecar:
 
     @property
     def web(self) -> Web:
-        return Web(f"http://127.0.0.1:{self.launch.port}", headers={"X-Hermes-Sidecar-Token": self.launch.token},
-                   timeout=30.0)
+        return Web(f"http://127.0.0.1:{self.launch.port}",
+                   headers={"X-Hermes-Sidecar-Token": self.launch.token.reveal()}, timeout=30.0)
 
     def exited(self) -> int | None:
         return self.proc.poll() if self.proc is not None else None
@@ -99,7 +100,7 @@ class Sidecar:
     def _spawn(self) -> subprocess.Popen[bytes]:
         launch = self.launch
         env = {**launch.env, "PHOTON_SIDECAR_PORT": str(launch.port), "PHOTON_SIDECAR_BIND": "127.0.0.1",
-               "PHOTON_SIDECAR_TOKEN": launch.token, "PHOTON_SIDECAR_WATCH_STDIN": "1"}
+               "PHOTON_SIDECAR_TOKEN": launch.token.reveal(), "PHOTON_SIDECAR_WATCH_STDIN": "1"}
         try:
             return subprocess.Popen([launch.node or "node", str(launch.folder / "index.mjs")], cwd=launch.folder,
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,

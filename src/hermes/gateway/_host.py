@@ -153,7 +153,7 @@ class Host:
         """After a restart: "restarted" to the chat that asked, "online" to each home channel that
         wants restart notices (`main`'s `gateway_restart_notification`, default on)."""
         from hermes.gateway import _texts as texts
-        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget, ids
 
         requester = pending.get("requester") if isinstance(pending.get("requester"), Mapping) else None
         for name, scope in list(self.scopes.items()):
@@ -167,8 +167,10 @@ class Host:
                     continue
                 asked = None
                 if requester and requester.get("profile") == name and requester.get("platform") == platform:
-                    asked = ChatRef(platform, str(requester["chat_id"]), ChatType(requester.get("chat_type", "dm")),
-                                    thread_id=requester.get("thread_id"))
+                    thread = requester.get("thread_id")   # the restart request's file, parsed here
+                    asked = ChatRef(platform, ids.chat_id(str(requester["chat_id"])),
+                                    ChatType(requester.get("chat_type", "dm")),
+                                    thread_id=ids.thread_id(str(thread)) if thread is not None else None)
                     await runtime.say(None, ReplyTarget(asked), texts.RESTARTED)
                 home = served.settings.home_channel
                 if home is not None and served.settings.restart_notice and (asked is None or
@@ -341,10 +343,10 @@ class Host:
             spec = BY_NAME.get(platform)
             if spec is not None and spec.lock != "token":   # named by its identity: the token lock settles it
                 return None
-            token = settings.env(spec.lock_env) if spec is not None and spec.lock_env else settings.token
+            token = settings.secret(spec.lock_env) if spec is not None and spec.lock_env else settings.token
             if not token:
                 return None
-            key = (platform, hashlib.sha256(token.encode()).hexdigest())
+            key = (platform, hashlib.sha256(token.reveal().encode()).hexdigest())
             owner = self.claimed.setdefault(key, name)
             if owner == name:
                 return None

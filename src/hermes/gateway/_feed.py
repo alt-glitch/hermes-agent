@@ -30,7 +30,16 @@ from hermes.gateway import _texts as texts
 from hermes.gateway._egress import Lane, Reply
 from hermes.gateway._progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
-from hermes.gateway.types import Button, Buttons, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.types import (
+    Button,
+    Buttons,
+    MediaKind,
+    Outbound,
+    Outcome,
+    OutFile,
+    PlatformMessageId,
+    ReplyTarget,
+)
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -81,7 +90,7 @@ class Served:
     progress_due: bool = False
     progress_at: float = 0.0
     reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
-    source: str | None = None                     # the platform message the turn answers
+    source: PlatformMessageId | None = None       # the platform message the turn answers
 
 
 def text_of(message: Message) -> str:

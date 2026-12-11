@@ -16,7 +16,9 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
+
+from hermes.core.secret import Secret
 
 log = logging.getLogger("hermes.gateway.platforms.webhook")
 
@@ -39,7 +41,7 @@ class RouteError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Route:
     name: str
-    secret: str
+    secret: Secret
     signature: str | None = None
     events: tuple[str, ...] = ()
     prompt: str = ""
@@ -56,6 +58,11 @@ class Route:
     mirror: bool = False
 
     @property
+    def unsigned(self) -> bool:
+        """The route checks no signature (`INSECURE_NO_AUTH`, loopback only)."""
+        return self.secret == Secret(INSECURE)
+
+    @property
     def schemes(self) -> frozenset[str]:
         return UNPINNED if self.signature is None else SCHEMES.get(self.signature, frozenset())
 
@@ -66,18 +73,19 @@ class Route:
             self.profile.strip() == (profile or "default")
 
 
-def usable(secret: object) -> bool:
+def usable(secret: object) -> TypeGuard[str]:
     return isinstance(secret, str) and bool(secret.strip())
 
 
-def parse(name: str, raw: Mapping[str, Any], default_secret: object, host: str) -> Route:
-    """The route *raw* names, or `RouteError` saying what is wrong with it."""
-    secret = raw.get("secret", default_secret)
-    if not usable(secret):
+def parse(name: str, raw: Mapping[str, Any], default_secret: Secret | None, host: str) -> Route:
+    """The route *raw* names, or `RouteError` saying what is wrong with it. *default_secret* is the
+    block's (`WEBHOOK_SECRET` or `secret`), for a route that names none."""
+    own = raw.get("secret") if "secret" in raw else None
+    secret = Secret(own) if usable(own) else None if "secret" in raw else default_secret
+    if secret is None:
         raise RouteError(f"[webhook] Route '{name}' HMAC secret is missing, blank, or not a string. Set 'secret' on "
                          f"the route or globally. For testing without auth, set secret to '{INSECURE}'.")
-    assert isinstance(secret, str)
-    if secret == INSECURE and host.strip().lower() not in LOOPBACK:
+    if secret == Secret(INSECURE) and host.strip().lower() not in LOOPBACK:
         raise RouteError(f"[webhook] Route '{name}' uses INSECURE_NO_AUTH secret but is bound to non-loopback host "
                          f"'{host or None}'. INSECURE_NO_AUTH is for local testing only. Refusing to start to "
                          "prevent accidental exposure.")
@@ -129,7 +137,7 @@ def _check_coalesce(name: str, raw: Mapping[str, Any], block: object) -> None:
 class Table:
     """The routes served now: static ones fixed at start, dynamic ones re-read when their file changes."""
 
-    def __init__(self, static: Mapping[str, Route], path: Path, default_secret: object, host: str) -> None:
+    def __init__(self, static: Mapping[str, Route], path: Path, default_secret: Secret | None, host: str) -> None:
         self.static = dict(static)
         self.path = path
         self.default_secret, self.host = default_secret, host

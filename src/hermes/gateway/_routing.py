@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
-from hermes.gateway.types import ChatRef, Sender
+from hermes.gateway.types import ChatRef, PlatformMessageId, Sender
 from hermes.store.routes import Peer, Routes
 
 log = logging.getLogger("hermes.gateway")
@@ -63,7 +63,7 @@ def new_session_id(now: datetime.datetime | None = None) -> str:
     return f"{now:%Y%m%d_%H%M%S}_{secrets.token_hex(4)}"
 
 
-def origin(chat: ChatRef, sender: Sender, message_id: str | None, profile: str) -> dict[str, Any]:
+def origin(chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, profile: str) -> dict[str, Any]:
     """`main`'s `SessionSource.to_dict()`, key order included (a stored contract)."""
     data: dict[str, Any] = {"platform": chat.platform, "chat_id": chat.chat_id, "chat_name": chat.name,
                             "chat_type": chat.chat_type.value, "user_id": sender.id, "user_name": sender.name,
@@ -142,7 +142,7 @@ class Router:
             stored = self.routes.get(self.scope, key)
             return stored is not None and self.routes.is_open(stored["session_id"]) is not False
 
-    def route(self, chat: ChatRef, sender: Sender, message_id: str | None) -> Route:
+    def route(self, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None) -> Route:
         """The chat's conversation, made now if it has none."""
         with self._lock:
             key = self._resolve(address(chat, sender, self.policy), chat, sender)
@@ -155,7 +155,7 @@ class Router:
                 return Route(key, stored["session_id"], False)
             return self._make(key, chat, sender, message_id, fresh_reset=False)
 
-    def _adopt_legacy_slack(self, key: str, chat: ChatRef, sender: Sender, message_id: str | None
+    def _adopt_legacy_slack(self, key: str, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None
                             ) -> dict[str, Any] | None:
         """`main`'s one-time move of a Slack route keyed before keys carried the workspace
         (`gateway/session_recovery.py` `_adopt_legacy_slack_entry`): the route under the key without
@@ -183,7 +183,8 @@ class Router:
         self._write_mirror()
         return moved
 
-    def reset(self, chat: ChatRef, sender: Sender, message_id: str | None, at: float) -> tuple[str | None, Route]:
+    def reset(self, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None,
+              at: float) -> tuple[str | None, Route]:
         """`/new`: the chat's next message starts a new conversation; the old one is ended."""
         with self._lock:
             key = self._resolve(address(chat, sender, self.policy), chat, sender)
@@ -201,7 +202,8 @@ class Router:
         filled = {**stored, "origin": origin(chat, sender, None, self.profile)}
         self.routes.put(self.scope, key, filled, datetime.datetime.now().timestamp())
 
-    def _make(self, key: str, chat: ChatRef, sender: Sender, message_id: str | None, *, fresh_reset: bool) -> Route:
+    def _make(self, key: str, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, *,
+              fresh_reset: bool) -> Route:
         session = new_session_id()
         source = origin(chat, sender, message_id, self.profile)
         self.routes.put(self.scope, key, entry(key, session, chat, chat.name, source, fresh_reset=fresh_reset),
@@ -224,7 +226,8 @@ class Router:
         except OSError as error:
             log.warning("could not write %s: %s", self.mirror, error)
 
-    def stamp(self, session: str, key: str, chat: ChatRef, sender: Sender, message_id: str | None) -> None:
+    def stamp(self, session: str, key: str, chat: ChatRef, sender: Sender,
+              message_id: PlatformMessageId | None) -> None:
         """Fill the session row's peer columns once the agent has stored it."""
         source = origin(chat, sender, message_id, self.profile)
         with self._lock:

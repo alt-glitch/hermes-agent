@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.proc import Lease, acquire
+from hermes.core.secret import MASK, Secret
 from hermes.gateway.adapter import Adapter, Command, Fatal, Sink
 from hermes.gateway.types import Identity
 
@@ -128,10 +129,11 @@ def lock_dir(environ: Mapping[str, str]) -> Path:
     return Path(state) / "hermes" / "gateway-locks"
 
 
-def take_token(directory: Path, platform: str, token: str, what: str = "bot token") -> Lease:
-    """Hold the token's lock or raise `Fatal` naming the live holder."""
+def take_token(directory: Path, platform: str, token: Secret, what: str = "bot token") -> Lease:
+    """Hold the token's lock or raise `Fatal` naming the live holder. The lock's name is a hash of
+    the token, so the token itself is never written."""
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{platform}-{hashlib.sha256(token.encode()).hexdigest()[:16]}.lock"
+    path = directory / f"{platform}-{hashlib.sha256(token.reveal().encode()).hexdigest()[:16]}.lock"
     lease = acquire(path, timeout=10)
     if isinstance(lease, Lease):
         return lease
@@ -140,13 +142,24 @@ def take_token(directory: Path, platform: str, token: str, what: str = "bot toke
                 "or give this profile its own bot")
 
 
-def why(error: BaseException) -> str:
-    """One line naming what failed (an exception's text alone can be empty)."""
-    text = str(error).strip()
+def why(error: BaseException, hidden: Sequence[Secret] = ()) -> str:
+    """One line naming what failed (an exception's text alone can be empty), *hidden* masked."""
+    text = masked(str(error), hidden).strip()
     return text.splitlines()[0] if text else type(error).__name__
 
 
-async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | None, locks: Path,
+def masked(text: str, hidden: Sequence[Secret]) -> str:
+    """*text* with each credential in *hidden* replaced by a mask, longest first: a server that
+    quotes a request back (Telegram's token is in its path) cannot put a credential in the log, the
+    state file or a status. Values under 4 characters are left: masking them would garble text."""
+    for value in sorted({secret.reveal() for secret in hidden}, key=len, reverse=True):
+        if len(value) >= 4:
+            text = text.replace(value, MASK)
+    return text
+
+
+async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | None, locks: Path,
+                    hidden: Sequence[Secret] = (),
                     commands: Sequence[Command], connected: Callable[[Identity], None],
                     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                     lock: str = "token", link: Link | None = None, backoff: Backoff = BACKOFF,
@@ -155,7 +168,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
     """Run *adapter* until it is closed (returns None) or fails for good (returns why). *lock*:
     `token` (hold *token*'s lock before connecting), `identity` (hold the lock of the identity
     `connect` finds before listening) or `none`. *link* is kept current; *changed* hears each
-    change of its state."""
+    change of its state. *hidden* are the platform's credentials, masked in every reason reported."""
     link = link if link is not None else Link()
     lease: Lease | None = None
 
@@ -178,7 +191,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
             try:
                 identity = await adapter.connect()
                 if lock == "identity" and lease is None:
-                    lease = await asyncio.to_thread(take_token, locks, name, f"identity:{identity.id}", "bot")
+                    lease = await asyncio.to_thread(take_token, locks, name, Secret(f"identity:{identity.id}"), "bot")
                 connected(identity)
                 up_at = loop.time()
                 move(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it
@@ -202,17 +215,19 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 pause = backoff.spread(wait, draw())
                 if failures == 0:
                     began = loop.time()
-                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error), pause)
+                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error, hidden), pause)
                 else:
-                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error), pause)
+                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error, hidden),
+                              pause)
                 failures += 1
-                move(LinkState.RETRYING, why(error))
+                move(LinkState.RETRYING, why(error, hidden))
                 await sleep(pause)
                 wait = min(wait * 2, backoff.ceiling)
     except Fatal as fatal:
-        move(LinkState.FATAL, str(fatal))   # the state first: a reader that saw the log line finds it
-        log.error("%s stays down: %s", name, fatal)
-        return str(fatal)
+        reason = masked(str(fatal), hidden)
+        move(LinkState.FATAL, reason)   # the state first: a reader that saw the log line finds it
+        log.error("%s stays down: %s", name, reason)
+        return reason
     finally:
         if lease is not None:
             lease.release()

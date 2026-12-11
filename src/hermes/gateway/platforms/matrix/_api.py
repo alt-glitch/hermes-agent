@@ -13,6 +13,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms._web import Reply, Web
 from hermes.gateway.types import SendResult, Wait
 
@@ -68,11 +69,11 @@ class Api:
 
     def __init__(self, homeserver: str, *, proxy: str | None = None) -> None:
         self.web = Web(homeserver, proxy=proxy, timeout=45.0)
-        self.token = ""
+        self.token: Secret | None = None
 
-    def auth(self, token: str) -> None:
+    def auth(self, token: Secret) -> None:
         self.token = token
-        self.web.headers["Authorization"] = f"Bearer {token}"
+        self.web.headers["Authorization"] = f"Bearer {token.reveal()}"
 
     async def call(self, method: str, path: str, body: Any = None, *, query: dict[str, str] | None = None,
                    timeout: float | None = None) -> Reply:

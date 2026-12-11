@@ -57,8 +57,11 @@ def _factory(plugins: Plugins, plugin_id: str, platform: Platform) -> Factory:
         from hermes.plugins._call import Failed
 
         handle = plugins.activation(plugin_id).handle
-        setup = PlatformSetup(name=settings.name, plugin=handle, token=settings.token or "",
-                              api_key=settings.api_key or "",
+        # The plugin is handed its credentials as text (the SDK cannot know the kernel's `Secret`):
+        # from here they are the plugin's to put on its wire.
+        setup = PlatformSetup(name=settings.name, plugin=handle,
+                              token=settings.token.reveal() if settings.token else "",
+                              api_key=settings.api_key.reveal() if settings.api_key else "",
                               home_channel=settings.home_channel.chat_id if settings.home_channel else "",
                               extra=dict(settings.extra), secrets=dict(settings.secrets))
         made: Any = plugins.call(plugin_id, platform.factory, setup)

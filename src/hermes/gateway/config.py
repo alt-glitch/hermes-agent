@@ -14,12 +14,18 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway._burst import Busy
+from hermes.gateway.types import ChatId, ThreadId, ids
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import JobTrigger, Listener
 
 type ReplyMode = Literal["off", "first", "all"]
+# What makes a variable a credential, by `main`'s naming (`TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`,
+# `EMAIL_PASSWORD`, `BUZZ_PRIVATE_KEY`). A narrow copy of the redactor's rule: importing the redactor
+# costs a boot 18 ms.
+_CREDENTIAL_SUFFIXES = ("_TOKEN", "_SECRET", "_PASSWORD", "_KEY")
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
                     "gateway_restart_notification", "typing_indicator", "typing_status_text", "channel_overrides"})
 
@@ -28,8 +34,8 @@ _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mod
 class HomeChannel:
     """Where notices for a platform go when no chat asked (restart notices, cron deliveries)."""
 
-    chat_id: str
-    thread_id: str | None = None
+    chat_id: ChatId
+    thread_id: ThreadId | None = None
     name: str | None = None
 
 
@@ -37,25 +43,62 @@ class HomeChannel:
 class PlatformSettings:
     """One platform's settings for one profile. `secrets` is the profile's environment (its
     `.env` over the process environment), so an adapter reads its own variables from a value,
-    never from `os.environ`."""
+    never from `os.environ`.
+
+    Credentials stay `Secret` until the line that puts them on the wire (or into the token lock's
+    hash): `token` and `api_key`, and any other through `secret()`. `env()` refuses a variable
+    named like a credential, so a token cannot leave as plain text by the convenient path.
+    `extra` and `secrets` are left out of the repr: both can hold credentials."""
 
     name: str
     enabled: bool = True
-    token: str | None = None
-    api_key: str | None = None
+    token: Secret | None = None
+    api_key: Secret | None = None
     home_channel: HomeChannel | None = None
     reply_to_mode: ReplyMode = "first"
     restart_notice: bool = True
     typing: bool = True
     typing_text: str | None = None
-    extra: Mapping[str, Any] = field(default_factory=dict)
-    secrets: Mapping[str, str] = field(default_factory=dict)
+    extra: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
     listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
     jobs: JobTrigger | None = None     # run 4: runs this profile's cron jobs now (a webhook's `cron_job` route)
+    # False when `token` is only the platform's first variable and that is no credential (SimpleX's URL,
+    # email's address): it still keys the token lock, but is not masked as a secret in what is reported.
+    token_is_credential: bool = True
 
     def env(self, name: str, default: str | None = None) -> str | None:
+        """A setting from the profile's environment; blank counts as unset. A credential is read
+        with `secret`: asking for one here raises `ValueError`."""
+        if is_credential(name):
+            raise ValueError(f"{name} is a credential: read it with PlatformSettings.secret")
         value = self.secrets.get(name)
         return value if value not in (None, "") else default
+
+    def secret(self, variable: str | None, key: str | None = None) -> Secret | None:
+        """A credential: *variable* from the profile's environment, else *key* of the platform's
+        block when it is text or a number (a `true` there is never a key), stripped; None when
+        neither is set and not blank."""
+        raw: object = self.secrets.get(variable) if variable else None
+        if not (isinstance(raw, str) and raw.strip()) and key is not None:
+            raw = self.extra.get(key)
+        text = str(raw).strip() if isinstance(raw, str | int | float) and not isinstance(raw, bool) else ""
+        return Secret(text) if text else None
+
+    @property
+    def credentials(self) -> tuple[Secret, ...]:
+        """Every credential this platform could hold: `token` (when it is one), `api_key`, the profile's
+        credential-named variables and the block's credential-named keys. What the gateway masks
+        in a failure it reports, whatever the server quoted back."""
+        token = self.token if self.token_is_credential else None
+        found = [token, self.api_key, *(self.secret(name) for name in self.secrets if is_credential(name)),
+                 *(self.secret(None, key) for key in self.extra if is_credential(f"_{key}".upper()))]
+        return tuple(secret for secret in found if secret is not None)
+
+
+def is_credential(variable: str) -> bool:
+    """Whether an environment variable holds a credential, by its name."""
+    return variable.isupper() and variable.endswith(_CREDENTIAL_SUFFIXES)
 
 
 def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
@@ -124,8 +167,9 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         extra.update(block["extra"])
     return PlatformSettings(
         name=name,
-        token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
-        api_key=_text(block.get("api_key")),
+        token=_secret(_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None)),
+        token_is_credential=bool(_text(block.get("token"))) or bool(env_names and is_credential(env_names[0])),
+        api_key=_secret(_text(block.get("api_key"))),
         home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
         reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
@@ -147,31 +191,39 @@ def plugin_disabled(tree: Mapping[str, Any], name: str) -> str | None:
     return next((entry for entry in listed if entry in (f"platforms/{name}", f"{name}-platform")), None)
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
+def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _text(value: Any) -> str | None:
+def _text(value: object) -> str | None:
     if value is None or isinstance(value, bool):
         return None
     text = str(value).strip()
     return text or None
 
 
-def _reply_mode(value: Any) -> ReplyMode:
+def _secret(text: str | None) -> Secret | None:
+    text = (text or "").strip()
+    return Secret(text) if text else None
+
+
+def _reply_mode(value: object) -> ReplyMode:
     text = (_text(value) or "first").lower()
-    return text if text in ("off", "first", "all") else "first"  # type: ignore[return-value]
+    return "off" if text == "off" else "all" if text == "all" else "first"
 
 
-def _home(value: Any, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
+def _home(value: object, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
     if chat := _text(secrets.get(variable)):
-        return HomeChannel(chat_id=chat, thread_id=_text(secrets.get(f"{variable}_THREAD_ID")),
+        thread = _text(secrets.get(f"{variable}_THREAD_ID"))
+        return HomeChannel(chat_id=ids.chat_id(chat), thread_id=ids.thread_id(thread) if thread else None,
                            name=_text(secrets.get(f"{variable}_NAME")) or "Home")
     if isinstance(value, Mapping) and _text(value.get("chat_id")):
-        return HomeChannel(chat_id=str(value["chat_id"]).strip(), thread_id=_text(value.get("thread_id")),
+        thread = _text(value.get("thread_id"))
+        return HomeChannel(chat_id=ids.chat_id(str(value["chat_id"]).strip()),
+                           thread_id=ids.thread_id(thread) if thread else None,
                            name=_text(value.get("name")))
     if chat := _text(value) or (_text(secrets.get(default)) if default else None):
-        return HomeChannel(chat_id=chat, name="Home")
+        return HomeChannel(chat_id=ids.chat_id(chat), name="Home")
     return None
 
 
@@ -202,6 +254,10 @@ class GatewaySettings:
     write_sessions_json: bool = True
     busy_window: Busy = field(default_factory=Busy)
     stt: bool = True
+    stranger: Stranger | None = None    # `unauthorized_dm_behavior` for every platform, when written
+    confirm_new: bool = True            # `approvals.destructive_slash_confirm`: `/new` asks first
+    model: str = ""                     # `model.default` (or a bare `model:`), for `/status` and `/new`
+    provider: str = ""                  # `model.provider`
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -213,7 +269,9 @@ class GatewaySettings:
             return parse_bool(tree.get(key, gateway.get(key)), default=default)
 
         mode = (secrets.get("HERMES_GATEWAY_BUSY_INPUT_MODE") or _text(display.get("busy_input_mode")) or "").lower()
-        busy: BusyMode = mode if mode in ("queue", "steer") else "interrupt"  # type: ignore[assignment]
+        busy: BusyMode = "queue" if mode == "queue" else "steer" if mode == "steer" else "interrupt"
+        model = tree.get("model")
+        chosen = _mapping(model)
         enabled = parse_bool(streaming.get("enabled"), default=False) or bool(_text(streaming.get("mode")))
         return cls(
             group_sessions_per_user=top("group_sessions_per_user", True),
@@ -231,12 +289,33 @@ class GatewaySettings:
             stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
             busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),
                              _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
+            stranger=stranger(tree.get("unauthorized_dm_behavior")),
+            confirm_new=parse_bool(_mapping(tree.get("approvals")).get("destructive_slash_confirm"), default=True),
+            model=str(chosen.get("default") or chosen.get("model") or "") if isinstance(model, Mapping)
+            else str(model or ""),
+            provider=str(chosen.get("provider") or ""),
         )
 
 
-def _transport(value: Any) -> Literal["auto", "draft", "edit"]:
+type Stranger = Literal["pair", "decline", "ignore"]
+
+
+def stranger(value: object) -> Stranger | None:
+    """An `unauthorized_dm_behavior` value: what a stranger's DM gets; None when unset or unknown."""
+    match str(value or "").strip().lower():
+        case "pair":
+            return "pair"
+        case "decline":
+            return "decline"
+        case "ignore":
+            return "ignore"
+        case _:
+            return None
+
+
+def _transport(value: object) -> Literal["auto", "draft", "edit"]:
     text = (_text(value) or "auto").lower()
-    return text if text in ("draft", "edit") else "auto"  # type: ignore[return-value]
+    return "draft" if text == "draft" else "edit" if text == "edit" else "auto"
 
 
 def _number(value: Any, default: float, lo: float, hi: float) -> float:

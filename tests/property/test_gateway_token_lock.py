@@ -28,10 +28,11 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, ru
 CHILD = """
 import sys, time
 from pathlib import Path
+from hermes.core.secret import Secret
 from hermes.gateway._supervise import take_token
 from hermes.gateway.adapter import Fatal
 try:
-    lease = take_token(Path(sys.argv[1]), "telegram", "123:token")
+    lease = take_token(Path(sys.argv[1]), "telegram", Secret("123:token"))
 except Fatal:
     print("refused", flush=True)
     sys.exit(0)

@@ -9,8 +9,10 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
+
+from hermes.core.secret import Secret
 
 if TYPE_CHECKING:
     from hermes.gateway.config import PlatformSettings
@@ -27,9 +29,9 @@ type E2EE = Literal["off", "optional", "required"]
 @dataclass(frozen=True, slots=True)
 class Options:
     homeserver: str = ""
-    token: str = ""
+    token: Secret = field(default_factory=lambda: Secret(""))      # empty (falsy): log in with the password
     user_id: str = ""
-    password: str = ""
+    password: Secret = field(default_factory=lambda: Secret(""))
     device_id: str = ""
     proxy: str | None = None
     e2ee: E2EE = "off"
@@ -79,9 +81,9 @@ class Options:
         scope = str(first("session_scope", "MATRIX_SESSION_SCOPE") or "auto").strip().lower()
         return cls(
             homeserver=str(extra.get("homeserver") or settings.env("MATRIX_HOMESERVER") or "").strip().rstrip("/"),
-            token=(settings.token or settings.env("MATRIX_ACCESS_TOKEN") or "").strip(),
+            token=settings.token or settings.secret("MATRIX_ACCESS_TOKEN") or Secret(""),
             user_id=str(extra.get("user_id") or settings.env("MATRIX_USER_ID") or "").strip(),
-            password=str(extra.get("password") or settings.env("MATRIX_PASSWORD") or "").strip(),
+            password=settings.secret(None, "password") or settings.secret("MATRIX_PASSWORD") or Secret(""),
             device_id=str(extra.get("device_id") or settings.env("MATRIX_DEVICE_ID") or "").strip(),
             proxy=next((settings.env(n) for n in ("MATRIX_PROXY", "HTTPS_PROXY", "https_proxy", "ALL_PROXY",
                                                     "all_proxy") if settings.env(n)), None),
@@ -117,12 +119,12 @@ def _e2ee(extra: Mapping[str, Any], mode: str | None, legacy: str | None) -> E2E
     return "required" if enabled else "off"
 
 
-def _ids(raw: Any) -> frozenset[str]:
+def _ids(raw: object) -> frozenset[str]:
     parts = raw if isinstance(raw, list | tuple | set) else str(raw).split(",") if raw is not None else ()
     return frozenset(str(part).strip() for part in parts if str(part).strip())
 
 
-def _patterns(raw: Any) -> tuple[re.Pattern[str], ...]:
+def _patterns(raw: object) -> tuple[re.Pattern[str], ...]:
     found: list[re.Pattern[str]] = []
     for pattern in sorted(_ids(raw)):
         try:

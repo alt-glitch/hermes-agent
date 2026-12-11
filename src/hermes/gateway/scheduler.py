@@ -73,14 +73,15 @@ class Courier:
 
     async def _send(self, target: Target, text: str, report: Report) -> Sent:
         from hermes.gateway._egress import Reply
-        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget, ids
 
         if (lane := self.lanes.get(target.platform)) is not None:
             return await lane(target, report)
         served = self.runtime.platforms.get(target.platform)
         if served is None:
             return Sent(False, f"{target.platform} is not connected to this gateway")
-        chat = ChatRef(target.platform, target.chat_id, ChatType.DM, thread_id=target.thread_id)
+        chat = ChatRef(target.platform, ids.chat_id(target.chat_id), ChatType.DM,   # cron's target, parsed here
+                       thread_id=ids.thread_id(target.thread_id) if target.thread_id is not None else None)
         reply = Reply(served.lane, ReplyTarget(chat), key=f"cron:{time.monotonic_ns()}")
         shown = await reply.show(text, final=True)
         return Sent(shown, None if shown else "the platform did not confirm the message")

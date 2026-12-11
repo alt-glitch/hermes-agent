@@ -47,9 +47,11 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -203,7 +205,7 @@ class LoopbackAdapter:
         self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
         return SendResult.ok(None)
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         if self.down:
             return SendResult.refused("loopback: not connected")
         shown = self.chat.messages.get(message_id)
@@ -216,7 +218,7 @@ class LoopbackAdapter:
         self._emit({"op": "edit", "chat": shown.chat, "message_id": message_id, "text": out.text})
         return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return self.chat.messages.pop(message_id, None) is not None
 
     async def typing(self, chat: ChatRef) -> None:
@@ -225,7 +227,7 @@ class LoopbackAdapter:
         self.chat.typing += 1
         self._emit({"op": "typing", "chat": chat.chat_id})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         self.chat.reactions.append((message_id, emoji))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -283,18 +285,23 @@ class LoopbackAdapter:
 
 
 def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
-    chat = ChatRef(platform="loopback", chat_id=str(data["chat"]), chat_type=ChatType(data.get("chat_type", "dm")),
-                   thread_id=data.get("thread"), name=data.get("chat_name"))
-    sender = Sender(id=str(data["user"]) if data.get("user") is not None else None, name=data.get("user_name"))
+    thread, answered = data.get("thread"), data.get("reply_to")
+    chat = ChatRef(platform="loopback", chat_id=ids.chat_id(str(data["chat"])),
+                   chat_type=ChatType(data.get("chat_type", "dm")),
+                   thread_id=ids.thread_id(thread) if thread is not None else None, name=data.get("chat_name"))
+    sender = Sender(id=ids.user_id(str(data["user"])) if data.get("user") is not None else None,
+                    name=data.get("user_name"))
     media = []
     for index, item in enumerate(data.get("files", ())):
         ref = f"{data['id']}/{index}"
         blobs[ref] = base64.b64decode(item.get("data", ""))
         media.append(MediaRef(MediaKind(item.get("kind", "document")), ref, item.get("mime"), item.get("name"),
                               len(blobs[ref]), item.get("duration")))
-    return Inbound(chat=chat, sender=sender, message_id=str(data["id"]), text=str(data.get("text", "")),
+    return Inbound(chat=chat, sender=sender, message_id=ids.platform_message_id(str(data["id"])),
+                   text=str(data.get("text", "")),
                    at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)), media=tuple(media),
-                   reply_to=data.get("reply_to"), reply_text=data.get("reply_text"),
+                   reply_to=ids.platform_message_id(answered) if answered is not None else None,
+                   reply_text=data.get("reply_text"),
                    reply_own=bool(data.get("reply_own", False)))
 
 
