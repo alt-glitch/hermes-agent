@@ -273,6 +273,20 @@ export function pressKeys(...keysyms: string[]): void {
   if (result.status !== 0) throw new Error(`xkey failed: ${result.stderr}`)
 }
 
+/** A real mouse button click at a screen point (XTEST): 8 is back, 9 is forward. */
+export function clickButton(button: number, x: number, y: number): void {
+  const args = [
+    '-I',
+    join(FIXTURE, 'xkey.py'),
+    '--button',
+    String(button),
+    String(Math.round(x)),
+    String(Math.round(y)),
+  ]
+  const result = spawnSync('python3', args, { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`xkey failed: ${result.stderr}`)
+}
+
 export function describeProcess(pid: number): string {
   try {
     return `${pid} ${readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').slice(0, 120)}`

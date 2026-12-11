@@ -27,6 +27,7 @@ export type {
   SendName,
 } from './bridge.ts'
 export { PROFILE_ID_PATTERN } from './types.ts'
+export { BROWSER_PARTITION, browserPartition } from './features/browser.ts'
 export type * from './types.ts'
 export type * from './features/runtime.ts'
 export type * from './features/preferences.ts'
@@ -38,4 +39,5 @@ export type * from './features/terminal.ts'
 export type * from './features/git.ts'
 export type * from './features/fs.ts'
 export type * from './features/appearance.ts'
+export type * from './features/browser.ts'
 export type { Infer, Parsed, Schema } from './schema.ts'
