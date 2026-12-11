@@ -22,27 +22,16 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hermes.agent import _compacting, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._hooks import Fired
 from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
-from hermes.agent.checkpoints import (
-    Checkpoint,
-    CheckpointDiff,
-    CheckpointError,
-    CheckpointPolicy,
-    CheckpointsOff,
-    CheckpointStore,
-    Rollback,
-    Snapshots,
-    resolve_ref,
-)
+from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
-from hermes.agent.delegation.calls import Delegations
-from hermes.agent.delegation.child import Family
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import (
     CompactionReport,
@@ -61,14 +50,20 @@ from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
-from hermes.agent.review import BackgroundReview, ReviewSaved
+from hermes.agent.review.background import BackgroundReview
+from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
+from hermes.store.delegations import DelegationLedger
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
+
+if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
+    from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
+    from hermes.agent.delegation.calls import Delegations
 
 logger = logging.getLogger(__name__)
 
@@ -174,16 +169,14 @@ class Session:
         self._listener: Callable[[CompletionReady], None] | None = None
         self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
-        self._delegations = Delegations(
-            Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
-                   child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers), setup.store.db,
-            self._completion_ready)
-        self._tools = replace(self._tools, delegate=self._delegations.handle)
+        self._built: Delegations | None = None   # `_delegations`: built at the first delegation call or result
+        self._building = threading.Lock()
+        self._tools = replace(self._tools, delegate=lambda args, ctx: self._delegations.handle(args, ctx))
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
         if self._snapshots is not None:
             self._tools = replace(self._tools, mutations=self._snapshots)
-        if child is None:
+        if child is None and DelegationLedger(setup.store.db).running():
             self._delegations.recover()
         self._review = BackgroundReview(
             setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
@@ -588,6 +581,8 @@ class Session:
             self._lock.release()
         rewind = stamps is not None and (taken is None or not stamps or max(stamps) >= (
             taken[0] if taken[1] else int(taken[0]) + 1))
+        from hermes.agent.checkpoints.store import Rollback
+
         return Rollback(restored, rewind and self.undo(1) is not None)
 
     def undo_changes(self, turns: int = 1) -> list[str]:
@@ -605,11 +600,15 @@ class Session:
         return self._snapshots.store.changed_since(self._cwd, since)
 
     def _checkpoint_store(self) -> CheckpointStore:
+        from hermes.agent.checkpoints.store import CheckpointsOff
+
         if self._snapshots is None:
             raise CheckpointsOff(self.id)
         return self._snapshots.store
 
     def _checkpoint_ref(self, store: CheckpointStore, target: str) -> str:
+        from hermes.agent.checkpoints.store import CheckpointError, resolve_ref
+
         listed = store.checkpoints(self._cwd)
         if not listed:
             raise CheckpointError(f"No checkpoints found for {self._cwd}")
@@ -644,6 +643,22 @@ class Session:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
         self._listener = listener
 
+    @property
+    def _delegations(self) -> Delegations:
+        """This conversation's delegations (`delegate_task`, background results), loaded on first use:
+        a conversation that never delegates does not pay for the machinery."""
+        with self._building:
+            if self._built is None:
+                from hermes.agent.delegation.calls import Delegations
+                from hermes.agent.delegation.child import Family
+
+                setup, child = self._setup, self._setup.options.child
+                self._built = Delegations(
+                    Family(setup.home, setup.environ, setup.config, setup.route, setup.options, self._cwd, self.id,
+                           child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers),
+                    setup.store.db, self._completion_ready)
+            return self._built
+
     def _completion_ready(self, delegation_id: str) -> None:
         event = CompletionReady(delegation_id)
         self._emit(event)
@@ -655,7 +670,8 @@ class Session:
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
         self._review.cancel("session ended")
-        self._delegations.close()
+        if self._built is not None:
+            self._built.close()
         if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
             from hermes_plugin.hooks import SessionEnd
 

@@ -41,6 +41,7 @@ from hermes.agent.checkpoints._git import (
     ref_name,
 )
 from hermes.agent.checkpoints._prune import Pruner
+from hermes.agent.checkpoints.limits import Limits
 from hermes.core.fs import MISSING, FileLock, LockTimeout, read_json, write_json
 
 if TYPE_CHECKING:
@@ -52,16 +53,6 @@ MAX_FILES = 50_000                     # a tree with more files than this is nev
 LEDGER_MAX = 2000
 MARKERS = (".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "Makefile", "pom.xml", ".hg", "Gemfile")
 _HASH = re.compile(r"^[0-9a-fA-F]{4,64}$")
-
-
-@dataclass(frozen=True, slots=True)
-class Limits:
-    """`checkpoints.max_snapshots` (per project), `max_total_size_mb` (0: none), `max_file_size_mb`
-    (larger files are never staged; 0: no cap)."""
-
-    max_snapshots: int = 20
-    max_total_size_mb: int = 500
-    max_file_size_mb: int = 10
 
 
 @dataclass(frozen=True, slots=True)

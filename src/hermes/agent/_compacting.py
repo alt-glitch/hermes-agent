@@ -10,26 +10,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent import _open
-from hermes.agent.compaction import (
-    CompactionPolicy,
-    Gauge,
-    Guard,
-    Outcome,
-    Place,
-    Result,
-    Summarize,
-    SummaryFailed,
-    compact,
-    image_cost,
-    learn,
-    request_tokens,
-    rough_rows,
-    stated_window,
-    texts,
-)
+from hermes.agent.compaction._guard import Gauge, Guard
+from hermes.agent.compaction._media import image_cost, learn
+from hermes.agent.compaction._policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
 from hermes.agent.events import (
     Compacted,
     CompactionNotice,
@@ -54,6 +40,9 @@ from hermes.model import (
 )
 from hermes.store import CompactionGuard
 from hermes.tools import ToolSurface
+
+if TYPE_CHECKING:
+    from hermes.agent.compaction._compact import Place, Result, Summarize
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
@@ -102,6 +91,8 @@ class Compaction:
 
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
+        from hermes.agent.compaction._compact import Outcome
+
         rows = self.transcript.messages
         tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
@@ -114,6 +105,8 @@ class Compaction:
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
             emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
+        from hermes.agent.compaction._compact import Outcome, compact
+
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
@@ -143,6 +136,8 @@ class Compaction:
         return result, self._commit(result, tokens, emit)
 
     def _place(self) -> Place:
+        from hermes.agent.compaction._compact import Place
+
         home = self.setup.home.path
         try:
             display = "~/" + home.resolve().relative_to(Path(self.setup.environ.get("HOME") or Path.home())).as_posix()
@@ -151,6 +146,8 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
+        from hermes.agent.compaction._compact import SummaryFailed
+
         route = replace(self.setup.route, reasoning=None, timeouts=replace(self.setup.route.timeouts, total=120.0))
         where = texts()["notices"]
 
@@ -286,6 +283,8 @@ class TurnCompactor:
         return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
+        from hermes.agent.compaction._compact import Outcome
+
         self.attempts += 1
         result, surface = self.owner.run(tokens, trigger, (line,) if line else (), None, self.surface, self.emit,
                                          self.cancel)

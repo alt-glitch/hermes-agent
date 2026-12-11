@@ -15,12 +15,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.checkpoints.store import CheckpointStore, Limits
+from hermes.agent.checkpoints.limits import Limits
 from hermes.agent.events import Event, EventSink, MessageStarted
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.tools import Mutation
 
 if TYPE_CHECKING:
+    from hermes.agent.checkpoints.store import CheckpointStore
     from hermes.core.config.store import Config
     from hermes.core.home import Home
 
@@ -70,7 +71,11 @@ class Snapshots:
 
     @classmethod
     def of(cls, home: Home, environ: Mapping[str, str], policy: CheckpointPolicy) -> Snapshots | None:
-        return cls(CheckpointStore.of(home, environ, policy.limits)) if policy.enabled else None
+        if not policy.enabled:
+            return None
+        from hermes.agent.checkpoints.store import CheckpointStore
+
+        return cls(CheckpointStore.of(home, environ, policy.limits))
 
     def new_response(self) -> None:
         """A model request is going out: its response may snapshot each project once more."""
