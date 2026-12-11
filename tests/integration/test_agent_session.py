@@ -369,7 +369,8 @@ def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_never_sent(tmp_pat
         sent = bodies(log)[-1]["messages"][1:]
     assert stored[-1] == ("assistant", "Your request was not processed. Send it again if you still want me to "
                                        "carry it out.", "failed_turn")
-    assert [m["role"] for m in sent] == ["user", "user"]
+    # The notice is never sent; the unanswered request and the next go as one message, as `main` sends them.
+    assert sent == [{"role": "user", "content": "first\n\nsecond"}]
 
 
 def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) -> None:
