@@ -3,9 +3,9 @@ read, FTS reads, an FTS write rolled back), the stats snapshot, and the WAL size
 
 The home is never written. The file is opened read-only, and a WAL database with no live sidecars
 is opened `immutable` (a plain read-only open of one creates `-wal` and `-shm` and leaves them).
-The write probe needs a writable database, so it runs on an in-memory copy taken with SQLite's
-backup API: the same pages, so the same triggers fail on the same index, and nothing is written
-beside the user's file (main probes in place under a rolled-back transaction).
+The write probe needs a writable database, so the probes run on a copy taken with SQLite's backup
+API in a private temporary directory: the same pages, so the same triggers fail on the same index,
+and nothing is written beside the user's file (main probes in place under a rolled-back transaction).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import json
 import os
 import sqlite3
 import sys
+import tempfile
 import time
 from collections.abc import Generator
 from dataclasses import dataclass
@@ -116,13 +117,14 @@ def _health(r: Report, path: Path, shown: str, selector: str) -> None:
 def _probe(conn: sqlite3.Connection, path: Path) -> str | None:
     """main's `_db_opens_cleanly`, on a private copy when the write probe can run on one."""
     if path.stat().st_size > LARGE:
-        return _read_probes(conn)  # an in-memory copy of a store this size is not taken
-    copy = sqlite3.connect(":memory:")
-    try:
-        conn.backup(copy)
-        return _read_probes(copy) or _write_probe(copy)
-    finally:
-        copy.close()
+        return _read_probes(conn)  # main does not copy a store this size either
+    with tempfile.TemporaryDirectory(prefix="hermes-doctor-") as scratch:
+        copy = sqlite3.connect(Path(scratch) / "state.db")
+        try:
+            conn.backup(copy)
+            return _read_probes(copy) or _write_probe(copy)
+        finally:
+            copy.close()
 
 
 def _read_probes(conn: sqlite3.Connection) -> str | None:
