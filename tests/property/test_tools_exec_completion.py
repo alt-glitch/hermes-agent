@@ -20,13 +20,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.core.config.store import ConfigStore
-from hermes.core.home import Home
-from hermes.core.units import EpochSeconds
-from hermes.tools.exec import completions, next_completion
-from hermes.tools.exec.completion import Completion
-from hermes.tools.exec.environment import existing_processes
-from hermes.tools.exec.process import (
+from hermes.core.background import (
     Exited,
     Finished,
     Lost,
@@ -36,6 +30,12 @@ from hermes.tools.exec.process import (
     completion_reason,
     exit_code,
 )
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
+from hermes.core.units import EpochSeconds
+from hermes.tools.exec import completions, next_completion
+from hermes.tools.exec.completion import Completion
+from hermes.tools.exec.environment import existing_processes
 from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.registry.types import ConversationState, ToolContext

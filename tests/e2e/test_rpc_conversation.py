@@ -417,3 +417,41 @@ def test_sessions_query_finds_a_conversation_by_a_typed_prefix_with_offsets(stdi
     bad = peer.request("sessions.query", {"after": "bm90IGEgY3Vyc29y"})
     peer.pump(lambda: bad in peer.replies)
     assert peer.replies[bad]["error"]["data"]["kind"] == "invalid_params"
+
+
+BACKGROUND_TURN = [
+    {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo started; sleep 0.3; exit 3",
+                                                      "background": True}},
+                    {"name": "terminal", "arguments": {"command": "sleep 60", "background": True}}]},
+    {"text": "Two jobs are running."}]
+
+
+def test_a_background_process_reaches_the_stream_as_one_value_from_start_to_its_one_end(stdio: Any) -> None:
+    """`plans/product.md` §5 on the wire: the value at start and at its end, exactly one terminal state per process;
+    a person stops one (`Signalled`, `stopped_by: user`) and the list shows both as values."""
+    peer, _log = stdio(BACKGROUND_TURN)
+    peer.call("session.follow", {"session": "chat-1"})
+    peer.call("turn.send", {"session": "chat-1", "request": "req-1", "text": "Start two jobs.",
+                            "create": {"source": "tui"}})
+    peer.until("turn.finished")
+
+    def changes() -> list[dict[str, Any]]:
+        return [e["event"]["process"] for e in peer.events if e["event"]["kind"] == "process.changed"]
+    started = [p for p in changes() if p["state"]["kind"] == "running"]
+    assert len(started) == 2 and all(p["started_by"] == {"session": "chat-1", "turn": 1, "via": "terminal"}
+                                     for p in started)
+    quick, slow = sorted(started, key=lambda p: "sleep 60" in p["command"])
+    peer.pump(lambda: any(p["id"] == quick["id"] and p["state"]["kind"] != "running" for p in changes()))
+    stopped = peer.call("processes.stop", {"session": "chat-1", "process": slow["id"]})
+    assert stopped["state"]["kind"] == "signalled" and stopped["state"]["stopped_by"] == "user"
+    peer.pump(lambda: any(p["id"] == slow["id"] and p["state"]["kind"] != "running" for p in changes()))
+    ends = {p["id"]: p["state"] for p in changes() if p["state"]["kind"] != "running"}
+    assert [p["id"] for p in changes() if p["state"]["kind"] != "running"].count(quick["id"]) == 1
+    assert ends[quick["id"]]["kind"] == "exited" and ends[quick["id"]]["code"] == 3
+    listed = {p["id"]: p for p in peer.call("processes.list", {"session": "chat-1"})["processes"]}
+    assert listed[quick["id"]]["state"] == ends[quick["id"]] and "started" in listed[quick["id"]]["output"]["tail"]
+    assert listed[quick["id"]]["output"]["receipt"].endswith(f"{quick['id']}.json")
+    assert listed[slow["id"]]["state"]["kind"] == "signalled"
+    gone = peer.request("processes.stop", {"session": "chat-1", "process": "proc_000000000000"})
+    peer.pump(lambda: gone in peer.replies)
+    assert peer.replies[gone]["error"]["data"]["kind"] == "not_found"

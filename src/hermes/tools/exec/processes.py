@@ -26,11 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import fs
-from hermes.core.proc import ProcessId
-from hermes.core.units import EpochSeconds
-from hermes.tools.exec.backends.contract import Backend, BackendError, Job
-from hermes.tools.exec.completion import Completion, Notice
-from hermes.tools.exec.process import (
+from hermes.core.background import (
     TAIL_CHARS,
     Finished,
     Lost,
@@ -47,6 +43,10 @@ from hermes.tools.exec.process import (
     exit_code,
     termination_source,
 )
+from hermes.core.proc import ProcessId
+from hermes.core.units import EpochSeconds
+from hermes.tools.exec.backends.contract import Backend, BackendError, Job
+from hermes.tools.exec.completion import Completion, Notice
 
 KEEP_CHARS = 200_000
 COMPLETION_CHARS = TAIL_CHARS
@@ -174,7 +174,8 @@ class Processes:
                        pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn),
                        started_at=EpochSeconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
                        persist=launch.persist, state=finished or Running(since=EpochSeconds(proc.started)),
-                       output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, receipt=receipt), watch=watch)
+                       output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
+                                     receipt=receipt), watch=watch)
 
     def _tell(self, proc: Proc) -> None:
         if self.observe is not None:

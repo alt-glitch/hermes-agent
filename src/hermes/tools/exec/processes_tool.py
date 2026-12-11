@@ -10,11 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.core.scalars import parse_bool
-from hermes.core.text import strip_ansi
-from hermes.tools.exec import environment
-from hermes.tools.exec.policy import PolicyError, policy
-from hermes.tools.exec.process import (
+from hermes.core.background import (
     Finished,
     Signalled,
     completion_reason,
@@ -22,6 +18,10 @@ from hermes.tools.exec.process import (
     from_receipt,
     termination_source,
 )
+from hermes.core.scalars import parse_bool
+from hermes.core.text import strip_ansi
+from hermes.tools.exec import environment
+from hermes.tools.exec.policy import PolicyError, policy
 from hermes.tools.exec.processes import COMPLETION_CHARS, Proc, Processes, tail_of
 from hermes.tools.files.paths import dumps, error
 from hermes.tools.registry.types import ToolContext

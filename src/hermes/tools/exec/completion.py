@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.tools.exec.process import Finished, Process
+from hermes.core.background import Finished, Process, ProcId, StopSource
 
 if TYPE_CHECKING:
     from hermes.tools.exec.processes import Processes
@@ -100,3 +100,20 @@ def expecting(state: ConversationState) -> bool:
     """A running process will still announce something (notify, watch patterns or heartbeats)."""
     procs = _processes(state)
     return procs is not None and procs.expecting()
+
+
+def process_values(state: ConversationState) -> tuple[Process, ...]:
+    """The conversation's background processes as values, oldest first, finished ones included."""
+    procs = _processes(state)
+    return () if procs is None else tuple(procs.value(proc) for proc in procs.all())
+
+
+def stop_process(state: ConversationState, process: ProcId, stopped_by: StopSource) -> Process | None:
+    """Stop one running process (a finished one is left as it is) and return its value; None when the
+    conversation has no process with exactly this id."""
+    procs = _processes(state)
+    proc = None if procs is None else procs.find(process)
+    if procs is None or proc is None or proc.id != process:
+        return None
+    procs.kill(proc, stopped_by)
+    return procs.value(proc)

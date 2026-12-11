@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core import platform
+from hermes.core.background import Process
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
 from hermes.core.text import strip_ansi
@@ -147,8 +148,13 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
         procs: Processes | None = ctx.state.extra.get(_PROCS)
         if procs is None:
             output, command = redactors(ctx)
+            state = ctx.state
+
+            def tell(value: Process) -> None:  # whoever watches now: a host may start watching later
+                if (observe := state.observe_process) is not None:
+                    observe(value)
             procs = Processes(home=Path(os.fspath(ctx.home)), owner=ctx.session_id, redact_as=output,
-                              redact_command=command, grace=grace)
+                              redact_command=command, grace=grace, observe=tell)
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs

@@ -1,10 +1,13 @@
 """A background process as a value: what every surface shows and what the model is told, from one declaration.
 
-`Processes` (the registry, `processes.py`) holds the handles and the monitor; `Processes.value(proc)` gives this
-frozen `Process`. The terminal UI, the desktop, a chat platform's text, a plugin hook and the model's notice are
-renderings of it (`plans/product.md` §5): none reads the registry's internals and none parses text back.
+The tools own background processes: `hermes.tools.exec.processes.Processes` (the registry) holds the handles and
+the monitor, and `Processes.value(proc)` gives this frozen `Process`. The value is declared here, in the layer every
+other imports, so the wire, the gateway and a plugin can name it without importing the tools. The terminal UI,
+the desktop, a chat platform's text, a plugin hook and the model's notice are renderings of it (`plans/product.md`
+§5): none reads the registry's internals and none parses text back.
 
-A process is `Running` until it reaches exactly one `Finished` state, published once (`completion.Completion`):
+A process is `Running` until it reaches exactly one `Finished` state, published once
+(`hermes.tools.exec.completion.Completion`):
 
 - `Exited(code)`: it ended on its own with an exit status.
 - `Signalled(signal, code, stopped_by)`: a signal ended it. `stopped_by` names who in Hermes asked (the model
@@ -85,12 +88,10 @@ class Output:
     """The last `TAIL_CHARS` of what is held, redacted."""
     tail_cut: int
     """Held characters before the tail (`process_manage log` reads them)."""
+    truncated: bool
+    """Some of what it printed was dropped (`seen > kept`): the whole output is not available anywhere."""
     receipt: str | None = None
     """Where the finished result is saved (`logs/process-results/<id>.json`, `main`'s file), once finished."""
-
-    @property
-    def truncated(self) -> bool:
-        return self.seen > self.kept
 
 
 TAIL_CHARS: Final = 2000
