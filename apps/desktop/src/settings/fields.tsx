@@ -162,16 +162,27 @@ export interface CustomRow {
 
 export type RowDef = FieldDef | CustomRow
 
-export const Rows = ({ rows }: { readonly rows: readonly RowDef[] }) => (
-  <>
-    {rows.map((row, index) =>
-      row.kind === 'custom' ? (
-        <div className="s-custom" key={`custom-${index}`}>
-          {row.render()}
-        </div>
-      ) : (
-        <FieldRow field={row} key={row.key} />
-      ),
-    )}
-  </>
-)
+/** Whether the scoped profile's config and the schema are read: until then no value is known,
+ *  and a control drawn now would show a default the user may not have. */
+export const useConfigReady = (): boolean => {
+  const { settings } = useServices()
+  const profile = useStore(settings.scope)
+  const config = useStore(settings.config(profile).state, state => state.value !== null)
+  const schema = useStore(settings.schema.state, state => state.value !== null)
+  return config && schema
+}
+
+export const Rows = ({ rows }: { readonly rows: readonly RowDef[] }) =>
+  !useConfigReady() ? null : (
+    <>
+      {rows.map((row, index) =>
+        row.kind === 'custom' ? (
+          <div className="s-custom" key={`custom-${index}`}>
+            {row.render()}
+          </div>
+        ) : (
+          <FieldRow field={row} key={row.key} />
+        ),
+      )}
+    </>
+  )
