@@ -216,3 +216,29 @@ def test_the_person_sees_every_character_that_would_run(tmp_path: Path) -> None:
     world.call(f"rm -rf {marker} # ‮enod", ask=person)
     assert person.asked[0].detail == f"rm -rf {world.work}/keep\\u200bme # \\u202eenod"
     assert "​" not in person.asked[0].detail and marker.exists()
+
+
+def test_clarify_shows_a_safe_copy_and_answers_with_the_raw_choice(tmp_path: Path) -> None:
+    """`main`'s clarify display: a secret in a choice is masked and a bidi override spelled out for
+    the person; a pick of the masked copy comes back to the model as the raw choice."""
+    from hermes.tools.ask import Clarify, ClarifyReply
+    from hermes.tools.clarify import clarify
+
+    secret = "sk-proj-" + "a1B2c3D4e5F6g7H8i9J0" * 2
+    asked: list[Clarify] = []
+
+    def person(question: Question) -> Reply:
+        assert isinstance(question, Clarify)
+        asked.append(question)
+        return ClarifyReply({"q0": question.questions[0].choices[1]})
+
+    world = World(tmp_path)
+    ctx = ToolContext(home=Home.at(world.home_dir), cwd=world.work, environ=world.environ,
+                      config=ConfigStore(world.home_dir).load(lookup=world.environ.get), session_id="s",
+                      platform="cli", state=world.state, ask=person)
+    result = json.loads(clarify({"questions": [{"question": "Which ‮key?", "choices": ["none", secret]}]}, ctx))
+    shown = asked[0].questions[0]
+    assert shown.question == "Which \\u202ekey?" and secret not in shown.choices[1]
+    assert shown.choices[0] == "none (Recommended)"
+    assert result["responses"][0]["user_response"] == secret
+    assert result["responses"][0]["question"] == "Which ‮key?"
