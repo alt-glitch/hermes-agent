@@ -61,7 +61,7 @@ class Sources:
 
 
 @dataclass(frozen=True, slots=True)
-class Profile:
+class InProfile:
     name: str
     kind: Literal["profile"] = "profile"
 
@@ -156,7 +156,7 @@ class Pinned:
     kind: Literal["pinned"] = "pinned"
 
 
-type Filter = (Sources | Profile | Model | Provider | Active | Started | HasToolCalls | Archived | Pinned | Hidden
+type Filter = (Sources | InProfile | Model | Provider | Active | Started | HasToolCalls | Archived | Pinned | Hidden
                | Title | MinMessages | Delegated | Standalone)
 
 
@@ -236,7 +236,7 @@ def _condition(item: Filter) -> tuple[str, list[object]]:
     match item:
         case Sources(names, exclude, local):
             return _sources(names, exclude=exclude, local=local)
-        case Profile(name):
+        case InProfile(name):
             return "r.profile_name = ?", [name]
         case Model(name):
             return _any_member("m.model = ?"), [name, name]

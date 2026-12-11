@@ -47,7 +47,12 @@ describe('prompt cards', () => {
               event = { kind: 'prompt.opened', prompt: prompt(step.n) }
               open.push(step.n)
             } else if (step.s === 'close' && open.includes(step.n)) {
-              event = { kind: 'prompt.closed', prompt: `p${step.n}` as PromptId, outcome: 'answered' }
+              event = {
+                kind: 'prompt.closed',
+                prompt: `p${step.n}` as PromptId,
+                outcome: 'answered',
+                reason: null,
+              }
               open.splice(open.indexOf(step.n), 1)
               closed.add(step.n)
             } else if (step.s === 'replay' && sent.length > 0) {
@@ -82,7 +87,12 @@ describe('prompt cards', () => {
     const store = new Prompts()
     const opened: Event = { kind: 'prompt.opened', prompt: prompt(1) }
     store.apply(opened)
-    store.apply({ kind: 'prompt.closed', prompt: 'p1' as PromptId, outcome: 'withdrawn' })
+    store.apply({
+      kind: 'prompt.closed',
+      prompt: 'p1' as PromptId,
+      outcome: 'withdrawn',
+      reason: 'turn_ended',
+    })
     store.apply(opened)
     expect(store.current()).toBeNull()
   })

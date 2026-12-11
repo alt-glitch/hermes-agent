@@ -247,6 +247,7 @@ const toolEvent = (t: Transcript, event: ToolStarted | ToolProgress | ToolFinish
                   arguments: event.arguments,
                   status: 'running',
                   progress: '',
+                  end: null,
                   preview: event.preview,
                   labels: event.labels,
                   started_at: event.started_at,
@@ -263,7 +264,7 @@ const toolEvent = (t: Transcript, event: ToolStarted | ToolProgress | ToolFinish
       const next =
         event.kind === 'tool.progress'
           ? { ...tool, progress: event.text }
-          : { ...tool, status: event.is_error ? ('error' as const) : ('done' as const) }
+          : { ...tool, status: event.is_error ? ('error' as const) : ('done' as const), end: event.end }
       return { ...t, turn: { ...live, tools: live.tools.with(at, next) } }
     }
     default: {
@@ -459,6 +460,8 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'sessions.changed':
     case 'config.changed':
     case 'plugin.event':
+    case 'delegation.changed':
+    case 'process.changed':
       return t
     default: {
       const exhaustive: never = event

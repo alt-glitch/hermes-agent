@@ -15,6 +15,7 @@ from typing import Literal, NewType
 
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
+from hermes.store.queries import SearchRole as SearchRole  # declared once, in the store
 from hermes.store.queries import Span
 
 SessionId = NewType("SessionId", str)
@@ -496,7 +497,6 @@ class Command:
     palette lists the shared ones first when browsing, as `main` does)."""
 
 
-type SearchRole = Literal["user", "assistant", "tool"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

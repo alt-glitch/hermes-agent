@@ -42,6 +42,15 @@ class _Collector:
         self.decls: dict[str, str] = {}
         self.shapes: dict[str, Any] = {}
         self.brands: dict[str, str] = {}
+        self.owners: dict[str, object] = {}
+
+    def _first(self, name: str, owner: object) -> bool:
+        """Whether *owner* is new under *name*. The TypeScript module is one namespace: two Python types with one
+        name would silently share a declaration and a decode shape, so that is refused here."""
+        known = self.owners.setdefault(name, owner)
+        if known is not owner:
+            raise TypeError(f"two types named {name!r} reach the wire: {_where(known)} and {_where(owner)}")
+        return name not in self.decls
 
     def ts(self, tp: Any) -> str:
         if tp is Json:
@@ -105,7 +114,7 @@ class _Collector:
 
     def _alias(self, alias: TypeAliasType) -> None:
         name = alias.__name__
-        if name in self.decls:
+        if not self._first(name, alias):
             return
         self.decls[name] = ""  # reserve first: aliases may be recursive
         value = alias.__value__
@@ -120,7 +129,7 @@ class _Collector:
 
     def _record(self, cls: type) -> None:
         name = cls.__name__
-        if name in self.decls:
+        if not self._first(name, cls):
             return
         self.decls[name] = ""
         hints = field_types(cls)
@@ -137,6 +146,10 @@ class _Collector:
         doc = inspect.getdoc(cls) or ""
         doc = "" if doc.startswith(f"{name}(") else doc  # the signature dataclass() fills in
         self.decls[name] = f"{_comment(doc)}export interface {name} {{\n{body}}}\n"
+
+
+def _where(tp: object) -> str:
+    return f"{getattr(tp, '__module__', '?')}.{getattr(tp, '__qualname__', getattr(tp, '__name__', tp))}"
 
 
 def _comment(text: str) -> str:

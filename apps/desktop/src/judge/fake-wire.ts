@@ -488,6 +488,7 @@ export class FakeBackend {
         id: provider.id,
         name: provider.name,
         configured: true,
+        credential: null,
         models: provider.models.map(model => ({ id: model, name: model, context_length: null })),
       })),
     }
@@ -620,7 +621,8 @@ export class FakeBackend {
       case 'turn.respond': {
         const session = typeof params['session'] === 'string' ? params['session'] : null
         const prompt = params['prompt'] as Prompt['id']
-        if (session !== null) this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered' })
+        if (session !== null)
+          this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered', reason: null })
         return { accepted: true }
       }
       case 'turn.interrupt':
@@ -851,6 +853,8 @@ export class FakeBackend {
           call: push.id as ToolCallId,
           is_error: push.status === 'error',
           result,
+          end: push.status === 'error' ? 'failed' : 'succeeded',
+          duration_s: null,
         })
         return
       }
@@ -869,7 +873,12 @@ export class FakeBackend {
         return
       }
       case 'approval.resolved':
-        this.emit(session, { kind: 'prompt.closed', prompt: push.id as Prompt['id'], outcome: 'answered' })
+        this.emit(session, {
+          kind: 'prompt.closed',
+          prompt: push.id as Prompt['id'],
+          outcome: 'answered',
+          reason: null,
+        })
         return
       case 'clarify.requested': {
         const prompt: Prompt = {

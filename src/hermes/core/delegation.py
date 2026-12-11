@@ -6,13 +6,13 @@ here, in the layer every other imports, so the wire, the gateway and a plugin na
 (`plans/product.md` §6). A child that delegates in turn has its own `Delegation` whose `parent` is the child's
 session: the tree is the join of values, not nested copies.
 
-A child is `Queued` until its thread starts, then `Running` (with what it is doing, when the agent knows), then
-exactly one of:
+A child is `ChildQueued` until its thread starts, then `ChildRunning` (with what it is doing, when the agent
+knows), then exactly one of:
 
-- `Succeeded(summary)`: it answered its task.
-- `Failed(error)`: the model failed, it answered nothing usable, or it raised.
-- `Interrupted`: its parent (or a person, through the parent) stopped it; `summary` is what it had said so far.
-- `TimedOut(error)`: it went quiet past `delegation.child_timeout_seconds` and was stopped.
+- `ChildSucceeded(summary)`: it answered its task.
+- `ChildFailed(error)`: the model failed, it answered nothing usable, or it raised.
+- `ChildInterrupted`: its parent (or a person, through the parent) stopped it; `summary` is what it had said so far.
+- `ChildTimedOut(error)`: it went quiet past `delegation.child_timeout_seconds` and was stopped.
 
 A delegation's own state is derived: running while any child is not finished, settled when all are.
 """
@@ -27,12 +27,12 @@ type Mode = Literal["sync", "background"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Queued:
+class ChildQueued:
     kind: Literal["queued"] = "queued"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Running:
+class ChildRunning:
     kind: Literal["running"] = "running"
     since: EpochSeconds
     activity: str | None = None
@@ -42,7 +42,7 @@ class Running:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Succeeded:
+class ChildSucceeded:
     kind: Literal["succeeded"] = "succeeded"
     summary: str
     at: EpochSeconds
@@ -50,7 +50,7 @@ class Succeeded:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Failed:
+class ChildFailed:
     kind: Literal["failed"] = "failed"
     error: str
     at: EpochSeconds
@@ -58,7 +58,7 @@ class Failed:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Interrupted:
+class ChildInterrupted:
     kind: Literal["interrupted"] = "interrupted"
     summary: str | None
     at: EpochSeconds
@@ -66,15 +66,15 @@ class Interrupted:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TimedOut:
+class ChildTimedOut:
     kind: Literal["timed_out"] = "timed_out"
     error: str
     at: EpochSeconds
     duration_s: float
 
 
-type Finished = Succeeded | Failed | Interrupted | TimedOut
-type ChildState = Queued | Running | Finished
+type ChildFinished = ChildSucceeded | ChildFailed | ChildInterrupted | ChildTimedOut
+type ChildState = ChildQueued | ChildRunning | ChildFinished
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -102,19 +102,19 @@ class Delegation:
 
     @property
     def settled(self) -> bool:
-        return all(not isinstance(child.state, Queued | Running) for child in self.children)
+        return all(not isinstance(child.state, ChildQueued | ChildRunning) for child in self.children)
 
 
-def finished(status: object, summary: object, error: object, at: EpochSeconds, duration_s: float) -> Finished:
+def finished(status: object, summary: object, error: object, at: EpochSeconds, duration_s: float) -> ChildFinished:
     """A child's end from its result entry (`main`'s `status`: completed, failed, error, interrupted, timeout)."""
     said = summary if isinstance(summary, str) else None
     why = error if isinstance(error, str) and error else (said or "")
     match status:
         case "completed":
-            return Succeeded(summary=said or "", at=at, duration_s=duration_s)
+            return ChildSucceeded(summary=said or "", at=at, duration_s=duration_s)
         case "interrupted":
-            return Interrupted(summary=said, at=at, duration_s=duration_s)
+            return ChildInterrupted(summary=said, at=at, duration_s=duration_s)
         case "timeout":
-            return TimedOut(error=why, at=at, duration_s=duration_s)
+            return ChildTimedOut(error=why, at=at, duration_s=duration_s)
         case _:
-            return Failed(error=why, at=at, duration_s=duration_s)
+            return ChildFailed(error=why, at=at, duration_s=duration_s)

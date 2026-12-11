@@ -318,6 +318,8 @@ export class Transcript {
       case 'queue.changed':
       case 'session.updated':
       case 'sessions.changed':
+      case 'delegation.changed':
+      case 'process.changed':
       case 'turn.phase':
       case 'turn.stopping':
         return false

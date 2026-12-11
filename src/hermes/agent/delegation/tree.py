@@ -13,7 +13,7 @@ from dataclasses import replace
 from typing import Any
 
 from hermes.agent.events import Event, ToolFinished, ToolStarted
-from hermes.core.delegation import Child, ChildState, Delegation, Mode, Queued, Running, finished
+from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildState, Delegation, Mode, finished
 from hermes.core.ids import SessionId
 from hermes.core.units import EpochSeconds
 from hermes.tools.registry.types import ConversationState
@@ -33,7 +33,7 @@ class Tree:
         return self._value
 
     def started(self, index: int) -> None:
-        self._set(index, lambda _: Running(since=EpochSeconds(time.time())))
+        self._set(index, lambda _: ChildRunning(since=EpochSeconds(time.time())))
 
     def observe(self, index: int) -> Callable[[Event], None]:
         """The child's events as its activity: the tool it runs now (a change publishes; deltas do not)."""
@@ -41,14 +41,14 @@ class Tree:
             match event:
                 case ToolStarted(call):
                     self._set(index, lambda s: replace(s, activity=call.name, tools=s.tools + 1)
-                              if isinstance(s, Running) else s)
+                              if isinstance(s, ChildRunning) else s)
                 case ToolFinished():
-                    self._set(index, lambda s: replace(s, activity=None) if isinstance(s, Running) else s)
+                    self._set(index, lambda s: replace(s, activity=None) if isinstance(s, ChildRunning) else s)
         return on_event
 
     def finished(self, index: int, entry: Mapping[str, Any]) -> None:
         def end(state: ChildState) -> ChildState:
-            since = state.since if isinstance(state, Running) else time.time()
+            since = state.since if isinstance(state, ChildRunning) else time.time()
             now = time.time()
             duration = entry.get("duration_seconds")
             took = float(duration) if isinstance(duration, int | float) and duration else round(now - since, 2)
@@ -61,7 +61,7 @@ class Tree:
             for at, child in enumerate(children):
                 if child.index == index:
                     before = child.state
-                    if not isinstance(before, Queued | Running):
+                    if not isinstance(before, ChildQueued | ChildRunning):
                         return  # a finished child stays as it ended
                     after = change(before)
                     if after == before:
@@ -82,4 +82,4 @@ class Tree:
 
 def queued(index: int, goal: str, subagent: str, session: str | None, model: str | None) -> Child:
     return Child(index=index, goal=goal, subagent=subagent, session=None if session is None else SessionId(session),
-                 model=model, state=Queued())
+                 model=model, state=ChildQueued())

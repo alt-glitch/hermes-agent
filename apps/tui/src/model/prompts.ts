@@ -41,6 +41,8 @@ export class Prompts {
       case 'reasoning.delta':
       case 'session.updated':
       case 'sessions.changed':
+      case 'delegation.changed':
+      case 'process.changed':
       case 'text.delta':
       case 'tool.finished':
       case 'tool.progress':

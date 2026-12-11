@@ -125,6 +125,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
         arguments: event.arguments,
         status: 'running',
         progress: '',
+        end: null,
         preview: null,
         labels: [],
         started_at: null,
@@ -190,7 +191,14 @@ function script(turns: readonly Turn[], chunk: number): Script {
           display_kind: null,
         }
         stored.push(row)
-        emit({ kind: 'tool.finished', call: c.call, is_error: c.error, result })
+        emit({
+          kind: 'tool.finished',
+          call: c.call,
+          is_error: c.error,
+          result,
+          end: c.error ? 'failed' : 'succeeded',
+          duration_s: null,
+        })
         emit({ kind: 'message.committed', message: row, turn: id })
       })
     })

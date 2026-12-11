@@ -211,6 +211,8 @@ export class SessionState {
       case 'sessions.changed':
       case 'config.changed':
       case 'plugin.event':
+      case 'delegation.changed':
+      case 'process.changed':
         return
       default: {
         const _exhaustive: never = event
