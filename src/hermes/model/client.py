@@ -72,7 +72,7 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                 kind = response.getheader("content-type") or ""
                 if kind.startswith("application/vnd.amazon.eventstream"):
                     yield from _aws_events(response)
-                elif not request.body.get("stream", True) and kind.startswith("application/json"):
+                elif not request.body.get("stream", False) and kind.startswith("application/json"):
                     yield _checked(_chunk_of(json.loads(response.read() or b"{}")))
                 else:
                     yield from _sse(response)

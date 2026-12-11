@@ -7,13 +7,15 @@ order (from the turn's thread, or from a tool's worker thread while a parallel r
 with `ToolProgress` and `QuestionOpened` / `QuestionClosed` between them, `Retrying` before a
 backoff, `UsageReported` after each model call, `RowStored` as each row is committed,
 `CompactionStarted` / `CompactionWarning` / `Compacted` around a compaction, and `TurnEnded` last,
-exactly once. A sink ignores kinds it does not know: kinds are added, never changed.
+exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` events. A sink
+ignores kinds it does not know: kinds are added, never changed.
 """
 from __future__ import annotations
 
 import enum
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from hermes.agent.questions import QuestionClosed, QuestionOpened
@@ -166,7 +168,33 @@ class TurnEnded:
     result: TurnResult
 
 
+@dataclass(frozen=True, slots=True)
+class ImagesAttached:
+    """The turn's images go to the model as pictures (`agent.image_input_mode`, the model's vision).
+    *skipped* could not be read or converted; when nothing was attached, `ImageNoted` events follow
+    (the images are described in words instead)."""
+
+    attached: tuple[Path, ...]
+    skipped: tuple[Path, ...]
+
+
+class ImageNote(enum.StrEnum):
+    DESCRIBING = "describing"          # the vision side call for this image starts
+    DESCRIBED = "described"            # its description goes to the model
+    UNSEEN = "unseen"                  # the side call failed; the model is told to look itself
+    REFERENCED = "referenced"          # terminal UI and desktop: the model gets the path only
+
+
+@dataclass(frozen=True, slots=True)
+class ImageNoted:
+    """An image the model reads about instead of seeing (the text route), one event per step."""
+
+    path: Path
+    note: ImageNote
+
+
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
          | QuestionClosed | Retrying | UsageReported | RowStored | CompactionStarted | CompactionWarning | Compacted
-         | CompletionReady | RouteChanged | SteersLanded | TurnEnded)
+         | CompletionReady | RouteChanged | SteersLanded | TurnEnded
+         | ImagesAttached | ImageNoted)
 EventSink = Callable[[Event], None]

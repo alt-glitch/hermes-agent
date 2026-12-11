@@ -10,10 +10,10 @@ from __future__ import annotations
 import enum
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import Any, Protocol
 
 from hermes.agent import failures
 from hermes.agent._live import PLACEHOLDER, Correction, Live
@@ -169,9 +169,11 @@ class _State:
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
 
 
-def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
+def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
+             shown: str | None = None) -> TurnResult:
+    """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
-    turn.transcript.append_user(text, uid=uid)
+    turn.transcript.append_user(text, uid=uid, shown=shown)
     result: TurnResult | None = None
     try:
         while result is None:

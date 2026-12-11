@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent._images import durable
 from hermes.agent._turn import Limits
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
@@ -244,16 +245,17 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
     in `api_content` when that differs (`RowMeta.shown`)."""
     usage = meta.usage if meta else None
     shown = meta.shown if meta else None
+    content = row.get("content")
     details = row.get("reasoning_details")
     return MessageRecord(
-        role=row["role"], content=shown if shown is not None else row.get("content"), timestamp=time.time(),
+        role=row["role"], content=shown if shown is not None else durable(content), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
         reasoning=(meta.reasoning if meta else None) or row.get("reasoning"), uid=meta.uid if meta else None,
         token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary,
         reasoning_content=row.get("reasoning_content"),
         reasoning_details=tuple(d for d in details if isinstance(d, Mapping)) if isinstance(details, list) else (),
-        api_content=row.get("content") if shown is not None else None,
+        api_content=content if shown is not None and isinstance(content, str) else None,
         display_kind=meta.display_kind if meta else None)
 
 

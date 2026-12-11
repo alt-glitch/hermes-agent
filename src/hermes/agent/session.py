@@ -18,12 +18,12 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _compacting, _open, failures
+from hermes.agent import _compacting, _images, _open, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
@@ -129,6 +129,8 @@ class Session:
         self._tools = _open.tool_context(setup, session_id, cwd)
         self._limits = _open.limits(setup.config, setup.options)
         self._caller = _open.caller(setup, self._limits)
+        self._images = _images.Images(setup, lambda: self._caller.route)
+        transcript.rewire = self._images.replay
         self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()
@@ -213,10 +215,13 @@ class Session:
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None) -> TurnResult:
+    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None,
+                 images: Sequence[Path] = ()) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
-        message uid (minted when None)."""
+        message uid (minted when None). *images* are local files the user attached: sent as
+        pictures or described, as `main` does on this session's platform (`ImagesAttached`,
+        `ImageNoted` say which)."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -242,7 +247,8 @@ class Session:
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
-            result = run_turn(turn, text, uid)
+            message = self._images.message(text, images, emit, cancel) if images else _images.UserMessage(text)
+            result = run_turn(turn, message.content, uid, message.shown)
             self._close_failed(result, start)
             self.surface = turn.surface
             self.route = self._caller.route
@@ -368,7 +374,7 @@ class Session:
             cut = users[-turns]
             self._setup.store.rewind(self.id, len(rows) - cut)
             self.transcript.replace(self.transcript.system, rows[:cut], self.transcript.uids[:cut])
-            return str(rows[cut].get("content") or ""), len(rows) - cut
+            return str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut
         finally:
             self._lock.release()
 

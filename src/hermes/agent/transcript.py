@@ -93,6 +93,8 @@ class Transcript:
         # Appended to the system message of each request, never stored (a personality, the
         # user's own system prompt): changing it changes no stored byte.
         self.overlay = ""
+        # Reshapes each request's messages, never the rows (the session's image replay).
+        self.rewire: Callable[[tuple[Mapping[str, Any], ...]], tuple[Mapping[str, Any], ...]] | None = None
         self._messages: list[dict[str, Any]] = []
         self._uids: list[str] = []        # each row's `messages.message_uid`, minted here when not given
         self._round: _Round | None = None
@@ -176,17 +178,20 @@ class Transcript:
         """The request messages: system (with the overlay) first, then every row as appended, its
         call arguments in canonical form (the rows keep the provider's own text, as stored)."""
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
-        return ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
+        messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
+        return self.rewire(messages) if self.rewire is not None else messages
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
 
-    def append_user(self, text: str, *, uid: str | None = None, shown: str | None = None,
-                    display_kind: str | None = None) -> None:
-        """*text* is what the model is sent; *shown*, when given, what the store keeps for a client."""
+    def append_user(self, text: str | Sequence[Mapping[str, Any]], *, uid: str | None = None,
+                    shown: str | None = None, display_kind: str | None = None) -> None:
+        """*text* is what the model is sent, a part list with images; *shown*, when given, what the
+        store keeps for a client."""
         if self.pending():
             raise IllegalAppend("a user message cannot follow unanswered tool calls")
-        self._append({"role": "user", "content": text}, RowMeta(uid=uid, shown=shown, display_kind=display_kind))
+        content = text if isinstance(text, str) else [dict(part) for part in text]
+        self._append({"role": "user", "content": content}, RowMeta(uid=uid, shown=shown, display_kind=display_kind))
 
     def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None, shown: str | None = None,
                          display_kind: str | None = None) -> tuple[ToolCall, ...]:
