@@ -20,6 +20,7 @@ from capabilities.harness import EDIT, FILES, TYPING, Rig, Step, digest, file, i
 from hermes.core.secret import Secret
 from hermes.gateway import ChatRef, ChatType, Inbound, PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter, create
+from hermes.gateway.types import ids
 
 PLATFORM = "mattermost"
 TOKEN = "mm-token"
@@ -99,6 +100,6 @@ async def read_inbound(adapter: Any, standin: StandIn, step: Step) -> tuple[Inbo
 
 RIG: Rig | None = Rig(
     platform=PLATFORM, cases=CASES, standin=lambda: StandIn(TOKEN), url=lambda s: s.url, main_setup=MAIN,
-    ours=ours, chat=ChatRef(PLATFORM, DM, ChatType.DM), received=received, prepare=prepare,
+    ours=ours, chat=ChatRef(PLATFORM, ids.chat_id(DM), ChatType.DM), received=received, prepare=prepare,
     ours_inbound=read_inbound, main_extra=lambda step: {"event": event(step)} if step.op == "inbound" else {},
 )
