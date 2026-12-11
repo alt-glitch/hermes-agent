@@ -15,7 +15,9 @@ from tests.integration.standin_http import StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import NoProvisioner, Provisioner, SurfaceContext, build_surface, run_tool
+from hermes.tools import NoProvisioner, Provisioner, SurfaceContext
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 

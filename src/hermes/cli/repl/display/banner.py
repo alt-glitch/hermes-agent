@@ -18,11 +18,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.tools import SurfaceContext, toolsets
+
 if TYPE_CHECKING:
     from hermes.cli.repl.display.skins import Skin
     from hermes.core.config.store import Config
     from hermes.core.home import Home
-    from hermes.tools import ToolSurface
+    from hermes.tools.registry.surface import ToolSurface
 
 Group = tuple[str, tuple[str, ...]]
 
@@ -121,7 +123,7 @@ def _tools(config: Mapping[str, Any], environ: Mapping[str, str], model: str,
            provider: str, pinned: ToolSurface | None = None) -> tuple[tuple[Group, ...], frozenset[str], int, bool]:
     """The CLI's tools[] grouped by toolset, plus every enabled toolset none of whose tools is
     available yet (main shows those in yellow); and whether the skills toolset is on."""
-    from hermes.tools import SurfaceContext, build_surface, toolsets
+    from hermes.tools.registry.surface import build as build_surface
 
     ctx = SurfaceContext(platform="cli", model=model, provider=provider, oneshot=False, config=_config(config),
                          environ=environ)

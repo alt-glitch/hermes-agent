@@ -38,7 +38,8 @@ print(json.dumps([_maybe_wrap_untrusted(name, content) for name, content in json
 @requires_main
 def test_wrapping_is_mains(tmp_path) -> None:
     cases: list[tuple[str, object]] = [(n, t) for n in NAMES for t in _texts()]
-    cases += [(n, [{"type": "text", "text": t}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}])
+    picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}
+    cases += [(n, [{"type": "text", "text": t}, picture])
               for n in NAMES for t in _texts()[:20]]
     env = {**environment(), "HERMES_HOME": str(tmp_path / "home"), "HOME": str(tmp_path),
            "PATH": os.environ.get("PATH", "/usr/bin:/bin")}

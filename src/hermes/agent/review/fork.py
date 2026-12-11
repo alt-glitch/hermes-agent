@@ -19,7 +19,10 @@ from hermes.agent.review.cadence import Due
 from hermes.agent.review.texts import text
 from hermes.agent.transcript import Transcript
 from hermes.model import AssistantTurn, Cancel, Cancelled, ChatRequest, ModelError, ToolCall
-from hermes.tools import ConversationState, Status, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import ConversationState, Status, ToolContext, ToolOutcome
+from hermes.tools.registry.dispatch import normalize
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import ToolSurface
 
 MAX_REQUESTS = 16
 READ_AND_SKILLS = frozenset({"skills_list", "skill_view", "skill_manage", "read_file", "search_files"})

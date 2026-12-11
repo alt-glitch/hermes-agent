@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 from tests.integration.backends import broken, hosted, rigs
 from tests.integration.backends.rigs import Rig, backend_of, processes, settle
+from tests.integration.waiting import until
 
 from hermes.tools.exec.backends import FileFetchError
 from hermes.tools.exec.processes_tool import process_manage
@@ -128,10 +129,14 @@ def test_output_is_complete(rig: Rig, ctx: ToolContext) -> None:
 
 def test_background_output_streams_before_the_end(rig: Rig, ctx: ToolContext) -> None:
     sid = run(rig, ctx, command="for i in $(seq 1 12); do echo tick$i; sleep 0.5; done", background=True)["session_id"]
-    time.sleep(4.5)
-    early = proc(ctx, "poll", sid)
-    assert early["status"] == "running" and "tick1\n" in early["output_preview"], early
-    assert "tick12" not in early["output_preview"]
+
+    def ticked() -> dict[str, object] | None:
+        seen = proc(ctx, "poll", sid)
+        return seen if "tick1\n" in str(seen["output_preview"]) else None
+
+    early = until(ticked, 5.5, 0.2)
+    assert early is not None and early["status"] == "running", early
+    assert "tick12" not in str(early["output_preview"])
     done = proc(ctx, "wait", sid, timeout=30)
     assert (done["status"], done["output"]) == ("exited", "".join(f"tick{i}\n" for i in range(1, 13)))
 
@@ -187,9 +192,7 @@ def test_background_job_start_poll_log_wait_kill(rig: Rig, ctx: ToolContext) -> 
     assert (log["status"], log["output"], log["total_lines"]) == ("exited", "carried /\ntwo", 2)
     n = token()
     sleeper = run(rig, ctx, command=f"sleep {n} | sleep {n + 1}", background=True)["session_id"]
-    until = time.monotonic() + 10
-    while processes(rig, f"sleep {n + 1}") == 0 and time.monotonic() < until:
-        time.sleep(0.2)
+    until(lambda: processes(rig, f"sleep {n + 1}"), 10, 0.2)
     assert proc(ctx, "poll", sleeper)["status"] == "running"
     assert proc(ctx, "kill", sleeper)["status"] == "killed"
     assert settle(rig, f"sleep {n}") == 0 and settle(rig, f"sleep {n + 1}") == 0
@@ -231,9 +234,7 @@ def test_close_leaves_nothing_behind(rig: Rig) -> None:
         done = run(rig, ctx, command="echo short", background=True)["session_id"]
         proc(ctx, "wait", done, timeout=30)
         run(rig, ctx, command=f"sleep {n}", background=True)
-        until = time.monotonic() + 10
-        while processes(rig, f"sleep {n}") == 0 and time.monotonic() < until:
-            time.sleep(0.2)
+        until(lambda: processes(rig, f"sleep {n}"), 10, 0.2)
         assert processes(rig, f"sleep {n}") >= 1
         backend = backend_of(ctx)
     finally:

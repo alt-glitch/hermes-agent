@@ -83,7 +83,7 @@ class Modules:
     def _sync_skills(self) -> None:
         from hermes.core.config.store import ConfigStore
         from hermes.rpc.handlers import config_files
-        from hermes.tools import sync_bundled_skills
+        from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
 
         environ = config_files.environ(self.home)
         sync_bundled_skills(self.home, config=ConfigStore(self.home.path).load(lookup=environ.get), environ=environ)

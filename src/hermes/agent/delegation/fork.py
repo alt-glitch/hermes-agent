@@ -13,7 +13,7 @@ from typing import Any
 
 from hermes.agent.delegation.texts import text
 from hermes.model import Cancel, ChatRequest, ModelError, Route, canonical_arguments, complete
-from hermes.tools import ToolSurface
+from hermes.tools.registry.surface import ToolSurface
 
 MAX_REQUESTS = 3
 _PER_MESSAGE, _BUDGET = 2000, 24000

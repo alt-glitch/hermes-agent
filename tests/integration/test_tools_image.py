@@ -20,9 +20,11 @@ from tests.integration.standin_http import Recorded, StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import Cancelled, ToolCall
-from hermes.tools import SurfaceContext, build_surface, run_tool
+from hermes.tools import SurfaceContext
 from hermes.tools.media.image.handler import generate_with
 from hermes.tools.net import Endpoints
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 

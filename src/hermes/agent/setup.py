@@ -49,16 +49,13 @@ from hermes.model import (
     parse_reasoning,
     resolve,
 )
+from hermes.plugins import mcp_servers
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
-from hermes.tools import (
-    ConversationState,
-    Provisioner,
-    SurfaceContext,
-    ToolContext,
-    ToolSurface,
-    build_surface,
-    sync_bundled_skills,
-)
+from hermes.tools import ConversationState, Provisioner, SurfaceContext, ToolContext
+from hermes.tools.knowledge.skills.plugin_skills import PluginSkill, found
+from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
+from hermes.tools.registry.surface import ToolSurface
+from hermes.tools.registry.surface import build as build_surface
 
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
@@ -66,7 +63,6 @@ if TYPE_CHECKING:
     from hermes.core.json import JsonObject
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
-    from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
     from hermes.tools.mcp.hub import Hub
     from hermes.tools.registry.types import Guardian, Sampler
 
@@ -299,8 +295,6 @@ def _plugin_mcp(setup: Setup) -> dict[str, JsonObject]:
     folder, the secrets it names come from the profile's environment."""
     if setup.plugins is None:
         return {}
-    from hermes.plugins import mcp_servers
-
     out: dict[str, JsonObject] = {}
     for plugin_id, server in mcp_servers(setup.plugins):
         entry: JsonObject = {"env": {name: f"${{{name}}}" for name in server.env}}
@@ -319,8 +313,6 @@ def plugin_skills(setup: Setup) -> tuple[PluginSkill, ...]:
     """The enabled plugins' skills (`[plugin] skills`), as `plugin:skill`; the first plugin to claim a name wins."""
     if setup.plugins is None:
         return ()
-    from hermes.tools.knowledge.skills.plugin_skills import found
-
     out: dict[str, PluginSkill] = {}
     for entry, folder in setup.plugins.each_enabled(lambda m: (m.skills,) if m.skills else ()):
         for skill in found(entry.id, entry.path / folder):

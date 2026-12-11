@@ -151,7 +151,7 @@ def _ours(work: Path, home_dir: Path) -> list[str]:
             ref = args.get("session_id", "")
             if isinstance(ref, str) and ref[:1] in "@#" and ref[1:] in ids:
                 args["session_id"] = ids[ref[1:]] if ref[0] == "@" else ids[ref[1:]][5:11]
-            timer = threading.Timer(interrupt, lambda: ctx.cancel.set("stop")) if interrupt else None
+            timer = threading.Timer(interrupt, lambda cancel=ctx.cancel: cancel.set("stop")) if interrupt else None
             if timer:
                 timer.start()
             text = (terminal if tool == "terminal" else process_manage)(args, ctx)

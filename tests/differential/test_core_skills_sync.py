@@ -9,7 +9,7 @@ from pathlib import Path
 from tests.differential.baseline import requires_baseline, run_baseline
 
 from hermes.core.home import Home
-from hermes.tools import sync_bundled_skills
+from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
 
 REPO = Path(__file__).resolve().parents[2]
 MAIN_SYNC = ("import json, sys; from tools.skills_sync import sync_skills; json.load(sys.stdin); "

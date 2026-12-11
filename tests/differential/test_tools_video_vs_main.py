@@ -17,7 +17,7 @@ from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.media.vision import video_analyze
+from hermes.tools.media.vision.video import video_analyze
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]

@@ -17,7 +17,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
+from tests.integration.waiting import until
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -165,9 +167,7 @@ def test_tools_list_change_mid_conversation_is_reachable_and_tools_bytes_hold(pr
     before = surface.wire
     assert surface.lookup("mcp__live__grown") is None
     assert result(p.call(surface, "mcp__live__grow", {})) == {"result": "grew"}
-    deadline = time.monotonic() + 5
-    while surface.lookup("mcp__live__grown") is None and time.monotonic() < deadline:
-        time.sleep(0.05)
+    until(lambda: surface.lookup("mcp__live__grown"), 5)
     found = dispatch.run(ToolCall("c2", "tool_search", json.dumps({"queries": ["appeared later"]})), surface, p.ctx())
     assert "mcp__live__grown" in json.loads(found.content)["results"][0]["matches"]
     assert result(p.call(surface, "mcp__live__grown", {})) == {"result": "I am new"}
@@ -274,13 +274,19 @@ def _pids(home: Path) -> list[int]:
     return [int(m) for m in re.findall(r"pid=(\d+)", log.read_text())] if log.exists() else []
 
 
+def _ended(pid: int) -> bool:
+    """*pid* is gone or a zombie: the kill landed (its parent reaps it)."""
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 def test_closing_the_hub_ends_every_child(profile: Any) -> None:
     """TS13: no server process survives the hub."""
     p = profile(stdio_entry("a") + stdio_entry("b"))
     p.surface()
-    deadline = time.monotonic() + 5
-    while len(_pids(p.path)) < 2 and time.monotonic() < deadline:
-        time.sleep(0.05)
+    until(lambda: len(_pids(p.path)) >= 2, 5)
     pids = _pids(p.path)
     assert len(pids) == 2
     p.hub.close()
@@ -322,10 +328,9 @@ def test_lazy_server_is_offered_from_the_schema_cache_and_starts_on_its_first_ca
     p = profile(stdio_entry("z"))
     first = deferred_names(p.surface())
     written = p.path / "cache" / "mcp_schema_cache.json"
-    until = time.monotonic() + 30          # the surface waits 1.5 s; a loaded machine connects later
-    while not (first and written.exists()) and time.monotonic() < until:
-        time.sleep(0.05)
-        first = first or deferred_names(p.surface())
+    if not first:                          # the surface waits 1.5 s; a loaded machine connects later
+        first = until(lambda: written.exists() and deferred_names(p.surface()), 30)
+    until(written.exists, 30)
     p.hub.close()
     q = profile(stdio_entry("z", lazy=True))
     (q.path / "cache").mkdir(exist_ok=True)
@@ -377,10 +382,8 @@ def test_building_tools_waits_at_most_the_discovery_timeout(profile: Any, tmp_pa
 def test_child_killed_by_a_signal_respawns_for_the_next_call(profile: Any) -> None:
     p = profile(stdio_entry("k"))
     surface = p.surface()
-    deadline = time.monotonic() + 5
-    while not _pids(p.path) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    os.kill(_pids(p.path)[0], signal.SIGKILL)
-    time.sleep(0.5)
+    pid = until(lambda: _pids(p.path), 5)[0]
+    os.kill(pid, signal.SIGKILL)
+    until(lambda: _ended(pid), 5)
     assert result(p.call(surface, "mcp__k__echo", {"text": "again"})) == {"result": "again"}
     assert p.call(surface, "mcp__k__echo", {"text": "x"}).status is Status.OK

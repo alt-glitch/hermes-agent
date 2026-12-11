@@ -14,8 +14,10 @@ from tests.integration.standin_http import Reply, StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import SurfaceContext, build_surface, run_tool
+from hermes.tools import SurfaceContext
 from hermes.tools.net import Blocked, Http, Refusal, UrlPolicy
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 PAGE = "# Title\n\nSome text.\n"

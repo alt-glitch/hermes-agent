@@ -70,9 +70,11 @@ from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord
 from hermes.store.delegations import DelegationLedger
-from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools import ConversationState, NoProvisioner, Provisioner
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
+from hermes.tools.knowledge.todo.handler import restore_from as restore_todos
+from hermes.tools.registry.surface import ToolSurface
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback

@@ -25,7 +25,7 @@ from hermes.tools.browser.local import LaunchError
 from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
 from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, Gate
-from hermes.tools.media.vision import embed
+from hermes.tools.media.vision.in_conversation import embed
 from hermes.tools.media.vision.pixels import unreadable
 from hermes.tools.media.vision.source import sniff
 from hermes.tools.net import UrlPolicy, WebsitePolicy

@@ -18,7 +18,8 @@ from hermes.agent.conversation.codec import encode
 from hermes.agent.conversation.parts import UserMessage
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
-from hermes.tools import Status, ToolOutcome, wrap_untrusted
+from hermes.tools import Status, ToolOutcome
+from hermes.tools.untrusted import wrap as wrap_untrusted
 
 
 class IllegalAppend(Exception):

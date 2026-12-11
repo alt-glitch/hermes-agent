@@ -35,6 +35,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from tests.integration.mcp_servers.inprocess import World
+from tests.integration.waiting import until
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
@@ -156,9 +157,7 @@ class Lifecycle(RuleBasedStateMachine):
     def teardown(self) -> None:
         self.world.release()
         self.conn.close()
-        deadline = time.monotonic() + 2
-        while self.world.alive and time.monotonic() < deadline:
-            time.sleep(0.01)
+        until(lambda: not self.world.alive, 2, 0.01)
         assert not self.world.alive
 
 
@@ -172,10 +171,12 @@ def test_a_recovered_parked_server_is_live_at_the_next_wake() -> None:
     conn = _connection(world)
     try:
         conn.start()
-        deadline = time.monotonic() + 10
-        while conn.state is not State.PARKED and time.monotonic() < deadline:
-            conn.wake()                    # callers keep asking while it fails: the budget runs out
-            time.sleep(0.05)
+
+        def asked() -> bool:               # callers keep asking while it fails: the budget runs out
+            conn.wake()
+            return conn.state is State.PARKED
+
+        until(asked, 10)
         assert conn.state is State.PARKED and conn.life.park is Park.TRANSIENT
         world.mode = "up"
         assert conn.ensure(1.0), "a parked server that recovered must not wait for its probe timer"
@@ -190,16 +191,12 @@ def test_a_rebuild_while_connecting_leaves_one_server() -> None:
     world.hold()
     old = _connection(world)
     old.wake()
-    deadline = time.monotonic() + 5
-    while not world.alive and time.monotonic() < deadline:
-        time.sleep(0.01)
+    until(lambda: world.alive, 5, 0.01)
     old.close()
     new = _connection(world)
     try:
         new.wake()
-        deadline = time.monotonic() + 5
-        while world.attempts < 2 and time.monotonic() < deadline:
-            time.sleep(0.01)
+        until(lambda: world.attempts >= 2, 5, 0.01)
         assert world.most_alive <= 1, world.most_alive
     finally:
         world.release()

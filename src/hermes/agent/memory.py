@@ -44,7 +44,8 @@ from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.core.proc import ProcessId
 from hermes.core.redact import Mode, Redactor
 from hermes.model import ReasoningDelta, TextDelta
-from hermes.tools import ToolContext, ToolSpec, ToolSurface
+from hermes.tools import ToolContext, ToolSpec
+from hermes.tools.registry.surface import ToolSurface
 
 if TYPE_CHECKING:
     from hermes.agent.events import Event, EventSink

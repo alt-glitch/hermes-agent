@@ -55,7 +55,10 @@ from hermes.model import (
     Usage,
     Waiting,
 )
-from hermes.tools import ImagePart, Part, TextPart, ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
+from hermes.tools import ImagePart, Part, TextPart, ToolContext, ToolOutcome
+from hermes.tools.registry.dispatch import normalize
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import ToolSurface
 
 
 class Phase(enum.Enum):

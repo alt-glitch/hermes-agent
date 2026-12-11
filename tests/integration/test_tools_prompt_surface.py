@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 
 from hermes.core.config.store import ConfigStore
-from hermes.tools import SurfaceContext, ToolSurface, build_surface
+from hermes.tools import SurfaceContext
+from hermes.tools.registry.surface import ToolSurface
+from hermes.tools.registry.surface import build as build_surface
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "contracts/fixtures/prompt_surface"

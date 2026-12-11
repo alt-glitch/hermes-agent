@@ -23,9 +23,9 @@ from hermes.tools import (
     Reply,
     SurfaceContext,
     ToolContext,
-    build_surface,
-    run_tool,
 )
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.registry.surface import build as build_surface
 
 pytestmark = pytest.mark.platforms("posix")
 

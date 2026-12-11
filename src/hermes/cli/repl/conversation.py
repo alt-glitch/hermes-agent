@@ -80,7 +80,7 @@ class Conversation:
         if (self.home.path / "skills" / ".bundled_manifest").exists():
             return
         from hermes.core.config.store import Config
-        from hermes.tools import sync_bundled_skills
+        from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
 
         sync_bundled_skills(self.home, config=Config(dict(self.config)), environ=self.environ)
 

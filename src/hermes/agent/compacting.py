@@ -40,7 +40,7 @@ from hermes.model import (
     remember_window,
 )
 from hermes.store import CompactionGuard
-from hermes.tools import ToolSurface
+from hermes.tools.registry.surface import ToolSurface
 
 if TYPE_CHECKING:
     from hermes.agent.compaction.attempt import Place, Result, Summarize

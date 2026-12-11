@@ -9,6 +9,8 @@ change with the answer (browser_exec's vision paragraph, vision_analyze's native
 from collections.abc import Mapping
 from typing import Literal
 
+from hermes.core.config.views import AgentSection, AuxiliaryVisionSection
+
 ImageMode = Literal["native", "text"]
 
 
@@ -17,9 +19,7 @@ def image_mode(config: Mapping[str, object], provider: str, model: str, requeste
     `auxiliary.vision` backend, else pictures to a model known to see them."""
     from hermes.model import supports_vision
 
-    agent = config.get("agent")
-    raw = agent.get("image_input_mode") if isinstance(agent, Mapping) else None
-    mode = raw.strip().lower() if isinstance(raw, str) else ""
+    mode = AgentSection.of(config).image_input_mode.strip().lower()
     if mode == "native" or mode == "text":
         return mode
     if _explicit_vision_backend(config):
@@ -41,9 +41,6 @@ def pictures_in_results(config: Mapping[str, object], provider: str, model: str,
 
 
 def _explicit_vision_backend(config: Mapping[str, object]) -> bool:
-    auxiliary = config.get("auxiliary")
-    vision = auxiliary.get("vision") if isinstance(auxiliary, Mapping) else None
-    if not isinstance(vision, Mapping) or not vision:
-        return False
-    return not (str(vision.get("provider") or "").strip().lower() in ("", "auto")
-                and not str(vision.get("model") or "").strip() and not str(vision.get("base_url") or "").strip())
+    vision = AuxiliaryVisionSection.of(config)
+    return not (vision.provider.strip().lower() in ("", "auto") and not vision.model.strip()
+                and not vision.base_url.strip())

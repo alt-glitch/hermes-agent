@@ -78,7 +78,8 @@ def test_surface_prompt_equals_main(tmp_path: Path, surface: str, platform: str,
 
 
 def surface_tools(root: Path, platform: str, family: str) -> dict[str, dict]:
-    from hermes.tools import SurfaceContext, build_surface
+    from hermes.tools import SurfaceContext
+    from hermes.tools.registry.surface import build as build_surface
 
     hermes_home = root / "home" / ".hermes"
     hermes_home.mkdir(parents=True, exist_ok=True)

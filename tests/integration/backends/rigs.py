@@ -11,13 +11,14 @@ import os
 import shutil
 import socket
 import subprocess
-import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from tests.integration.waiting import until
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -40,7 +41,7 @@ class Rig:
     current: Backend | None = None                        # the backend of the context the test drives
     secrets: Mapping[str, str] = field(default_factory=dict)  # the backend's own credentials, in the session
     packages: Any = None                                  # the package provisioner (None: the default)
-    sweep: Callable[["Rig"], list[str]] = field(default=lambda _r: [])  # remove what is left; say what was
+    sweep: Callable[[Rig], list[str]] = field(default=lambda _r: [])  # remove what is left; say what was
     sessions: list[str] = field(default_factory=list)     # the session ids this rig's contexts were given
 
     def context(self, extra: Mapping[str, str] | None = None, dotenv: Mapping[str, str] | None = None,
@@ -78,10 +79,8 @@ def processes(rig: Rig, pattern: str) -> int:
 
 def settle(rig: Rig, pattern: str, seconds: float = 8.0) -> int:
     """`processes` after waiting up to *seconds* for the count to reach zero."""
-    until = time.monotonic() + seconds
-    while (count := processes(rig, pattern)) and time.monotonic() < until:
-        time.sleep(0.25)
-    return count
+    until(lambda: not processes(rig, pattern), seconds, 0.25)
+    return processes(rig, pattern)
 
 
 def _sh(argv: list[str], timeout: float = 60) -> str:
@@ -149,17 +148,19 @@ def sshd(base: Path) -> Iterator[tuple[str, int, Path]]:
                        capture_output=True)
         _sh(["docker", "exec", cid, "chown", "root:root", "/root/.ssh/authorized_keys"])
         port = int(_sh(["docker", "port", cid, "22/tcp"]).strip().splitlines()[0].rsplit(":", 1)[1])
-        until = time.monotonic() + 20
-        while time.monotonic() < until:
-            with socket.socket() as sock, contextlib.suppress(OSError):
-                sock.settimeout(1)
-                sock.connect(("127.0.0.1", port))
-                if sock.recv(4).startswith(b"SSH"):
-                    break
-            time.sleep(0.2)
+        until(lambda: _greets(port), 20, 0.2)
         yield cid, port, base / "key"
     finally:
         _sh(["docker", "rm", "-f", "-v", cid])
+
+
+def _greets(port: int) -> bool:
+    """sshd on *port* has sent its banner."""
+    with socket.socket() as sock, contextlib.suppress(OSError):
+        sock.settimeout(1)
+        sock.connect(("127.0.0.1", port))
+        return sock.recv(4).startswith(b"SSH")
+    return False
 
 
 def ssh(tmp: Path, server: tuple[str, int, Path]) -> Rig:

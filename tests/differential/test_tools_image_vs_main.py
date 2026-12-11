@@ -31,9 +31,10 @@ from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools import SurfaceContext, build_surface
+from hermes.tools import SurfaceContext
 from hermes.tools.media.image.handler import generate_with
 from hermes.tools.net import Endpoints
+from hermes.tools.registry.surface import build as build_surface
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]

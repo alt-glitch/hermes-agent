@@ -38,9 +38,9 @@ def aux_vision_available(ctx: SurfaceContext) -> bool:
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("vision_analyze", "vision", s["vision_analyze"], handler="hermes.tools.media.vision:vision_analyze",
+        ToolSpec("vision_analyze", "vision", s["vision_analyze"], handler="hermes.tools.media.vision.handler:vision_analyze",
                  available=f"{_M}:vision_available",
                  parallel_safe=True),
-        ToolSpec("video_analyze", "video", s["video_analyze"], handler="hermes.tools.media.vision:video_analyze",
+        ToolSpec("video_analyze", "video", s["video_analyze"], handler="hermes.tools.media.vision.video:video_analyze",
                  available=f"{_M}:aux_vision_available", parallel_safe=True),
     )

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from importlib.metadata import PackageNotFoundError, version
 
+from hermes.core.config.views import XSearchSection
 from hermes.core.json import JsonObject, JsonValue, as_array, as_object, parse_json
 from hermes.core.units import seconds
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError, Response
@@ -40,24 +41,14 @@ class Settings:
     retries: int           # extra tries after a 5xx, a timeout or a dropped connection
 
     @classmethod
-    def parse(cls, section: object) -> Settings:
+    def parse(cls, section: XSearchSection) -> Settings:
         """A bad `reasoning_effort` is the model's to read (ValueError); other bad values fall back."""
-        raw = section if isinstance(section, Mapping) else {}
-        effort_value = raw.get("reasoning_effort")
+        effort_value = section.reasoning_effort
         effort = str(effort_value).strip().lower() if effort_value is not None else ""
         if effort and effort not in EFFORTS:
             raise ValueError(f"x_search.reasoning_effort must be one of: {', '.join(EFFORTS)} (got {effort_value!r})")
-        return cls(str(raw.get("model") or "").strip() or DEFAULT_MODEL, effort or None,
-                   _int(raw.get("timeout_seconds", 180), 180, 30), _int(raw.get("retries", 2), 2, 0))
-
-
-def _int(value: object, default: int, floor: int) -> int:
-    if not isinstance(value, int | float | str):
-        return default
-    try:
-        return max(floor, int(value))
-    except (ValueError, OverflowError):
-        return default
+        return cls(section.model.strip() or DEFAULT_MODEL, effort or None, max(30, section.timeout_seconds),
+                   max(0, section.retries))
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +122,7 @@ def x_search_with(args: Mapping[str, object], ctx: ToolContext, endpoints: Endpo
         return _refusal(_NO_CREDS)
     try:
         search = Search.parse(args, datetime.now(UTC).date())
-        settings = Settings.parse(ctx.config.get("x_search"))
+        settings = Settings.parse(ctx.config.view(XSearchSection))
     except ValueError as error:
         return _refusal(str(error))
     payload: JsonObject = {"model": settings.model, "input": [{"role": "user", "content": search.query}],

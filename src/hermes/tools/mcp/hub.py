@@ -28,8 +28,9 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.views import PluginsSection
 from hermes.core.fs import update_json
-from hermes.core.json import JsonMapping
+from hermes.core.json import JsonMapping, JsonObject
 from hermes.tools import toolsets
 from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.attempt import Opener
@@ -60,6 +61,11 @@ class Offer:
 
     specs: tuple[ToolSpec, ...]
     late: Callable[[], tuple[ToolSpec, ...]]
+
+
+def _whole(config: Any) -> object:
+    """The effective tree of a `Config`, or the mapping a caller passed."""
+    return config if isinstance(config, Mapping) else config.data
 
 
 def _tree(config: Any) -> dict[str, Any]:
@@ -108,7 +114,8 @@ class Hub:
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
         tree = _tree(config)
         if extra:
-            tree["mcp_servers"] = self._with_plugin_servers(tree.get("mcp_servers"), extra, config.get("plugins"))
+            tree["mcp_servers"] = self._with_plugin_servers(tree.get("mcp_servers"), extra,
+                                                            PluginsSection.of(_whole(config)).mcp_tools)
         settings = parse(tree, ctx, profile=str(self.home.profile))
         for text in settings.warnings:
             if text not in self._warned:
@@ -135,10 +142,9 @@ class Hub:
         return settings
 
     def _with_plugin_servers(self, native: object, extra: Mapping[str, JsonMapping],
-                             plugins: object) -> dict[str, object]:
+                             overrides: JsonObject) -> dict[str, object]:
         """`main`'s portable servers: merged under the configured ones, through the same screen."""
         servers: dict[str, object] = {str(k): v for k, v in native.items()} if isinstance(native, Mapping) else {}
-        overrides = plugins.get("mcp_tools") if isinstance(plugins, Mapping) else None
         for name, raw in extra.items():
             if name in servers:
                 text = f"Portable MCP server '{name}' conflicts with native config; skipping"
@@ -147,7 +153,7 @@ class Hub:
                     logger.warning("%s", text)
                 continue
             entry: dict[str, object] = dict(raw)
-            own = overrides.get(name) if isinstance(overrides, Mapping) else None
+            own = overrides.get(name)
             if isinstance(own, Mapping):
                 if isinstance(own.get("enabled"), bool):
                     entry["enabled"] = own["enabled"]

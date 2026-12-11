@@ -17,7 +17,8 @@ from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.review.runner import CANCEL_WAIT, Listener, Reviews
 from hermes.core.config.store import Config
 from hermes.model import Caller, Cancel
-from hermes.tools import ToolContext, ToolSurface
+from hermes.tools import ToolContext
+from hermes.tools.registry.surface import ToolSurface
 
 if TYPE_CHECKING:
     from hermes.agent.review import fork

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from hermes.core.ids import SessionId
     from hermes.model import ToolCall
     from hermes.slash.reply import Reply
-    from hermes.tools import ToolSurface
+    from hermes.tools.registry.surface import ToolSurface
 
 RESET, BOLD, DIM = "\x1b[0m", "\x1b[1m", "\x1b[2m"
 RED = "\x1b[38;2;239;83;80m"
