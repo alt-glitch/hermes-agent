@@ -28,6 +28,8 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="discord", label="Discord", factory="hermes.gateway.platforms.discord:create",
                  env_prefix="DISCORD", env=("DISCORD_BOT_TOKEN",), allowlist_silences_pairing=True,
                  display={"reasoning_style": "subtext"}),
+    PlatformSpec(name="whatsapp", label="WhatsApp", factory="hermes.gateway.platforms.whatsapp:create",
+                 env_prefix="WHATSAPP", env=("WHATSAPP_ENABLED",), tier="medium", allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
