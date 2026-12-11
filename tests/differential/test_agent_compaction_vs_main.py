@@ -37,7 +37,7 @@ from tests.differential import oneshot
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
-from hermes.agent.compaction import CompactionPolicy, Place, compact, texts
+from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, texts
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 
@@ -160,12 +160,14 @@ CHECKOUT = Path(os.environ.get("HERMES_MAIN", "/home/dev/workspaces/_refs/hermes
 TODAY = "2026-01-02"
 
 
-def compressed_by_main(root: Path, cases: list[dict], window: int, summary: str) -> list[dict]:
+def compressed_by_main(root: Path, cases: list[dict], window: int, summary: str,
+                       trigger: int | None = None) -> list[dict]:
     """Each case's rows through `main`'s compressor: `{"requests": [...], "rows": [...]}`."""
     home = root / "main" / "home"
     home.mkdir(parents=True)
     spec = root / "main" / "spec.json"
     spec.write_text(json.dumps({"checkout": str(CHECKOUT), "home": str(home), "context_length": window,
+                                "threshold_tokens": trigger,
                                 "session_id": "sid-rows", "today": TODAY, "summary": summary, "cases": cases}))
     env = dict(os.environ, BENCH_HOME=str(home), BENCH_CWD=str(root / "main"), TZ="UTC")
     done = subprocess.run([str(oneshot.BSH), str(MAIN_PYTHON), str(Path(__file__).with_name("main_compressor.py")),
@@ -174,16 +176,18 @@ def compressed_by_main(root: Path, cases: list[dict], window: int, summary: str)
     return rows_normalized(json.loads(done.stdout.strip().splitlines()[-1]), home)
 
 
-def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str) -> list[dict]:
+def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str,
+                     trigger: int | None = None) -> list[dict]:
     home = root / "ours" / "home"
     home.mkdir(parents=True)
     shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
         else str(home)
-    policy = CompactionPolicy.from_config(Config({"model": {"context_length": window}}))
+    policy = CompactionPolicy.from_config(Config({"model": {"context_length": window},
+                                                  "compression": {"threshold_tokens": trigger}}))
     out = []
     for case in cases:
         sent: list[list[dict]] = []
-        summarize = recorder(sent, summary)
+        summarize = recorder(sent, summary, case.get("fail"))
         rows = [ours_shaped(row) for row in case["rows"]]
         result = compact(rows, policy, Place(home, shown, "sid-rows", TODAY), summarize, focus=case.get("focus"))
         kept = ("role", "content", "tool_calls", "tool_call_id")
@@ -191,9 +195,11 @@ def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str) -
     return rows_normalized(out, home)
 
 
-def recorder(sent: list[list[dict]], summary: str):
+def recorder(sent: list[list[dict]], summary: str, fail: str | None = None):
     def summarize(messages: tuple[dict, ...]) -> str:
         sent.append([dict(m) for m in messages])
+        if fail:
+            raise SummaryFailed(fail, terminal=False, cooldown=60.0)
         return summary
 
     return summarize
@@ -276,17 +282,108 @@ def previous_over_cap() -> list[dict]:
 
 
 
-@pytest.mark.parametrize(("rows", "window", "sign"), [
-    pytest.param(sampled_rows, 400_000, "chars elided — recover via session_search", id="sampled-runs"),
-    pytest.param(previous_over_cap, 64_000, "[summary input truncated: omitted", id="previous-summary-over-cap"),
+def skill_round(tag: str, name: str, steps: int) -> list[dict]:
+    """A `skill_view` call and its body, as `main` holds them."""
+    body = f"# {name}\n" + "".join(f"{n}. Step {n} of the {name} procedure: check, then act.\n" for n in range(steps))
+    call = main_call(f"call_{tag}", "skill_view", {"name": name})
+    return [{"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": f"call_{tag}", "name": "skill_view", "tool_name": "skill_view",
+             "content": json.dumps({"success": True, "name": name, "content": body})}]
+
+
+def invoked(name: str, instruction: str) -> dict:
+    """The user row a `/name instruction` turn expands to (`main`'s `build_skill_invocation_message`)."""
+    return {"role": "user", "content": (
+        f'[IMPORTANT: The user has invoked the "{name}" skill, indicating they want you to follow its '
+        f"instructions. The full skill content is loaded below.]\n\n# {name}\nReview every changed file.\n\n"
+        f"The user has provided the following instruction alongside the skill invocation: {instruction}")}
+
+
+def skills_lost() -> list[dict]:
+    """A skill loaded first (the kept head: its body is stubbed with a reload marker), one loaded and
+    one `/skill` turn inside the summarized window (re-stated in the summary), then plain turns."""
+    rng = random.Random(3)
+    return [{"role": "user", "content": "Load the deploy skill, then work."}, *skill_round("s0", "deploy", 60),
+            {"role": "assistant", "content": "Loaded deploy."},
+            invoked("review", "check PR #4521 on branch feat/skills-compaction"),
+            {"role": "assistant", "content": "Reviewed."},
+            *(row for i in range(4) for row in terminal_turn(i, rng, 200)),
+            {"role": "user", "content": "Load lint."}, *skill_round("s1", "lint", 40),
+            {"role": "assistant", "content": "Loaded lint."},
+            *(row for i in range(4, 12) for row in terminal_turn(i, rng, 200))]
+
+
+def skills_protected() -> list[dict]:
+    """A skill loaded among the newest ten rows but before the prune boundary keeps its body, and so
+    does one a kept user row names; others are stubbed."""
+    rng = random.Random(4)
+    return [{"role": "user", "content": "Load the deploy skill, then work."}, *skill_round("s0", "deploy", 60),
+            {"role": "assistant", "content": "Loaded deploy."},
+            *(row for i in range(10) for row in terminal_turn(i, rng, 200)),
+            {"role": "user", "content": "Load lint."}, *skill_round("s1", "lint", 120),
+            {"role": "assistant", "content": "Loaded lint."},
+            *(row for i in range(10, 12) for row in terminal_turn(i, rng, 300)),
+            {"role": "user", "content": "Now deploy it the way the deploy skill says."}]
+
+
+def skills_stale_tail() -> list[dict]:
+    """A kept turn of eight rounds: the oldest, a `skill_view`, is past the newest six and is demoted
+    with its reload marker."""
+    rng = random.Random(5)
+    rounds = [row for k in range(7) for row in terminal_turn(100 + k, rng, 25)[1:3]]
+    return [*(row for i in range(12) for row in terminal_turn(i, rng, 200)),
+            {"role": "user", "content": "Run the checks."}, *skill_round("s2", "checks", 40), *rounds,
+            {"role": "assistant", "content": "All checks ran."}]
+
+
+def skills_stranded() -> list[dict]:
+    """An earlier summary merged into `lint`'s `skill_view` call row: compacting again summarizes that
+    row away, and `lint`'s result leaves with it (its call is gone)."""
+    frame = texts()["frame"]
+    carrier = (f"{frame['prior_header']}\n\n\n{frame['delimiter']}\n\n{frame['prefix']}\n## Goal\nKeep working."
+               f"\n\n{frame['end']}")
+    lint = skill_round("s3", "lint", 1)
+    return [*terminal_turn(0, random.Random(6), 200),
+            {"role": "user", "content": "turn 1: go on"}, {**lint[0], "content": carrier}, lint[1],
+            {"role": "assistant", "content": "turn 1 done"}, {"role": "user", "content": "turn 2: go on"},
+            {"role": "assistant", "content": "turn 2 done"}]
+
+
+def test_a_stranded_skill_keeps_its_marker(tmp_path: Path) -> None:
+    """Intended difference (`contracts/intended/REASONS.md`, ghost skill): `main` names only skills
+    whose calls are among the summarized rows, so `lint` leaves without a marker; the rewrite re-states
+    it (and so states the skill rule). Everything else is `main`'s."""
+    cases = [{"rows": skills_stranded()}]
+    (main,) = compressed_by_main(tmp_path, cases, 64_000, SUMMARY, trigger=6_000)
+    (mine,) = compressed_by_us(tmp_path, cases, 64_000, SUMMARY, trigger=6_000)
+    lint = "[SKILL_PRUNED: content lost in compression; reload with skill_view(name='lint')]"
+    assert lint not in json.dumps(main, ensure_ascii=False)
+    assert mine["requests"] == main["requests"]
+    summary = mine["rows"][0]["content"]
+    added = (f"\n\n## Pruned Skills\n{lint}", f"\n\n{texts()['skills']['rule']}")
+    assert all(text in summary for text in added)
+    for text in added:
+        summary = summary.replace(text, "")
+    assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == main["rows"]
+
+
+@pytest.mark.parametrize(("rows", "window", "sign", "fail"), [
+    pytest.param(sampled_rows, 400_000, "chars elided — recover via session_search", None, id="sampled-runs"),
+    pytest.param(previous_over_cap, 64_000, "[summary input truncated: omitted", None,
+                 id="previous-summary-over-cap"),
+    pytest.param(skills_lost, 64_000, "## Skill Safety Rule", None, id="skills-lost"),
+    pytest.param(skills_lost, 64_000, "## Skill Safety Rule", "the summary backend exploded", id="skills-fallback"),
+    pytest.param(skills_protected, 64_000, "Step 119 of the lint procedure", None, id="skills-protected"),
+    pytest.param(skills_stale_tail, 64_000, "[SKILL_PRUNED: content lost in compression; reload with "
+                 "skill_view(name='checks')]", None, id="skills-stale-tail"),
 ])
-def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign: str) -> None:
-    """*sign*: what the case is about shows in `main`'s request."""
-    cases = [{"rows": rows()}]
+def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign: str, fail: str | None) -> None:
+    """*sign*: what the case is about shows in `main`'s request or rows."""
+    cases = [{"rows": rows(), "fail": fail}]
     theirs = compressed_by_main(tmp_path, cases, window, SUMMARY)
     ours = compressed_by_us(tmp_path, cases, window, SUMMARY)
     for mine, main in zip(ours, theirs, strict=True):
         assert len(mine["requests"]) == len(main["requests"]) == 1
-        assert sign in json.dumps(main["requests"], ensure_ascii=False)
+        assert sign in json.dumps(main, ensure_ascii=False)
         assert mine["requests"] == main["requests"]
         assert mine["rows"] == main["rows"]

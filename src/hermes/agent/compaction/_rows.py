@@ -127,10 +127,10 @@ def is_real_user(row: Row) -> bool:
     return row.get("role") == "user" and bool(text_of(row).strip()) and not is_synthetic_user(row)
 
 
-def quoted_user(row: Row) -> bool:
-    """A real user row whose words are quoted back verbatim (notices and steers are not)."""
-    text = text_of(row)
-    return is_real_user(row) and not text.lstrip().startswith(tuple(texts()["synthetic"]["quoted_prefixes"]))
+def quoted_user(row: Row, text: str) -> bool:
+    """A real user row whose words (*text*, as typed) are quoted back verbatim (notices and steers are not)."""
+    return is_real_user(row) and bool(text.strip()) and \
+        not text.lstrip().startswith(tuple(texts()["synthetic"]["quoted_prefixes"]))
 
 
 def visible_role(row: Row) -> str | None:

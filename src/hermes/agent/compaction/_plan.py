@@ -15,6 +15,7 @@ from typing import Any
 
 from hermes.agent.compaction._policy import CompactionPolicy, row_price, texts
 from hermes.agent.compaction._rows import Row, calls_by_id, is_carrier, is_real_user, last_real_user, text_of
+from hermes.agent.compaction._skills import is_protected, protected
 from hermes.agent.compaction._stubs import MIN_CHARS, demotable, summarize_result
 
 _ROW_FLOOR = 8                         # the most rows a count floor protects
@@ -200,8 +201,9 @@ def prune(rows: Sequence[Row], policy: CompactionPolicy) -> list[dict[str, Any]]
         spared = range(0)
     boundary = min(boundary, spared.start) if spared else boundary
     _dedupe(result)
+    keep = protected(result, boundary)  # a skill just loaded, or named in the tail, keeps its body
     for i in range(max(0, boundary)):
-        demote(result, i, calls, unread=i in unread)
+        demote(result, i, calls, unread=i in unread, skills=keep)
     _pressure(result, boundary, policy, calls, spared, unread)
     return result
 
@@ -218,13 +220,17 @@ def _dedupe(result: list[dict[str, Any]]) -> None:
         seen.add(digest)
 
 
-def demote(result: list[dict[str, Any]], i: int, calls: Mapping[str, tuple[str, str]], *, unread: bool = False) -> bool:
-    """Replace the tool result at *i* with its stub; an unread one keeps its head and tail."""
+def demote(result: list[dict[str, Any]], i: int, calls: Mapping[str, tuple[str, str]], *, unread: bool = False,
+           skills: set[str] | None = None) -> bool:
+    """Replace the tool result at *i* with its stub; an unread one keeps its head and tail. A
+    `skill_view` of one of *skills* stays whole."""
     row = result[i]
     if row.get("role") != "tool" or not demotable(row.get("content")):
         return False
     content = str(row["content"])
     name, arguments = calls.get(str(row.get("tool_call_id") or ""), ("unknown", ""))
+    if is_protected(name, arguments, skills):
+        return False
     stub = summarize_result(name, arguments, content)
     if unread and len(content) > _EXCERPT * 2:
         excerpt = (f"{stub} — the full output was demoted unread; its first {_EXCERPT:,} and last {_EXCERPT:,} chars "

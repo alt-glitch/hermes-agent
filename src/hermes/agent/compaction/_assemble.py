@@ -18,7 +18,8 @@ from hermes.agent.compaction._rows import (
     text_of,
     visible_role,
 )
-from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs
+from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
+from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
 _DEMOTE_CHARS = 1_500
@@ -63,15 +64,19 @@ def _demote_stale_tail(rows: list[dict[str, Any]], tail: int, session_id: str) -
         kept.add(i)
     hint = (f" Recover with session_search(query=..., session_id='{session_id}', role_filter='tool', detail='full')"
             if session_id else "")
-    calls = calls_by_id(rows)
+    calls, skills = calls_by_id(rows), view_names(rows)
     for i in range(tail, len(rows)):
         content = rows[i].get("content")
         if rows[i].get("role") != "tool" or i in kept or not isinstance(content, str) \
-                or len(content) < _DEMOTE_CHARS or "[SKILL_PRUNED:" in content or is_stub(content):
+                or len(content) < _DEMOTE_CHARS or MARKER_PREFIX in content or is_stub(content):
             continue
-        name = calls.get(str(rows[i].get("tool_call_id") or ""), ("tool", ""))[0]
-        rows[i] = {**rows[i], "content": f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars "
-                                         f"preserved in session history.{hint}]"}
+        call_id = str(rows[i].get("tool_call_id") or "")
+        name = calls.get(call_id, ("tool", ""))[0]
+        stub = (f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars preserved in session "
+                f"history.{hint}]")
+        if (skill := skills.get(call_id)) and not view_failed(content):
+            stub += " " + marker(skill)  # the model must not act on instructions it no longer has
+        rows[i] = {**rows[i], "content": stub}
 
 
 def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set[int], summary: str,
@@ -86,6 +91,7 @@ def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set
     if missing:
         listed = "".join(f"\n- {archive.display(ref)}" for ref in missing)
         summary += f"\n\n{texts()['post']['archive_heading']}{listed}"
+    summary, head, tail = with_rule(summary, head, tail)
     return _restate(_place(head, tail, window.start, summary), _in_flight(originals))
 
 

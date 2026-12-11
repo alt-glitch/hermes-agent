@@ -12,8 +12,9 @@ from hermes.agent.compaction._assemble import assemble, commit
 from hermes.agent.compaction._plan import Window, plan
 from hermes.agent.compaction._policy import CompactionPolicy, rough_rows, texts
 from hermes.agent.compaction._rows import Row, is_carrier, is_real_user, prior_content, summary_body
+from hermes.agent.compaction._skills import view_names
 from hermes.agent.compaction._stubs import Archive
-from hermes.agent.compaction._summary import Source, auto_focus, fallback, finish, request
+from hermes.agent.compaction._summary import Source, auto_focus, fallback, finish, lost_skills, request
 
 
 class Outcome(enum.StrEnum):
@@ -78,7 +79,11 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
         return Result(Outcome.NOTHING)
     sentinel = texts()["post"]["no_user_task"]
     has_user = any(map(is_real_user, rows)) or bool(scan.previous and sentinel not in scan.previous)
-    source = Source(scan.turns, scan.previous, has_user, focus or auto_focus(view), place.session_id, place.today)
+    # `main` names only the skills whose calls are among the summarized rows: a result whose call
+    # rode an earlier summary's row (or stays behind it, stranded) left without its marker (REASONS.md).
+    skills = tuple(lost_skills([*scan.turns, *_stranded(view, window, scan)], view_names(view)))
+    source = Source(scan.turns, scan.previous, has_user, focus or auto_focus(view), place.session_id, place.today,
+                    skills)
     outcome, error, cooldown = Outcome.COMPACTED, "", 0.0
     try:
         summary = finish(summarize(request(source, policy)), source)
@@ -96,6 +101,14 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
         return Result(Outcome.GREW, error=error, cooldown=cooldown)
     return Result(outcome, built.rows, window.end - window.start, built.carrier,
                   len(rows) - max(window.end, scan.tail_start), error, cooldown)
+
+
+def _stranded(view: Sequence[Row], window: Window, scan: _Scan) -> list[Row]:
+    """Kept tool results whose call leaves with the summary: assembly drops them too."""
+    kept = [row for row in (prior_content(r) for r in view[:window.start]) if row is not None]
+    tail = [view[i] for i in range(scan.tail_start, len(view)) if i not in scan.carriers]
+    declared = {str(c.get("id")) for row in (*kept, *tail) for c in row.get("tool_calls") or ()}
+    return [row for row in tail if row.get("role") == "tool" and str(row.get("tool_call_id")) not in declared]
 
 
 def _scan(view: Sequence[Row], window: Window) -> _Scan:

@@ -1,8 +1,10 @@
 """Run `main`'s `ContextCompressor.compress` in-process on given rows, for behaviors no scripted
 conversation reaches cheaply. Run with `main`'s interpreter under `b.sh`:
 `python main_compressor.py <spec.json>`. The spec names the checkout, the home (archives go under it),
-the window, the session id, today's date, the summarizer's reply, and the cases, each
-`{"rows": [...], "focus": str | null, "previous": str | null}`. Prints one JSON line: per case, the
+the window (and `compression.threshold_tokens`, optional), the session id, today's date, the
+summarizer's reply, and the cases, each
+`{"rows": [...], "focus": str | null, "previous": str | null, "fail": str | null}` (*fail*: the
+summarizer raises this error, so the deterministic fallback summary is used). Prints one JSON line: per case, the
 summarizer's request (`null` when none was made) and the rows `compress` returned (each without
 `main`'s private bookkeeping keys).
 """
@@ -23,14 +25,17 @@ def main() -> None:
     for case in spec["cases"]:
         compressor = cc.ContextCompressor(model="fake-model", quiet_mode=True, provider="custom",
                                           base_url="http://127.0.0.1:9/v1", api_key="sk-fake",
-                                          config_context_length=spec["context_length"])
+                                          config_context_length=spec["context_length"],
+                                          threshold_tokens_cap=spec.get("threshold_tokens"))
         compressor._session_id = spec["session_id"]
         if case.get("previous"):
             compressor._previous_summary = case["previous"]
-        sent = []
+        sent, fail = [], case.get("fail")
 
-        def summarize(_self, messages, *_args, _sent=sent, **_kwargs):
+        def summarize(_self, messages, *_args, _sent=sent, _fail=fail, **_kwargs):
             _sent.append([dict(m) for m in messages])
+            if _fail:
+                raise RuntimeError(_fail)
             return spec["summary"]
 
         with patch.object(cc.ContextCompressor, "_call_summary_llm", summarize), \

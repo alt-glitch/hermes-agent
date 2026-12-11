@@ -155,5 +155,36 @@
   "empty": "Context compression LLM returned empty content (provider={provider} model={model})",
   "truncated": "Context compression summary was truncated (finish_reason=length): generation hit the output token cap and the summary is incomplete (provider={provider} model={model})",
   "preflight": "📦 Preflight compression: ~{tokens:,} tokens >= {threshold:,} threshold. This may take a moment."
+ },
+ "skills": {
+  "marker": "[SKILL_PRUNED: content lost in compression; reload with skill_view(name='{name}')]",
+  "heading": "## Pruned Skills",
+  "rule": "## Skill Safety Rule\nA skill placeholder containing `[SKILL_PRUNED]` lost its content in context compression and is inaccessible — reload it with skill_view(name='...') before acting on anything that depends on it. After reloading, ignore any remaining `[SKILL_PRUNED]` markers for that same skill; they are historical artifacts of earlier compactions.",
+  "invoked": "[IMPORTANT: The user has invoked the ",
+  "single_end": "The full skill content is loaded below.]",
+  "instruction": "The user has provided the following instruction alongside the skill invocation: ",
+  "runtime_note": "\n\n[Runtime note:",
+  "bundle": " skill bundle,",
+  "bundle_instruction": "\nUser instruction: ",
+  "bundle_first": "\n\n[Loaded as part of the ",
+  "bundle_loaded": "Skills loaded: ",
+  "auto_prefix": "[IMPORTANT: The \"",
+  "auto_suffix": "\" skill is auto-loaded. Follow its instructions for this session.]",
+  "dir_note_end": "then run them with the terminal tool using the absolute path.",
+  "trailing": [
+   [
+    "[Skill config (",
+    "\n]"
+   ],
+   [
+    "[Skill setup note: ",
+    "]\n\n"
+   ],
+   [
+    "[This skill has supporting files",
+    "/scripts/foo.js`)."
+   ]
+  ],
+  "excerpt_joint": "\u001e"
  }
 }
