@@ -17,9 +17,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
-from pm.errors import InstallError
 from pm.disk.fs import Corrupt, Missing, dump_json, read_state, write_if_changed
 from pm.disk.lease import Lease, acquire
+from pm.errors import InstallError
 
 SCHEMA: Final = 2
 

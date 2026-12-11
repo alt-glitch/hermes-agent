@@ -11,8 +11,8 @@ so two bots on one server, or every WhatsApp profile, shared one lock.
 import asyncio
 from pathlib import Path
 
-from hermes.gateway.process.supervisor import supervise
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.supervisor import supervise
 
 
 async def _sink(_inbound: object) -> None:

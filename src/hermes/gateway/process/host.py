@@ -34,8 +34,8 @@ from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import Lease
-    from hermes.gateway.process.assembly import Running
     from hermes.gateway.listener.server import Request, Response, Stream
+    from hermes.gateway.process.assembly import Running
 
 log = logging.getLogger("hermes.gateway.run")
 

@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.mcp.screening import problems
 from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
+from hermes.tools.mcp.screening import problems
 
 
 class NotConfigured(LookupError):

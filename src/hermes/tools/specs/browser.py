@@ -3,8 +3,8 @@
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import RenderContext, availability, fragments
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
 
 _M = "hermes.tools.specs.browser"
 _H = "hermes.tools.browser"

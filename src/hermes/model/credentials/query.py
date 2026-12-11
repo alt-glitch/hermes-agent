@@ -16,10 +16,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hermes.core.endpoint import Endpoint
-from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.credentials.oauth import GrantRef, GrantState, Places, read_file, read_grant, site_of, specs
 from hermes.model.credentials.pool import Binding, env_names, hydrate, usable
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow
+from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.types import Secret
 
 

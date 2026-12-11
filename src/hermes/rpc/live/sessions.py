@@ -33,8 +33,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.rpc import events as ev
-from hermes.rpc.live.streams import Streams
 from hermes.rpc.events import TurnOutcome
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
     Answer,

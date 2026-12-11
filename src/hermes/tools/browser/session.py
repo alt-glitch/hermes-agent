@@ -14,7 +14,8 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from hermes.tools.browser import cloud as _cloud, harness
+from hermes.tools.browser import cloud as _cloud
+from hermes.tools.browser import harness
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
 from hermes.tools.browser.settings import Settings
 from hermes.tools.browser.supervisor import Supervisor
