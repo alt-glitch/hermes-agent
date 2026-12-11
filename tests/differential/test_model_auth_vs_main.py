@@ -197,6 +197,23 @@ def scrub(text: str, case: Path, side: str) -> str:
     return re.sub(r"\b(?!(?:" + "|".join(FIXED_IDS) + r")\b)[0-9a-f]{6}\b", "<new>", text)
 
 
+CLOCK_TEXT = re.compile(r"\b(\d{1,2}):(\d{2})\b|\b(\d+)h (\d{1,2})m\b")
+
+
+def same_but_clock(ours: str, main: str, slack: int = 1) -> bool:
+    """Equal text, except that a time of day (`21:57`) or a time left (`2h 44m`) may differ by *slack*
+    minutes: each side computes it from its own clock, and the two runs are seconds apart."""
+    def minutes(match: re.Match[str]) -> int:
+        hours, mins = (match[1], match[2]) if match[1] is not None else (match[3], match[4])
+        return int(hours) * 60 + int(mins)
+
+    a, b = list(CLOCK_TEXT.finditer(ours)), list(CLOCK_TEXT.finditer(main))
+    if CLOCK_TEXT.sub("<t>", ours) != CLOCK_TEXT.sub("<t>", main) or len(a) != len(b):
+        return False
+    gaps = (abs(minutes(x) - minutes(y)) for x, y in zip(a, b, strict=True))
+    return all(min(gap, 1440 - gap) <= slack for gap in gaps)
+
+
 def stored(case: Path, side: str) -> Any:
     path = case / side / "home" / "auth.json"
     if not path.exists():
