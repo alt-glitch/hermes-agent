@@ -4,7 +4,9 @@
 - `spawns_gateway_lookalike`: the test runs a process that looks like a gateway to a process scan.
 """
 
+import shutil
 import sys
+import tempfile
 
 import pytest
 
@@ -32,3 +34,17 @@ def _process_home_unpinned():
     from hermes.core import home
 
     home.set_process_home(None)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _scratch_under_the_run(tmp_path_factory: pytest.TempPathFactory):
+    """`tempfile.mkdtemp()` and its kin, called inside a test, land under this run's own directory and
+    are removed with it. A property test that makes a directory per example otherwise leaves tens of
+    thousands in the machine's temp directory (235,060 entries were found there on 2026-12-11)."""
+    base = tmp_path_factory.mktemp("scratch")
+    before, tempfile.tempdir = tempfile.tempdir, str(base)
+    try:
+        yield
+    finally:
+        tempfile.tempdir = before
+        shutil.rmtree(base, ignore_errors=True)
