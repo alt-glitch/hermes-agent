@@ -25,6 +25,7 @@ import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
+import { EffortMenu, ModelMenu, useEffort } from '../../menus/model-menu'
 import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
@@ -103,13 +104,10 @@ const Titlebar = () => {
 }
 
 const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
-  const { t, models, config } = useServices()
+  const { t, models } = useServices()
   const attachments = useAttachments(null)
   const current = useStore(models.state, state => state.value?.current ?? null)
-  const effort = useStore(config.state, state => {
-    const value = state.value?.values['agent.reasoning_effort']
-    return typeof value === 'string' && value !== '' ? value : 'medium'
-  })
+  const effort = useEffort()
   const box = useRef<HTMLDivElement>(null)
   // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
   useEffect(() => {
@@ -157,23 +155,21 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
         suppressContentEditableWarning
       />
       {current !== null && (
-        <button
-          aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
+        <ModelMenu
           className="classic-composer-pill"
-          type="button"
+          label={`Model · ${providerName(current.provider)}: ${current.model}`}
         >
           <span>{modelParts(current.model).name}</span>
           <IconChevronDown size={12} />
-        </button>
+        </ModelMenu>
       )}
-      <button
-        aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
+      <EffortMenu
         className="classic-composer-pill"
-        type="button"
+        label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
       >
         <span>{effortShort(effort)}</span>
         <IconChevronDown size={12} />
-      </button>
+      </EffortMenu>
       <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
         <IconMicrophone aria-hidden size={14} />
       </button>

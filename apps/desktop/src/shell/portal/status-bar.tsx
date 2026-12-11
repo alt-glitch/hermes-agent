@@ -68,7 +68,7 @@ export const StatusBar = () => {
           {t.t(modeKey as never)}
         </button>
       </div>
-      <span className="sr-only" role="status" />
+      <span aria-live="polite" className="sr-only" role="status" />
       <button className="portal-status-chip portal-status-version" type="button">
         <Codicon name="tag" />
         {`v${bridge.boot.version}`}

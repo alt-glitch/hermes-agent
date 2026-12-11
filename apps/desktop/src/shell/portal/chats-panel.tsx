@@ -14,6 +14,7 @@ import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive } from '../../sessions/open'
 import type { Resource, ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
+import { SessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
@@ -98,13 +99,15 @@ const ChatRow = ({
           </span>
         )}
       </span>
-      <button
-        aria-label={`${t.t('sidebar.row.sessionActions')}: ${title}`}
+      <SessionMenu
+        chat={{ profile, session: session.id }}
         className="portal-chat-row-actions"
-        type="button"
+        label={`${t.t('sidebar.row.sessionActions')}: ${title}`}
+        pinned={session.pinned}
+        title={title}
       >
         <Codicon name="ellipsis" />
-      </button>
+      </SessionMenu>
     </div>
   )
 }
@@ -179,7 +182,7 @@ const AgentGroup = ({
           {sessions.map(session => (
             <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
           ))}
-          <span className="sr-only" role="status" />
+          <span aria-live="polite" className="sr-only" role="status" />
         </div>
       )}
     </div>
@@ -266,7 +269,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 t={t}
               />
             ))}
-            <span className="sr-only" role="status" />
+            <span aria-live="polite" className="sr-only" role="status" />
           </section>
         )}
         <section aria-label={t.t('simplifiedAgents.agents')} className="portal-chats-section">
@@ -295,7 +298,9 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 className="portal-machine-details"
                 type="button"
               />
-              <span className="portal-machine-state">{t.t('connectors.connected')}</span>
+              <span aria-live="polite" className="portal-machine-state">
+                {t.t('connectors.connected')}
+              </span>
               <button aria-label={`New agent: ${machine}`} className="portal-icon-button" type="button">
                 <Codicon name="add" />
               </button>

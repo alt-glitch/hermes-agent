@@ -150,6 +150,7 @@ export const Rail = ({ notifications }: { readonly notifications: number }) => {
         role="separator"
         tabIndex={0}
       />
+      <span aria-live="polite" className="sr-only" />
     </nav>
   )
 }

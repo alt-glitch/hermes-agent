@@ -1,0 +1,351 @@
+/* The model and effort pill menus. Classic first, the portal's larger sheet after. */
+
+.model-menu {
+  width: 288px;
+  padding: 0;
+}
+
+.model-menu-head {
+  display: flex;
+  gap: 8px;
+}
+
+.model-menu-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.model-menu-search:focus-within {
+  box-shadow: inset 0 -1px 0 0 var(--ui-accent);
+}
+
+.model-menu-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 12px;
+  outline: none;
+}
+
+.model-menu-search input::placeholder {
+  color: var(--ui-text-tertiary);
+}
+
+.menu .model-menu-rule {
+  margin: 4px 0;
+}
+
+.model-menu-list {
+  padding: 2px 0;
+  overflow: auto;
+}
+
+.model-menu-group {
+  padding: 2px 0;
+}
+
+.model-menu-provider,
+.model-menu-row,
+.model-menu-action {
+  display: flex;
+  align-items: center;
+  outline: none;
+  cursor: default;
+  user-select: none;
+}
+
+.model-menu-provider {
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--ui-text-secondary);
+}
+
+.model-menu-provider span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.model-menu .model-menu-fold {
+  font-size: 10px;
+  opacity: 0;
+}
+
+.model-menu-row,
+.model-menu-action {
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.model-menu-row[data-current='true'],
+.model-menu-row[data-highlighted],
+.model-menu-action[data-highlighted] {
+  background: var(--ui-control-active-background);
+}
+
+.model-menu-star {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 -2px;
+  border-radius: 1.6px;
+  background: transparent;
+  color: var(--ui-text-quaternary);
+}
+
+.model-menu-star[data-on='true'] {
+  color: var(--ui-text-tertiary);
+}
+
+.model-menu .model-menu-star .codicon {
+  font-size: 12px;
+}
+
+.model-menu-name {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.model-menu-name > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.model-menu-tag,
+.model-menu-effort > span {
+  display: flex;
+  padding: 1px 4px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 3px;
+  font-size: 9.6px;
+  font-weight: 500;
+  line-height: 12.8px;
+  letter-spacing: 0.24px;
+  text-transform: uppercase;
+  color: var(--ui-text-tertiary);
+  white-space: nowrap;
+}
+
+.model-menu-effort {
+  display: flex;
+}
+
+.model-menu .model-menu-check {
+  width: 12px;
+  font-size: 12px;
+}
+
+.model-menu .model-menu-more {
+  font-size: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.model-menu-action .codicon {
+  width: 16px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--ui-text-tertiary);
+}
+
+/* Effort. */
+
+.effort-menu {
+  width: 208px;
+  padding: 0;
+}
+
+.effort-menu-title {
+  padding: 4px 8px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--ui-text-tertiary);
+}
+
+.menu .effort-menu-item {
+  padding: 4px 10px;
+  border-radius: 0;
+}
+
+.effort-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  margin-left: auto;
+  padding: 1px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background: var(--ui-stroke-secondary);
+}
+
+.effort-switch[aria-checked='true'] {
+  justify-content: flex-end;
+  background: var(--ui-accent);
+}
+
+.effort-switch span {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fefefe;
+}
+
+.effort-menu-check {
+  display: flex;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.menu .effort-menu-check .codicon {
+  font-size: 12px;
+}
+
+/* Portal. */
+
+:root[data-shell='portal'] .model-menu {
+  width: 416px;
+  padding: 4px;
+}
+
+:root[data-shell='portal'] .model-menu-head {
+  padding: 8px;
+}
+
+:root[data-shell='portal'] .model-menu-search {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 8px;
+}
+
+:root[data-shell='portal'] .model-menu-search:focus-within {
+  box-shadow: none;
+  outline: 2px solid var(--ui-accent);
+}
+
+:root[data-shell='portal'] .model-menu-search .codicon {
+  font-size: 16px;
+  color: color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+
+:root[data-shell='portal'] .model-menu-search input {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.model-menu-tool {
+  display: flex;
+}
+
+.model-menu-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--foreground) 90%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.model-menu-button .codicon {
+  font-size: 16px;
+}
+
+.model-menu-button span + .codicon {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+
+:root[data-shell='portal'] .model-menu-provider {
+  gap: 10px;
+  padding: 8px 10px 4px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .model-menu-row,
+:root[data-shell='portal'] .model-menu-action {
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--foreground) 90%, transparent);
+}
+
+:root[data-shell='portal'] .model-menu-row[data-current='true'],
+:root[data-shell='portal'] .model-menu-row[data-highlighted],
+:root[data-shell='portal'] .model-menu-action[data-highlighted] {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+:root[data-shell='portal'] .model-menu-star {
+  border-radius: 4.8px;
+  color: var(--ui-text-tertiary);
+  opacity: 0;
+}
+
+:root[data-shell='portal'] .model-menu-star[data-on='true'],
+:root[data-shell='portal'] .model-menu-row[data-highlighted] .model-menu-star {
+  opacity: 1;
+}
+
+:root[data-shell='portal'] .model-menu-tag,
+:root[data-shell='portal'] .model-menu-effort > span {
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17.14px;
+  letter-spacing: 0.3px;
+}
+
+:root[data-shell='portal'] .model-menu .model-menu-check {
+  width: 16px;
+  text-align: center;
+  color: var(--foreground);
+}
+
+:root[data-shell='portal'] .effort-menu {
+  width: 224px;
+  padding: 4px;
+}
+
+:root[data-shell='portal'] .menu .effort-menu-item {
+  border-radius: 3px;
+}
