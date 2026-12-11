@@ -16,7 +16,7 @@ from hermes.core import clock, scalars
 from hermes.core.clock import Instant
 from hermes.core.config.store import Config as ProfileConfig
 from hermes.core.home import Home
-from hermes.cron import archive, notepad, prompt, script, skills
+from hermes.cron import archive, monitor, notepad, prompt, script, skills
 from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
 from hermes.cron import run as turns
@@ -92,13 +92,14 @@ class Work:
         env["HERMES_HOME"] = str(self.home.path)
         return script.Runner(self.home.path / "scripts", env, self.config.script_timeout)
 
-    def message(self, job: Job, now: Instant, manual: bool, data: prompt.Block | None = None) -> str:
+    def message(self, job: Job, now: Instant, manual: bool, data: prompt.Block | None = None,
+                watched: str | None = None) -> str:
         load = skills.loader(self.home, self.profile, self.environ, job.name) if job.skills else None
         parts = prompt.Parts(
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
             notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id), script=data,
             context=archive.blocks(job, self.output_root, self.last_outcome),
-            extra=job.manual_prompt if manual else None)
+            extra=job.manual_prompt if manual else None, monitor=watched)
         return prompt.message(parts)
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
@@ -124,8 +125,41 @@ class Work:
             return turns.Result(True, ""), f"{head}**Status:** silent (empty output)\n"
         return turns.Result(True, got.output), f"{head}\n---\n\n{got.output}\n"
 
+    def _watch(self, job: Job, now: Instant, lost: threading.Event) -> tuple[turns.Result, str] | str:
+        """The monitor gate: the run's end (failed, unchanged) or the change report for the prompt."""
+        head = turns.header(job, now, "monitor")
+        seen = monitor.watch(job, self.output_root / job.id, self.scripts(), self.profile, self.environ,
+                             job.monitor_hash, lost)
+        match seen.verdict:
+            case monitor.Verdict.FAILED:
+                failed = seen.failure or script.Failed(script.Why.ERROR, "monitor source failed")
+                log.error("cron: job %s: monitor source failed: %s", job.id, failed.text)
+                notice = failed.notice(job.name, job.id, self.output_shown(job))
+                document = f"{head}**Status:** monitor source failed\n\n{failed.text}\n"
+                return turns.Result(False, "", failed.text, notice), document
+            case monitor.Verdict.UNCHANGED:
+                return turns.Result(True, ""), f"{head}**Status:** no_change (agent run suppressed)\n"
+            case monitor.Verdict.CHANGED:
+                self._store_hash(job, seen.digest, now)
+                return seen.context
+
+    def _store_hash(self, job: Job, value: str, now: Instant) -> None:
+        """Before the model runs: a failed run must not alert again on the same content."""
+        store = jobfile.Store(self.home, lambda: now.at(job.zone))
+        with store.editing() as entries:
+            current = entries.find(job.id)
+            if current is not None:
+                entries.put({**current, "monitor_state": {"last_output_hash": value,
+                                                          "last_changed_at": now.at(job.zone).isoformat()}})
+
     def _agent(self, job: Job, now: Instant, manual: bool, lost: threading.Event) -> tuple[turns.Result, str]:
         data: prompt.Block | None = None
+        watched: str | None = None
+        if job.monitor is not None:
+            gate = self._watch(job, now, lost)
+            if not isinstance(gate, str):
+                return gate
+            watched = gate
         if job.script:
             got = self.scripts().run(job.script, job.workdir, job.interpreter, lost)
             if isinstance(got, script.Ran) and not script.wakes(got.output):
@@ -138,7 +172,7 @@ class Work:
             data = (prompt.Block(*prompt.SCRIPT_OUTPUT, got.output) if isinstance(got, script.Ran)
                     else prompt.Block(*prompt.SCRIPT_ERROR, got.summary()))
         targets = delivery.resolve(job, self.courier.homes() if self.courier else {})[0]
-        message = self.message(job, now, manual, data)
+        message = self.message(job, now, manual, data, watched)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other

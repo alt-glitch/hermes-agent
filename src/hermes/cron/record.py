@@ -112,6 +112,7 @@ class Job:
     interpreter: str | None = None          # the job's own Python for `.py` scripts
     no_agent: bool = False
     monitor: Monitor | None = None
+    monitor_hash: str | None = None         # `monitor_state.last_output_hash`: the output last acted on
     context_from: tuple[str, ...] = ()
     deliver: tuple[str, ...] = ()           # the tokens of `deliver`; () means unset
     failure_deliver: tuple[str, ...] = ()
@@ -328,6 +329,11 @@ def _monitor(f: _Fields) -> Monitor | None:
     return MonitorScript(script) if script else MonitorUrl(url) if url else None
 
 
+def _monitor_hash(f: _Fields) -> str | None:
+    state = f.obj("monitor_state") or {}
+    return f.text("monitor_state.last_output_hash", state.get("last_output_hash"), given=True)
+
+
 def _what_runs(f: _Fields) -> tuple[str | None, bool, Monitor | None]:
     script = f.text("script")
     no_agent = f.flag("no_agent") is True
@@ -384,6 +390,7 @@ def _decode(raw: JsonObject, profile_zone: tzinfo) -> Job:
         catch_up=f.flag("catch_up"), grace_minutes=f.count("grace_minutes", high=1440),
         display=f.text("schedule_display") or schedule.display, prompt=f.text("prompt") or "",
         skills=skills or (), script=script, interpreter=f.text("interpreter"), no_agent=no_agent, monitor=monitor,
+        monitor_hash=_monitor_hash(f),
         context_from=f.names("context_from") or (), deliver=_deliver(f, "deliver"),
         failure_deliver=_deliver(f, "failure_deliver"), origin=_origin(f), pin=pin,
         toolsets=f.names("enabled_toolsets"), workdir=f.text("workdir"), wrap_response=f.flag("wrap_response"),
