@@ -52,6 +52,7 @@ from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOp
 from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
+from hermes.store import ChatColumns
 from hermes.tools import (
     Approval,
     ApprovalReply,
@@ -68,8 +69,8 @@ from hermes.tools import (
 )
 
 __all__ = [
-    "Approval", "ApprovalReply", "Ask", "Checkpoint", "CheckpointDiff", "CheckpointError", "CheckpointsOff",
-    "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionNotice",
+    "Approval", "ApprovalReply", "Ask", "ChatColumns", "Checkpoint", "CheckpointDiff", "CheckpointError",
+    "CheckpointsOff", "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionNotice",
     "CompactionPolicy", "CompactionReport", "CompactionStarted", "CompactionWarning", "CompletionReady",
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
     "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Restored",

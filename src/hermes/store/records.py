@@ -21,6 +21,19 @@ class SessionRecord:
     billing_base_url: str
     model_config: Mapping[str, Any] = field(default_factory=dict)
     parent_session_id: str | None = None   # the session this one continues (compression)
+    chat: ChatColumns | None = None    # the messaging chat a gateway session belongs to
+
+
+@dataclass(frozen=True, slots=True)
+class ChatColumns:
+    """Where a messaging conversation lives, as the gateway names it (`sessions` columns)."""
+
+    session_key: str | None = None
+    chat_id: str | None = None
+    chat_type: str | None = None       # dm, group, channel, thread
+    thread_id: str | None = None
+    display_name: str | None = None
+    origin: Mapping[str, Any] | None = None   # `origin_json`: the delivery origin as the gateway records it
 
 
 @dataclass(frozen=True, slots=True)

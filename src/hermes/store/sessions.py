@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
-from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -225,14 +225,18 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
     prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
     conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                      [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
+    chat = record.chat or ChatColumns()
     conn.execute(
         "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
         " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
-        " parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (record.id, record.source, record.source, record.user_id, record.model,
          json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
-         record.profile_name, tools_hash, record.started_at, record.parent_session_id))
+         record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,
+         chat.chat_id, chat.chat_type, chat.thread_id, chat.display_name,
+         json.dumps(dict(chat.origin)) if chat.origin else None))
 
 
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,

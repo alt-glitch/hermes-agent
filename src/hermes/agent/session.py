@@ -48,7 +48,7 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel
-from hermes.store import SessionRecord
+from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
 logger = logging.getLogger(__name__)
@@ -90,6 +90,12 @@ class SessionOptions:
     # joins children inside the call (cron, workers). One-shot sessions always join.
     detached_results: bool = True
     child: ChildSpec | None = None     # this conversation is a delegated child
+    # The host's context for each request, sent ahead of the personality and never stored: a
+    # messaging gateway's session-context block and channel prompt, rendered and pinned by it
+    # (`main`'s ephemeral system prompt). `Session.set_context` replaces it between turns.
+    context: str = ""
+    user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
+    chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
 
 
 _DEFAULTS = SessionOptions()
@@ -114,6 +120,7 @@ class Session:
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
         self._live: Live | None = None
+        self._context, self._personality = setup.options.context, ""
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
@@ -146,16 +153,17 @@ class Session:
         pinned = _open.pin(setup, session_id, cwd, started)
         record = SessionRecord(
             id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
-            profile_name=home.profile.name, user_id=None, system_prompt=pinned.prompt,
+            profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None)
+            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
         compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
-        session.transcript.overlay = _overlay(setup, options.child)
+        session._personality = _overlay(setup, options.child)
+        session._compose()
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
 
@@ -183,7 +191,8 @@ class Session:
         compaction = Compaction.load(setup, session_id, cwd.resolve(), stored.started_at or time.time(), transcript,
                                      rows, [m.token_count for m in stored.messages])
         session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask, compaction)
-        transcript.overlay = _overlay(setup, options.child)
+        session._personality = _overlay(setup, options.child)
+        session._compose()
         setup.store.reopen(session_id)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
@@ -259,9 +268,17 @@ class Session:
         """Use personality *name* (none/default/neutral: no overlay) from the next request on; returns
         its canonical name. Raises `UnknownPersonality`. Nothing stored changes; saving the choice in
         config (`display.personality`) is the caller's."""
-        canonical, text = personality.resolve(name, self._setup.config)
-        self.transcript.overlay = text
+        canonical, self._personality = personality.resolve(name, self._setup.config)
+        self._compose()
         return canonical
+
+    def set_context(self, text: str) -> None:
+        """Replace the host's context (`SessionOptions.context`) from the next request on."""
+        self._context = text
+        self._compose()
+
+    def _compose(self) -> None:
+        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
 
     @property
     def cwd(self) -> Path:
