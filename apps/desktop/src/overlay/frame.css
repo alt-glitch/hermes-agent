@@ -1,0 +1,130 @@
+/* The overlay page frame. Classic: main's floating card 48px in from every window edge over the
+   dimmed, slightly blurred window; the Close rides a 37px band at the card's top. Portal: the
+   workspace card in the shell's grid, 6px from the window's top and end, flush at the rail. */
+
+.overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: 48px;
+  background: oklab(0 0 0 / 0.22);
+  backdrop-filter: blur(2px);
+  font-family: var(--font-sans);
+}
+
+.overlay-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 3.2px;
+  background: var(--ui-chat-surface-background);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-foreground) 8%, transparent),
+    0 4px 16px rgb(0 0 0 / 0.08),
+    0 16px 48px rgb(0 0 0 / 0.18);
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 13px;
+  line-height: 19.5px;
+}
+
+.overlay-card[data-surface='elevated'] {
+  background: var(--ui-bg-elevated);
+}
+
+.overlay-card-band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  height: 37px;
+  pointer-events: none;
+}
+
+.overlay-card-tools {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.overlay-close,
+.overlay-tool {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--ui-text-tertiary);
+}
+
+.overlay-close:hover,
+.overlay-tool:hover {
+  background: var(--chrome-action-hover);
+  color: var(--color-foreground);
+}
+
+.overlay-close .codicon,
+.overlay-tool .codicon {
+  font-size: 13.9px;
+}
+
+.overlay-card-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.overlay-page {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 6px 6px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  border-radius: 15px;
+  background:
+    var(--artwork-stage-noise), linear-gradient(var(--portal-surface-stage-veil)),
+    var(--portal-surface-canvas);
+  box-shadow: var(--portal-shadow-workspace);
+  overflow: hidden;
+  outline: none;
+  font-family: var(--font-sans);
+  color: var(--color-foreground);
+}
+
+.overlay-page-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.overlay-page-chrome {
+  position: absolute;
+  top: 8px;
+  right: 144px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.overlay-page-chrome .overlay-close,
+.overlay-page-chrome .overlay-tool {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}

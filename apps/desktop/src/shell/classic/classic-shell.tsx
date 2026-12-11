@@ -267,7 +267,7 @@ const ClassicFrame = () => {
           <div className="classic-stage classic-stage-chat">
             <OpenChat composer={composer} key={route.session} route={route} />
           </div>
-        ) : route.kind === 'page' ? (
+        ) : route.kind === 'page' && route.page !== 'session-import' ? (
           <div className="classic-stage" />
         ) : (
           <div className="classic-stage">

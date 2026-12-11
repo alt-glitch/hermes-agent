@@ -7,8 +7,12 @@
 import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
+import { AgentsPage } from '../agents/agents-page'
+import { SessionImportPage } from '../session-import/session-import-page'
 import { CommandCenterPage } from '../settings/classic/command-center'
 import { SettingsPage } from '../settings/settings-page'
+import { StarmapPage } from '../starmap/starmap-page'
+import { WebhooksPage } from '../webhooks/webhooks-page'
 
 export interface PageProps {
   /** The route's query (`?tab=...`). */
@@ -18,6 +22,10 @@ export interface PageProps {
 const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   settings: SettingsPage,
   'command-center': CommandCenterPage,
+  agents: AgentsPage,
+  starmap: StarmapPage,
+  webhooks: WebhooksPage,
+  'session-import': SessionImportPage,
 }
 
 export type PageRoute = Extract<Route, { kind: 'page' }>
