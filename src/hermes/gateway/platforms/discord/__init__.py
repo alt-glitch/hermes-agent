@@ -481,7 +481,7 @@ def _when(m: dict[str, Any]) -> float:
 
 
 def _snowflake_time(snowflake: str) -> float:
-    return ((int(snowflake) >> 22) + 1420070400000) / 1000 if snowflake.isdigit() else 0.0
+    return ((int(snowflake) >> 22) + 1420070400000) / 1000 if snowflake.isascii() and snowflake.isdigit() else 0.0
 
 
 def _skipped(name: str, size: int, cap: int, mime: str) -> str:

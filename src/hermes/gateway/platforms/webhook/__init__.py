@@ -269,7 +269,7 @@ class WebhookAdapter:
         if not repo or not number:
             log.error("[webhook] github_comment delivery missing repo or pr_number")
             return SendResult.refused("Missing repo or pr_number")
-        if not number.isdigit() or int(number) <= 0:
+        if not (number.isascii() and number.isdigit()) or int(number) <= 0:
             log.error("[webhook] invalid pr_number: %r", number)
             return SendResult.refused("Invalid pr_number")
         if not _REPO.fullmatch(repo):

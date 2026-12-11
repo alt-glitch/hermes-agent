@@ -32,5 +32,5 @@ def test_any_wait_hint_is_finite_and_capped(retry: str | None, reset: str | None
         assert wait is None
     elif wait is not None:
         assert math.isfinite(wait.seconds) and 0 <= wait.seconds <= 3600
-    if status == 429 and retry is not None and retry.strip().isdigit() and int(retry) <= 3600:
+    if status == 429 and retry is not None and retry.isascii() and retry.strip().isdigit() and int(retry) <= 3600:
         assert wait is not None and wait.seconds == float(retry)
