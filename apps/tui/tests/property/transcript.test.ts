@@ -127,6 +127,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
         progress: '',
         preview: null,
         labels: [],
+        started_at: null,
       })
     if (event.kind === 'tool.finished') {
       const tool = current.tools.get(event.call)
@@ -164,6 +165,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           arguments: '{}',
           preview: null,
           labels: [],
+          started_at: null,
         })
       const assistant: Message = {
         id: message,

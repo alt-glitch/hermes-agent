@@ -297,6 +297,9 @@ class LiveTool:
     """The latest progress line the tool reported."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
+    started_at: float | None = None
+    """When the call started (Unix seconds, the server's clock), so a client that joins mid-call
+    shows how long it has run."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

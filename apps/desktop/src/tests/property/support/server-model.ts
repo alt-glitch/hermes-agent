@@ -229,6 +229,7 @@ export const project = (state: LiveState, event: Event): LiveState => {
             progress: '',
             preview: event.preview,
             labels: event.labels,
+            started_at: event.started_at,
           },
         ],
       }))
@@ -550,6 +551,7 @@ class TurnRun {
       arguments: `{"n":${j}}`,
       preview: null,
       labels: [],
+      started_at: null,
     })
     if (t.ask !== 'none') {
       const prompt = promptFor(t.ask, ids.prompt(this.i, k, j), this.id, call)

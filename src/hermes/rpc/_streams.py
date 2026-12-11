@@ -166,7 +166,8 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
             return replace(state, turn=_on_message(turn, event.message, lambda m: _delta(m, event)))
         case ev.ToolStarted() if turn is not None:
             tool = LiveTool(call=event.call, message=event.message, name=event.name, arguments=event.arguments,
-                            status="running", preview=event.preview, labels=event.labels)
+                            status="running", preview=event.preview, labels=event.labels,
+                            started_at=event.started_at)
             return replace(state, turn=replace(turn, tools=(*turn.tools, tool)))
         case ev.ToolProgress() | ev.ToolFinished() if turn is not None:
             return replace(state, turn=_on_tool(turn, event.call, event))

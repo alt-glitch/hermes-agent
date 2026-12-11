@@ -584,7 +584,7 @@ class TurnHost:
     def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str, preview: str | None = None,
                      labels: tuple[ToolLabel, ...] = ()) -> None:
         self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments,
-                                  preview=preview, labels=labels))
+                                  preview=preview, labels=labels, started_at=round(time.time(), 3)))
 
     def tool_progress(self, call: ToolCallId, text: str) -> None:
         if not self.claim.job.cancel.is_set:
