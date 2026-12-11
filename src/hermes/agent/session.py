@@ -194,7 +194,21 @@ class Session:
             self._lock.release()
         result = replace(result, unsent_steers=result_steers)
         emit(TurnEnded(result))
+        self._hook_turn(text, result)
         return result
+
+    def _hook_turn(self, text: str, result: TurnResult) -> None:
+        """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
+        plugins = self._setup.plugins
+        if plugins is None:
+            return
+        from hermes_plugin.hooks import SessionStart, TurnEnd
+
+        hooks = plugins.hooks()
+        if self._turns == 1:
+            hooks.fire("session.start", SessionStart(self.id, self._setup.options.platform, self.route.model,
+                                                     str(self.cwd)))
+        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
@@ -292,6 +306,10 @@ class Session:
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
         self._delegations.close()
+        if self._setup.plugins is not None and self._turns:
+            from hermes_plugin.hooks import SessionEnd
+
+            self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         with self._lock:
             self._setup.store.db.close()
 

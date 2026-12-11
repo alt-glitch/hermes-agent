@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from collections.abc import Mapping
 from difflib import SequenceMatcher
 from typing import Any
@@ -247,18 +248,30 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
     return ToolOutcome(_bound_json_error(result), Status.OK)
 
 
-def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
+def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
+            call_id: str = "") -> ToolOutcome:
     if spec.name in bridge.NAMES:
-        return _bridge(spec.name, args, surface, ctx)
+        return _bridge(spec.name, args, surface, ctx, call_id)
     args = coerce_value(args, spec.schema.get("parameters"))
     refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
     if refusal is not None:
         return ToolOutcome(refusal, Status.INVALID)
+    if ctx.hooks is not None:  # plugin hooks see the tool that runs (a deferred one too, not `tool_call`)
+        rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
+        if blocked:
+            return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
+                               Status.ERROR)
+        args = dict(rewritten) if rewritten is not None else args
+    started = time.monotonic()
     outcome = _handler_result(spec, args, ctx)
+    if ctx.hooks is not None:
+        replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
+                                   outcome.status.value, int((time.monotonic() - started) * 1000))
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)
     return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
 
 
-def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
+def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
     if name == bridge.SEARCH:
         return ToolOutcome(bridge.tool_search(args, surface), Status.OK)
     if name == bridge.DESCRIBE:
@@ -274,7 +287,7 @@ def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolCont
                                       "Use tool_search to find tools you can call."), Status.INVALID)
     if problem := bridge.validate(target, target_args, served, spec.schema.get("parameters")):
         return ToolOutcome(problem, Status.INVALID)
-    return _invoke(spec, target_args, surface, ctx)
+    return _invoke(spec, target_args, surface, ctx, call_id)
 
 
 def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
@@ -292,7 +305,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
     if spec is None:  # pinned by a resumed session, but this build cannot reach it
         return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
                            Status.ERROR)
-    outcome = _invoke(spec, args, surface, ctx)
+    outcome = _invoke(spec, args, surface, ctx, call.id)
     threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spill.DEFAULT_RESULT_CHARS,
                                                                  spill.DEFAULT_RESULT_CHARS)
     return ToolOutcome(spill.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.status)

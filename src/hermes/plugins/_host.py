@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from hermes.core.config.store import ConfigStore
     from hermes.core.home import Home
+    from hermes.plugins._bind_hooks import Hooks
     from hermes.plugins._handle import Complete, Emit
     from hermes.plugins._load import Activation
 
@@ -100,6 +101,7 @@ class Plugins:
         self.emit, self.complete = emit, complete
         self.load_timeout, self.hook_timeout = load_timeout, hook_timeout
         self._activations: dict[str, Activation] = {}
+        self._hooks: Hooks | None = None
 
     @classmethod
     def open(cls, home: Home, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None,
@@ -158,7 +160,17 @@ class Plugins:
             return Failed(f"{missing.stage}: {missing.reason}")
         return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
 
+    def hooks(self) -> Hooks:
+        """The profile's hook dispatcher (made once)."""
+        from hermes.plugins._bind_hooks import Hooks
+
+        if self._hooks is None:
+            self._hooks = Hooks(self)
+        return self._hooks
+
     def close(self) -> None:
+        if self._hooks is not None:
+            self._hooks.close()
         for activation in reversed(list(self._activations.values())):
             activation.close()
 

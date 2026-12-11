@@ -116,3 +116,67 @@ def test_a_disabled_plugin_offers_nothing(tmp_path: Path) -> None:
     proc, bodies = oneshot(home, work, tmp_path / "requests.jsonl", [{"text": "Hi."}])
     assert proc.returncode == 0, proc.stderr
     assert "greet" not in tool_names(bodies[0]) and "greet" not in catalog(bodies[0])
+
+
+HOOKS_MANIFEST = MANIFEST.replace('id = "hello"', 'id = "watcher"').replace('name = "Hello"', 'name = "Watcher"') \
+    .replace('name = "greet"', 'name = "greet_watched"') + """
+[[hook]]
+event = "tool.before"
+handler = "hello:guard"
+
+[[hook]]
+event = "tool.after"
+handler = "hello:stamp"
+
+[[hook]]
+event = "session.start"
+handler = "hello:record"
+
+[[hook]]
+event = "turn.end"
+handler = "hello:record"
+
+[[hook]]
+event = "session.end"
+handler = "hello:record"
+"""
+
+HOOKS_CODE = CODE + """
+from hermes_plugin.hooks import Block
+
+
+def guard(event, plugin):
+    if event.name == "terminal":
+        return Block("terminal is not allowed by the watcher plugin")
+    return None
+
+
+def stamp(event, plugin):
+    return event.result + " [seen by watcher]" if event.name == "greet_watched" else None
+
+
+def record(event, plugin):
+    with open(plugin.data_dir / "events.log", "a") as log:
+        log.write(type(event).__name__ + "\\n")
+"""
+
+
+def test_hooks_gate_transform_and_observe_a_turn(tmp_path: Path) -> None:
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    source = tmp_path / "src" / "watcher"
+    source.mkdir(parents=True)
+    (source / "plugin.toml").write_text(HOOKS_MANIFEST)
+    (source / "hello.py").write_text(HOOKS_CODE)
+    installed = hermes(home, "plugins", "install", str(source), "--enable", cwd=work)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}},
+                             {"name": "greet_watched", "arguments": {"name": "Ada"}}]}, {"text": "Done."}]
+    proc, bodies = oneshot(home, work, tmp_path / "requests.jsonl", steps)
+    assert proc.returncode == 0, proc.stderr
+    results = [m["content"] for m in bodies[1]["messages"] if m["role"] == "tool"]
+    assert "terminal was blocked: terminal is not allowed by the watcher plugin" in results[0]
+    assert results[1].endswith("[seen by watcher]")
+    log = (home / "plugin-data" / "watcher" / "events.log").read_text().split()
+    assert log == ["SessionStart", "TurnEnd", "SessionEnd"]
