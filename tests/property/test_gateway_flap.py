@@ -163,9 +163,10 @@ class Flapping(RuleBasedStateMachine):
                     started = {part for text in self.agent.starts for part in text.split("\n")}
                     blocked = {text.split("/")[0] for text in self.agent.parked}
                 waiting = [t for t in self.sent if t not in started and t.split("/")[0] not in blocked]
-                idle = (self.adapter.down or (self.adapter.idle and not waiting)) and not runtime.chains and \
-                    not runtime.bursts.held and all(f.queue.empty() for f in runtime.feeds.values()) and \
-                    self.agent.settled()
+                # while the platform is down a reply waits for the reconnect (its chain and feed stay busy)
+                moving = bool(runtime.chains) or any(not f.queue.empty() for f in runtime.feeds.values())
+                idle = self.agent.settled() and not runtime.bursts.held and (
+                    self.adapter.down or (self.adapter.idle and not waiting and not moving))
                 stable = stable + 1 if idle else 0
         self.loop.run_until_complete(quiet())
 
@@ -276,6 +277,19 @@ def test_answer_ready_while_down_is_shown_after_reconnect() -> None:
     machine.send(chat="a", unacked=False)
     machine.drop()
     machine.release()
+    machine.teardown()
+
+
+def test_answer_ready_during_a_long_outage_is_shown_after_reconnect() -> None:
+    """The platform stays down longer than a write's own retries last (six refused connects, about a
+    minute): the answer waits for the reconnect instead of spending its attempts on the outage."""
+    machine = Flapping()
+    machine.boot()
+    machine.send(chat="a", unacked=False)
+    machine.refuse_connects(failures=6)
+    machine.release()
+    for _ in range(3):   # the outage outlasts the write's own retries (1 s, then 4 s)
+        machine.wait(seconds=7.0)
     machine.teardown()
 
 
