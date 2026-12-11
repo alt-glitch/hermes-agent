@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import os
 import secrets
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +22,8 @@ from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
-from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
+from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
+from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
@@ -165,39 +168,104 @@ class Child:
     brief: str | None = None           # a `continue`'s message, sent bare instead of the task brief
     started_at: float = field(default_factory=time.time)
     running: bool = False
+    window: float | None = None        # `delegation.child_timeout_seconds`, parsed
+    clock: Clock = field(default_factory=Monotonic)
+    _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
+
+    def steer(self, text_: str) -> bool:
+        """Queue *text_* for the child's next boundary (the parent's steer, the budget warning)."""
+        uid = secrets.token_hex(8)
+        self._steers[uid] = text_.strip()
+        if self.session.steer(text_, uid=uid):
+            return True
+        self._steers.pop(uid, None)
+        return False
 
     def run(self, on_event: Callable[[Event], None] | None = None) -> dict[str, Any]:
-        """Run the task to its entry; the child's session is closed whatever happens."""
+        """Run the task to its entry on a worker thread, watched (`watch`): a child that finishes
+        gives its own entry; one that goes quiet past its window or freezes is stopped and gets a
+        timeout entry. The worker closes the child's session once its turn unwinds."""
         started = time.monotonic()
-        tokens = [0, 0]
+        activity = Activity(self.clock)
+        done = threading.Event()
+        outcome: list[Any] = []
 
         def observe(event: Event) -> None:
+            activity.observe(event)
+            if isinstance(event, SteersLanded):
+                for uid in event.uids:
+                    self._steers.pop(uid, None)
+            if on_event is not None:
+                on_event(event)
+
+        def work() -> None:
+            try:
+                outcome.append(self._turns(observe, started))
+            except Exception as failure:  # a child that raised still answers its task
+                outcome.append(failure)
+            finally:
+                self.running = False
+                self.session.end("agent_close")
+                self.session.close()
+                done.set()
+
+        self.running = True
+        threading.Thread(target=work, name=f"subagent-{self.subagent_id}", daemon=True).start()
+        ending = watch(done, activity, self.window, self.clock,
+                       lambda idle, window: self.steer(text("timeout", "warning").format(idle=idle, window=window)))
+        if ending.verdict is Verdict.STALE:
+            self.session.interrupt("stale")
+            self.clock.wait(done, STALE_GRACE)
+        if done.is_set() and outcome:
+            return self._settled(outcome[0], ending)
+        return self._timed_out(ending, activity, started)
+
+    def _settled(self, result: dict[str, Any] | Exception, ending: Ending) -> dict[str, Any]:
+        if isinstance(result, Exception):
+            return entries.fabricated(self.task.index, "error", str(result))
+        if ending.verdict is Verdict.STALE and result.get("status") == "interrupted":
+            # it unwound on the stale verdict's stop, not on a person's: a timeout
+            result["status"] = result["exit_reason"] = "timeout"
+            result["error"] = text("timeout", "stale_stopped").format(after=ending.after)
+        return result
+
+    def _timed_out(self, ending: Ending, activity: Activity, started: float) -> dict[str, Any]:
+        """Stop the child (steering closes first, so a queued steer is reported, never lost)."""
+        missed = "\n".join(self._steers.values())
+        self._steers.clear()
+        self.session.interrupt("timed out")
+        duration = time.monotonic() - started
+        diagnostic = _diagnostic(self, ending.after or 0.0, duration) if activity.calls == 0 else None
+        entry = entries.timed_out(entries.Timeout(
+            self.task.index, activity.calls, duration, ending.after or 0.0, ending.verdict is Verdict.STALE,
+            activity.age(self.clock.now()), diagnostic, missed))
+        if self.log is not None:
+            self.log.completed(entry)
+        return entry
+
+    def _turns(self, observe: Callable[[Event], None], started: float) -> dict[str, Any]:
+        tokens = [0, 0]
+
+        def counted(event: Event) -> None:
             if isinstance(event, UsageReported):
                 tokens[0] += event.usage.prompt_tokens
                 tokens[1] += event.usage.completion_tokens
             if self.log is not None:
                 self.log.observe(event)
-            if on_event is not None:
-                on_event(event)
+            observe(event)
 
-        try:
-            if self.log is not None:
-                self.log.line("start", self.task.goal[:500])
-            self.running = True
-            result = self.session.run_turn(self.brief or first_message(self.task), observe)
-            result, verdict = self._checked(result, observe)
-            self.running = False
-            outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
-                                      time.monotonic() - started, self.session.route.model, (tokens[0], tokens[1]),
-                                      failure_text(result, self.session.route, self.home), verdict)
-            entry = entries.build(outcome)
-            if self.log is not None:
-                self.log.completed(entry)
-            return entry
-        finally:
-            self.running = False
-            self.session.end("agent_close")
-            self.session.close()
+        if self.log is not None:
+            self.log.line("start", self.task.goal[:500])
+        result = self.session.run_turn(self.brief or first_message(self.task), counted)
+        result, verdict = self._checked(result, counted)
+        self.running = False
+        outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
+                                  time.monotonic() - started, self.session.route.model, (tokens[0], tokens[1]),
+                                  failure_text(result, self.session.route, self.home), verdict)
+        entry = entries.build(outcome)
+        if self.log is not None:
+            self.log.completed(entry)
+        return entry
 
     def _checked(self, result: TurnResult, observe: Callable[[Event], None]) -> tuple[TurnResult,
                                                                                          entries.SchemaVerdict]:
@@ -212,6 +280,28 @@ class Child:
         merged = replace(retry, text=retry.text if retry.text.strip() else result.text,
                          api_calls=result.api_calls + retry.api_calls)
         return merged, entries.SchemaVerdict(contract, schema.validate(retry.text, contract), 1)
+
+
+def _diagnostic(child: Child, after: float, duration: float) -> str | None:
+    """`main`'s diagnostic for a child that timed out before its first request
+    (`logs/subagent-timeout-<id>-<stamp>.log`); None when it cannot be written."""
+    logs = child.home.path / "logs"
+    path = logs / f"subagent-timeout-{child.subagent_id}-{datetime.now():%Y%m%d_%H%M%S}.log"
+    lines = ["# Subagent timeout diagnostic — issue #14726", f"# Generated: {datetime.now().isoformat()}", "",
+             "## Timeout", f"  task_index:        {child.task.index}", f"  subagent_id:       {child.subagent_id}",
+             f"  configured_timeout: {after}s", f"  actual_duration:   {duration:.2f}s", "", "## Goal",
+             child.task.goal.strip()[:1000] or "(empty)", "", "## Child config",
+             f"  model: {child.session.route.model!r}", f"  provider: {child.session.route.provider!r}", "",
+             "## Notes", "  This file is written ONLY when a subagent times out with 0 API calls.",
+             "  0-API-call timeouts mean the child never reached its first LLM request.",
+             "  Common causes: oversized prompt rejected by provider, transport hang,",
+             "  credential resolution stuck. See issue #14726 for context."]
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines), encoding="utf-8")
+    except OSError:
+        return None
+    return str(path)
 
 
 def failure_text(result: TurnResult, route: Route, home: Home) -> str:

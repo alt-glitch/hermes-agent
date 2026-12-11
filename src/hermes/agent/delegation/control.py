@@ -42,7 +42,7 @@ def handle(owner: Delegations, action: str, args: Mapping[str, Any]) -> str:
     message = str(args.get("message") or "").strip()
     if not message:
         return _error(text("control", "steer_empty"))
-    if child.session.steer(message):
+    if child.steer(message):
         return _done(action, sid, "queued", text("control", "steer_note"))
     return _error(text("control", "steer_failed").format(sid=sid))
 

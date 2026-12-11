@@ -78,11 +78,23 @@ REFUSALS = {
          {"text": "Parent final."}],
 }
 
+# `delegation.child_timeout_seconds: 30`: the child's first reply takes 33 s, longer than 80% of its
+# window, so both trees warn it (at 24 s of quiet: its request was seen starting at the first 5 s poll);
+# the request's own 30 s heartbeat then starts a new window, the reply lands, and the warning reaches
+# the model after the tool results. Real time on both sides (about 35 s each).
+BUDGET_WARNING = {
+    "": [{"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+        {"goal": "WARN-GOAL: run echo with terminal and report"}]}}]}, {"text": "Parent final."}],
+    "WARN-GOAL": [{"delay": 33, "tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+                  {"text": "WARN answer: hi."}],
+}
+
 CASES = {
     "two_children": (TWO_CHILDREN, "", "Delegate two tasks please."),
     "schema_retry": (SCHEMA_RETRY, "", "Delegate schema tasks."),
     "refused_and_failed": (REFUSED_AND_FAILED, REFUSED_CONFIG, "Delegate failing tasks."),
     "refusals": (REFUSALS, "", "Delegate badly."),
+    "budget_warning": (BUDGET_WARNING, "delegation:\n  child_timeout_seconds: 30\n", "Delegate a slow task."),
 }
 
 

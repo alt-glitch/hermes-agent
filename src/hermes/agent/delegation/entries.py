@@ -125,6 +125,45 @@ def last_assistant_text(rows: Sequence[Mapping[str, Any]]) -> str:
     return ""
 
 
+@dataclass(frozen=True, slots=True)
+class Timeout:
+    """A child whose wait ended without its result: its quiet window passed, or it froze past the
+    stale threshold (`stale`)."""
+
+    index: int
+    calls: int                                 # requests started
+    duration: float
+    after: float                               # the window or the stale threshold
+    stale: bool
+    last_event_age: float
+    diagnostic: str | None = None              # written when it never reached a request
+    missed_steer: str = ""
+
+
+def timed_out(t: Timeout) -> dict[str, Any]:
+    """`main`'s timeout entry, in its key order."""
+    if t.stale:
+        error = text("timeout", "stale_abandoned").format(calls=t.calls, after=t.after)
+    elif t.calls == 0:
+        error = text("timeout", "before_first_call").format(after=t.after)
+    else:
+        error = text("timeout", "after_calls").format(after=t.after, calls=t.calls)
+    if t.diagnostic:
+        error += text("timeout", "diagnostic").format(path=t.diagnostic)
+    entry: dict[str, Any] = {
+        "task_index": t.index, "status": "timeout", "summary": None, "error": error, "exit_reason": "timeout",
+        "api_calls": t.calls, "duration_seconds": round(t.duration, 2), "timeout_seconds": t.after,
+        "timed_out_after_seconds": round(t.duration, 2),
+        "timeout_phase": "before_first_llm_call" if t.calls == 0 else "after_llm_calls",
+        "last_event_age": t.last_event_age, "diagnostic_path": t.diagnostic}
+    if t.missed_steer:
+        entry["missed_steer"] = t.missed_steer
+        entry["error"] += text("timeout", "missed_steer").format(text=t.missed_steer)
+    if mode := resume_mode(entry):
+        entry["resume_mode"] = mode
+    return entry
+
+
 def fabricated(index: int, status: str, error: str) -> dict[str, Any]:
     """The entry of a child that never finished (the parent was interrupted) or raised."""
     return {"task_index": index, "status": status, "summary": None, "error": error, "api_calls": 0,

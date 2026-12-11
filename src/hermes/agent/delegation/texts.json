@@ -116,5 +116,14 @@
     "oneshot_input": "Conversation transcript (snapshot):\n-----\n{transcript}\n-----\n\nSide question: {question}",
     "omitted": "[...older conversation omitted...]\n",
     "empty": "(no prior conversation)"
+  },
+  "timeout": {
+    "warning": "[delegation budget warning] No progress signal for {idle:.0f}s of your {window:.0f}s inactivity window. Finish the current step and return your summary now — the work is discarded if the window elapses.",
+    "stale_abandoned": "Subagent stopped making progress after {calls} API call(s) — no activity for {after:g}s (heartbeat stale threshold); the pending worker was abandoned.",
+    "stale_stopped": "Subagent stopped making progress — no activity for {after:g}s (heartbeat stale threshold); it was stopped.",
+    "before_first_call": "Subagent timed out after {after}s without making any API call — the child never reached its first LLM request (prompt construction, credential resolution, or transport may be stuck).",
+    "after_calls": "Subagent timed out after {after}s with {calls} API call(s) completed — no progress in that window (no completed call, tool change, or activity-clock tick): a stalled provider request or an unresponsive network request.",
+    "diagnostic": " Diagnostic: {path}",
+    "missed_steer": " [steer did not land before the subagent stopped: {text}]"
   }
 }

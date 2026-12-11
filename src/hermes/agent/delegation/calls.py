@@ -23,6 +23,7 @@ from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.tasks import Refused, Task, parse
+from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -86,6 +87,7 @@ class Delegations:
         self.units: dict[str, Unit] = {}
         self._spent = 0
         self._owner = ProcessId.current()
+        self.clock: Clock = Monotonic()    # what a child's quiet window is measured on
 
     # --- the tool call ------------------------------------------------------------------------
 
@@ -142,6 +144,9 @@ class Delegations:
             subagent_id = new_subagent_id(task.index)
             children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay), log,
                                   self.family.home))
+        window = window_of(section(self.family.config).get("child_timeout_seconds"))
+        for child in children:
+            child.window, child.clock = window, self.clock
         goals = tuple(t.goal for t in tasks)
         unit = Unit(delegation_id, tuple(tasks), children, logs, time.time(), goals, delegation_id, context=context)
         if self.background():
