@@ -17,6 +17,10 @@ dependencies = [
   "aiohttp==3.14.5",  # main's pin: prior CVEs + the GHSA-9xw5-w5jj-pvcg / GHSA-2g87-pp6c-29x5 / GHSA-5wr8-gcqf-gqf3 family
   # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
   # importable, so every install ships it (pure Python).
+  # `hermes acp`: the Agent Client Protocol server editors (Zed, ...) talk to over stdio, on the protocol's own
+  # SDK as main serves it (25481d4286). main ships it in [all], which every install gets; this tree has no [all],
+  # so it is a base dependency. Imported only by that command.
+  "agent-client-protocol==0.9.0",
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
   # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
@@ -53,9 +57,6 @@ teams = [
 google-chat = [
   "cryptography==50.0.2",
 ]
-# `hermes acp`: the Agent Client Protocol server editors (Zed, ...) talk to over stdio, on the protocol's own
-# SDK as main serves it (25481d4286); imported only by that command.
-acp = ["agent-client-protocol==0.9.0"]
 
 [project.scripts]
 hermes = "hermes.cli.entry:main"
