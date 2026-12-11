@@ -70,6 +70,9 @@ class Fleet:
     def stop(self, worker: Worker) -> None:
         return None
 
+    def claimer_alive(self, lock: ClaimLock) -> bool:
+        return True  # the model's dispatchers never die mid-tick (the e2e crash matrix kills real ones)
+
     def spawn(self, task: Task, claim: Claim) -> Worker:
         if self.failing:
             raise OSError("profile not found")

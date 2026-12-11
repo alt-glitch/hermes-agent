@@ -19,13 +19,28 @@ GRACE = 5.0  # seconds a worker has to exit after SIGTERM before SIGKILL (`main`
 
 
 def alive(pid: int) -> bool:
+    """The process exists and has not exited. An exited child of this process (a zombie: the dispatcher
+    starts its workers and never waits on them) is reaped here and counts as gone."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
+    if _state(pid) == "Z":
+        with contextlib.suppress(ChildProcessError, OSError):
+            os.waitpid(pid, os.WNOHANG)
+        return False
     return True
+
+
+def _state(pid: int) -> str | None:
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    fields = text[text.rfind(")") + 2 :].split()
+    return fields[0] if fields else None
 
 
 def start_time(pid: int) -> str | None:

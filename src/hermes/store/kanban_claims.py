@@ -111,11 +111,18 @@ class ClaimWriter:
         write(self.db, now, change)
 
     def adopt(self, claim: Claim, pid: int, fingerprint: str, now: EpochSeconds) -> None:
-        """Record the worker the dispatcher started for `claim` (its pid and the fingerprint that tells
-        it from a reused pid, `main`'s `_set_worker_pid`); refused once the claim is no longer held."""
+        """Record the worker started for `claim` (its pid and the fingerprint that tells it from a reused
+        pid, `main`'s `_set_worker_pid`). Both the dispatcher and the worker itself call it, so a dispatcher
+        that dies between the spawn and this write loses nothing; the second call with the same pid is a
+        no-op, another pid is refused, as is any call once the claim is no longer held."""
 
         def change(tx: Transaction) -> None:
             _hold(tx, claim)
+            recorded = tx.task(claim.task).worker_pid
+            if recorded == pid:
+                return  # the worker recorded itself first (or the dispatcher did): one `spawned` event
+            if recorded is not None:
+                raise ClaimLost(f"{claim.task}: run {claim.run} already has worker {recorded}")
             tx.conn.execute(
                 "UPDATE tasks SET worker_pid = ?, worker_started_at = ? WHERE id = ? AND worker_pid IS NULL",
                 (pid, fingerprint, claim.task),
@@ -159,13 +166,15 @@ class ClaimWriter:
         now: EpochSeconds,
         limit: int = DEFAULT_FAILURE_LIMIT,
         run: RunId | None = None,
+        detail: dict[str, object] | None = None,
     ) -> str:
-        """A run ended without a verdict (crashed, timed_out, spawn_failed): count it, land or trip."""
+        """A run ended without a verdict (crashed, timed_out, spawn_failed): count it, land or trip.
+        `detail` (the worker's pid, exit code, `protocol_violation`) goes on the run and its event."""
 
         def change(tx: Transaction) -> str:
             if run is not None and tx.task(task).current_run_id != run:
                 raise ClaimLost(f"{task}: run {run} is no longer current")
-            return fail(tx, task, Move.FAIL, outcome, error, limit, {})
+            return fail(tx, task, Move.FAIL, outcome, error, limit, {}, detail)
 
         return write(self.db, now, change)
 

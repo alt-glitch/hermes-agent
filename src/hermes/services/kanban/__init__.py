@@ -10,6 +10,9 @@
   ``settings``: the `kanban` section of `config.yaml`, parsed once; ``reads``: `stats`, `assignees`, `log`.
 - ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
 - ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
+- ``dispatch_commands``: `kanban dispatch` and `kanban daemon`; ``host``: the dispatcher as a process
+  (`serve`, one pass over the boards); ``spawn``: a worker's assignment and environment; ``worker``: the
+  claim holder that runs the assignee's agent (`python -m hermes.services.kanban.worker`).
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
@@ -138,6 +141,19 @@ def _read_verb(name: str):
     return command
 
 
+def _dispatching(name: str):
+    def command(ctx: Invocation) -> int:
+        from hermes.services.kanban import dispatch_commands
+
+        return int(getattr(dispatch_commands, f"{name}_command")(_request(ctx)))
+
+    command.__name__ = f"{name}_command"
+    command.__doc__ = f"`hermes kanban {name}`."
+    return command
+
+
+dispatch_command = _dispatching("dispatch")
+daemon_command = _dispatching("daemon")
 stats_command = _read_verb("stats")
 assignees_command = _read_verb("assignees")
 log_command = _read_verb("log")
@@ -168,7 +184,9 @@ __all__ = [
     "comment_command",
     "complete_command",
     "create_command",
+    "daemon_command",
     "diagnostics_command",
+    "dispatch_command",
     "link_command",
     "list_command",
     "log_command",

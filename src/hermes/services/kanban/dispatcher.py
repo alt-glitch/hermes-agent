@@ -38,6 +38,7 @@ class Worker:
 
     pid: int
     fingerprint: str = UNVERIFIED_WORKER
+    workspace: str = ""  # where it runs (shown by `kanban dispatch`)
 
 
 class Processes(Protocol):
@@ -46,6 +47,10 @@ class Processes(Protocol):
     def alive(self, worker: Worker) -> bool: ...
 
     def stop(self, worker: Worker) -> None: ...
+
+    def claimer_alive(self, lock: ClaimLock) -> bool:
+        """The process that made a claim (`<host>:<pid>`) still runs; True when it cannot tell."""
+        ...
 
 
 class Hold(Protocol):
@@ -93,11 +98,14 @@ class TickResult:
     paused: bool = False  # the emergency stop held: nothing was spawned
     renewed: list[TaskId] = field(default_factory=list)
     reclaimed: list[TaskId] = field(default_factory=list)
+    crashed: list[TaskId] = field(default_factory=list)  # the worker died holding its claim
+    orphaned: list[TaskId] = field(default_factory=list)  # the claimer died before a worker started
     promoted: int = 0
-    spawned: list[tuple[TaskId, str, int]] = field(default_factory=list)  # (task, assignee, pid)
+    spawned: list[tuple[TaskId, str, Worker]] = field(default_factory=list)  # (task, assignee, worker)
     spawn_failed: list[TaskId] = field(default_factory=list)
     skipped_unassigned: list[TaskId] = field(default_factory=list)
     skipped_capped: list[TaskId] = field(default_factory=list)
+    skipped_nonspawnable: list[TaskId] = field(default_factory=list)  # an assignee that is no profile here
 
 
 def claimer() -> ClaimLock:
@@ -110,7 +118,7 @@ def _host_prefix(lock: ClaimLock) -> str:
 
 
 def recorded_worker(task: Task) -> Worker | None:
-    """The worker a running row names (the store's record carries no fingerprint yet)."""
+    """The worker a running row names, without its fingerprint (a stand-in process table's view)."""
     return Worker(task.worker_pid) if task.worker_pid else None
 
 
@@ -128,6 +136,7 @@ class Dispatcher:
     failure_limit: int = DEFAULT_FAILURE_LIMIT
     worker_of: Callable[[Task], Worker | None] = recorded_worker
     pause: Hold = NEVER_HELD
+    spawnable: Callable[[str], bool] = lambda assignee: True
 
     @property
     def claims(self) -> ClaimWriter:
@@ -153,11 +162,18 @@ class Dispatcher:
         return result
 
     def _keep_or_end(self, now: EpochSeconds, result: TickResult) -> None:
-        """Renew a live local worker's claim in its second half; stop a worker whose claim expired
-        anyway (this dispatcher was not running), so its late writes are refused and it does no more."""
+        """For each claim made on this host: renew a live worker's in its second half; stop a worker whose
+        claim expired anyway (this dispatcher was not running), so its late writes are refused and it does
+        no more; book a worker that died holding its claim as crashed; and release a claim whose claimer
+        died before any worker started (no worker recorded a full claim-life later than a spawn takes)."""
         for task in self.store.tasks(status=TaskStatus.RUNNING):
-            claim, worker = claim_of(task), self.worker_of(task)
-            if claim is None or worker is None or not claim.lock.startswith(_host_prefix(self.lock)):
+            claim = claim_of(task)
+            if claim is None or not claim.lock.startswith(_host_prefix(self.lock)):
+                continue
+            worker = self.worker_of(task)
+            if worker is None:
+                if claim.lock != self.lock and not self.processes.claimer_alive(claim.lock):
+                    self._orphaned(claim, now, result)
                 continue
             alive = self.processes.alive(worker)
             if alive and now < claim.expires and claim.expires - now <= self.ttl / 2:
@@ -165,6 +181,18 @@ class Dispatcher:
                     result.renewed.append(claim.task)
             elif alive and now >= claim.expires:
                 self.processes.stop(worker)
+            elif not alive and now < claim.expires:
+                error = f"pid {worker.pid} not alive"
+                detail: dict[str, object] = {"pid": worker.pid, "claimer": claim.lock}
+                with contextlib.suppress(KanbanRefused):
+                    self.claims.fail(claim.task, "crashed", error, now, self.failure_limit, claim.run, detail)
+                    result.crashed.append(claim.task)
+
+    def _orphaned(self, claim: Claim, now: EpochSeconds, result: TickResult) -> None:
+        error = f"claimer {claim.lock} stopped before its worker started"
+        with contextlib.suppress(KanbanRefused):
+            self.claims.fail(claim.task, "spawn_failed", error, now, self.failure_limit, claim.run, {})
+            result.orphaned.append(claim.task)
 
     def _spawn(self, now: EpochSeconds, caps: Caps, result: TickResult, *, dry_run: bool) -> None:
         running = self.store.tasks(status=TaskStatus.RUNNING)
@@ -182,12 +210,15 @@ class Dispatcher:
             if not task.assignee:
                 result.skipped_unassigned.append(task_id(task.id))
                 continue
+            if not self.spawnable(task.assignee):
+                result.skipped_nonspawnable.append(task_id(task.id))
+                continue
             capped = caps.per_profile.reached(per_profile.get(task.assignee, 0))
             if capped or (caps.profiles is not None and task.assignee not in caps.profiles):
                 result.skipped_capped.append(task_id(task.id))
                 continue
             if dry_run:
-                result.spawned.append((task_id(task.id), task.assignee, 0))
+                result.spawned.append((task_id(task.id), task.assignee, Worker(0)))
                 continue
             if self._start(task, task.assignee, now, result):
                 in_progress += 1
@@ -210,7 +241,7 @@ class Dispatcher:
             # The claim ended between the spawn and now (a person reclaimed it): the worker must not run.
             self.processes.stop(worker)
             return False
-        result.spawned.append((claim.task, assignee, worker.pid))
+        result.spawned.append((claim.task, assignee, worker))
         return True
 
 

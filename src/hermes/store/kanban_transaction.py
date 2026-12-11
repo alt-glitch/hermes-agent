@@ -362,7 +362,14 @@ def synthesize_run(
 
 
 def fail(
-    tx: Transaction, task: TaskId, move: Move, outcome: str, error: str, limit: int, extra: dict[str, object]
+    tx: Transaction,
+    task: TaskId,
+    move: Move,
+    outcome: str,
+    error: str,
+    limit: int,
+    extra: dict[str, object],
+    detail: dict[str, object] | None = None,
 ) -> str:
     """A run ended without a verdict: count the failure, then land the task, or block it when the streak
     reaches the limit (the task's own `max_retries` when it has one: a caller's limit never lifts it)."""
@@ -371,7 +378,8 @@ def fail(
     effective = row.max_retries if row.max_retries is not None else limit
     trip = failures >= effective
     retry = S.BLOCKED if trip else S(land(tx, task, Landing.RETRY, None))
-    run = tx.end_run(task, outcome, error=error[:500], metadata={"failures": failures, "retry_status": retry})
+    metadata = {**(detail or {}), "failures": failures, "retry_status": retry}
+    run = tx.end_run(task, outcome, error=error[:500], metadata=metadata)
     tx.move(
         task,
         Move.TRIP if trip else move,
@@ -380,7 +388,8 @@ def fail(
         " worker_pid = NULL, worker_started_at = NULL, consecutive_failures = ?, last_failure_error = ?",
         args=(failures, error[:500]),
     )
-    tx.event(task, outcome, {"error": error[:500], "failures": failures, "retry_status": retry, **extra}, run)
+    payload = {**(detail or {}), "error": error[:500], "failures": failures, "retry_status": retry, **extra}
+    tx.event(task, outcome, payload, run)
     if trip:
         tx.event(task, "gave_up", {"failures": failures, "limit": effective, "error": error[:500]}, run)
     return retry
