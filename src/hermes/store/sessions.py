@@ -235,17 +235,36 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
     conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                      [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
     chat = record.chat or ChatColumns()
+    if _fill_reserved(conn, record, prompt_hash, tools_hash, chat):
+        return
     conn.execute(
         "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
         " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
         " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (record.id, record.source, record.source, record.user_id, record.model,
+        (record.id, record.filed_as or record.source, record.source, record.user_id, record.model,
          json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
          record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,
          chat.chat_id, chat.chat_type, chat.thread_id, chat.display_name,
          json.dumps(dict(chat.origin)) if chat.origin else None))
+
+
+def _fill_reserved(conn: sqlite3.Connection, record: SessionRecord, prompt_hash: str, tools_hash: str,
+                   chat: ChatColumns) -> bool:
+    """A row a client reserved before its first turn (`session_rows.reserve`) takes the turn's settings; it
+    keeps its source, title, flags and start time."""
+    cursor = conn.execute(
+        "UPDATE sessions SET user_id = ?, model = ?, model_config = json_patch(COALESCE(model_config, '{}'), ?),"
+        " system_prompt_hash = ?, cwd = ?, billing_provider = ?, billing_base_url = ?, profile_name = ?,"
+        " tool_names = ?, parent_session_id = ?, session_key = ?, chat_id = ?, chat_type = ?, thread_id = ?,"
+        " display_name = ?, origin_json = ? WHERE id = ? AND system_prompt_hash IS NULL"
+        " AND NOT EXISTS (SELECT 1 FROM messages WHERE session_id = ?)",
+        (record.user_id, record.model, json.dumps(dict(record.model_config)), prompt_hash, record.cwd,
+         record.billing_provider, record.billing_base_url, record.profile_name, tools_hash,
+         record.parent_session_id, chat.session_key, chat.chat_id, chat.chat_type, chat.thread_id,
+         chat.display_name, json.dumps(dict(chat.origin)) if chat.origin else None, record.id, record.id))
+    return cursor.rowcount == 1
 
 
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,

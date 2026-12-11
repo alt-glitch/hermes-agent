@@ -15,7 +15,7 @@ from hermes.cli.commands._auth_pool import Exit
 from hermes.model.credentials import providers as known
 
 if TYPE_CHECKING:
-    pass
+    from hermes.plugins.signin import Found
 
 OAUTH_CAPABLE = frozenset(
     {"anthropic", "nous", "openai-codex", "xai-oauth", "qwen-oauth", "minimax-oauth", "openrouter"}
@@ -79,7 +79,7 @@ def add(auth: pool.Auth, args: pool.Args) -> None:
             report_priority(auth, provider, moved, int(priority), "Placed", "at")
 
 
-def _plugin_provider(auth: pool.Auth, provider: str) -> Any:
+def _plugin_provider(auth: pool.Auth, provider: str) -> Found | None:
     """The enabled plugin provider *provider* names (`hermes.plugins.signin.Found`), when no built-in does."""
     if not provider or known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX):
         return None
@@ -89,7 +89,7 @@ def _plugin_provider(auth: pool.Auth, provider: str) -> Any:
     return signin.provider(Home.at(auth.home), auth.sources.environ, provider)
 
 
-def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Any) -> None:
+def _add_plugin_login(auth: pool.Auth, args: pool.Args, plugin: Found) -> None:
     """The plugin's own sign-in; what it returns is stored as a row of the provider's pool (`auth.json`)."""
     from hermes.plugins import signin
 

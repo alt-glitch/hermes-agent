@@ -145,7 +145,10 @@ def test_doctor_ack_matches_main(name: str, argv: list[str], tmp_path: Path) -> 
         out, err, code = run(argv, root, new)
         if code == 69:  # `--ack ""` is the full diagnostic run in main
             pytest.skip(err.strip())
-        results.append((out, code, settings(root / "h")))
+        # `--ack ""` is the full diagnostic run, whose report lists each build's own packages and checks
+        # (`tests/integration/test_cli_doctor.py` and compat's battery judge it): here only that it acks
+        # nothing and exits as main does.
+        results.append((None if argv[-1] == "" else out, code, settings(root / "h")))
     assert results[0] == results[1]
 
 

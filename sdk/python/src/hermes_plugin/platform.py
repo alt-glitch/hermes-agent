@@ -58,7 +58,9 @@ class ChatRef:
     where the platform needs one (Slack's team). `prospective_thread_id` is the thread a channel
     message will be answered in when the adapter opens one per conversation (Discord auto-threads),
     so the first message and its in-thread follow-ups share a session. `shared` marks a chat the
-    adapter declares one session for everyone even though senders are known.
+    adapter declares one session for everyone even though senders are known. `parent_id` is the chat
+    a thread hangs under when the thread has an id of its own (a Discord thread or forum post), so a
+    rule about the chat (`gateway.profile_routes`) also covers its threads; never part of the key.
     """
 
     platform: str
@@ -70,6 +72,7 @@ class ChatRef:
     shared: bool = False
     name: str | None = None
     topic: str | None = None
+    parent_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.platform or not self.platform.isidentifier() or not self.platform.islower():

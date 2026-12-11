@@ -19,23 +19,35 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hermes.cli.context import Context
+    from hermes.cli.table.sessions import (
+        SessionsDelete,
+        SessionsExport,
+        SessionsList,
+        SessionsPin,
+        SessionsPinned,
+        SessionsRename,
+        SessionsUnpin,
+    )
     from hermes.store.db import Database
     from hermes.store.sessions import ListedSession, SessionReader, SessionStore
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[object]) -> int:
     """Bare `hermes sessions`: the picker on a terminal, else the list."""
     if sys.stdin.isatty() and sys.stdout.isatty():
         raise NotBuilt("hermes sessions (the interactive picker)")
-    return list_sessions(ctx)
+    from hermes.cli.context import Context
+    from hermes.cli.table.sessions import SessionsList
+
+    return list_sessions(Context(ctx.invocation, ctx.home, ctx.environ, SessionsList.defaults(), ctx.config_ignored))
 
 
-def list_sessions(ctx: Context) -> int:
+def list_sessions(ctx: Context[SessionsList]) -> int:
     from hermes.store.sessions import AUTOMATED_SOURCES, SessionFilter
 
     args = ctx.args
-    source, show_all = getattr(args, "source", None), bool(getattr(args, "all", False))
-    limit = int(getattr(args, "limit", 20))
+    source, show_all = args.source, args.all
+    limit = args.limit
     excluded = () if show_all else ("tool",) if source else AUTOMATED_SOURCES
     admit = SessionFilter(sources=(source,) if source else None, exclude_sources=excluded,
                           min_messages=0 if show_all or source else 1)
@@ -45,7 +57,7 @@ def list_sessions(ctx: Context) -> int:
         return found
     truncated = 0 < limit < len(found)
     rows = found[:limit] if truncated else found
-    needle = (getattr(args, "workspace", None) or "").strip()
+    needle = (args.workspace or "").strip()
     if needle:
         rows = [r for r in rows if _in_workspace(r, needle.lower())]
     if not rows:
@@ -58,7 +70,7 @@ def list_sessions(ctx: Context) -> int:
     return 0
 
 
-def stats(ctx: Context) -> int:
+def stats(ctx: Context[object]) -> int:
     from hermes.store.sessions import SessionFilter
 
     def report(reader: SessionReader) -> list[str]:
@@ -80,7 +92,7 @@ def stats(ctx: Context) -> int:
     return 0
 
 
-def export(ctx: Context) -> int:
+def export(ctx: Context[SessionsExport]) -> int:
     """`hermes sessions export`: a JSONL backup of one session, a selection, or every session."""
     from hermes.cli.commands import _sessions_export
 
@@ -88,8 +100,8 @@ def export(ctx: Context) -> int:
     return _with_reader(ctx, "export", lambda reader: _sessions_export.run(ctx, reader))
 
 
-def _with_reader[T](ctx: Context, action: str, use: Callable[[SessionReader], T], empty: str = "No sessions found.",
-                    ) -> T | int:
+def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionReader], T],
+                    empty: str = "No sessions found.") -> T | int:
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
     import sqlite3
 
@@ -161,12 +173,12 @@ def _dim(text: str, environ: Mapping[str, str]) -> str:
     return f"\033[2m{text}\033[0m"
 
 
-def pinned(ctx: Context) -> int:
+def pinned(ctx: Context[SessionsPinned]) -> int:
     import json
 
     from hermes.store.sessions import SessionFilter
 
-    as_json = bool(getattr(ctx.args, "json", False))
+    as_json = ctx.args.json
     hint = "No pinned sessions. Pin one with: hermes sessions pin <session_id>"
     rows = _with_reader(ctx, "pinned", lambda r: r.pinned(SessionFilter(exclude_sources=("tool",))),
                         "[]" if as_json else hint)
@@ -191,7 +203,7 @@ def pinned(ctx: Context) -> int:
 
 # --- changes: rename, pin, delete ------------------------------------------------------------------
 
-def rename(ctx: Context) -> int:
+def rename(ctx: Context[SessionsRename]) -> int:
     from hermes.store.sessions import TitleRefused
 
     title = " ".join(ctx.args.title)
@@ -218,15 +230,15 @@ def rename(ctx: Context) -> int:
     return _with_store(ctx, "rename", act)
 
 
-def pin(ctx: Context) -> int:
+def pin(ctx: Context[SessionsPin]) -> int:
     return _pin(ctx, True)
 
 
-def unpin(ctx: Context) -> int:
+def unpin(ctx: Context[SessionsUnpin]) -> int:
     return _pin(ctx, False)
 
 
-def _pin(ctx: Context, pinning: bool) -> int:
+def _pin(ctx: Context[SessionsPin] | Context[SessionsUnpin], pinning: bool) -> int:
     def act(store: SessionStore) -> int:
         failures = 0
         for raw in ctx.args.session_ids:
@@ -242,7 +254,7 @@ def _pin(ctx: Context, pinning: bool) -> int:
     return _with_store(ctx, "pin" if pinning else "unpin", act)
 
 
-def delete(ctx: Context) -> int:
+def delete(ctx: Context[SessionsDelete]) -> int:
     def act(store: SessionStore) -> int:
         sid = store.resolve_id(ctx.args.session_id)
         if not sid:
@@ -267,7 +279,7 @@ def delete(ctx: Context) -> int:
     return _with_store(ctx, "delete", act)
 
 
-def _with_store(ctx: Context, action: str, use: Callable[[SessionStore], int]) -> int:
+def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
     import sqlite3
 
     from hermes.store.db import SchemaMismatch
@@ -315,7 +327,7 @@ def _confirm(prompt: str) -> int | None:
     return 0
 
 
-def _plugin_hooks(ctx: Context) -> str | None:
+def _plugin_hooks(ctx: Context[object]) -> str | None:
     """Installed plugins hear about deletes; this build has no plugin hooks yet."""
     plugins = ctx.home.path / "plugins"
     return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None

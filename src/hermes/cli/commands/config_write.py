@@ -34,6 +34,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.config import ConfigSet, ConfigUnset
     from hermes.core.config.yaml import Document
 
 _SET_USAGE = (
@@ -49,14 +50,14 @@ _UNSET_USAGE = (
 )
 
 
-def set_value(ctx: Context) -> int:
-    key, value = getattr(ctx.args, "key", None), getattr(ctx.args, "value", None)
+def set_value(ctx: Context[ConfigSet]) -> int:
+    key, value = ctx.args.key, ctx.args.value
     p = load(ctx)
     if not key or value is None:
         sys.stdout.write(_SET_USAGE)
         return 1
     try:
-        _set(p, key, value, force=bool(getattr(ctx.args, "force", False)))
+        _set(p, key, value, force=ctx.args.force)
     except Refused as refused:
         print(refused, file=sys.stderr)
         return 1
@@ -68,8 +69,8 @@ def set_key(ctx: Context, key: str, value: str) -> None:
     _set(load(ctx), key, value, force=True)
 
 
-def unset_value(ctx: Context) -> int:
-    key = getattr(ctx.args, "key", None)
+def unset_value(ctx: Context[ConfigUnset]) -> int:
+    key = ctx.args.key
     p = load(ctx)
     if not key:
         sys.stdout.write(_UNSET_USAGE)

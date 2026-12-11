@@ -4,8 +4,6 @@ A record is a stamped line plus the unstamped lines under it (a traceback, a lon
 filter decides on the stamped line and its continuation lines go with it.
 """
 
-from __future__ import annotations
-
 import re
 import sys
 import time
@@ -15,11 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import argparse
     from collections.abc import Iterator
-    from types import SimpleNamespace
 
     from hermes.cli.context import Context
+    from hermes.cli.table.logs import Logs
     from hermes.core.home import Home
 
 FILES = {
@@ -96,13 +93,13 @@ def path_of(name: str, home: Home) -> Path:
     return (home.root if name in ROOT_LOGS else home.path) / "logs" / FILES[name]
 
 
-def shown_home(ctx: Context) -> str:
+def shown_home(ctx: Context[object]) -> str:
     from hermes.cli.entry import placeholders
 
     return placeholders(ctx.home, ctx.environ)["home"]
 
 
-def main(ctx: Context) -> int:
+def main(ctx: Context[Logs]) -> int:
     args = ctx.args
     name = args.log_name or "agent"
     if name == "list":
@@ -144,19 +141,19 @@ def main(ctx: Context) -> int:
     return 0
 
 
-def _filters(args: argparse.Namespace | SimpleNamespace) -> tuple[Filters, str | None]:
+def _filters(args: Logs) -> tuple[Filters, str | None]:
     since = None
-    if getattr(args, "since", None):
+    if args.since:
         match = re.match(r"^(\d+)\s*([smhd])$", args.since.strip().lower())
         if match is None:
             return Filters(), f"Invalid --since value: {args.since!r}. Use format like '1h', '30m', '2d'."
         unit = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}[match.group(2)]
         since = datetime.now() - timedelta(**{unit: int(match.group(1))})
-    level = args.level.upper() if getattr(args, "level", None) else None
+    level = args.level.upper() if args.level else None
     if level is not None and level not in LEVELS:
         return Filters(), f"Invalid --level: {args.level!r}. Use DEBUG, INFO, WARNING, ERROR, or CRITICAL."
     components = None
-    if getattr(args, "component", None):
+    if args.component:
         from hermes.core.log import COMPONENT_PREFIXES
 
         wanted = args.component.lower()
@@ -165,7 +162,7 @@ def _filters(args: argparse.Namespace | SimpleNamespace) -> tuple[Filters, str |
                 f"Unknown component: {args.component!r}. Available: {', '.join(sorted(COMPONENT_PREFIXES))}"
             )
         components = tuple(COMPONENT_PREFIXES[wanted])
-    return Filters(level, getattr(args, "session", None), since, components), None
+    return Filters(level, args.session, since, components), None
 
 
 def _tail(path: Path, count: int, filters: Filters) -> list[str]:
@@ -212,7 +209,7 @@ def _follow(path: Path, keep: _Records) -> None:
                 sys.stdout.flush()
 
 
-def list_logs(ctx: Context) -> int:
+def list_logs(ctx: Context[object]) -> int:
     folder = ctx.home.path / "logs"
     shown = shown_home(ctx)
     from_root = [p for p in (path_of(n, ctx.home) for n in sorted(ROOT_LOGS)) if p.parent != folder and p.is_file()]

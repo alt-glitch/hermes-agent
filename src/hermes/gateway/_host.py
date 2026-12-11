@@ -31,12 +31,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway._ingress import Ingress, ProfileListener
+from hermes.gateway.profile_routes import ProfileRoute
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import Lease
     from hermes.gateway._assemble import Running
     from hermes.gateway._http import Request, Response, Stream
+    from hermes.gateway._runtime import Platform, Runtime
+    from hermes.gateway.types import Inbound
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -101,6 +104,7 @@ class Host:
         self.reason = reason              # why this process serves one profile only (None: it serves all)
         self.restart = restart
         self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
+        self.routes: tuple[ProfileRoute, ...] = ()   # the launch profile's `gateway.profile_routes`
         self._watch: asyncio.Task[None] | None = None
         self._notices: asyncio.Task[None] | None = None
 
@@ -272,6 +276,13 @@ class Host:
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
+            if launch:
+                from hermes.gateway import profile_routes
+
+                self.routes = profile_routes.of_config(tree)
+            if self.multiplex:
+                running.runtime.dispatch = self._dispatcher(name)
+                running.runtime.lend = self._lender(name)
         except Exception:
             if lease is not None:
                 lease.release()
@@ -284,6 +295,36 @@ class Host:
         self.scopes[name] = Scope(name, home, running, lease, sign, restart_seen, states)
         if not launch:
             log.info("[MULTIPLEX] Now serving profile '%s' (%d adapter(s))", name, len(running.runtime.platforms))
+
+    def _dispatcher(self, name: str) -> Callable[[str, Inbound], Runtime | None]:
+        """Which served runtime runs a message *name*'s bot received (`gateway.profile_routes`)."""
+        from hermes.gateway.profile_routes import Refused, decide
+
+        def dispatch(_platform: str, inbound: Inbound) -> Runtime | None:
+            if not self.routes:
+                own = self.scopes.get(name)
+                return own.running.runtime if own is not None else None
+            decided = decide(self.routes, inbound.chat, inbound.sender, name, self.scopes)
+            if isinstance(decided, Refused):
+                log.warning("Rejecting profile route %r: target profile %r is not served", decided.route.name,
+                            decided.route.profile)
+                return None
+            scope = self.scopes.get(decided.profile)
+            return scope.running.runtime if scope is not None else None
+        return dispatch
+
+    def _lender(self, name: str) -> Callable[[str], Platform | None]:
+        """The bot a route lends profile *name* on a platform where it has none of its own: the
+        receiving bot of the first route that sends that platform's chats to *name*."""
+        def lend(platform: str) -> Platform | None:
+            for route in self.routes:
+                if route.enabled and route.profile == name and route.platform == platform:
+                    owner = self.scopes.get(route.bot_profile or self.launch.profile.name)
+                    served = owner.running.runtime.platforms.get(platform) if owner is not None else None
+                    if served is not None:
+                        return served
+            return None
+        return lend
 
     def _duplicate(self, name: str) -> Callable[[str, Any], str | None]:
         def skip(platform: str, settings: Any) -> str | None:
@@ -346,6 +387,14 @@ class Host:
         for name, scope in self.scopes.items():
             for platform, state in scope.states.items():
                 states[platform if name == launch else f"{name}:{platform}"] = state
+        return states
+
+    def cron_states(self) -> dict[str, str]:
+        """Each served profile's scheduler: `running`, `stopped`, or `failed: <why>`."""
+        states: dict[str, str] = {}
+        for name in self.served():
+            scheduler = self.scopes[name].running.scheduler
+            states[name] = (f"failed: {scheduler.error}" if scheduler.error else scheduler.state.value)
         return states
 
     def runtimes(self) -> list[Any]:

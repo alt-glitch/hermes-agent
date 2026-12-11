@@ -66,13 +66,13 @@ class Chat:
         self.buffer = b""
         self.frames: list[dict[str, Any]] = []
 
-    def send(self, text: str, message: str) -> None:
-        self.sock.sendall(json.dumps({"chat": "c1", "user": "u1", "id": message, "text": text}).encode() + b"\n")
+    def send(self, text: str, message: str, chat: str = "c1") -> None:
+        self.sock.sendall(json.dumps({"chat": chat, "user": "u1", "id": message, "text": text}).encode() + b"\n")
 
-    def answer(self, timeout: float = 30) -> str:
+    def answer(self, timeout: float = 30, chat: str | None = None) -> str:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            sends = [f for f in self.frames if f["op"] == "send"]
+            sends = [f for f in self.frames if f["op"] == "send" and chat in (None, f.get("chat"))]
             if sends:
                 return sends[-1]["text"]
             self.sock.settimeout(max(0.01, deadline - time.monotonic()))
@@ -161,6 +161,33 @@ def test_one_process_serves_every_profile_in_its_own_store(root) -> None:
     assert root_log.count("loopback connected as") == 1, root_log
 
 
+def test_profile_routes_run_a_chat_in_the_routed_profile_through_the_receiving_bot(root) -> None:
+    """`gateway.profile_routes` (`main`'s `gateway/profile_routing.py`): the default bot's chat `c2`
+    runs in `home` (which has no bot: the default's answers there), keyed in `home`'s namespace and
+    store; a route meant for `work`'s bot leaves the default bot's `c1` alone; a route to a profile
+    nobody serves drops the message instead of answering it in the default profile."""
+    path, start = root
+    with (path / "config.yaml").open("a") as config:
+        config.write("gateway:\n  profile_routes:\n"
+                     "    - {name: to-home, platform: loopback, chat_id: c2, profile: home}\n"
+                     "    - {name: work-bot-only, platform: loopback, chat_id: c1, profile: home, bot_profile: work}\n"
+                     "    - {name: nobody, platform: loopback, chat_id: c3, profile: ghost}\n")
+    start()
+    chat = Chat(path)
+    chat.send("hi", "m1", chat="c2")
+    assert chat.answer(chat="c2") == "from default"   # the model's first answer, written by the default's bot
+    with sqlite3.connect(path / "profiles" / "home" / "state.db") as db:
+        assert db.execute("SELECT session_key FROM sessions").fetchall() == [("agent:home:loopback:dm:c2",)]
+    chat.send("hi", "m2", chat="c1")
+    assert chat.answer(chat="c1") == "from work"
+    with sqlite3.connect(path / "state.db") as db:
+        assert db.execute("SELECT session_key FROM sessions").fetchall() == [("agent:main:loopback:dm:c1",)]
+    chat.send("hi", "m3", chat="c3")
+    _until(lambda: "Rejecting profile route 'nobody': target profile 'ghost' is not served"
+           in _read(path / "logs" / "gateway.log"))
+    assert not [f for f in chat.frames if f.get("chat") == "c3"]
+
+
 def test_a_named_profile_attaches_parks_and_unparks(root) -> None:
     path, start = root
     host = start()
@@ -172,10 +199,12 @@ def test_a_named_profile_attaches_parks_and_unparks(root) -> None:
     assert parked.stdout == ("Profile 'work' parked; its bots and cron are stopped. Start again with: "
                              "hermes -p work gateway start\n")
     assert _state(path)["served_profiles"] == ["default", "home"]
+    assert _state(path)["cron"] == {"default": "running", "home": "running"}   # work's scheduler left with it
     assert hermes(path, "-p", "work", "gateway", "status").stdout == \
         "Profile 'work': parked (hermes -p work gateway start)\n"
     assert hermes(path, "-p", "work", "gateway", "start").stdout == "Profile 'work' served by the host gateway.\n"
     assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    _until(lambda: _state(path)["cron"] == {"default": "running", "home": "running", "work": "running"})
     chat = Chat(path / "profiles" / "work")
     chat.send("hello", "m9")
     assert chat.answer() in ("from default", "from work", "third")
