@@ -32,6 +32,7 @@ from hypothesis import HealthCheck, event, example, given, settings
 from hypothesis import strategies as st
 from tests.property.lineage_overlay import main_schema, sections
 
+from hermes.core.ids import SessionId
 from hermes.store import lineage
 
 IDS = [f"s{i}" for i in range(7)]
@@ -175,13 +176,13 @@ def overlay_answer(conn: sqlite3.Connection) -> Overlay:
 
 def query_answer(conn: sqlite3.Connection) -> Overlay:
     """The same three answers from `hermes.store.lineage`, each through every form it offers."""
-    ids = [str(i) for (i,) in conn.execute("SELECT id FROM sessions")]
-    roots = {ident: lineage.root_of(conn, ident) or "" for ident in ids}
+    ids = [SessionId(str(i)) for (i,) in conn.execute("SELECT id FROM sessions")]
+    roots = {ident: lineage.root_of(conn, ident) or SessionId("") for ident in ids}
     walked = {str(i): str(r) for i, r in conn.execute(f"WITH RECURSIVE {lineage.WALK} SELECT id, root FROM lineage")}
     assert walked == roots, "the whole-table walk and root_of disagree"
     members = {root: lineage.members(conn, root) for root in set(roots.values())}
     for ident in ids:
-        assert lineage.conversation(conn, ident) == members[roots[ident]]
+        assert lineage.conversation(conn, ident) == [str(m) for m in members[roots[ident]]]
         if roots[ident] != ident:
             assert lineage.members(conn, ident) == [], f"{ident} is no root but has members"
     grouped: dict[str, list[str]] = {}
@@ -193,8 +194,10 @@ def query_answer(conn: sqlite3.Connection) -> Overlay:
     table = {str(r): a for r, a in conn.execute(
         f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY} SELECT root, at FROM lineage_activity")}
     assert table == activity, "the whole-table activity and activity() disagree"
-    assert lineage.root_of(conn, "nobody") is None and lineage.members(conn, "nobody") == []
-    return roots, members, activity
+    nobody = SessionId("nobody")
+    assert lineage.root_of(conn, nobody) is None and lineage.members(conn, nobody) == []
+    return ({str(k): str(v) for k, v in roots.items()}, {str(k): [str(m) for m in v] for k, v in members.items()},
+            {str(k): v for k, v in activity.items()})
 
 
 RING = [("session", "s0", "s1", "cli", None, "compression", None, 100.0, None),

@@ -373,15 +373,25 @@ def compare(golden: Path, actual: Path, only: set[str]) -> int:
         # intended/REASONS.md; the golden files themselves stay what main does.
         intended = {p.relative_to(golden / "intended" / section): p
                     for p in (golden / "intended" / section).rglob("*") if p.is_file()}
+        # `intended/<path>.absent` says the rewrite does not produce <path> on purpose (its row in
+        # REASONS.md says why): the golden file stays, and the check wants the file not to be there.
+        absent = {rel.with_name(rel.name.removesuffix(".absent")) for rel in intended if rel.suffix == ".absent"}
+        intended = {rel: p for rel, p in intended.items() if rel.suffix != ".absent"}
         want.update(intended)
+        for rel in absent:
+            want.pop(rel, None)
         got = {p.relative_to(actual / section): p for p in (actual / section).rglob("*") if p.is_file()}
         for rel, path in got.items():
             if rel.name == "prefix.txt" and "VIOLATION" in path.read_text():
                 print(f"PROMPT-CACHE VIOLATION  {section}/{rel}\n    {path.read_text().strip()}")
                 failures += 1
-        total += len(want.keys() | got.keys())
-        for rel in sorted(want.keys() | got.keys()):
-            if rel not in got:
+        total += len(want.keys() | got.keys() | absent)
+        for rel in sorted(want.keys() | got.keys() | absent):
+            if rel in absent:
+                if rel not in got:
+                    continue
+                print(f"PRODUCED {section}/{rel} (intended absent)")
+            elif rel not in got:
                 print(f"MISSING  {section}/{rel}")
             elif rel not in want:
                 print(f"EXTRA    {section}/{rel}")
@@ -395,6 +405,7 @@ def compare(golden: Path, actual: Path, only: set[str]) -> int:
                 continue
             failures += 1
         note = f", {len(intended)} compared to an intended difference" if intended else ""
+        note += f", {len(absent)} absent on purpose" if absent else ""
         print(f"{section}: {len(want)} golden files, {len(got)} captured{note}")
     print(f"MATCH: {total - min(failures, total)} of {total} contract files")
     return failures

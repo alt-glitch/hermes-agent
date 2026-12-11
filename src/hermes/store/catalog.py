@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Literal
 
+from hermes.core.ids import SessionId
 from hermes.store import lineage
 from hermes.store.db import Database, StoreError
 
@@ -222,19 +223,19 @@ def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Sessi
     return {row.id: row for row in map(_session_row, conn.execute(sql, (json.dumps(list(ids)),)))}
 
 
-def _root(conn: sqlite3.Connection, session_id: str) -> str:
-    root = lineage.root_of(conn, session_id)
+def _root(conn: sqlite3.Connection, session_id: str) -> SessionId:
+    root = lineage.root_of(conn, SessionId(session_id))  # looked up as given: an unknown id is a KeyError
     if root is None:
         raise KeyError(session_id)
     return root
 
 
-def _members(conn: sqlite3.Connection, root: str) -> str:
+def _members(conn: sqlite3.Connection, root: SessionId) -> str:
     """The conversation's row ids as a JSON array, for `_LINEAGE`."""
     return json.dumps(lineage.members(conn, root))
 
 
-def _tip(conn: sqlite3.Connection, root: str) -> str:
+def _tip(conn: sqlite3.Connection, root: SessionId) -> SessionId:
     return lineage.members(conn, root)[-1]
 
 
@@ -242,7 +243,7 @@ def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
     return _rows_by_id(conn, [root])[root]
 
 
-def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
+def _message_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
     """The row id of a shown message of the lineage (live, or archived by a compaction), by uid."""
     row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND (active = 1 OR compacted = 1)"
                        f" AND session_id IN ({_LINEAGE}) ORDER BY active DESC LIMIT 1",
@@ -264,7 +265,7 @@ _SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) 
           " AND (n.active = 1 OR n.compacted = 1) AND n._compressed_summary = 0")
 
 
-def _shown_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
+def _shown_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
     """Where history shows the message stored under *uid* (its first row)."""
     row = conn.execute(f"SELECT MIN(id) FROM messages WHERE message_uid = ? AND session_id IN ({_LINEAGE})",
                        (uid, _members(conn, root))).fetchone()
@@ -292,9 +293,9 @@ def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[
     if title:
         where += " AND r.title LIKE ? ESCAPE '\\'"
         filters.append("%" + title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    roots = (f"WITH RECURSIVE {lineage.WALK}, listed(id, pinned, at, started_at) AS ("
-             f" SELECT r.id, r.pinned, MAX({lineage.freshest('m')}), r.started_at FROM lineage l"
-             f" JOIN sessions r ON r.id = l.root JOIN sessions m ON m.id = l.id WHERE {where} GROUP BY r.id) ")
+    roots = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}, listed(id, pinned, at, started_at) AS ("
+             f" SELECT r.id, r.pinned, COALESCE(ca.at, {lineage.freshest('r')}), r.started_at FROM sessions r"
+             f" LEFT JOIN lineage_chain_activity ca ON ca.root = r.id WHERE {lineage.listed_root('r')} AND {where}) ")
     order = "ORDER BY at DESC, started_at DESC, id DESC"
     if after is None:
         seek, key = "", []

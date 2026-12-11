@@ -27,6 +27,8 @@ import json
 import sqlite3
 from typing import Final
 
+from hermes.core.ids import SessionId
+
 IN_WINDOW: Final = "BETWEEN 0.0 AND 4200000000.0"  # trusted epoch seconds: a garbage cell ranks nowhere
 
 
@@ -78,21 +80,38 @@ def freshest(alias: str) -> str:
 
 
 # Every session with its conversation's root, for a whole-table listing: CTE definitions for a
-# `WITH RECURSIVE` clause, naming `lineage(id, root)`. The walk starts at the roots; what it never
-# reaches is its own root.
+# `WITH RECURSIVE` clause naming `lineage_walk(id, root)` (the sessions of conversations longer than
+# one segment) and `lineage(id, root)` (every session). Only a root that ended in compression can
+# have a continuation, so the walk starts from those few (as `main`'s listing seeds its chain walk);
+# every session the walk never reaches is its own root: a one-segment conversation, or a row in a
+# ring of parents or below one.
 WALK: Final = f"""lineage_walk(id, root) AS (
-    SELECT s.id, s.id FROM sessions s WHERE {is_root('s')}
+    SELECT s.id, s.id FROM sessions s WHERE s.end_reason = 'compression' AND {is_root('s')}
     UNION
     SELECT c.id, w.root FROM lineage_walk w JOIN sessions p ON p.id = w.id
     JOIN sessions c ON c.parent_session_id = p.id WHERE {continues('c', 'p')}),
 lineage(id, root) AS (
     SELECT id, root FROM lineage_walk
     UNION ALL
-    SELECT s.id, s.id FROM sessions s WHERE NOT {is_root('s')} AND s.id NOT IN (SELECT id FROM lineage_walk))"""
+    SELECT s.id, s.id FROM sessions s WHERE s.id NOT IN (SELECT id FROM lineage_walk))"""
+
+# SQL true when session *alias* starts a conversation of its own (needs `WALK` in the clause): it
+# is not a later segment of a walked conversation.
+def listed_root(alias: str) -> str:
+    return f"{alias}.id NOT IN (SELECT id FROM lineage_walk WHERE root <> id)"
+
+
+# The activity of each conversation longer than one segment, the freshest of its members (needs
+# `WALK` before it): a listing joins it and falls back to the row's own `freshest`.
+CHAIN_ACTIVITY: Final = f"""lineage_chain_activity(root, at) AS (
+    SELECT w.root, MAX({freshest('m')}) FROM lineage_walk w JOIN sessions m ON m.id = w.id GROUP BY w.root)"""
 
 # Each root's activity, the freshest of its members (needs `WALK` before it in the same clause).
-ACTIVITY: Final = f"""lineage_activity(root, at) AS (
-    SELECT l.root, MAX({freshest('m')}) FROM lineage l JOIN sessions m ON m.id = l.id GROUP BY l.root)"""
+ACTIVITY: Final = f"""{CHAIN_ACTIVITY},
+lineage_activity(root, at) AS (
+    SELECT root, at FROM lineage_chain_activity
+    UNION ALL
+    SELECT s.id, {freshest('s')} FROM sessions s WHERE s.id NOT IN (SELECT id FROM lineage_walk))"""
 
 
 def members_walk(roots: str) -> str:
@@ -130,25 +149,25 @@ _MEMBERS: Final = (f"WITH RECURSIVE {CONVERSATION} SELECT s.id FROM conversation
 _ACTIVITY_OF: Final = f"SELECT MAX({freshest('m')}) FROM sessions m WHERE m.id IN (SELECT value FROM json_each(?))"
 
 
-def root_of(conn: sqlite3.Connection, session_id: str) -> str | None:
+def root_of(conn: sqlite3.Connection, session_id: SessionId) -> SessionId | None:
     """The root of the conversation *session_id* belongs to; None when there is no such session."""
     row = conn.execute(_ROOT_OF, (session_id,)).fetchone()
-    return None if row is None else str(row[0])
+    return None if row is None else SessionId(str(row[0]))  # the file is the authority for its ids
 
 
-def members(conn: sqlite3.Connection, root: str) -> list[str]:
+def members(conn: sqlite3.Connection, root: SessionId) -> list[SessionId]:
     """Every session of the conversation rooted at *root*, oldest first (by start, then rowid);
     empty when *root* is not a conversation's root."""
-    return [str(ident) for (ident,) in conn.execute(_MEMBERS, (root,))]
+    return [SessionId(str(ident)) for (ident,) in conn.execute(_MEMBERS, (root,))]
 
 
-def conversation(conn: sqlite3.Connection, session_id: str) -> list[str]:
+def conversation(conn: sqlite3.Connection, session_id: SessionId) -> list[str]:
     """Every session of the conversation *session_id* belongs to, oldest first."""
     root = root_of(conn, session_id)
-    return [] if root is None else members(conn, root)
+    return [] if root is None else [str(member) for member in members(conn, root)]
 
 
-def activity(conn: sqlite3.Connection, root: str) -> float | None:
+def activity(conn: sqlite3.Connection, root: SessionId) -> float | None:
     """When the conversation rooted at *root* was last active: the freshest of its members."""
     found = conn.execute(_ACTIVITY_OF, (json.dumps(members(conn, root)),)).fetchone()[0]
     return None if found is None else float(found)

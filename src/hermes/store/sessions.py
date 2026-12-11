@@ -309,7 +309,7 @@ _RESETS = ", ".join(f"'{r}'" for r in _RESET_END_REASONS)
 # or a compression continuation. Continuation is one rule (`lineage`), so a listing, its tips and
 # its message floor cannot disagree on it. Needs `lineage.WALK` in the statement's WITH clause.
 _LISTABLE = (
-    "s.id IN (SELECT id FROM lineage WHERE root = id)"
+    f"{lineage.listed_root('s')}"
     f" AND (s.parent_session_id IS NULL OR {_marker('s', '_branched_from')} IS NOT NULL"
     " OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason = 'branched'"
     " AND s.started_at >= p.ended_at)"
@@ -340,8 +340,8 @@ class SessionFilter:
             clauses.append(f"s.source NOT IN ({', '.join('?' * len(self.exclude_sources))})")
             params.extend(self.exclude_sources)
         if self.min_messages > 0:
-            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM lineage l JOIN sessions x ON x.id = l.id"
-                           " WHERE l.root = s.id AND x.message_count >= ?))")
+            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM lineage_walk l JOIN sessions x"
+                           " ON x.id = l.id WHERE l.root = s.id AND x.message_count >= ?))")  # a one-segment root is s
             params += [self.min_messages, self.min_messages]
         if not self.include_archived:
             clauses.append("s.archived = 0")
@@ -474,8 +474,8 @@ def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: 
     if by_start:
         sql = f"{_WITH}{_ROW}{where} ORDER BY s.started_at DESC, s.id DESC LIMIT ?"
     else:  # a root by its conversation's activity, any other row by its own
-        sql = (f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY} {_ROW}"
-               f" LEFT JOIN lineage_activity la ON la.root = s.id{where}"
+        sql = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
+               f" LEFT JOIN lineage_chain_activity la ON la.root = s.id{where}"
                f" ORDER BY COALESCE(la.at, {lineage.freshest('s')}) DESC, s.started_at DESC, s.id DESC LIMIT ?")
     rows = conn.execute(sql, [*params, limit]).fetchall()
     return [_listed(conn, row) for row in rows]

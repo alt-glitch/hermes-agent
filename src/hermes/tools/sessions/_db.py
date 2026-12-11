@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from hermes.core import ids
 from hermes.store import lineage
 from hermes.tools.sessions._query import Query, is_cjk
 
@@ -221,7 +222,11 @@ class Reader:
     def lineage(self, session_id: str) -> list[str]:
         """The compression lineage holding `session_id`, oldest first; just the session itself when
         it is not part of one."""
-        return lineage.conversation(self.conn, session_id) or [session_id]
+        try:
+            found = lineage.conversation(self.conn, ids.session_id(session_id))
+        except ids.InvalidId:  # not an id any Hermes minted: no lineage to walk
+            found = []
+        return found or [session_id]
 
     def stored(self, message_id: int) -> Stored | None:
         rows = self._all(f"SELECT m.session_id, m.active, m.compacted, {_SUPERSEDED} FROM messages m WHERE m.id = ?",

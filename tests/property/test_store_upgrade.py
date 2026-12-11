@@ -291,9 +291,12 @@ def test_an_overlay_another_program_took_apart_is_finished_off(
         for what, name in gone:
             conn.execute(f"DROP {what.upper()} IF EXISTS {name}")
         conn.close()
-        before = table_dump(home / "state.db", skip=("schema_version",))
+        before = table_dump(home / "state.db")
+        before.pop("schema_version")  # a file stamped 36 is restamped 35: the rows are what must not move
         open_state(home).close()
         assert objects(home / "state.db") == objects(reference / "state.db")
-        assert without_ledger(table_dump(home / "state.db", skip=("schema_version",))) == before
+        after = without_ledger(table_dump(home / "state.db"))
+        after.pop("schema_version")
+        assert after == before
     finally:
         shutil.rmtree(case, ignore_errors=True)
