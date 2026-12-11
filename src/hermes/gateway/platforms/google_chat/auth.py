@@ -107,13 +107,20 @@ class Tokens:
         if self.credentials is not None:
             self.credentials.token = None
 
-    async def get(self) -> Secret:
-        """The token; `Rejected` (Google refused the credential), `Unusable`, or `OSError` (no answer)."""
+    async def current(self) -> Credentials:
+        """The credentials, Application Default Credentials found on first use (`Unusable`); the
+        library that sends with them refreshes their token."""
         self._lock = self._lock or asyncio.Lock()
         async with self._lock:
             if self.credentials is None:
                 self.credentials = await asyncio.to_thread(_adc)
-            credentials = self.credentials
+            return self.credentials
+
+    async def get(self) -> Secret:
+        """The token; `Rejected` (Google refused the credential), `Unusable`, or `OSError` (no answer)."""
+        credentials = await self.current()
+        assert self._lock is not None
+        async with self._lock:
             if not credentials.valid:
                 try:
                     await asyncio.to_thread(credentials.refresh, self.request)
@@ -137,7 +144,7 @@ def token_file(home: Path, email: str | None) -> Path:
 
 
 class UserTokens:
-    """Access tokens of users who authorized uploads, read from their files and refreshed there."""
+    """Credentials of users who authorized uploads, read from their files and refreshed there."""
 
     def __init__(self, home: Path, request: google.auth.transport.requests.Request | None = None, *,
                  token_url: str | None = None) -> None:
@@ -148,18 +155,18 @@ class UserTokens:
     def forget(self, email: str | None) -> None:
         self._cached.pop(email or "", None)
 
-    async def get(self, email: str | None) -> tuple[Secret, str | None] | None:
-        """A usable token of *email*, else of the shared legacy file: (token, whose), or None."""
+    async def get(self, email: str | None) -> tuple[google.oauth2.credentials.Credentials, str | None] | None:
+        """Usable credentials of *email*, else of the shared legacy file: (credentials, whose), or None."""
         for who in ([email] if email else []) + [None]:
-            token = await self._one(who)
-            if token is not None:
-                return token, who
+            found = await self._one(who)
+            if found is not None:
+                return found, who
         return None
 
-    async def _one(self, email: str | None) -> Secret | None:
+    async def _one(self, email: str | None) -> google.oauth2.credentials.Credentials | None:
         cached = self._cached.get(email or "")
         if cached is not None and cached.valid:
-            return Secret(str(cached.token))
+            return cached
         path = token_file(self.home, email)
         info = read_json(path) if path.is_file() else None
         if not isinstance(info, dict):
@@ -190,4 +197,4 @@ class UserTokens:
             except OSError as error:
                 log.debug("google_chat: could not write the refreshed token to %s: %s", path, error)
         self._cached[email or ""] = credentials
-        return Secret(str(credentials.token))
+        return credentials

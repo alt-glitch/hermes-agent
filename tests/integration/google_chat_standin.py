@@ -22,6 +22,8 @@ One HTTP server plays them as their public REST references and `main`'s adapter 
 
 import base64
 import datetime
+import email.parser
+import email.policy
 import itertools
 import json
 import threading
@@ -256,11 +258,11 @@ class StandIn:
                                                 "account."}})
                     return
                 kind = self.headers.get("Content-Type", "")
-                boundary = kind.split("boundary=", 1)[1].encode()
-                parts = [p for p in body.split(b"--" + boundary) if p.strip(b"-\r\n")]
-                head, _, data = parts[1].partition(b"\r\n\r\n")
+                message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+                    f"Content-Type: {kind}\r\n\r\n".encode() + body)
+                _meta, part = message.iter_parts()
                 with standin.lock:
-                    standin.uploads.append((token, head.decode().split(":", 1)[1].strip(), data.removesuffix(b"\r\n")))
+                    standin.uploads.append((token, part.get_content_type(), part.get_payload(decode=True)))
                 self.answer(200, {"attachmentDataRef": {"resourceName": f"{path[11:-19]}/attachments/a1",
                                                         "attachmentUploadToken": "upload-1"}})
 

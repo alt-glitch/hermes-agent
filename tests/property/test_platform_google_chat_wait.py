@@ -5,8 +5,9 @@ Invariant: whatever a 429 or a 5xx from the Chat API carries in `Retry-After` (s
 [0, 3600] seconds, never an exception of its own; Chat usually names no wait, and then the send waits
 one second, as `main`'s own retry did first. Other refusals carry no wait; a 404 (the space is gone)
 marks the chat gone. `main` retried inside the adapter and read no
-header at all (`adapter.py:1284-1302`), so the `@example`s replay the values that broke other
-platforms' parsers (`bugclasses/gateway-delivery.md` GD-12).
+header at all (`adapter.py:1284-1302`); the wait is read from google-api-python-client's `HttpError`,
+so the `@example`s replay the values that broke other platforms' parsers (`bugclasses/gateway-delivery.md`
+GD-12).
 """
 
 import asyncio
@@ -28,6 +29,7 @@ import google.oauth2.credentials
 
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
 from hermes.gateway.platforms.google_chat.auth import Tokens, UserTokens
+from hermes.gateway.platforms.google_chat.chat import Chat
 from hermes.gateway.platforms.google_chat.id_token import CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
 from hermes.gateway.platforms.http_client import Web
@@ -63,9 +65,9 @@ def adapter() -> Iterator[GoogleChatAdapter]:
     home = Path(tempfile.mkdtemp(prefix="gchat-wait-"))
     web = Web(timeout=5.0)
     bot = google.oauth2.credentials.Credentials(token="t")   # a token with no expiry: never refreshed
-    yield GoogleChatAdapter(web, Tokens(bot), UserTokens(home),
+    yield GoogleChatAdapter(web, Chat(url), Tokens(bot), UserTokens(home),
                             ThreadCounts(home / "counts.json"), home=home, subscription="projects/p/subscriptions/s",
-                            chat_url=url, pubsub_url=url, max_messages=1, thinking="…",
+                            pubsub_url=url, max_messages=1, thinking="…",
                             verifier=Verifier(CertsRequest(), audience="", emails=""))
     server.shutdown()
     server.server_close()
