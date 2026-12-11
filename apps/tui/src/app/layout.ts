@@ -11,7 +11,7 @@ import type { Frame } from '../term/screen'
 import type { Line } from '../text/styled'
 import { composer, scrollbar, statusRule, type StatusFacts } from '../view/chrome'
 import { banner, sessionPanel } from '../view/intro'
-import { approvalCard, clarifyPanel, palette, picker } from '../view/overlays'
+import { approvalCard, clarifyPanel, palette, picker, switcher } from '../view/overlays'
 import { queueStrip, shellGlyph } from '../view/queue'
 import { RowsView, spinnerFrame } from '../view/rows'
 import type { App } from './app'
@@ -134,6 +134,8 @@ function bottomZone(app: App, cols: number, now: number): Zone {
 function pickerBox(app: App, cols: number): Line[] {
   const open = app.picker
   if (open === null) return []
+  if (open.switcher !== undefined)
+    return switcher(app.theme, { ...open.switcher, selected: open.selected }, Math.max(28, cols - 2))
   return picker(
     app.theme,
     { title: open.title, subtitle: open.subtitle, rows: open.rows, selected: open.selected, hint: open.hint },
@@ -186,7 +188,14 @@ export function draw(app: App, frame: Frame): void {
   let cursor = zone.cursor === null ? null : { row: viewport + zone.cursor.row, col: zone.cursor.col }
   const pick = pickerBox(app, cols)
   if (pick.length > 0) {
-    placeLines(frame, Math.max(0, rows - pick.length), 1, pick, cols - 5)
+    // The switcher is as wide as the screen allows; the other pickers leave the rule's tail showing.
+    placeLines(
+      frame,
+      Math.max(0, rows - pick.length),
+      1,
+      pick,
+      app.picker?.switcher === undefined ? cols - 5 : cols - 1,
+    )
     cursor = null
   }
   const box = paletteBox(app, cols)

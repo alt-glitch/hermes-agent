@@ -190,3 +190,59 @@ export function picker(theme: Theme, state: PickerState, width: number): Line[] 
   body.push([s(truncate(state.hint, inner), { fg: theme.muted })])
   return box(body, width, theme.border)
 }
+
+/** One row of the session switcher, its columns as main lays them out. */
+export interface SwitcherRow {
+  readonly kind: 'new' | 'live' | 'stored'
+  readonly number: string
+  readonly id: string
+  readonly status: string
+  readonly model: string
+  readonly title: string
+}
+
+const fit = (text: string, width: number): string =>
+  textWidth(text) > width ? truncate(text, width) : padEnd(text, width)
+
+/**
+ * The session switcher (`/resume`, Ctrl+X): `Sessions`, the live and resumable counts, the `+ new`
+ * row, live rows, stored rows (columns: cursor 2, number 5, id 11, status 11, model 18, title),
+ * then the footer for the selected row's kind (main's ActiveSessionSwitcher).
+ */
+export function switcher(
+  theme: Theme,
+  state: { readonly counts: string; readonly rows: readonly SwitcherRow[]; readonly selected: number },
+  width: number,
+): Line[] {
+  const inner = width - 4
+  const body: Line[] = [
+    [s('Sessions', { fg: theme.accent, bold: true })],
+    [s(state.counts, { fg: theme.muted })],
+  ]
+  state.rows.forEach((row, i) => {
+    const text = `${fit(row.number, 5)}${fit(row.id, 11)}${fit(row.status, 11)}${fit(row.model, 18)}${row.title}`
+    body.push(
+      i === state.selected
+        ? [
+            s('▸ ', { fg: theme.accent }),
+            s(truncate(text, inner - 2), { fg: theme.text, bold: true, bg: theme.completionCurrentBg }),
+          ]
+        : [s(truncate(`  ${text}`, inner), { fg: theme.muted })],
+    )
+  })
+  const kind = state.rows[state.selected]?.kind ?? 'new'
+  const footer =
+    kind === 'new'
+      ? ['New row: type prompt · Enter start · Tab model']
+      : [
+          kind === 'live' ? 'Session row: Enter switch · Ctrl+D close' : 'Resumable: Enter resume · d delete',
+          'Select +new to type a prompt',
+        ]
+  body.push(
+    [],
+    ...[...footer, '↑↓ move · Ctrl+N new · Ctrl+R refresh · Esc close'].map(line => [
+      s(truncate(line, inner), { fg: theme.muted }),
+    ]),
+  )
+  return box(body, width, theme.border)
+}

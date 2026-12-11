@@ -63,6 +63,9 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // Main counts reasoning tokens from what had arrived when it drew the row.
   [/~(\d+|<n>) tokens {2,}/g, '~<n> tokens  '],
   [/~\d+ tokens/g, '~<n> tokens'],
+  // The system prompt carries today's date (its weekday's length moves the count); its exact bytes
+  // are judged by scripts/contracts/capture.py (turns), not here.
+  [/(System Prompt — )[\d,]+( chars)/g, '$1<n>$2'],
   // Tokens per second is a measurement of the run, like a duration.
   [/↑ \d+ t\/s/g, '↑ <n> t/s'],
 ]

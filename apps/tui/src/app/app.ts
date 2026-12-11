@@ -34,7 +34,7 @@ import type { Terminal } from '../term/terminal'
 import type { Backend, Connection } from '../wire/backend'
 import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
-import { approvalChoices, type PaletteRow } from '../view/overlays'
+import { approvalChoices, type PaletteRow, type SwitcherRow } from '../view/overlays'
 import { skinned } from '../view/skin'
 import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
@@ -74,6 +74,8 @@ export interface Picker {
   readonly hint: string
   readonly values: readonly string[]
   selected: number
+  /** The session switcher's rows, drawn in its own columns. */
+  readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[] }
 }
 
 const DEFAULT_CONTEXT = 256_000
@@ -699,10 +701,11 @@ export class App {
         this.inputs.retry()
         return
       case 'queue-delete':
+        // Ctrl+X deletes the queued row being edited, else opens the session switcher (main).
         if (this.inputs.queue.editing !== null) {
           this.inputs.remove(this.inputs.queue.editing)
           this.draft.clear()
-        }
+        } else void runSlash(this, '/resume', { echo: false })
         return
       case 'editor':
         void this.openEditor()
@@ -1053,7 +1056,8 @@ export class App {
     if (picker === null) return
     const value = picker.values[picker.selected]
     this.picker = null
-    if (value === undefined) return
+    // The switcher's current row is this session: Enter just closes it.
+    if (value === undefined || value === '') return
     await runSlash(this, value, { echo: false })
   }
 

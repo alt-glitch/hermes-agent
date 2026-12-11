@@ -5,7 +5,9 @@
  */
 
 import { newRequestId, RpcError, type SessionId } from '@hermes/wire'
+import { busy } from '../model/turn'
 import { helpSections } from '../view/help'
+import type { SwitcherRow } from '../view/overlays'
 import { skinned } from '../view/skin'
 import { DARK, LIGHT } from '../view/theme'
 import type { App } from './app'
@@ -60,20 +62,44 @@ async function sessionPicker(app: App): Promise<void> {
     const days = Math.floor((now - at) / 86400)
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days}d ago`
   }
+  // Live: the session this UI shows (main also counts its daemon's other sessions; there is none).
+  const live: SwitcherRow = {
+    kind: 'live',
+    number: ' 1.',
+    id: 'current',
+    status: busy(app.turn) ? '▶ working' : '✓ idle',
+    model: app.facts.model ?? '',
+    title: app.facts.title ?? '(untitled)',
+  }
+  const stored = page.sessions.filter(s => s.id !== app.session)
+  const rows: SwitcherRow[] = [
+    {
+      kind: 'new',
+      number: ' +',
+      id: 'new',
+      status: '✎ draft',
+      model: 'current/default',
+      title: 'Start a new live session',
+    },
+    live,
+    ...stored.map((s, i) => ({
+      kind: 'stored' as const,
+      number: ` ${i + 2}.`,
+      id: s.id,
+      status: age(s.last_active_at),
+      model: s.model ?? '',
+      title: s.title ?? (s.preview || '(untitled)'),
+    })),
+  ]
   app.picker = {
     kind: 'sessions',
     title: 'Sessions',
-    subtitle: [`${page.sessions.length} resumable`],
-    rows: page.sessions.map(
-      s =>
-        `${s.id === app.session ? 'current   ' : s.id.slice(-8).padEnd(10)} ${age(s.last_active_at).padEnd(10)} ${(s.model ?? '').padEnd(17).slice(0, 17)} ${s.title ?? (s.preview || '(untitled)')}`,
-    ),
-    values: page.sessions.map(s => `/resume ${s.id}`),
-    hint: '↑↓ move · Enter resume · Esc close',
-    selected: Math.max(
-      0,
-      page.sessions.findIndex(s => s.id === app.session),
-    ),
+    subtitle: [],
+    rows: rows.map(r => r.title),
+    values: ['/new', '', ...stored.map(s => `/resume ${s.id}`)],
+    hint: '',
+    selected: 1,
+    switcher: { counts: `1 live · ${stored.length} resumable`, rows },
   }
 }
 
