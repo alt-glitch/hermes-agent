@@ -58,9 +58,9 @@ _NO_ENDPOINT = {
 }
 
 # ... and for `auto` when nothing is configured.
-_NO_PROVIDER = ("Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type `/login` in chat, "
-                "or add a key with `hermes auth add <provider>`. (Advanced: put an API key such as OPENROUTER_API_KEY "
-                "in {env}.)")
+_NO_PROVIDER = ("Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type `/login` in "
+                "chat, or add a key with `hermes auth add <provider>`. (Advanced: put an API key such as "
+                "OPENROUTER_API_KEY in {env}.)")
 
 
 def _shown(home: Home, environ: Mapping[str, str]) -> str:

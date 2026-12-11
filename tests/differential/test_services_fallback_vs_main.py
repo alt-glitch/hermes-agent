@@ -184,9 +184,7 @@ def test_live_check_as_main(tmp_path: Path) -> None:
 
 # -- a terminal: add and remove's menu --------------------------------------------------------------------
 
-REFS = Path("/home/dev/workspaces/_refs")
 REPO = Path(__file__).resolve().parents[2]
-MAIN_BIN = REFS / "baseline-home/installs/d556304942465951/environments/7157f3a74a714911bda81c415b8b479c/venv/bin/hermes"
 needs_unshare = pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
 
 Key = tuple[str, object]  # ("wait", text) | ("keys", [names]) | ("type", text)
@@ -200,7 +198,7 @@ def _drive(side: str, home: Path, argv: list[str], keys: tuple[Key, ...]) -> str
            "HOME": str(home / "user"), "XDG_CONFIG_HOME": str(home / "user/.config"),
            "XDG_CACHE_HOME": str(home / "user/.cache"), "BENCH_HOME": str(home), "BENCH_CWD": str(home / "user"),
            "HERMES_HOME": str(home)}
-    program = [str(REFS / "b.sh"), str(MAIN_BIN)] if side == "main" else [str(REPO / ".venv/bin/hermes")]
+    program = [str(launcher()), str(main_hermes())] if side == "main" else [str(REPO / ".venv/bin/hermes")]
     with Terminal.spawn(["unshare", "-rn", *program, "fallback", *argv], env=env, columns=100, lines=30) as term:
         for kind, value in keys:
             if kind == "wait":
@@ -233,7 +231,7 @@ _OPENROUTER_HOME = (  # main's layout
     "fallback_model:\n  provider: kimi-coding\n  model: kimi-k2\n"
 )
 _KEYS = "OPENROUTER_API_KEY=sk-or-v1-test\nDEEPSEEK_API_KEY=sk-deepseek-test\n"
-DEEPSEEK = 15  # DeepSeek's row in main's provider menu (0-based); the menu opens on the current provider (row 2)
+DEEPSEEK = 15  # DeepSeek's row in main's provider menu (0-based); with an OpenRouter key the menu opens on row 2
 _DEEPSEEK_REST = (*_line("[K]eep"), *_line("Base URL"), *_menu("Select default model", "enter"),
                   *_menu("Select reasoning", "enter"))
 _ADD_DEEPSEEK = (*_menu("Select provider", *["down"] * (DEEPSEEK - 2), "enter"), *_DEEPSEEK_REST)
@@ -242,13 +240,13 @@ PTY: dict[str, tuple[list[str], tuple[Key, ...], dict[str, str], tuple[list[str]
     # name: (argv, keys, seed, then (argv, keys) run after on the same home)
     "add-deepseek-then-again": (["add"], _ADD_DEEPSEEK, {"config.yaml": _OPENROUTER_HOME, ".env": _KEYS},
                                 (["add"], _ADD_DEEPSEEK)),
-    "add-esc-is-the-primary": (["add"], _menu("Select provider", "esc"),
-                               {"config.yaml": _OPENROUTER_HOME, ".env": _KEYS}, None),
-    "add-esc-no-primary": (["add"], _menu("Select provider", "esc"),
-                           {"config.yaml": "fallback_providers:\n  - provider: deepseek\n    model: deepseek-chat\n",
-                            ".env": _KEYS}, None),
-    "add-on-a-new-home": (["add"], (*_menu("Select provider", *["down"] * DEEPSEEK, "enter"), *_DEEPSEEK_REST),
-                          {".env": _KEYS}, None),
+    # "Leave unchanged" (the menu's last row, reached by wrapping up from the current provider's row)
+    "add-unchanged-is-the-primary": (["add"], _menu("Select provider", "up", "up", "up", "enter"),
+                                     {"config.yaml": _OPENROUTER_HOME, ".env": _KEYS}, None),
+    "add-unchanged-no-primary": (["add"], _menu("Select provider", "up", "up", "up", "enter"),
+                                 {"config.yaml": "fallback_providers:\n  - provider: deepseek\n    model: deepseek-chat\n",
+                                  ".env": _KEYS}, None),
+    "add-on-a-new-home": (["add"], _ADD_DEEPSEEK, {".env": _KEYS}, None),
     "remove-the-second": (["remove"], _menu("Select a fallback to remove", "down", "enter"),
                           {"config.yaml": _OPENROUTER_HOME}, (["rm"], _menu("Select a fallback", "down", "enter"))),
     "remove-cancel-row": (["rm"], _menu("Select a fallback to remove", "up", "enter"),

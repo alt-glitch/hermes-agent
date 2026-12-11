@@ -8,7 +8,6 @@ was cancelled or raised; what else the picker saved (a key in `.env`, a sign-in)
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from hermes.core.config.store import ConfigStore
 from hermes.model.credentials import AuthStore
@@ -146,7 +145,7 @@ def _restore(home: Path, model_before: object, active_before: object) -> None:
     if _active_provider(home) == active_before:
         return
 
-    def put_back(document: dict[str, Any]) -> None:
+    def put_back(document: dict[str, object]) -> None:
         if active_before is _ABSENT:
             document.pop("active_provider", None)
         else:
