@@ -15,11 +15,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.repl import modals
-
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
+    from hermes.cli.repl.modals import Finished, Modals
     from hermes.cli.repl.skins import Skin
     from hermes.core.i18n import Strings
     from hermes.slash import Confirm
@@ -39,6 +38,8 @@ class Confirming:
 
 def confirm_panel(state: Confirming, strings: Strings, *, columns: int, rows: int) -> Fragments:
     """`main`'s confirmation panel: title, the detail, numbered choices with their notes, the keys."""
+    from hermes.cli.repl import modals
+
     confirm = state.confirm
     title = confirm.title or strings("cli.tui.confirm_title")
     footer = strings("cli.tui.confirm_footer")
@@ -70,24 +71,42 @@ class Prompts:
     a confirmation first (it can only open while no question waits)."""
 
     def __init__(self, strings: Strings, skin: Skin, config: Mapping[str, Any], *,
-                 clock: Callable[[], float] = time.monotonic, reply: Callable[[modals.Finished], object] | None = None):
-        display = config.get("display")
-        persist = display.get("persist_prompts", True) if isinstance(display, Mapping) else True
+                 clock: Callable[[], float] = time.monotonic, reply: Callable[[Finished], object] | None = None):
         self.strings = strings
-        self.modals = modals.Modals(strings, skin, timeouts=modals.Timeouts.from_config(config), clock=clock,
-                                    summaries=persist is not False, **({"reply": reply} if reply else {}))
         self.confirming: Confirming | None = None
+        self._skin, self._config, self._reply = skin, config, reply
+        self._modals: Modals | None = None
         self._clock = clock
         self._painted = clock()
 
     @property
+    def modals(self) -> Modals:
+        """The agent's questions; built with the first one (the chat's first frame never loads them)."""
+        if self._modals is None:
+            from hermes.cli.repl import modals
+
+            display = self._config.get("display")
+            persist = display.get("persist_prompts", True) if isinstance(display, Mapping) else True
+            self._modals = modals.Modals(self.strings, self._skin, timeouts=modals.Timeouts.from_config(self._config),
+                                         clock=self._clock, summaries=persist is not False,
+                                         **({"reply": self._reply} if self._reply else {}))
+        return self._modals
+
+    @property
     def asking(self) -> bool:
         """An agent question is on screen: keys go to it, not to the composer."""
-        return self.modals.open and self.confirming is None
+        return self._modals is not None and self._modals.open and self.confirming is None
 
     @property
     def shown(self) -> bool:
-        return self.confirming is not None or self.modals.open
+        return self.confirming is not None or (self._modals is not None and self._modals.open)
+
+    def tick(self) -> list[str]:
+        """Answer the shown question as timed out once its deadline passes; the lines to print."""
+        return self._modals.tick() if self._modals is not None else []
+
+    def composer(self) -> Fragments:
+        return self._modals.composer() if self._modals is not None else []
 
     def on_event(self, event: object) -> list[str]:
         """Follow the agent's questions: `QuestionOpened` queues one for the screen, its
@@ -97,10 +116,10 @@ class Prompts:
 
         if isinstance(event, QuestionOpened):
             self.modals.opened(event.question)
-        elif isinstance(event, QuestionClosed):
-            return self.modals.closed(event.id, event.outcome)
-        elif isinstance(event, TurnEnded):
-            self.modals.clear()
+        elif isinstance(event, QuestionClosed) and self._modals is not None:
+            return self._modals.closed(event.id, event.outcome)
+        elif isinstance(event, TurnEnded) and self._modals is not None:
+            self._modals.clear()
         return []
 
     # -- the confirmation --------------------------------------------------------------------------
@@ -154,12 +173,12 @@ class Prompts:
     def panel(self, columns: int, rows: int) -> Fragments:
         if self.confirming is not None:
             return confirm_panel(self.confirming, self.strings, columns=columns, rows=rows)
-        return self.modals.panel(columns, rows)
+        return self._modals.panel(columns, rows) if self._modals is not None else []
 
     def hint(self) -> Fragments:
         state = self.confirming
         if state is None:
-            return self.modals.hint()
+            return self._modals.hint() if self._modals is not None else []
         remaining = max(0, int(state.deadline - self._clock()))
         return [("class:hint", "  " + self.strings("cli.tui.hint_slash_confirm")),
                 ("class:clarify-countdown", f"  ({remaining}s)")]

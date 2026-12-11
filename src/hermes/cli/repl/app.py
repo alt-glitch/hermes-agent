@@ -222,9 +222,7 @@ class Repl:
         asking = Condition(lambda: self.prompts.asking)
         for key in KEYS:   # every key an open question uses goes to it (Ctrl+C still interrupts)
             kb.add(key, filter=asking, eager=key != "<any>")(self._on_modal_key)
-        from hermes.cli.repl.modals import style
-
-        styles = {**style(self.view.skin), **self.view.prompt_style()}
+        styles = {**chrome.prompt_styles(self.view.skin), **self.view.prompt_style()}
         return Application(layout=Layout(self._layout(), focused_element=self.input), key_bindings=kb,
                            style=Style.from_dict(styles), full_screen=False,
                            mouse_support=False, erase_when_done=True)
@@ -261,7 +259,7 @@ class Repl:
         shown, asking = Condition(lambda: self.prompts.shown), Condition(lambda: self.prompts.asking)
         panel = ConditionalContainer(Window(FormattedTextControl(self._panel), wrap_lines=True), filter=shown)
         hint = ConditionalContainer(Window(FormattedTextControl(self.prompts.hint), height=1), filter=shown)
-        self.answer_box = Window(FormattedTextControl(self.prompts.modals.composer, focusable=True, show_cursor=True),
+        self.answer_box = Window(FormattedTextControl(self.prompts.composer, focusable=True, show_cursor=True),
                                  height=1, dont_extend_height=True)
         composer = [ConditionalContainer(self.input, filter=~asking),
                     ConditionalContainer(self.answer_box, filter=asking)]
@@ -626,7 +624,7 @@ class Repl:
 
     def _tick_prompts(self) -> bool:
         """Time out the question or confirmation on screen once its deadline passes."""
-        lines = self.prompts.modals.tick()
+        lines = self.prompts.tick()
         for line in lines:
             self.view.write(self.view.prompt_line(line))
         if lines:

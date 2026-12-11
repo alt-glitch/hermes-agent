@@ -72,9 +72,9 @@ class Options:
 def new_session_id() -> str:
     """A new conversation's id in main's format: `local-` and 64 hex digits (main derives them
     from its gateway's identities; nothing reads that derivation back)."""
-    import secrets
+    import os
 
-    return "local-" + secrets.token_hex(32)
+    return "local-" + os.urandom(32).hex()
 
 
 def parse(ctx: Context) -> Launch:

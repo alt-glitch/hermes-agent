@@ -25,6 +25,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from hermes.cli.repl.chrome import prompt_styles as style
+
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
@@ -561,8 +563,8 @@ def _clarify_panel(state: ClarifyState, strings: Strings, columns: int, rows: in
         first = max(0, min(min(start, end - budget), len(body) - budget))
         body = body[first:first + budget]
     box.top(title, "class:clarify-title").row("class:clarify-question", header)
-    for style, text in body:
-        box.row(style, text)
+    for look, text in body:
+        box.row(look, text)
     return box.close()
 
 
@@ -608,22 +610,6 @@ def composer(state: State, strings: Strings, glyph: str = CURSOR) -> Fragments:
     if not text:
         return [lead, ("[SetCursorPosition]", ""), ("class:placeholder", strings(placeholder))]
     return [lead, ("", text), ("[SetCursorPosition]", "")]
-
-
-def style(skin: Skin) -> dict[str, str]:
-    """The prompt_toolkit classes the panels use, from the skin's colors as `main` maps them."""
-    title, text = skin.color("banner_title", "#FFD700"), skin.color("banner_text", "#FFF8DC")
-    dim, rule = skin.color("banner_dim", "#555555"), skin.color("input_rule", "#CD7F32")
-    warn, error = skin.color("ui_warn", "#FF8C00"), skin.color("ui_error", "#FF6B6B")
-    return {
-        "hint": f"{dim} italic", "placeholder": f"{dim} italic", "prompt-working": f"{dim} italic",
-        "clarify-border": rule, "clarify-title": f"{title} bold", "clarify-question": f"{text} bold",
-        "clarify-choice": dim, "clarify-selected": f"{title} bold", "clarify-active-other": f"{title} italic",
-        "clarify-answer": "#98FB98", "clarify-countdown": rule,
-        "sudo-prompt": f"{error} bold", "sudo-border": rule, "sudo-title": f"{error} bold", "sudo-text": text,
-        "approval-border": rule, "approval-title": f"{warn} bold", "approval-desc": f"{text} bold",
-        "approval-cmd": f"{dim} italic", "approval-choice": dim, "approval-selected": f"{title} bold",
-    }
 
 
 # -- the open questions ----------------------------------------------------------------------------
