@@ -7,6 +7,9 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
   and the elision marker.
 - `_plan`: the pure planner: the head, the old tool results to stub, the window `[start, end)`.
 - `_stubs`: one-line tool-result stubs and the archive of originals under `cache/pruned/`.
+- `_sample`: the summarizer's input held to 160,000 characters (evenly spaced runs of records).
+- `_skills`: `[SKILL_PRUNED: ...]` markers for skills leaving the context, the skill rule, protected bodies.
+- `_media`: which pictures a compaction keeps, and the learned per-picture token price.
 - `_summary`: the summarizer request (typed turns, fresh or updating form), the grounding and the
   mechanical sections of its reply, and the deterministic fallback summary.
 - `_assemble`: saving originals and building the new rows with the summary placed.
@@ -16,6 +19,7 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
 
 from hermes.agent.compaction._compact import Outcome, Place, Result, Summarize, SummaryFailed, compact
 from hermes.agent.compaction._guard import Gauge, Guard
+from hermes.agent.compaction._media import image_cost, learn
 from hermes.agent.compaction._plan import Window, plan
 from hermes.agent.compaction._policy import (
     CompactionPolicy,
@@ -30,5 +34,6 @@ from hermes.agent.compaction._rows import is_carrier
 
 __all__ = [
     "CompactionPolicy", "Gauge", "Guard", "Outcome", "Place", "Result", "Summarize", "SummaryFailed", "Window",
-    "compact", "is_carrier", "plan", "request_tokens", "rough", "rough_rows", "row_price", "stated_window", "texts",
+    "compact", "image_cost", "is_carrier", "learn", "plan", "request_tokens", "rough", "rough_rows", "row_price",
+    "stated_window", "texts",
 ]

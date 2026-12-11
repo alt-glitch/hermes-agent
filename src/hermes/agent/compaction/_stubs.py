@@ -14,6 +14,7 @@ from typing import Any
 from hermes.agent.compaction._policy import texts
 from hermes.agent.compaction._rows import json_object
 from hermes.agent.compaction._skills import MARKER_PREFIX, marker, without_rule
+from hermes.agent.compaction._skills import rule as rule_text
 
 MIN_CHARS = 200                        # a result this short is never stubbed
 _POINTER = re.compile(r" — full result: \S*cache/pruned/[A-Za-z0-9_.-]+")
@@ -121,6 +122,14 @@ def _skill_view(args: Mapping[str, Any], content: str) -> str:
     keep = MARKER_PREFIX in content if is_stub(content) else not failed
     return f"[skill_view] name={skill}{failed} ({len(content):,} chars)" + (
         " " + marker(str(skill)) if skill != "?" and keep else "")
+
+
+def with_pointer(content: object, pointer: str) -> Any:
+    """A stub naming its archived original, the pointer ahead of a skill rule the stub carries."""
+    if isinstance(content, list):
+        return [*content, {"type": "text", "text": pointer.strip(" —")}]
+    head, sep, rule = str(content).partition(f"\n\n{rule_text()}")
+    return f"{head}{pointer}{sep}{rule}"
 
 
 def has_pointer(content: str) -> bool:

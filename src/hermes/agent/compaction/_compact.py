@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.agent.compaction._assemble import assemble, commit
-from hermes.agent.compaction._plan import Window, plan
+from hermes.agent.compaction._media import strip_history
+from hermes.agent.compaction._plan import Window, pending_round, plan, spared_round
 from hermes.agent.compaction._policy import CompactionPolicy, rough_rows, texts
 from hermes.agent.compaction._rows import Row, is_carrier, is_real_user, prior_content, summary_body
 from hermes.agent.compaction._skills import view_names
@@ -97,9 +98,11 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
     archive = Archive(place.home, place.display_home, place.session_id)
     committed = commit(rows, window, archive)
     built = assemble(committed, window, scan.tail_start, scan.carriers, summary, archive, rows)
-    if rough_rows(built.rows) > rough_rows(rows):
+    spared = pending_round(built.rows) if spared_round(rows, policy) else range(0)
+    new = tuple(strip_history(built.rows, spared))
+    if rough_rows(new, policy.image_cost) > rough_rows(rows, policy.image_cost):
         return Result(Outcome.GREW, error=error, cooldown=cooldown)
-    return Result(outcome, built.rows, window.end - window.start, built.carrier,
+    return Result(outcome, new, window.end - window.start, built.carrier,
                   len(rows) - max(window.end, scan.tail_start), error, cooldown)
 
 

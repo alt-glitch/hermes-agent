@@ -4,7 +4,7 @@ turn, `--resume` after the first) and through `Session` (opened, then resumed pe
 chat request is compared: the same count, the same messages, the summarizer's request whole.
 
 Normalized: session ids (`main`'s `local-<hash>`, ours `YYYYmmdd_HHMMSS_xxxxxx`), the archive
-files' timestamps, dates, and the home and work paths. The system prompt and tools[] of the
+files' timestamps, dates, a kept picture's file name, and the home and work paths. The system prompt and tools[] of the
 agent's own requests are compared within each side only (each side repeats its first request's
 bytes through every compaction): `main`'s `chat -q` surface and the session's differ in ways
 that belong to the prompt-surface slice, not to compaction. For the same reason the scripted
@@ -14,7 +14,8 @@ Cases: the first compaction (10 turns, during turn 8), a second one that updates
 (15 turns, during turn 14), a summarizer that replies empty (abort, a 30 s cooldown that holds
 compaction through the next turn), the provider refusing turn 5's last call as over its window
 (the compaction that answers it, then the same call again), and a window of 100,000 whose first
-compaction summarizes more than the summarizer's 160,000-character input cap (sampled runs).
+compaction summarizes more than the summarizer's 160,000-character input cap (sampled runs), and a
+picture attached on the turn that compacts (priced at main's 1,500 tokens in the tail walk).
 
 Rows `main` reaches only through long or unusual conversations go through `main`'s
 `ContextCompressor.compress` in-process instead (`main_compressor.py`, `main`'s interpreter) and
@@ -57,8 +58,9 @@ OVERFLOW = {"status": 400, "error": "This model's maximum context length is 6400
 
 
 def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int = 0, *, rounds: int = 1,
-             lines: int = 300, window: int = 64_000) -> list[dict]:
-    """Each turn reads *rounds* files of *lines* lines, one `terminal` call per round."""
+             lines: int = 300, window: int = 64_000, picture_at: int = 0) -> list[dict]:
+    """Each turn reads *rounds* files of *lines* lines, one `terminal` call per round. Turn
+    *picture_at* also attaches a picture (a vision model: it is sent as an `image_url` part)."""
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
@@ -75,7 +77,13 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
     try:
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
                                           f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
-                                          f"  context_length: {window}\n")
+                                          f"  context_length: {window}\n"
+                                          + ("  supports_vision: true\n" if picture_at else ""))
+        picture = root / "red.png"
+        if picture_at and not picture.exists():
+            from PIL import Image
+
+            Image.new("RGB", (4, 3), (200, 10, 10)).save(picture)
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC")
         session_id = ""
@@ -83,7 +91,8 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
             prompt = f"Turn {i}: read f{i}.txt and tell me what you see."
             if side == "main":
                 argv = [str(oneshot.BSH), str(oneshot.MAIN_BIN), "chat", *(["--resume", session_id] if session_id
-                                                                         else []), "-q", prompt]
+                                                                         else []), "-q", prompt,
+                        *(["--image", str(picture)] if i == picture_at else [])]
                 subprocess.run(argv, env=env, cwd=work, capture_output=True, text=True, timeout=600,
                                stdin=subprocess.DEVNULL, check=True)
                 session_id = session_id or sqlite3.connect(home / "state.db").execute(
@@ -93,7 +102,7 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
                 session = (Session.resume(Home.at(home), session_id, environ=env, options=options) if session_id
                            else Session.open(Home.at(home), environ=env, cwd=work, options=options))
                 with session:
-                    session.run_turn(prompt)
+                    session.run_turn(prompt, images=[picture] if i == picture_at else ())
                     session_id = session.id
     finally:
         server.shutdown()
@@ -112,6 +121,8 @@ def normalized(log: Path, home: Path, work: Path) -> list[dict]:
                            (str(work.resolve()), "$WORK"), (str(work), "$WORK")):
             text = text.replace(raw, token)
         text = re.sub(r"local-[0-9a-f]{64}|\d{8}_\d{6}_[0-9a-f]{6}", "$SID", text)
+        # `main` names a kept picture `upload_<random>.<ext>`, the rewrite keeps the file's own name.
+        text = re.sub(r"(native-inputs/[0-9a-f]{64}/)[^\]\s/\"]+", r"\1$NAME", text)
         return re.sub(r"\d{4}-\d{2}-\d{2}", "$DATE", re.sub(r"\d{8}T\d{6}Z", "$STAMP", text))
 
     def tree(node: object) -> object:
@@ -141,6 +152,7 @@ def comparable(bodies: list[dict]) -> list[dict]:
     pytest.param(9, "", 1, 0, {}, id="empty-summary"),
     pytest.param(6, SUMMARY, 1, 5, {}, id="overflow"),
     pytest.param(12, SUMMARY, 1, 0, {"rounds": 4, "lines": 70, "window": 100_000}, id="sampled-input"),
+    pytest.param(10, SUMMARY, 1, 0, {"picture_at": 8}, id="picture-on-the-compacting-turn"),
 ])
 def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: str, summarizer_calls: int,
                                          overflow_at: int, shape: dict) -> None:
@@ -150,7 +162,7 @@ def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: st
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):
         assert mine == main, f"request {n} differs"
-    if shape:  # the case is about the summarizer's input: it must have been sampled
+    if shape.get("rounds"):  # the case is about the summarizer's input: it must have been sampled
         assert any("chars elided — recover via session_search" in str(b["messages"]) for b in theirs
                    if "tools" not in b)
 
@@ -367,6 +379,38 @@ def test_a_stranded_skill_keeps_its_marker(tmp_path: Path) -> None:
     assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == main["rows"]
 
 
+def picture(seed: int, size: int) -> dict:
+    """An `image_url` part whose data URL is *size* characters long (its bytes never count as text)."""
+    data = "".join(random.Random(seed).choices("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+                                               k=size))
+    return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}
+
+
+def screenshot_round(tag: str, seed: int, size: int) -> list[dict]:
+    """A tool call whose result carries a picture (a screenshot tool's shape)."""
+    call = main_call(f"call_{tag}", "browser_vision", {"question": "what is on screen"})
+    return [{"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": f"call_{tag}", "name": "browser_vision", "tool_name": "browser_vision",
+             "content": [{"type": "text", "text": f"Screenshot {tag} taken."}, picture(seed, size)]}]
+
+
+def pictures_through() -> list[dict]:
+    """Two user turns that attached pictures (the older loses them), five screenshot results (the
+    newest three keep theirs through the prune, then only the newest), plain turns between, and a
+    40 KB picture on the newest request that must cost 1,500 tokens in the tail walk, not 10,000."""
+    rng = random.Random(7)
+    def asked(text: str, seed: int, size: int) -> dict:
+        return {"role": "user", "content": [{"type": "text", "text": text}, picture(seed, size)]}
+
+    return [asked("What is this chart?", 1, 30_000), {"role": "assistant", "content": "A bar chart."},
+            *(row for i in range(5) for row in terminal_turn(i, rng, 200)),
+            {"role": "user", "content": "Look at the page."},
+            *(row for k in range(5) for row in screenshot_round(f"v{k}", 10 + k, 8_000)),
+            {"role": "assistant", "content": "Seen all five."},
+            *(row for i in range(5, 9) for row in terminal_turn(i, rng, 120)),
+            asked("And this one?", 2, 40_000), {"role": "assistant", "content": "A pie chart."}]
+
+
 @pytest.mark.parametrize(("rows", "window", "sign", "fail"), [
     pytest.param(sampled_rows, 400_000, "chars elided — recover via session_search", None, id="sampled-runs"),
     pytest.param(previous_over_cap, 64_000, "[summary input truncated: omitted", None,
@@ -376,6 +420,7 @@ def test_a_stranded_skill_keeps_its_marker(tmp_path: Path) -> None:
     pytest.param(skills_protected, 64_000, "Step 119 of the lint procedure", None, id="skills-protected"),
     pytest.param(skills_stale_tail, 64_000, "[SKILL_PRUNED: content lost in compression; reload with "
                  "skill_view(name='checks')]", None, id="skills-stale-tail"),
+    pytest.param(pictures_through, 64_000, "[Attached image — stripped after compression]", None, id="pictures"),
 ])
 def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign: str, fail: str | None) -> None:
     """*sign*: what the case is about shows in `main`'s request or rows."""

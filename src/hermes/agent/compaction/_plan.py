@@ -13,7 +13,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.compaction._policy import CompactionPolicy, row_price, texts
+from hermes.agent.compaction._media import retire_tool_images, without_images
+from hermes.agent.compaction._policy import CompactionPolicy, texts
 from hermes.agent.compaction._rows import Row, calls_by_id, is_carrier, is_real_user, last_real_user, text_of
 from hermes.agent.compaction._skills import is_protected, protected
 from hermes.agent.compaction._stubs import MIN_CHARS, demotable, summarize_result
@@ -80,8 +81,8 @@ def _walk(rows: Sequence[Row], head: int, ceiling: int, floor: int, *, at_break:
     return cut, spent
 
 
-def _plain(rows: Sequence[Row]) -> Price:
-    return lambda i: row_price(rows[i])
+def _plain(rows: Sequence[Row], policy: CompactionPolicy) -> Price:
+    return lambda i: policy.price(rows[i])
 
 
 def _newest_carrier(rows: Sequence[Row], head: int) -> int:
@@ -93,9 +94,9 @@ def tail_cut(rows: Sequence[Row], head: int, policy: CompactionPolicy) -> int:
     available = max(0, n - head - 1)
     min_tail = min(max(3, min(policy.protect_last_n, _ROW_FLOOR)), max(3, available - 2), available) \
         if available > 1 else 0
-    floor = 0 if soft >= min_tail * row_price({}) else min_tail
+    floor = 0 if soft >= min_tail * policy.price({}) else min_tail
     newest = _newest_carrier(rows, head)  # rows up to the newest summary are folded into it: they cost nothing
-    price: Price = (lambda i: 0 if i <= newest else row_price(rows[i])) if newest >= 0 else _plain(rows)
+    price: Price = (lambda i: 0 if i <= newest else policy.price(rows[i])) if newest >= 0 else _plain(rows, policy)
     cut, spent = _walk(rows, head, soft, floor, at_break=False, price=price)
     if cut <= head and 0 < spent <= soft:
         cut, _ = _walk(rows, head, budget, min_tail, at_break=True, price=price)
@@ -105,11 +106,11 @@ def tail_cut(rows: Sequence[Row], head: int, policy: CompactionPolicy) -> int:
     cut = backward(rows, cut)
     user = last_real_user(rows, head)
     anchored = _keep_user(rows, cut, head, user)
-    split = (anchored < cut and isinstance(rows[user].get("content"), str) and row_price(rows[user]) <= soft
+    split = (anchored < cut and isinstance(rows[user].get("content"), str) and policy.price(rows[user]) <= soft
              and any(rows[i].get("tool_calls") for i in range(user, cut))
-             and _walk(rows, anchored, soft, 0, at_break=False, price=_plain(rows))[0] > anchored)
+             and _walk(rows, anchored, soft, 0, at_break=False, price=_plain(rows, policy))[0] > anchored)
     if not split:
-        cut = _keep_reply(rows, anchored, head, soft)
+        cut = _keep_reply(rows, anchored, head, policy)
     return min(n, forward(rows, max(cut, _progress_floor(rows, head, cut))))
 
 
@@ -124,7 +125,7 @@ def _keep_user(rows: Sequence[Row], cut: int, head: int, user: int) -> int:
     return max(pair_end, head + 1)
 
 
-def _keep_reply(rows: Sequence[Row], cut: int, head: int, soft: int) -> int:
+def _keep_reply(rows: Sequence[Row], cut: int, head: int, policy: CompactionPolicy) -> int:
     """Keep the newest visible assistant reply (and its turn's earlier text rows) in the tail,
     unless that would keep tool output priced over the soft ceiling."""
     last, last_any = -1, -1
@@ -143,7 +144,7 @@ def _keep_reply(rows: Sequence[Row], cut: int, head: int, soft: int) -> int:
             return cut
         new_cut = max(backward(rows, anchor), head + 1)
         heavy = (any(rows[i].get("tool_calls") for i in range(new_cut, cut))
-                 and sum(row_price(rows[i]) for i in range(new_cut, cut)) > soft)
+                 and sum(policy.price(rows[i]) for i in range(new_cut, cut)) > policy.soft_ceiling)
         if not (new_cut < cut and heavy):
             return new_cut
     return cut
@@ -193,19 +194,25 @@ def prune(rows: Sequence[Row], policy: CompactionPolicy) -> list[dict[str, Any]]
     result = [dict(row) for row in rows]
     n, calls = len(result), calls_by_id(result)
     protect = min(policy.protect_last_n, n, _ROW_FLOOR)
-    boundary = min(_walk(result, 0, policy.tail_budget, protect, at_break=True, price=_plain(result))[0], n - protect)
-    unread = pending_round(result)
-    spared = range(unread.start - 1, unread.stop) if unread and unread.start > 0 and \
-        result[unread.start - 1].get("tool_calls") else unread
-    if sum(row_price(result[i]) for i in spared) > int(policy.input_window * 0.20):
-        spared = range(0)
+    boundary = min(_walk(result, 0, policy.tail_budget, protect, at_break=True, price=_plain(result, policy))[0],
+                   n - protect)
+    unread, spared = pending_round(result), spared_round(result, policy)
     boundary = min(boundary, spared.start) if spared else boundary
     _dedupe(result)
     keep = protected(result, boundary)  # a skill just loaded, or named in the tail, keeps its body
     for i in range(max(0, boundary)):
         demote(result, i, calls, unread=i in unread, skills=keep)
+    retire_tool_images(result, spared)  # the newest pictures stay; older ones would ride every request
     _pressure(result, boundary, policy, calls, spared, unread)
     return result
+
+
+def spared_round(rows: Sequence[Row], policy: CompactionPolicy) -> range:
+    """The unread round (with its call row), spared by every pass when it fits a fifth of the input window."""
+    unread = pending_round(rows)
+    spared = range(unread.start - 1, unread.stop) if unread and unread.start > 0 and \
+        rows[unread.start - 1].get("tool_calls") else unread
+    return range(0) if sum(policy.price(rows[i]) for i in spared) > int(policy.input_window * 0.20) else spared
 
 
 def _dedupe(result: list[dict[str, Any]]) -> None:
@@ -225,6 +232,11 @@ def demote(result: list[dict[str, Any]], i: int, calls: Mapping[str, tuple[str, 
     """Replace the tool result at *i* with its stub; an unread one keeps its head and tail. A
     `skill_view` of one of *skills* stays whole."""
     row = result[i]
+    if row.get("role") == "tool" and isinstance(row.get("content"), list):
+        parts = without_images(row["content"], texts()["media"]["tool"])
+        if parts is not None:
+            result[i] = {**row, "content": parts}
+        return parts is not None
     if row.get("role") != "tool" or not demotable(row.get("content")):
         return False
     content = str(row["content"])
@@ -248,7 +260,7 @@ def _pressure(result: list[dict[str, Any]], boundary: int, policy: CompactionPol
     end = len(result) - min(_KEEP_RECENT, len(result))
 
     def over() -> bool:
-        return sum(row_price(result[i]) for i in range(start, len(result))) > soft
+        return sum(policy.price(result[i]) for i in range(start, len(result))) > soft
 
     if end <= boundary or not over():
         return
