@@ -24,6 +24,10 @@ dependencies = [
   "cryptography==50.0.2",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.1.0",
+  # Every model call (hermes.model.client) as main makes it: the transport its provider SDKs use, configured as
+  # main configures it, with SOCKS proxies; server-sent events through httpx-sse (main's lock carries it).
+  "httpx[socks]==0.28.1",
+  "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
