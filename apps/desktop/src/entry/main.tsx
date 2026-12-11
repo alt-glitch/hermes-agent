@@ -1,14 +1,14 @@
 /** The app window's entry: the real bridge, and the backend main hands out. */
 
-import type { Bridge } from '@hermes/desktop-ipc'
+import { isProfileId } from '@hermes/desktop-ipc'
 import { dialWebSocket } from '@hermes/wire'
 
 import { BackendUnavailable } from '../boot/driver'
 import { browserKeyValue } from '../core/kv'
 import { hashLocation, mount } from './root'
 
-/** Main's preload puts the bridge here (`@hermes/desktop-ipc/window`). */
-const bridge = (window as unknown as { readonly hermes: Bridge }).hermes
+/** Main's preload puts the bridge here (typed by `@hermes/desktop-ipc/window`, in this package's tsconfig). */
+const bridge = window.hermes
 
 const root = document.getElementById('root')
 if (root !== null) {
@@ -17,10 +17,12 @@ if (root !== null) {
     kv: browserKeyValue(window.localStorage, window),
     location: hashLocation(window),
     clock: () => Date.now(),
-    dial: async profile => {
+    dial: async (profile, options) => {
+      if (profile !== null && !isProfileId(profile)) throw new Error(`not a profile name: ${profile}`)
+      const which = profile === null ? {} : { profile }
       const result = await bridge.invoke(
-        'backend.connect',
-        profile === null ? {} : { profile: profile as never },
+        options?.recycle === true ? 'backend.recycle' : 'backend.connect',
+        which,
       )
       if (!result.ok) throw new BackendUnavailable(result.failure)
       const { connection } = result

@@ -13,6 +13,7 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
+import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
 import { formatRoute, parseRoute, type Route } from './routes'
@@ -93,6 +94,8 @@ export interface Services extends WindowBasics {
   readonly previews: Store<ReadonlyMap<AttachmentId, string>>
   /** Show the app in `locale` and save it as the agent's `display.language`. */
   setLocale(locale: string): Promise<void>
+  /** The window's toasts. */
+  readonly toasts: Toasts
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -200,6 +203,13 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   if (typeof saved === 'string' && isBundledLocale(saved) && saved !== window.translator.get().locale)
     await window.speak(saved)
   const settings = createSettingsStore({ client: profile => backends.client(profile), home: scope })
+  const toasts = createToasts({
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  })
+  watchBackend(window, backends, toasts)
 
   return {
     ...window,
@@ -219,7 +229,36 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       await window.speak(locale)
       await settings.write(scope, 'display.language', locale)
     },
+    toasts,
   }
+}
+
+/**
+ * A ready backend that stops answering gets main's toast: "Hermes stopped working in the
+ * background", with Restart Hermes, which replaces the server and resumes every stream.
+ */
+const watchBackend = (window: WindowBasics, backends: Backends, toasts: Toasts): void => {
+  const { t } = window
+  window.bridge.on('backend.exited', ({ profile }) => {
+    toasts.show({
+      id: `backend-exited-${profile}`,
+      kind: 'error',
+      title: t.t('boot.errors.backendStopped'),
+      message: t.t('boot.errors.backgroundExited'),
+      action: {
+        label: t.t('boot.errors.restartHermes'),
+        run: () =>
+          void backends.restart(profile).catch((error: unknown) =>
+            toasts.show({
+              id: `backend-exited-${profile}`,
+              kind: 'error',
+              title: t.t('notifications.errors.restartHermesFailed'),
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          ),
+      },
+    })
+  })
 }
 
 export const ServicesContext = createContext<Services | null>(null)

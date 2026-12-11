@@ -11,6 +11,7 @@ import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
 import { Commands } from '../../commands/commands'
+import { ToastStack } from '../../notify/toast-stack'
 import './portal-shell.css'
 
 export const PortalShell = () => {
@@ -41,7 +42,9 @@ export const PortalShell = () => {
         <SetupLayer />
         {overlay !== null && <PageHost route={overlay} />}
         <StatusBar />
-        <section aria-label={t.t('notifications.region')} className="portal-toasts" />
+        <section aria-label={t.t('notifications.region')} className="portal-toasts">
+          <ToastStack where={null} />
+        </section>
       </div>
     </Commands>
   )

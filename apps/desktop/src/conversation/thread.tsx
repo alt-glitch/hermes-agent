@@ -22,6 +22,7 @@ import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolTitle } from './tool-title'
+import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
@@ -34,11 +35,6 @@ const useElapsed = (from: number | null): number => {
     return () => clearInterval(timer)
   }, [from, clock])
   return from === null ? 0 : Math.max(0, Math.floor((now - from) / 1000))
-}
-
-const openExternal = (url: string): void => {
-  const { hermes } = window as unknown as { hermes?: { invoke(ch: string, p: unknown): Promise<unknown> } }
-  void hermes?.invoke('shell.openExternal', { url })
 }
 
 const ScaffoldLine = ({
@@ -179,6 +175,9 @@ const ToolLine = ({
 
 const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Timings }) => {
   const asked = useContext(AskedCalls)
+  const { bridge } = useServices()
+  const openExternal = (url: string): void =>
+    void bridge.invoke('shell.openExternal', { url }).catch(() => false)
   switch (item.kind) {
     case 'reasoning':
       return <ReasoningLine item={item} since={timings.started.get(item.key) ?? null} />
@@ -364,12 +363,15 @@ const BlockView = ({
       return <ResponseView block={block} timings={timings} />
     case 'turn-end':
       return <TurnEndView error={block.error} outcome={block.outcome} />
-    case 'notice':
+    case 'notice': {
+      const review = reviewOf(block.text)
+      if (review !== null) return <ReviewNote review={review} />
       return (
         <div className="thread-notice" data-level={block.level}>
           {block.text}
         </div>
       )
+    }
     case 'gap':
       return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
   }
