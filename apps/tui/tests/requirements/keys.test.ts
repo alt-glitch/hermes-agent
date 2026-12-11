@@ -1,13 +1,15 @@
 /**
  * Terminal requirements K01-K20 (`notes/plans/terminal.md` section 3): what a terminal sends that
  * is typing reaches the draft whole; what it sends that is not typing (replies, reports, chords)
- * never does. Each row types bytes into a real terminal core in front of the probe (`probe.ts`)
- * and reads, off the screen that core drew, the draft's code points and the composer row.
+ * never does. Each row types bytes into a real terminal core in front of the shipped UI
+ * (`dist/hermes-terminal.js`, see `stacks.ts`), reads the composer off the screen that core drew,
+ * then submits the draft and reads what the UI sent to its backend: the draft code point for code
+ * point.
  *
  * Multiplexers have limits of their own, which no program behind them can change:
  * - tmux 3.4 and Zellij 0.46 draw an emoji ZWJ sequence as its parts (wider, or cut), so behind
- *   either K19's composer row is garbled on screen while the draft is whole: there the row is judged
- *   by the draft alone.
+ *   either K19's composer is garbled on screen while the draft is whole: there the row is judged by
+ *   what was sent alone.
  * - Zellij 0.46 parses keys itself before the pane sees them: it holds an unterminated paste and
  *   every key after it until an end marker comes (K04), and folds the key after a truncated mouse
  *   report into that report (K10). Those rows are expected to fail behind Zellij (`test.failing`):
@@ -17,19 +19,21 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { closeCores } from './cores'
 import type { MuxName } from './fronts'
-import { stacks, withProbe, type Stack } from './stacks'
+import { stacks, withUi, type Stack } from './stacks'
 
 interface Row {
   readonly id: string
   readonly what: string
   /** Bytes typed in order; a number is a pause in milliseconds. */
   readonly input: readonly (string | number)[]
-  /** The draft the probe must hold afterwards. */
+  /** The draft the UI must hold afterwards. */
   readonly draft: string
+  /** What the input itself submitted, before the draft. */
+  readonly sent?: readonly string[]
 }
 
 const ROWS: readonly Row[] = [
-  { id: 'K01', what: 'text + Enter in one write submits (2432e31e2b)', input: ['hello\r'], draft: '' },
+  { id: 'K01', what: 'text + Enter in one write submits (2432e31e2b)', input: ['hello\r'], draft: '', sent: ['hello'] },
   {
     id: 'K02',
     what: 'bracketed paste with newlines stays in the draft (7745fa7f92)',
@@ -88,7 +92,7 @@ const ROWS: readonly Row[] = [
     id: 'K16',
     what: 'a lone Esc is decided by a timeout; the next key is typed',
     input: ['ab', '\x1b', 300, 'c'],
-    draft: 'c',
+    draft: 'abc',
   },
   {
     id: 'K17',
@@ -116,7 +120,7 @@ const ROWS: readonly Row[] = [
   },
 ]
 
-/** Rows a multiplexer in front of the probe breaks before the probe sees a byte (see above). */
+/** Rows a multiplexer in front of the UI breaks before the UI sees a byte (see above). */
 const MUX_LIMITS: Readonly<Record<MuxName, ReadonlySet<string>>> = {
   tmux: new Set(),
   zellij: new Set(['K04', 'K10']),
@@ -131,11 +135,10 @@ describe.each(stacks())('keys in $name', (stack: Stack) => {
     ;(limited ? test.failing : test)(
       name,
       async () => {
-        await withProbe(stack, {}, async probe => {
-          await probe.type(...row.input)
-          expect(await probe.draft()).toBe(row.draft)
-          if (!(stack.mux !== null && row.id === 'K19'))
-            expect(await probe.composer()).toBe(row.draft.replace(/\n/g, '⏎'))
+        await withUi(stack, {}, async ui => {
+          await ui.type(...row.input)
+          if (!(stack.mux !== null && row.id === 'K19')) expect(await ui.composer()).toBe(row.draft)
+          expect(await ui.submit()).toEqual([...(row.sent ?? []), row.draft])
         })
       },
       15_000,

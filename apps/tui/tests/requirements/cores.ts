@@ -5,7 +5,7 @@
  * `kitty` binary; `Xvfb` on PATH). Each runs one command in a pty of a given size.
  *
  * xterm.js and Ghostty also hand over every byte the command wrote and how it ended; WezTerm and
- * kitty do not, so a stack on them puts a tap in front of the probe (`fronts.ts`).
+ * kitty do not, so a stack on them puts a tap in front of the program (`fronts.ts`).
  */
 
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -213,7 +213,7 @@ function parseStatus(status: unknown): Exit | null {
   return { code: typeof code === 'number' ? code : null, signal: typeof signal === 'string' ? signal : null }
 }
 
-// ---- servers shared by every probe of a test process ---------------------------------------------
+// ---- servers shared by every program of a test process ---------------------------------------------
 
 /** WezTerm's mux server, Xvfb and kitty: started on first use, killed by `closeCores()`. */
 const servers: { readonly kill: () => void }[] = []
@@ -225,7 +225,7 @@ export function closeCores(): void {
   KittyServer.reset()
 }
 
-// ---- WezTerm's mux server (one per test process, a window per probe) -----------------------------
+// ---- WezTerm's mux server (one per test process, a window per program) -----------------------------
 
 class WeztermMux {
   private static shared: Promise<WeztermMux> | null = null
@@ -313,7 +313,7 @@ class WeztermOuter implements Outer {
   }
 }
 
-// ---- kitty under Xvfb (one per test process, an OS window per probe) -----------------------------
+// ---- kitty under Xvfb (one per test process, an OS window per program) -----------------------------
 
 class KittyServer {
   private static shared: Promise<KittyServer> | null = null

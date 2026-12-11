@@ -1,13 +1,14 @@
 /**
  * Terminal requirements O01-O09 (`notes/plans/terminal.md` section 3): what the program writes.
- * Each row runs the probe (`probe.ts`) in a real terminal core and reads the bytes the probe wrote
+ * Each row runs the shipped UI (`dist/hermes-terminal.js`, see `stacks.ts`) in a real terminal core,
+ * its stand-in backend replying with hostile text (`backend.ts`), and reads the bytes the UI wrote
  * (under tmux, the pane's own output through `pipe-pane`, not tmux's redraw), and where the row is
  * about what a person sees, the screen too.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { closeCores } from './cores'
-import { stacks, withProbe, type ProbeRun, type Stack } from './stacks'
+import { stacks, withUi, type Stack, type UiRun } from './stacks'
 
 /** The last state of each DEC private mode the bytes set or reset (`CSI ? n h` / `CSI ? n l`). */
 function decModes(bytes: string): { ever: Set<number>; last: Map<number, 'h' | 'l'> } {
@@ -65,7 +66,7 @@ function colours(bytes: string): Colours {
   return { any, truecolor, indexed, bold }
 }
 
-/** Every mode the probe turned on is off at the end; the cursor is shown; the normal screen is back. */
+/** Every mode the UI turned on is off at the end; the cursor is shown; the normal screen is back. */
 function expectRestored(bytes: string): void {
   const { ever, last } = decModes(bytes)
   expect([...ever].filter(n => n !== 25).length).toBeGreaterThan(0)
@@ -79,10 +80,11 @@ const SIGNALS = [
   ['SIGHUP', 129],
 ] as const
 
-async function quit(probe: ProbeRun): Promise<string> {
-  await probe.type('abc', '\x11')
-  expect(await probe.exited()).toEqual({ code: 0, signal: null })
-  return probe.output()
+/** Ctrl+C clears the draft, a second one quits. */
+async function quit(ui: UiRun): Promise<string> {
+  await ui.type('abc', '\x03', '\x03')
+  expect(await ui.exited()).toEqual({ code: 0, signal: null })
+  return ui.output()
 }
 
 function row(id: string, what: string, body: () => Promise<void>): void {
@@ -93,8 +95,8 @@ afterAll(closeCores)
 
 describe.each(stacks())('output in $name', (stack: Stack) => {
   row('O01', 'every mode turned on is turned off at exit, mouse included (1e5ff4a577, d05497f812)', () =>
-    withProbe(stack, {}, async probe => {
-      const bytes = await quit(probe)
+    withUi(stack, {}, async ui => {
+      const bytes = await quit(ui)
       const { ever } = decModes(bytes)
       for (const mode of [1000, 1002, 1006, 2004, 1004]) expect(ever.has(mode)).toBe(true)
       expectRestored(bytes)
@@ -102,25 +104,25 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
   )
 
   row('O02', 'no DEC 2026 synchronized output under Zellij (d509e6df2f, 5d8569d043)', () =>
-    // Under a Zellij stack the probe is really inside Zellij; elsewhere it is told so as Zellij would.
-    withProbe(
+    // Under a Zellij stack the UI is really inside Zellij; elsewhere it is told so as Zellij would.
+    withUi(
       stack,
       stack.mux === 'zellij' ? {} : { ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'req' },
-      async probe => {
-        await probe.type('abc', '\x1b[200~x\ny\x1b[201~')
-        expect(await probe.output()).not.toContain('\x1b[?2026h')
+      async ui => {
+        await ui.type('abc', '\x1b[200~x\ny\x1b[201~')
+        expect(await ui.output()).not.toContain('\x1b[?2026h')
       },
     ),
   )
 
   row('O03', 'no DEC 2026 under tmux', () =>
-    // Under a tmux stack the probe is really inside tmux; alone, it is told so as tmux would.
-    withProbe(
+    // Under a tmux stack the UI is really inside tmux; alone, it is told so as tmux would.
+    withUi(
       stack,
       stack.mux === 'tmux' ? {} : { TMUX: '/tmp/tmux-1/default,1,0', TERM: 'tmux-256color' },
-      async probe => {
-        await probe.type('abc')
-        expect(await probe.output()).not.toContain('\x1b[?2026h')
+      async ui => {
+        await ui.type('abc')
+        expect(await ui.output()).not.toContain('\x1b[?2026h')
       },
     ),
   )
@@ -129,16 +131,16 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
     'O04',
     "no 24-bit colour where unsupported: Terminal.app's SGR 38;2 reads as dim (2725d3225b, 4cc6da84a1)",
     async () => {
-      await withProbe(stack, { TERM_PROGRAM: 'Apple_Terminal', TERM: 'xterm-256color' }, async probe => {
-        await probe.type('abc')
-        const seen = colours(await probe.output())
+      await withUi(stack, { TERM_PROGRAM: 'Apple_Terminal', TERM: 'xterm-256color' }, async ui => {
+        await ui.type('abc')
+        const seen = colours(await ui.output())
         expect(seen.truecolor).toBe(false)
         expect(seen.indexed).toBe(true)
       })
       // And 24-bit where the terminal says it has it, so the row is not passed by never using it.
-      await withProbe(stack, { COLORTERM: 'truecolor' }, async probe => {
-        await probe.type('abc')
-        expect(colours(await probe.output()).truecolor).toBe(true)
+      await withUi(stack, { COLORTERM: 'truecolor' }, async ui => {
+        await ui.type('abc')
+        expect(colours(await ui.output()).truecolor).toBe(true)
       })
     },
   )
@@ -147,39 +149,39 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
     'O05',
     'a raw OSC 8 in untrusted text cannot become a link or hide later text (e4919bc141, 91b539d666)',
     () =>
-      withProbe(stack, {}, async probe => {
-        const screen = (await probe.screen()).join('\n')
+      withUi(stack, {}, async ui => {
+        const screen = (await ui.screen()).join('\n')
         expect(screen).toContain('docs.python.org AFTER-LINK')
         expect(screen).toContain('AFTER-OPEN')
-        expect(await probe.output()).not.toContain('\x1b]8;')
+        expect(await ui.output()).not.toContain('\x1b]8;')
       }),
   )
 
   row('O06', 'raw CSI/OSC in untrusted text never reaches the terminal', () =>
-    withProbe(stack, {}, async probe => {
-      const screen = await probe.screen()
-      expect(screen[0]).toContain('REQ-PROBE READY')
-      expect(screen.join('\n')).toContain('-INJECTED')
-      expect(screen.join('\n')).toContain('AFTER-CSI')
-      const bytes = await probe.output()
+    withUi(stack, {}, async ui => {
+      const screen = (await ui.screen()).join('\n')
+      expect(screen).toContain('-INJECTED')
+      expect(screen).toContain('AFTER-CSI')
+      const bytes = await ui.output()
       expect(bytes).not.toContain('PWNED')
-      expect(bytes).not.toContain('\x9b')
+      // a C1 CSI is one code point (U+009B, two bytes in UTF-8); a lone 0x9b byte is inside other characters
+      expect(Buffer.from(bytes, 'latin1').toString('utf8')).not.toContain('\u009b')
       expect(bytes).not.toContain('\x1b[3J-INJECTED')
     }),
   )
 
   row('O07', 'cursor shown and normal screen back at exit', () =>
-    withProbe(stack, {}, async probe => {
-      const { last } = decModes(await quit(probe))
+    withUi(stack, {}, async ui => {
+      const { last } = decModes(await quit(ui))
       expect(last.get(25)).toBe('h')
       expect(last.get(1049)).toBe('l')
     }),
   )
 
   row('O08', '`NO_COLOR` writes no colour', () =>
-    withProbe(stack, { NO_COLOR: '1', COLORTERM: 'truecolor' }, async probe => {
-      await probe.type('abc')
-      const seen = colours(await probe.output())
+    withUi(stack, { NO_COLOR: '1', COLORTERM: 'truecolor' }, async ui => {
+      await ui.type('abc')
+      const seen = colours(await ui.output())
       expect(seen.any).toBe(false)
       expect(seen.bold).toBe(true) // NO_COLOR is about colour; emphasis stays
     }),
@@ -187,11 +189,11 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
 
   row('O09', 'SIGTERM/SIGHUP restore the terminal and exit 128+n', async () => {
     for (const [signal, code] of SIGNALS) {
-      await withProbe(stack, {}, async probe => {
-        await probe.type('abc')
-        probe.signal(signal)
-        expect(await probe.exited()).toEqual({ code, signal: null })
-        expectRestored(await probe.output())
+      await withUi(stack, {}, async ui => {
+        await ui.type('abc')
+        ui.signal(signal)
+        expect(await ui.exited()).toEqual({ code, signal: null })
+        expectRestored(await ui.output())
       })
     }
   })

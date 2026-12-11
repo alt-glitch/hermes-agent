@@ -153,6 +153,9 @@ async function main(): Promise<void> {
   ] as const)
     process.on(signal, () => exit(code))
   app.start()
+  // A backend that said hello while the renderer was being made changed state before the app
+  // existed: hand the app the state it missed.
+  if (backend.connection.s !== 'starting') app.connectionChanged(backend.connection)
 }
 
 void main()

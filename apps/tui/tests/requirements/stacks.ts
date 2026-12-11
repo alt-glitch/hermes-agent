@@ -1,13 +1,16 @@
 /**
- * Where the requirement tests run the probe: a terminal core (`cores.ts`), alone or with a
- * multiplexer in front of the probe (`fronts.ts`). A test types bytes into the terminal as a
- * person's keyboard would, reads the screen the terminal drew, and reads the bytes the probe itself
+ * Where the requirement tests run the shipped terminal UI: a terminal core (`cores.ts`), alone or
+ * with a multiplexer in front of it (`fronts.ts`). A test types bytes into the terminal as a
+ * person's keyboard would, reads the screen the terminal drew, and reads the bytes the UI itself
  * wrote and how it ended (through the front: under a multiplexer the terminal only sees its redraw).
  *
- * The probe runs with a clean environment: `PATH`, `TERM`, `LANG` and what the row sets.
+ * The UI is the built bundle, `dist/hermes-terminal.js`, started as the launcher starts it
+ * (`node --experimental-ffi --no-warnings <bundle>`, `src/hermes/cli/commands/tui`) with a clean
+ * environment: `PATH`, `TERM`, `LANG`, a fresh `HERMES_HOME`, what the row sets, and
+ * `HERMES_TUI_BACKEND` naming the stand-in backend (`backend.ts`), which reports what the UI sent.
  */
 
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { availableCores, openCore, type CoreName, type Exit, type Outer, type Size } from './cores'
@@ -19,32 +22,24 @@ export interface Stack {
   readonly name: string
 }
 
-const SIZE: Size = { cols: 100, rows: 12 }
+const SIZE: Size = { cols: 100, rows: 16 }
 
-// ---- the probe, bundled once for Node (the runtime the UI ships on) ------------------------------
+/** The bundle under test; `just tui requirements` builds it first. */
+export const BUNDLE = join(import.meta.dir, '..', '..', 'dist', 'hermes-terminal.js')
+const BACKEND = join(import.meta.dir, 'backend.ts')
 
-let bundled: Promise<string> | null = null
+/** What the key rows type after a row's input, then Enter: the draft comes back with it as the send. */
+const MARK = '·END'
 
-function probeScript(): Promise<string> {
-  bundled ??= (async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'hermes-req-probe-'))
-    const result = await Bun.build({
-      entrypoints: [join(import.meta.dir, 'probe.ts')],
-      outdir: dir,
-      target: 'node',
-      format: 'esm',
-      naming: 'probe.mjs',
-    })
-    if (!result.success) throw new Error(`probe build failed: ${result.logs.map(String).join('\n')}`)
-    return join(dir, 'probe.mjs')
-  })()
-  return bundled
+function binary(name: string): string {
+  const found = Bun.which(name)
+  if (found === null) throw new Error(`${name} is not on PATH`)
+  return found
 }
 
-function nodeBinary(): string {
-  const found = Bun.which('node')
-  if (found === null) throw new Error('node is not on PATH')
-  return found
+function uiArgv(): string[] {
+  if (!existsSync(BUNDLE)) throw new Error(`${BUNDLE} is missing: run \`just tui build\``)
+  return [binary('node'), '--experimental-ffi', '--no-warnings', BUNDLE]
 }
 
 function frontFor(stack: Stack, outerRecords: boolean): Front {
@@ -65,41 +60,64 @@ function frontFor(stack: Stack, outerRecords: boolean): Front {
   }
 }
 
-// ---- a probe running in a stack ------------------------------------------------------------------
+/** The composer as drawn: the last row starting `❯`, and the indented rows under it, `❯ ` cut. */
+export function composerOf(rows: readonly string[]): string | null {
+  let top = -1
+  for (let y = rows.length - 1; y >= 0 && top < 0; y--) if ((rows[y] ?? '').startsWith('❯')) top = y
+  if (top < 0) return null
+  const lines = [(rows[top] ?? '').slice(1).trim()]
+  for (let y = top + 1; y < rows.length; y++) {
+    const row = rows[y] ?? ''
+    if (!/^ {2}\S/.test(row)) break
+    lines.push(row.trim())
+  }
+  return lines.join('\n')
+}
 
-export class ProbeRun {
+// ---- the UI running in a stack -------------------------------------------------------------------
+
+export class UiRun {
   private constructor(
     private readonly outer: Outer,
     private readonly front: Front,
+    private readonly dir: string,
     readonly pid: number,
   ) {}
 
-  static async start(stack: Stack, env: Readonly<Record<string, string>> = {}): Promise<ProbeRun> {
-    const probe = [nodeBinary(), await probeScript()]
+  private get record(): string {
+    return join(this.dir, 'sent')
+  }
+
+  static async start(stack: Stack, env: Readonly<Record<string, string>> = {}): Promise<UiRun> {
+    const dir = mkdtempSync(join(tmpdir(), 'hermes-req-ui-'))
     // A UTF-8 locale, as a person's shell has: without one tmux draws every non-ASCII cell as `_`.
     const base = {
       PATH: process.env['PATH'] ?? '/usr/bin:/bin',
       TERM: 'xterm-256color',
       LANG: 'C.UTF-8',
+      HERMES_HOME: join(dir, 'home'),
+      HERMES_TUI_BACKEND: JSON.stringify([process.execPath, '--no-install', BACKEND]),
+      REQ_RECORD: join(dir, 'sent'),
       ...env,
     }
     const front = frontFor(stack, stack.core === 'xterm' || stack.core === 'ghostty')
     let outer: Outer | null = null
     try {
-      outer = await openCore(stack.core, front.argv(probe), base, SIZE)
+      outer = await openCore(stack.core, front.argv(uiArgv()), base, SIZE)
       await front.release(outer)
-      const pid = await waitReady(outer)
-      // Let the first frame settle and the terminal's replies arrive before a test types.
-      await Bun.sleep(150)
-      return new ProbeRun(outer, front, pid)
+      const pid = await waitReady(outer, dir)
+      // Let the first frames settle and the terminal's replies arrive before a test types.
+      await Bun.sleep(200)
+      return new UiRun(outer, front, dir, pid)
     } catch (error) {
       await front.close()
       await outer?.close()
+      rmSync(dir, { recursive: true, force: true })
       throw error
     }
   }
 
-  /** Type bytes; a number waits that many milliseconds. Then give the probe time to draw. */
+  /** Type bytes; a number waits that many milliseconds. Then give the UI time to draw. */
   async type(...chunks: readonly (string | number)[]): Promise<void> {
     for (const chunk of chunks) {
       if (typeof chunk === 'number') await Bun.sleep(chunk)
@@ -115,41 +133,43 @@ export class ProbeRun {
     return this.outer.screen()
   }
 
-  /**
-   * The screen once it stops changing and shows the probe's rows: a multiplexer (Zellij) repaints
-   * on its own schedule, and a read in the middle of that sees half a screen.
-   */
-  private async settled(): Promise<string[]> {
-    const until = Date.now() + 3000
-    let last = await this.screen()
-    for (;;) {
-      await Bun.sleep(60)
-      const now = await this.screen()
-      const whole = now.some(r => r.startsWith('codes:')) && now.some(r => r.startsWith('❯'))
-      if ((whole && now.join('\n') === last.join('\n')) || Date.now() > until) return now
-      last = now
-    }
-  }
-
-  /** The composer's draft as drawn (after `❯ `), or null when no composer row is on screen. */
+  /** The composer's draft as drawn (after `❯ `), or null when no composer is on screen. */
   async composer(): Promise<string | null> {
-    const rows = await this.settled()
-    for (let y = rows.length - 1; y >= 0; y--) {
-      const row = rows[y] ?? ''
-      if (row.startsWith('❯')) return row.slice(1).trim()
+    return composerOf(await settled(this.outer))
+  }
+
+  /** Every text the UI sent with `turn.send`, in order. */
+  sent(): string[] {
+    if (!existsSync(this.record)) return []
+    return readFileSync(this.record, 'utf8')
+      .split('\n')
+      .filter(line => line !== '')
+      .map(line => {
+        const text: unknown = JSON.parse(line)
+        return typeof text === 'string' ? text : ''
+      })
+  }
+
+  /**
+   * Submit the draft with a mark typed after it, and return every send, the last without its mark:
+   * the draft the UI held, code point for code point, whatever the terminal drew. Null when the
+   * mark never came back.
+   */
+  async submit(): Promise<string[] | null> {
+    const before = this.sent().length
+    await this.type(MARK, '\r')
+    const until = Date.now() + 3000
+    for (;;) {
+      const sent = this.sent()
+      const last = sent.at(-1)
+      if (sent.length > before && last !== undefined && last.endsWith(MARK))
+        return [...sent.slice(0, -1), last.slice(0, -MARK.length)]
+      if (Date.now() > until) return null
+      await Bun.sleep(30)
     }
-    return null
   }
 
-  /** The draft as the probe holds it, read from its row of code points (null: no such row). */
-  async draft(): Promise<string | null> {
-    const row = (await this.settled()).find(r => r.startsWith('codes:'))
-    if (row === undefined) return null
-    const codes = row.slice('codes:'.length).trim()
-    return codes === '' ? '' : String.fromCodePoint(...codes.split(' ').map(h => Number.parseInt(h, 16)))
-  }
-
-  /** Every byte the probe wrote, as text (latin1: one char per byte, so escapes match exactly). */
+  /** Every byte the UI wrote, as text (latin1: one char per byte, so escapes match exactly). */
   output(): Promise<string> {
     return this.front.output(this.outer)
   }
@@ -158,7 +178,7 @@ export class ProbeRun {
     process.kill(this.pid, name)
   }
 
-  /** Wait for the probe to end; null when it is still running after `ms`. */
+  /** Wait for the UI to end; null when it is still running after `ms`. */
   async exited(ms = 3000): Promise<Exit | null> {
     const until = Date.now() + ms
     for (;;) {
@@ -171,31 +191,50 @@ export class ProbeRun {
   async close(): Promise<void> {
     await this.front.close()
     await this.outer.close()
+    rmSync(this.dir, { recursive: true, force: true })
   }
 }
 
-async function waitReady(outer: Outer): Promise<number> {
-  const until = Date.now() + 15_000
+/**
+ * The screen once it stops changing and shows the composer: a multiplexer (Zellij) repaints on its
+ * own schedule, and a read in the middle of that sees half a screen.
+ */
+async function settled(outer: Outer): Promise<string[]> {
+  const until = Date.now() + 3000
+  let last = await outer.screen()
+  for (;;) {
+    await Bun.sleep(60)
+    const now = await outer.screen()
+    const whole = composerOf(now) !== null
+    if ((whole && now.join('\n') === last.join('\n')) || Date.now() > until) return now
+    last = now
+  }
+}
+
+/** Ready: the backend said hello (it wrote the UI's pid) and the reply and the composer are drawn. */
+async function waitReady(outer: Outer, dir: string): Promise<number> {
+  const pidFile = join(dir, 'sent.pid')
+  const until = Date.now() + 20_000
   for (;;) {
     const rows = await outer.screen()
-    const match = rows.map(row => /REQ-PROBE READY pid=(\d+)/.exec(row)).find(m => m !== null)
-    if (match !== undefined && match !== null) return Number(match[1])
-    if (Date.now() > until) throw new Error(`probe never drew its first frame:\n${rows.join('\n')}`)
+    if (existsSync(pidFile) && rows.some(r => r.includes('AFTER-CSI')) && composerOf(rows) !== null)
+      return Number(readFileSync(pidFile, 'utf8').trim())
+    if (Date.now() > until) throw new Error(`the UI never drew its first reply:\n${rows.join('\n')}`)
     await Bun.sleep(30)
   }
 }
 
-/** Run `body` against a fresh probe, closing it however the body ends. */
-export async function withProbe<T>(
+/** Run `body` against a fresh UI, closing it however the body ends. */
+export async function withUi<T>(
   stack: Stack,
   env: Readonly<Record<string, string>>,
-  body: (probe: ProbeRun) => Promise<T>,
+  body: (ui: UiRun) => Promise<T>,
 ): Promise<T> {
-  const probe = await ProbeRun.start(stack, env)
+  const ui = await UiRun.start(stack, env)
   try {
-    return await body(probe)
+    return await body(ui)
   } finally {
-    await probe.close()
+    await ui.close()
   }
 }
 

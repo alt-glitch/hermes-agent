@@ -1,11 +1,11 @@
 /**
- * What stands between a terminal core and the probe, and how a test gets the probe's own bytes and
+ * What stands between a terminal core and the program, and how a test gets the program's own bytes and
  * exit status through it:
  * - nothing (the core records them: xterm.js, Ghostty);
- * - a tap: `script` gives the probe a pty of its own and keeps its output and exit status in files
+ * - a tap: `script` gives the program a pty of its own and keeps its output and exit status in files
  *   (cores that do not record: WezTerm, kitty);
  * - tmux, whose pane output `pipe-pane` copies and whose dead pane keeps the status;
- * - Zellij in locked mode (every key goes to the pane), its one pane running the probe in a tap.
+ * - Zellij in locked mode (every key goes to the pane), its one pane running the program in a tap.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,11 +16,11 @@ import type { Exit, Outer } from './cores'
 export type MuxName = 'tmux' | 'zellij'
 
 export interface Front {
-  /** The command the core runs, given the probe's. */
-  argv(probe: readonly string[]): string[]
-  /** Once the core runs it: anything that must happen before the probe starts. */
+  /** The command the core runs, given the program's. */
+  argv(program: readonly string[]): string[]
+  /** Once the core runs it: anything that must happen before the program starts. */
   release(outer: Outer): Promise<void>
-  /** Every byte the probe wrote, one char per byte (latin1), so escapes match exactly. */
+  /** Every byte the program wrote, one char per byte (latin1), so escapes match exactly. */
   output(outer: Outer): Promise<string>
   exit(outer: Outer): Promise<Exit | null>
   close(): Promise<void>
@@ -34,10 +34,10 @@ async function ctl(argv: readonly string[]): Promise<{ ok: boolean; out: string 
   return { ok: code === 0, out }
 }
 
-/** The core itself records what the probe wrote and how it ended. */
+/** The core itself records what the program wrote and how it ended. */
 export class Direct implements Front {
-  argv(probe: readonly string[]): string[] {
-    return [...probe]
+  argv(program: readonly string[]): string[] {
+    return [...program]
   }
 
   release(): Promise<void> {
@@ -59,15 +59,15 @@ export class Direct implements Front {
   }
 }
 
-/** `script` between the terminal and the probe, its log and the probe's status kept in files. */
+/** `script` between the terminal and the program, its log and the program's status kept in files. */
 export class Tap implements Front {
   readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-tap-'))
   private readonly log = join(this.dir, 'log')
   private readonly status = join(this.dir, 'status')
 
-  argv(probe: readonly string[]): string[] {
+  argv(program: readonly string[]): string[] {
     const body = 'SHELL=/bin/sh script -qfec "$0" "$1"; echo $? > "$2.tmp"; mv "$2.tmp" "$2"'
-    return ['sh', '-c', body, probe.map(quote).join(' '), this.log, this.status]
+    return ['sh', '-c', body, program.map(quote).join(' '), this.log, this.status]
   }
 
   release(): Promise<void> {
@@ -105,17 +105,17 @@ const TMUX_CONF = [
   'set -s extended-keys always',
 ].join('\n')
 
-/** tmux in front of the probe; its pane waits for `go` so `pipe-pane` misses no byte. */
+/** tmux in front of the program; its pane waits for `go` so `pipe-pane` misses no byte. */
 export class Tmux implements Front {
   readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-tmux-'))
   private readonly socket = join(this.dir, 's')
   private readonly piped = join(this.dir, 'out')
   private readonly go = join(this.dir, 'go')
 
-  argv(probe: readonly string[]): string[] {
+  argv(program: readonly string[]): string[] {
     writeFileSync(join(this.dir, 'conf'), `${TMUX_CONF}\n`)
-    const pane = `while [ ! -e ${quote(this.go)} ]; do sleep 0.02; done; exec ${probe.map(quote).join(' ')}`
-    return ['tmux', '-S', this.socket, '-f', join(this.dir, 'conf'), 'new-session', '-s', 'probe', pane]
+    const pane = `while [ ! -e ${quote(this.go)} ]; do sleep 0.02; done; exec ${program.map(quote).join(' ')}`
+    return ['tmux', '-S', this.socket, '-f', join(this.dir, 'conf'), 'new-session', '-s', 'ui', pane]
   }
 
   private tmux(...args: string[]): Promise<{ ok: boolean; out: string }> {
@@ -124,24 +124,24 @@ export class Tmux implements Front {
 
   async release(): Promise<void> {
     const until = Date.now() + 10_000
-    while (!(await this.tmux('has-session', '-t', 'probe')).ok) {
+    while (!(await this.tmux('has-session', '-t', 'ui')).ok) {
       if (Date.now() > until) throw new Error('tmux session did not start')
       await Bun.sleep(20)
     }
-    const piped = await this.tmux('pipe-pane', '-o', '-t', 'probe', `cat >> ${quote(this.piped)}`)
+    const piped = await this.tmux('pipe-pane', '-o', '-t', 'ui', `cat >> ${quote(this.piped)}`)
     if (!piped.ok) throw new Error(`tmux pipe-pane failed: ${piped.out}`)
     writeFileSync(this.go, '')
   }
 
   async output(): Promise<string> {
-    // pipe-pane writes through `cat`: give it a moment to flush what the probe wrote last.
+    // pipe-pane writes through `cat`: give it a moment to flush what the program wrote last.
     await Bun.sleep(100)
     return existsSync(this.piped) ? readFileSync(this.piped).toString('latin1') : ''
   }
 
   async exit(): Promise<Exit | null> {
     const format = '#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}'
-    const { out } = await this.tmux('display', '-p', '-t', 'probe', format)
+    const { out } = await this.tmux('display', '-p', '-t', 'ui', format)
     const [dead, status, signal] = out.trim().split('|')
     if (dead !== '1') return null
     return {
@@ -164,15 +164,15 @@ export function zellijBinary(): string | null {
 
 const kdl = (text: string): string => JSON.stringify(text)
 
-/** Zellij in locked mode, no bars, no frames; its one pane runs the probe in a tap. */
+/** Zellij in locked mode, no bars, no frames; its one pane runs the program in a tap. */
 export class Zellij implements Front {
   private readonly tap = new Tap()
   private readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-zj-'))
 
   constructor(private readonly bin: string) {}
 
-  argv(probe: readonly string[]): string[] {
-    const [shell, ...args] = this.tap.argv(probe)
+  argv(program: readonly string[]): string[] {
+    const [shell, ...args] = this.tap.argv(program)
     writeFileSync(
       join(this.dir, 'config.kdl'),
       [
