@@ -106,3 +106,71 @@ def test_doctor_ack_matches_main(name: str, argv: list[str], tmp_path: Path) -> 
             pytest.skip(err.strip())
         results.append((out, code, settings(root / "h")))
     assert results[0] == results[1]
+
+
+OPENROUTER = "model:\n  provider: openrouter\n  default: anthropic/claude-sonnet-4\n"
+JOBS = ('{"jobs": [{"id": "a", "enabled": true}, {"id": "b", "enabled": false}, {"id": "c"}]}')
+# (files in the home, the launch environment): one case per line `hermes status` prints.
+STATUS_HOMES: dict[str, tuple[dict[str, str], dict[str, str]]] = {
+    "custom-openai-key": ({"config.yaml": CUSTOM, ".env": "OPENAI_API_KEY=sk-x\n"}, {}),
+    "openrouter-key": ({"config.yaml": OPENROUTER, ".env": "OPENROUTER_API_KEY=sk-or-x\n"}, {}),
+    "openrouter-no-key": ({"config.yaml": OPENROUTER}, {}),
+    "openrouter-key-in-shell": ({"config.yaml": OPENROUTER}, {"OPENROUTER_API_KEY": "sk-or-x"}),
+    "anthropic-key": ({"config.yaml": "model:\n  provider: anthropic\n  default: claude-sonnet-4-5\n",
+                       ".env": "ANTHROPIC_API_KEY=sk-ant-x\n"}, {}),
+    "auto-with-deepseek-key": ({"config.yaml": "model: deepseek-chat\n", ".env": "DEEPSEEK_API_KEY=sk-x\n"}, {}),
+    "provider-from-env": ({".env": "HERMES_INFERENCE_PROVIDER=nous\n"}, {}),
+    "unknown-provider": ({"config.yaml": "model:\n  provider: nosuch\n  default: m\n"}, {}),
+    "custom-without-url": ({"config.yaml": "model:\n  provider: custom\n  default: m\n"}, {}),
+    "openrouter-over-base-url": ({"config.yaml": OPENROUTER + "  base_url: http://127.0.0.1:9/v1\n",
+                                  ".env": "OPENROUTER_API_KEY=sk-or-x\n"}, {}),
+    "telegram": ({"config.yaml": CUSTOM, ".env": "TELEGRAM_BOT_TOKEN=123:abc\n"}, {}),
+    "telegram-block-no-token": ({"config.yaml": CUSTOM + "telegram:\n  reply_to_mode: all\n"}, {}),
+    "jobs": ({"config.yaml": CUSTOM, "cron/jobs.json": JOBS}, {}),
+    "jobs-unreadable": ({"config.yaml": CUSTOM, "cron/jobs.json": "{not json"}, {}),
+    "paused": ({"config.yaml": CUSTOM, "ESTOP": '{"reason": "maintenance", "engaged_at": "2026-12-10"}'}, {}),
+    "paused-no-reason": ({"config.yaml": CUSTOM, "ESTOP": ""}, {}),
+    "dashboard-gateway": ({"config.yaml": CUSTOM + "dashboard:\n  sessions: gateway\n"}, {}),
+}
+
+
+def prepare_files(root: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (root / "h" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "h" / name).write_text(text)
+    return root
+
+
+# The model layer's `resolve` picks DeepSeek from DEEPSEEK_API_KEY under `model: deepseek-chat` (and
+# names the model deepseek-flash); main's turn finds no provider there ("not connected to any AI
+# provider"), and its status says `Provider: Auto`. Status reports the rewrite's turn, as it must.
+RESOLVER_DIFFERS = {"auto-with-deepseek-key"}
+
+
+@pytest.mark.parametrize("name", [pytest.param(n, marks=pytest.mark.xfail(reason="the resolver differs from main's"))
+                                  if n in RESOLVER_DIFFERS else n for n in STATUS_HOMES])
+def test_status_matches_main(name: str, tmp_path: Path) -> None:
+    """Every line of the summary, for homes that exercise each line. A home whose answer this build
+    cannot state honestly exits 69 (named in the skip reason) and is not compared."""
+    files, environ = STATUS_HOMES[name]
+    ours = prepare(tmp_path / "new", {})
+    prepare_files(ours, files)
+    before = tree(ours)
+    new = run_with(["status"], ours, True, environ)
+    assert tree(ours) == before, "new code changed the home"
+    if new[2] == 69:
+        pytest.skip(new[1].strip())
+    theirs = tmp_path / "old"
+    shutil.copytree(ours, theirs)
+    old = run_with(["status"], theirs, False, environ)
+    assert (new[0], new[2]) == (old[0], old[2])
+
+
+def run_with(argv: list[str], root: Path, new: bool, environ: dict[str, str]) -> tuple[str, str, int]:
+    saved = dict(CAPTURE)
+    CAPTURE.update(environ)
+    try:
+        return run(argv, root, new)
+    finally:
+        CAPTURE.clear()
+        CAPTURE.update(saved)

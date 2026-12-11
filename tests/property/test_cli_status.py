@@ -7,9 +7,8 @@ resolves (or both fail the same way), its Model and Provider lines name that rou
 `hermes status` (any form) creates, changes and removes nothing under the home or the user's
 home directory.
 
-The route comparison calls `status.turn_view` directly: every `status` form exits 69 before
-printing while its Providers line waits for the credential store, so no process output can show
-the route yet.
+The route comparison calls `status.turn_view` directly, so homes whose other lines this build
+cannot state (exit 69) still check the route.
 """
 
 from __future__ import annotations
@@ -110,10 +109,20 @@ def test_status_reads_the_route_a_turn_resolves(case: tuple[str, str, dict[str, 
             assert isinstance(turn, Route)
             assert view.route == turn
             assert status.model_line(view) == turn.model
-            assert status.provider_line(view) == turn.provider
+            assert status.provider_line(view) == _label(turn, view)
         else:
             assert view.failure is not None
             assert (view.failure.problem, str(view.failure)) == turn
+
+
+def _label(route: Route, view: status.TurnView) -> str:
+    """main's name for the route's provider (an OpenRouter route over a configured base URL is a
+    custom endpoint, as main labels it)."""
+    section = view.config.get("model")
+    base_url = section.get("base_url") if isinstance(section, dict) else None
+    custom = route.provider == "openrouter" and (
+        (isinstance(base_url, str) and base_url.strip()) or view.environ.get("OPENAI_BASE_URL"))
+    return status.provider_label("custom" if custom else route.provider)
 
 
 def _tree(*roots: Path) -> dict[str, bytes | None]:
