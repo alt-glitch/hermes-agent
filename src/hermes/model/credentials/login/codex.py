@@ -157,7 +157,7 @@ def _exchange(console: Console, post: Post, code: str, redirect_uri: str, verifi
     return tokens
 
 
-def _creds(console: Console, tokens: Mapping[str, Any], source: str) -> dict[str, Any]:
+def _creds(console: Console, tokens: Mapping[str, object], source: str) -> dict[str, Any]:
     return {
         "tokens": {"access_token": tokens.get("access_token", ""), "refresh_token": tokens.get("refresh_token", "")},
         "base_url": base_url(console.environ),

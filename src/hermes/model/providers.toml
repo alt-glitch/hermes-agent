@@ -561,6 +561,7 @@ display = "OpenRouter"
 wire = "chat"
 base_url = "https://openrouter.ai/api/v1"
 keys = ["OPENROUTER_API_KEY"]
+shaped_keys = { OPENAI_API_KEY = "sk-or-" }
 hosts = ["openrouter.ai"]
 models = "aggregator"
 reasoning = "openrouter"

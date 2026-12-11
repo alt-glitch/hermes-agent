@@ -190,7 +190,7 @@ def thinking_route(route: Route) -> str:
 
 def oauth(route: Route) -> bool:
     """A Claude subscription token (not a Console API key) on Anthropic's own API: Claude Code identity."""
-    key = route.api_key.value
+    key = route.api_key.reveal()
     if not (route.provider == "anthropic" or route.endpoint.host == "api.anthropic.com"):
         return False
     if not key or key.startswith(("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")):
@@ -212,7 +212,7 @@ def headers(route: Route) -> list[tuple[str, str]]:
     if host in MINIMAX_HOSTS:
         betas = [b for b in betas if b not in (BETAS[1], CONTEXT_1M_BETA)]
     out = [("anthropic-version", VERSION)]
-    key = route.api_key.value
+    key = route.api_key.reveal()
     if oauth(route):
         betas += OAUTH_BETAS
         out += [("Authorization", f"Bearer {key}"),

@@ -13,7 +13,10 @@
  */
 
 import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 import type { TokenSet } from './legacy.ts'
+import { errorMessage } from '../errors.ts'
 
 /** The token endpoint must answer inside the lock's stale limit (10 s), or the lock is broken. */
 const TOKEN_TIMEOUT_MS = 7000
@@ -57,7 +60,7 @@ export type SignInOutcome =
 
 const b64url = (raw: Buffer): string => raw.toString('base64url')
 
-export async function postJson(url: string, body: unknown): Promise<Record<string, unknown>> {
+export async function postJson(url: string, body: unknown): Promise<JsonRecord> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -67,10 +70,11 @@ export async function postJson(url: string, body: unknown): Promise<Record<strin
   })
   const text = await response.text()
   if (!response.ok) throw new HttpError(url, response.status, text)
-  const parsed: unknown = JSON.parse(text)
-  if (typeof parsed !== 'object' || parsed === null)
+  const parsed = s.parseJsonText(s.unknown, text)
+  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null)
     throw new HttpError(url, response.status, 'not an object')
-  return parsed as Record<string, unknown>
+  // An array answer reads as an object with no fields, as it always did (every field is then missing).
+  return s.isRecord(parsed.value) ? parsed.value : {}
 }
 
 /** True when the set should be renewed before use; an unknown expiry is checked by renewing. */
@@ -81,18 +85,16 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function jwtExpiry(token: string): number | null {
   const [, payload] = token.split('.')
-  try {
-    const exp = Number(
-      (JSON.parse(Buffer.from(payload ?? '', 'base64url').toString('utf8')) as { exp?: unknown }).exp,
-    )
-    return Number.isFinite(exp) && exp > 0 ? exp : null
-  } catch {
-    return null
-  }
+  const claims = s.parseJsonText(
+    s.record(s.unknown),
+    Buffer.from(payload ?? '', 'base64url').toString('utf8'),
+  )
+  const exp = Number(claims.ok ? claims.value['exp'] : undefined)
+  return Number.isFinite(exp) && exp > 0 ? exp : null
 }
 
 /** A gateway's `/auth/native/token|refresh` answer. A desktop-only provider marker is dropped. */
-export function gatewaySet(body: Record<string, unknown>): TokenSet {
+export function gatewaySet(body: JsonRecord): TokenSet {
   const accessToken = text(body['access_token'])
   if (accessToken === '') throw new Error('The gateway answered without an access token.')
   const expiresAt = Number(body['expires_at'])
@@ -106,14 +108,14 @@ export function gatewaySet(body: Record<string, unknown>): TokenSet {
   }
 }
 
-function portalExpiry(body: Record<string, unknown>, accessToken: string, now: number): number {
+function portalExpiry(body: JsonRecord, accessToken: string, now: number): number {
   const expiresIn = Number(body['expires_in'])
   if (Number.isFinite(expiresIn) && expiresIn > 0) return now + Math.floor(expiresIn)
   return jwtExpiry(accessToken) ?? now + FALLBACK_TTL_SECONDS
 }
 
 /** The portal's session answer: both tokens are required. */
-export function portalSet(body: Record<string, unknown>, now = Math.floor(Date.now() / 1000)): TokenSet {
+export function portalSet(body: JsonRecord, now = Math.floor(Date.now() / 1000)): TokenSet {
   const accessToken = text(body['access_token'])
   const refreshToken = text(body['refresh_token'])
   if (accessToken === '' || refreshToken === '') throw new Error('Hermes Cloud answered without both tokens.')
@@ -248,6 +250,6 @@ export async function signIn(
   try {
     return { ok: true, set: await flow.redeem({ code, verifier, redirectUri }) }
   } catch (cause) {
-    return { ok: false, cancelled: false, message: `Sign-in failed: ${(cause as Error).message}` }
+    return { ok: false, cancelled: false, message: `Sign-in failed: ${errorMessage(cause)}` }
   }
 }

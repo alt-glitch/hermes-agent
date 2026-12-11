@@ -104,8 +104,8 @@ def test_model_gates_and_tool_aware_lines(tmp_path: Path) -> None:
     assert "# Tool-use enforcement" in gpt and "# Execution discipline" in gpt
     assert "use terminal (e.g. date)" not in gpt and "use read_file, search_files, or terminal" in gpt
     plain = _build(home, work).text
-    assert "# Tool-use enforcement" not in plain and "## Mid-turn user steering" not in plain
-    assert "## Mid-turn user steering" in _build(home, work, oneshot=False).text
+    assert "# Tool-use enforcement" not in plain and "## Hermes notices" not in plain
+    assert "## Hermes notices" in _build(home, work, oneshot=False).text
     bare = _build(home, work, names=frozenset()).text
     assert "# Finishing the job" not in bare and "## Skills" not in bare and "Point the user there" in bare
 

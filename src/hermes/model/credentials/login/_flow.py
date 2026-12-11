@@ -168,7 +168,7 @@ def form(
 
 
 def json_body(
-    url: str, fields: Mapping[str, Any], timeout: float, *, headers: Mapping[str, str] | None = None
+    url: str, fields: Mapping[str, object], timeout: float, *, headers: Mapping[str, str] | None = None
 ) -> TokenRequest:
     sent = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
     return TokenRequest(url, tuple(sent.items()), json.dumps(fields).encode(), timeout)
