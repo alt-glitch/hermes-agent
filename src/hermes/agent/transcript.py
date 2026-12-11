@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
-from hermes.tools import Status, ToolOutcome, wire_part
+from hermes.tools import Status, ToolOutcome, wire_part, wrap_untrusted
 
 
 class IllegalAppend(Exception):
@@ -235,6 +235,7 @@ class Transcript:
             return False
         call = next(c for c in self._round.calls if c.id == call_id)
         self._round.state[call_id] = CallState.ANSWERED
+        outcome = wrap_untrusted(call.name, outcome)   # outside text reaches the model as data (main)
         # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
         # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.

@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         ToolSpec,
         wire_part,
     )
+    from hermes.tools.untrusted import wrap as wrap_untrusted
 
 # Each public name and where it lives. Imported on first use (PEP 562): `import hermes.tools.skills` must not
 # pay for the dispatcher and the model layer behind it (start-up budget, `test_tools_import_cost.py`).
@@ -77,6 +78,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "ToolSurface": ("hermes.tools.surface", "ToolSurface"),
     "build_surface": ("hermes.tools.surface", "build"),
     "restore_todos": ("hermes.tools.todo.handler", "restore_from"),
+    "wrap_untrusted": ("hermes.tools.untrusted", "wrap"),
 }
 
 
@@ -129,4 +131,5 @@ __all__ = [
     "run_tool",
     "sync_bundled_skills",
     "wire_part",
+    "wrap_untrusted",
 ]
