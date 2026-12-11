@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.agent.delegation._texts import text
-from hermes.agent.notices import Kind, Notice
+from hermes.agent.notices import Kind, Notice, notice_ref
 from hermes.store.delegations import Running
 
 _DONE = ("completed", "success")
@@ -46,20 +46,18 @@ def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: float) -> lis
 
 
 def notice(delegation_id: str, event: Mapping[str, Any], completed_at: float) -> Notice:
-    return Notice(Kind.DELEGATION, _body(event, completed_at), ref=delegation_id)
-
-
-def _body(event: Mapping[str, Any], completed_at: float) -> str:
+    ref = notice_ref(delegation_id)
     results = [r for r in event.get("results") or () if isinstance(r, dict)]
     goals = [str(g) for g in event.get("goals") or ()]
     n = len(goals) or len(results)
     lines = _preamble(event, len(results) or len(goals), event.get("completed_at") or completed_at)
     lines += _recovery(event)
     if event.get("error") and not results:
-        return "\n".join([*lines, text("frame", "error_head"), text("frame", "error").format(error=event["error"])])
+        lines += [text("frame", "error_head"), text("frame", "error").format(error=event["error"])]
+        return Notice(Kind.DELEGATION, "\n".join(lines), ref=ref)
     for entry in sorted(results, key=lambda r: r.get("task_index", 0)):
         lines += ["", *_task(entry, goals, n)]
-    return "\n".join(lines)
+    return Notice(Kind.DELEGATION, "\n".join(lines), ref=ref)
 
 
 def _task(entry: Mapping[str, Any], goals: list[str], n: int) -> list[str]:

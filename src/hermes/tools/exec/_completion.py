@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from hermes.tools.exec._processes import Processes
@@ -71,13 +71,16 @@ class Completion:
         notify(outcome)
 
 
+type ProcessEventKind = Literal["completion", "watch_match", "watch_disabled", "heartbeat"]
+
+
 @dataclass(frozen=True, slots=True)
 class Notice:
     """A message for the agent about a background process. `text` is the body the model reads, in
     `main`'s wording, which the agent renders in its notice envelope (`hermes.agent.notices`); `title`
     is the one line a surface shows."""
 
-    kind: str                  # "completion", "watch_match", "watch_disabled" or "heartbeat"
+    kind: ProcessEventKind
     session_id: str
     text: str
     title: str

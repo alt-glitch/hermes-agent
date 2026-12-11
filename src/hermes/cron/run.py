@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.clock import Instant
@@ -21,6 +21,9 @@ from hermes.core.home import Home
 from hermes.cron import deliver as delivery
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job
+
+if TYPE_CHECKING:
+    from hermes.agent import Notice
 
 # What a cron run tells the model ahead of the job's prompt, as a `cron-run` notice (`hermes.agent.notices`).
 CRON_NOTE = (
@@ -76,7 +79,7 @@ def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str 
     return f"{notice}\n\n{notepad}{prompt}"
 
 
-def _ahead(message: str) -> tuple[tuple[Any, ...], str]:
+def _ahead(message: str) -> tuple[tuple[Notice, ...], str]:
     """The run's notice `user_message` put ahead of the job's text, and that text."""
     from hermes.agent import parse
 

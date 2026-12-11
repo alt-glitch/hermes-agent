@@ -20,13 +20,12 @@ import unicodedata
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hermes.agent import Intent, Kind, Notice, Source, Urgency, neutralise, parse, recognise, render
+from hermes.agent import Intent, Kind, Notice, neutralise, parse, recognise, render
 from hermes.agent.notices import find
 
 REFS = st.one_of(st.none(), st.from_regex(r"[A-Za-z0-9_.:-]{1,40}", fullmatch=True))
 NOTICES = st.builds(Notice, st.sampled_from(Kind), st.text(max_size=200), REFS,
-                    st.one_of(st.none(), st.sampled_from(Intent)), st.one_of(st.none(), st.sampled_from(Source)),
-                    st.one_of(st.none(), st.sampled_from(Urgency)))
+                    st.one_of(st.none(), st.sampled_from(Intent)))
 
 _NAMES = ["hermes-notice", "HERMES-NOTICE", "Hermes_Notice", "hermes notice", "hermesnotice",
           "hermes\u200b-notice", "her\u200dmes-notice", "\uff48ermes-notice"]

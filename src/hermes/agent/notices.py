@@ -15,9 +15,24 @@ import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Final, NewType, assert_never
+
+from hermes.core.ids import InvalidId
 
 TAG = "hermes-notice"
+
+NoticeRef = NewType("NoticeRef", str)
+"""The session-relative thing a notice is about: a delegation id, a process id (ids Hermes mints)."""
+
+_REF: Final = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+
+
+def notice_ref(text: object) -> NoticeRef:
+    """A notice's `ref` from text; raises `InvalidId` unless it is `[A-Za-z0-9_.:-]{1,128}` (it is written
+    unquoted-safe into an attribute, so nothing that could close the attribute or the tag gets in)."""
+    if not isinstance(text, str) or not _REF.fullmatch(text):
+        raise InvalidId("notice ref", text, f"must match {_REF.pattern}")
+    return NoticeRef(text)
 
 
 class Kind(enum.StrEnum):
@@ -60,6 +75,16 @@ class Placement(enum.StrEnum):
     SUMMARY_ROW = "summary_row"        # the compaction carrier (compaction's one rewrite)
 
 
+class DisplayKind(enum.StrEnum):
+    """How a client shows a notice's stored row (`messages.display_kind`, `main`'s values)."""
+
+    STEER = "steer"
+    DELEGATION = "async_delegation_complete"
+    PROCESS = "process_complete"
+    INTERNAL = "internal_notification"
+    HIDDEN = "hidden"
+
+
 class Delivery(enum.StrEnum):
     BOUNDARY = "boundary"              # the running turn's next tool-result boundary
     IN_TURN = "in_turn"                # the harness's own step inside the running turn
@@ -74,61 +99,78 @@ class Spec:
     delivery: Delivery
     intent: Intent
     wakes: bool = False                # may start a turn on an idle session
-    display_kind: str | None = None    # the stored row's `display_kind` (`main`'s values)
+    display_kind: DisplayKind | None = None    # the stored row's label; None: not a row of its own
     source: Source = Source.HERMES
     urgency: Urgency = Urgency.NORMAL
     coalesce: bool = False             # consecutive ones join one notification
 
 
-POLICY: Mapping[Kind, Spec] = MappingProxyType({
-    Kind.STEER: Spec(Placement.OWN_ROW, Delivery.BOUNDARY, Intent.ACT, display_kind="steer",
-                     source=Source.USER, urgency=Urgency.HIGH),
-    Kind.REDIRECT: Spec(Placement.MODEL_COPY, Delivery.CUTS_REQUEST, Intent.ACT, source=Source.USER),
-    Kind.DELEGATION: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
-                          display_kind="async_delegation_complete"),
-    Kind.PROCESS: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
-                       display_kind="process_complete", coalesce=True),
-    Kind.WATCH: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
-                     display_kind="process_complete"),
-    Kind.HEARTBEAT: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.INFORM, wakes=True,
-                         display_kind="internal_notification"),
-    Kind.BUDGET: Spec(Placement.TOOL_RESULT, Delivery.IN_TURN, Intent.INFORM),
-    Kind.BUDGET_EXHAUSTED: Spec(Placement.OWN_ROW, Delivery.IN_TURN, Intent.ACT, display_kind="hidden"),
-    Kind.CONTINUATION: Spec(Placement.OWN_ROW, Delivery.IN_TURN, Intent.ACT, display_kind="hidden"),
-    Kind.COMPACTION: Spec(Placement.SUMMARY_ROW, Delivery.IN_TURN, Intent.INFORM),
-    Kind.MEMORY: Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM),
-    Kind.CRON: Spec(Placement.MESSAGE_FRONT, Delivery.WITH_MESSAGE, Intent.ACT),
-})
+def _spec(kind: Kind) -> Spec:
+    """The ruleset per kind; `match` with `assert_never` makes a kind without a rule a type error."""
+    match kind:
+        case Kind.STEER:
+            return Spec(Placement.OWN_ROW, Delivery.BOUNDARY, Intent.ACT, display_kind=DisplayKind.STEER,
+                        source=Source.USER, urgency=Urgency.HIGH)
+        case Kind.REDIRECT:
+            return Spec(Placement.MODEL_COPY, Delivery.CUTS_REQUEST, Intent.ACT, source=Source.USER)
+        case Kind.DELEGATION:
+            return Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
+                        display_kind=DisplayKind.DELEGATION)
+        case Kind.PROCESS:
+            return Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
+                        display_kind=DisplayKind.PROCESS, coalesce=True)
+        case Kind.WATCH:
+            return Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
+                        display_kind=DisplayKind.PROCESS)
+        case Kind.HEARTBEAT:
+            return Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.INFORM, wakes=True,
+                        display_kind=DisplayKind.INTERNAL)
+        case Kind.BUDGET:
+            return Spec(Placement.TOOL_RESULT, Delivery.IN_TURN, Intent.INFORM)
+        case Kind.BUDGET_EXHAUSTED | Kind.CONTINUATION:
+            return Spec(Placement.OWN_ROW, Delivery.IN_TURN, Intent.ACT, display_kind=DisplayKind.HIDDEN)
+        case Kind.COMPACTION:
+            return Spec(Placement.SUMMARY_ROW, Delivery.IN_TURN, Intent.INFORM)
+        case Kind.MEMORY:
+            return Spec(Placement.MODEL_COPY, Delivery.WITH_MESSAGE, Intent.INFORM)
+        case Kind.CRON:
+            return Spec(Placement.MESSAGE_FRONT, Delivery.WITH_MESSAGE, Intent.ACT)
+        case _:
+            assert_never(kind)
 
-_REF = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 
+POLICY: Mapping[Kind, Spec] = MappingProxyType({kind: _spec(kind) for kind in Kind})
 
 @dataclass(frozen=True, slots=True)
 class Notice:
-    """One notification. Fields left None take the kind's `POLICY` defaults; the body is
-    neutralised here, so no `Notice` can carry a forged envelope inside it."""
+    """One notification. *intent* left None is the kind's (`POLICY`); who it carries words from and
+    its urgency are the kind's alone. The body is neutralised here, so no `Notice` can carry a
+    forged envelope inside it."""
 
     kind: Kind
     body: str
-    ref: str | None = None
+    ref: NoticeRef | None = None
     intent: Intent | None = None
-    source: Source | None = None
-    urgency: Urgency | None = None
 
     def __post_init__(self) -> None:
         kind = Kind(self.kind)
-        spec = POLICY[kind]
-        if self.ref is not None and not _REF.fullmatch(self.ref):
-            raise ValueError(f"notice ref must match {_REF.pattern}: {self.ref!r}")
+        if self.ref is not None:
+            notice_ref(self.ref)
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "body", neutralise(self.body))
-        object.__setattr__(self, "intent", Intent(self.intent or spec.intent))
-        object.__setattr__(self, "source", Source(self.source or spec.source))
-        object.__setattr__(self, "urgency", Urgency(self.urgency or spec.urgency))
+        object.__setattr__(self, "intent", Intent(self.intent or POLICY[kind].intent))
 
     @property
     def spec(self) -> Spec:
         return POLICY[self.kind]
+
+    @property
+    def source(self) -> Source:
+        return self.spec.source
+
+    @property
+    def urgency(self) -> Urgency:
+        return self.spec.urgency
 
 
 def render(notice: Notice) -> str:
@@ -154,8 +196,12 @@ def _notice(match: re.Match[str]) -> Notice | None:
         kind = Kind(match["kind"])
     except ValueError:
         return None   # a kind this build does not know: not ours to act on
-    return Notice(kind, match["body"], match["ref"], Intent(match["intent"]),
-                  Source(match["source"] or Source.HERMES), Urgency(match["urgency"] or Urgency.NORMAL))
+    spec = POLICY[kind]
+    if Source(match["source"] or Source.HERMES) is not spec.source \
+            or Urgency(match["urgency"] or Urgency.NORMAL) is not spec.urgency:
+        return None   # attributes `render` never writes for this kind
+    ref = notice_ref(match["ref"]) if match["ref"] else None
+    return Notice(kind, match["body"], ref, Intent(match["intent"]))
 
 
 def parse(text: str) -> Notice | None:
@@ -212,9 +258,9 @@ def _name_offset(after: str) -> int:
     return len(after)
 
 
-def neutralise_parts(parts: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def neutralise_parts(parts: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     """A message as content parts (text and images): each text part neutralised."""
-    return [{**part, "text": neutralise(part["text"])} if isinstance(part.get("text"), str) else dict(part)
+    return [{**part, "text": neutralise(text)} if isinstance(text := part.get("text"), str) else dict(part)
             for part in parts]
 
 

@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import assert_never
 
 from hermes.agent import _compacting, _delivery, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
@@ -63,6 +64,7 @@ from hermes.agent.notices import (
     coalesce,
     neutralise,
     neutralise_parts,
+    notice_ref,
     recognise,
     render,
     user_typed,
@@ -748,14 +750,19 @@ class _Inbox:
             return left
 
 
-_PROCESS_KINDS = {"completion": Kind.PROCESS, "watch_match": Kind.WATCH, "watch_disabled": Kind.WATCH,
-                  "heartbeat": Kind.HEARTBEAT}
-
-
 def _process_notice(event: ProcessEvent) -> Notice:
-    kind = _PROCESS_KINDS.get(event.kind, Kind.PROCESS)
-    inform = event.kind == "watch_disabled"
-    return Notice(kind, event.text, ref=event.session_id, intent=Intent.INFORM if inform else None)
+    ref = notice_ref(event.session_id)
+    match event.kind:
+        case "completion":
+            return Notice(Kind.PROCESS, event.text, ref=ref)
+        case "watch_match":
+            return Notice(Kind.WATCH, event.text, ref=ref)
+        case "watch_disabled":
+            return Notice(Kind.WATCH, event.text, ref=ref, intent=Intent.INFORM)
+        case "heartbeat":
+            return Notice(Kind.HEARTBEAT, event.text, ref=ref)
+        case _:
+            assert_never(event.kind)
 
 
 def _is_kind(text: str, kind: Kind) -> bool:
