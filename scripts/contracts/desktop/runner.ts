@@ -6,6 +6,7 @@
 
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core'
 
+import { collectLayout, type Layout } from './layout'
 import { CLOCK_START, type Push, type Scenario, type Settings, type Step, type Target } from './scenario'
 
 export const VIEWPORT = { deviceScaleFactor: 1, height: 800, width: 1280 }
@@ -27,6 +28,13 @@ export interface Capture {
   aria: string
   /** Page facts the aria snapshot leaves out (see pageFacts), as stable JSON text. */
   page: string
+  /** Element boxes and computed styles, read after the screenshot when RunOptions.layout asks for it. */
+  layout?: Omit<Layout, 'capture' | 'route' | 'scenario' | 'target'>
+}
+
+export interface RunOptions {
+  /** Read the layout (layout.ts) at the captures this returns true for. */
+  layout?: (capture: string) => boolean
 }
 
 /**
@@ -122,7 +130,8 @@ export class ScenarioRun {
   constructor(
     private readonly browser: Browser,
     private readonly scenario: Scenario,
-    private readonly target: TargetSession
+    private readonly target: TargetSession,
+    private readonly options: RunOptions = {}
   ) {}
 
   async start(): Promise<void> {
@@ -264,10 +273,12 @@ export class ScenarioRun {
         const png = await this.page.screenshot({ animations: 'disabled', caret: 'hide', fullPage: false, type: 'png' })
         const aria = await this.page.locator('body').ariaSnapshot({ timeout: 10_000 })
         const facts = await pageFacts(this.page)
+        const layout = this.options.layout?.(step.name) ? await collectLayout(this.page) : undefined
 
         return {
           aria: `${aria.trimEnd()}\n`,
           description: step.description,
+          ...(layout ? { layout } : {}),
           name: step.name,
           page: facts,
           png,

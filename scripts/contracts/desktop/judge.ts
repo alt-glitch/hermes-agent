@@ -4,16 +4,20 @@
 //   bun scripts/contracts/desktop/judge.ts compare --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
 //   bun scripts/contracts/desktop/judge.ts shoot --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
 //   bun scripts/contracts/desktop/judge.ts record [--home <empty dir>]
+//   bun scripts/contracts/desktop/judge.ts inspect --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
+//   bun scripts/contracts/desktop/judge.ts inspect --diff <a> <b> [--out <dir>]   (files or directories)
 
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 import { type Browser, chromium } from 'playwright-core'
 
 import { comparePixels, lineDiff } from './compare'
+import type { Layout } from './layout'
+import { diffLayoutPaths } from './layout-diff'
 import { mainTarget, type MainTargetSession } from './main/target'
 import { newTarget } from './new/target'
-import { type Capture, ScenarioRun, type TargetSession, VIEWPORT } from './runner'
+import { type Capture, type RunOptions, ScenarioRun, type TargetSession, VIEWPORT } from './runner'
 import type { CaptureEntry, Scenario, ScenarioFile, Seed } from './scenario'
 
 const ROOT = resolve(import.meta.dir, '../../..')
@@ -41,7 +45,10 @@ interface Args {
   only: null | string
   force: boolean
   out: string
+  /** Whether --out was given (inspect's default directory depends on the target). */
+  outGiven: boolean
   home: null | string
+  diff: null | [string, string]
 }
 
 function parseArgs(argv: string[]): Args {
@@ -52,13 +59,17 @@ function parseArgs(argv: string[]): Args {
     return index >= 0 ? rest[index + 1] : undefined
   }
 
+  const diffAt = rest.indexOf('--diff')
+
   return {
     command,
+    diff: diffAt >= 0 ? [resolve(rest[diffAt + 1] ?? ''), resolve(rest[diffAt + 2] ?? '')] : null,
     dist: resolve(value('--dist') ?? ''),
     force: rest.includes('--force'),
     home: value('--home') ?? null,
     only: value('--only') ?? null,
     out: resolve(value('--out') ?? join(import.meta.dir, 'out')),
+    outGiven: value('--out') !== undefined,
     target: (value('--target') ?? 'main') as Args['target']
   }
 }
@@ -104,9 +115,20 @@ interface RunResult {
   target: TargetSession
 }
 
-async function runScenario(browser: Browser, args: Args, scenario: Scenario, captureFilter: null | string): Promise<RunResult> {
+interface ScenarioOptions extends RunOptions {
+  /** Stop after the capture `captureFilter` names instead of running the remaining steps. */
+  stopAtFilter?: boolean
+}
+
+async function runScenario(
+  browser: Browser,
+  args: Args,
+  scenario: Scenario,
+  captureFilter: null | string,
+  options: ScenarioOptions = {}
+): Promise<RunResult> {
   const target = args.target === 'main' ? await mainTarget(args.dist, scenario) : await newTarget(args.dist, scenario)
-  const run = new ScenarioRun(browser, scenario, target)
+  const run = new ScenarioRun(browser, scenario, target, options)
   const captures: Capture[] = []
   let failure: null | string = null
 
@@ -119,6 +141,10 @@ async function runScenario(browser: Browser, args: Args, scenario: Scenario, cap
 
         if (capture && (!captureFilter || capture.name === captureFilter)) {
           captures.push(capture)
+
+          if (captureFilter && options.stopAtFilter) {
+            break
+          }
         }
       } catch (error) {
         const message = (error as Error).message.split('\n')
@@ -434,6 +460,90 @@ async function shoot(args: Args) {
   }
 }
 
+/**
+ * Write `<capture>.layout.json` (layout.ts) for each selected capture, from the same run `compare`
+ * makes, and report how the run's screenshot compares with the golden one (0.000% for main shows the
+ * run was as deterministic as a capture).
+ */
+async function inspect(args: Args) {
+  if (args.diff) {
+    const [a, b] = args.diff
+    const out = args.outGiven ? args.out : join(import.meta.dir, 'out', 'layout-diff')
+    guardGolden(out)
+    mkdirSync(out, { recursive: true })
+    await diffLayoutPaths(a, b, out)
+
+    return
+  }
+
+  const out = args.outGiven ? args.out : join(import.meta.dir, 'out', `layout-${args.target}`)
+  guardGolden(out)
+  const selected = await loadScenarios(args.only)
+  const browser = await launch()
+  let written = 0
+  let bytes = 0
+
+  try {
+    for (const { captureFilter, scenario } of selected) {
+      const result = await runScenario(browser, args, scenario, captureFilter, {
+        layout: name => !captureFilter || name === captureFilter,
+        stopAtFilter: true
+      })
+
+      if (result.failure) {
+        console.log(`${scenario.name}: run stopped: ${result.failure}`)
+      }
+
+      if (captureFilter && !result.captures.length) {
+        console.log(`${scenario.name}/${captureFilter}: missing (no capture)`)
+      }
+
+      const dir = join(out, scenario.name)
+      mkdirSync(dir, { recursive: true })
+
+      for (const shot of result.captures) {
+        const layout: Layout = {
+          capture: shot.name,
+          route: shot.route,
+          scenario: scenario.name,
+          target: args.target,
+          ...shot.layout!
+        }
+        const text = layoutText(layout)
+        const file = join(dir, `${shot.name}.layout.json`)
+        await Bun.write(file, text)
+        const golden = join(GOLDEN, scenario.name, `${shot.name}.png`)
+        const pixels = existsSync(golden)
+          ? `${comparePixels(Buffer.from(await Bun.file(golden).arrayBuffer()), shot.png).percent.toFixed(3)}%`
+          : 'no golden'
+        written += 1
+        bytes += text.length
+        console.log(
+          `${scenario.name}/${shot.name}: ${layout.elements.length} elements, ${(text.length / 1024).toFixed(0)} KiB, pixels vs golden: ${pixels} -> ${relative(process.cwd(), file)}`
+        )
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+
+  console.log(`wrote ${written} layouts (${(bytes / 1024 / 1024).toFixed(1)} MiB) to ${out}`)
+}
+
+/** Pretty JSON with one element per line, so the file reads and greps by element. */
+function layoutText(layout: Layout): string {
+  const { elements, ...head } = layout
+  const top = JSON.stringify({ ...head, elements: [] }, null, 1)
+
+  return `${top.slice(0, -4)}[\n${elements.map(el => `  ${JSON.stringify(el)}`).join(',\n')}\n ]\n}\n`
+}
+
+function guardGolden(out: string) {
+  if (resolve(out) === GOLDEN || resolve(out).startsWith(`${GOLDEN}/`)) {
+    throw new Error(`refusing to write into the golden files: ${out}`)
+  }
+}
+
 const args = parseArgs(process.argv.slice(2))
 
 switch (args.command) {
@@ -449,7 +559,10 @@ switch (args.command) {
   case 'shoot':
     await shoot(args)
     break
+  case 'inspect':
+    await inspect(args)
+    break
   default:
-    console.log('usage: judge.ts capture|compare|record [--target main|new] [--dist <dir>] [--only s[/c]] [--force] [--out <dir>]')
+    console.log('usage: judge.ts capture|compare|shoot|inspect|record [--target main|new] [--dist <dir>] [--only s[/c]] [--force] [--out <dir>]')
     process.exit(args.command === 'help' ? 0 : 2)
 }
