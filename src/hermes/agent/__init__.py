@@ -105,6 +105,7 @@ __all__ = [
     "ImageNote",
     "ImageNoted",
     "ImagesAttached",
+    "MemoryProvider",
     "MessageStarted",
     "NoReply",
     "OpenQuestion",

@@ -54,7 +54,7 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
-from hermes.agent.memory import MemoryProvider
+from hermes.agent.memory import MemoryProvider, unfenced
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -303,8 +303,8 @@ class Session:
         is sent for this message, never on what is stored or shown."""
         if self._memory is None:
             return message
-        previous = next((str(row.get("content") or "") for row in reversed(self.transcript.messages)
-                         if row.get("role") == "user"), "")
+        previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
+                         if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
         block = self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
         if not block:
             return message
