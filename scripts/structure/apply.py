@@ -610,6 +610,28 @@ def _is_declared_submodule(init: Path, stem: str) -> bool:
     return f'"{stem}"' in text.split(PUBLIC_MARK, 1)[1]
 
 
+# `from __future__ import annotations` is banned in this tree (the operator's rule; FRESH.md, "The code
+# wins"): Python 3.14 evaluates annotations lazily without it. It is removed here, in the one tool every
+# branch runs, because a line at the top of a thousand files cannot be deleted by a merge without a
+# conflict beside every import a branch touched. `pyproject.toml` bans it from then on (TID251).
+FUTURE_LINE = "from __future__ import annotations\n"
+# May be started by whatever Python a machine has, before the installer has provided 3.14.
+FUTURE_KEPT = ("src/pm/",)
+
+
+def drop_future_annotations(rel: str, text: str) -> str:
+    if not rel.endswith(".py") or rel.startswith(FUTURE_KEPT) or FUTURE_LINE not in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    at = next((i for i, line in enumerate(lines) if line == FUTURE_LINE), None)
+    if at is None:  # only inside a string or a comment
+        return text
+    del lines[at]
+    if 0 < at < len(lines) and not lines[at - 1].strip() and not lines[at].strip():
+        del lines[at]  # it stood alone between two blank lines: keep one
+    return "".join(lines)
+
+
 def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
     for rel in tree.tracked():
         if rel.startswith(SKIP) or rel in SKIP or Path(rel).suffix not in TEXT_SUFFIXES:
@@ -621,7 +643,7 @@ def rewrite_tree(tree: Tree, rewriter: Rewriter, report: Report) -> None:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        new = rewriter.text(rel, text, report)
+        new = drop_future_annotations(rel, rewriter.text(rel, text, report))
         if new != text:
             tree.write(rel, new)
             report.rewritten.append(rel)
