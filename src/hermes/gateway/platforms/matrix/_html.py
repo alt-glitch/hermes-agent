@@ -2,7 +2,7 @@
 
 `body` is the model's Markdown with images reduced to their address (the file itself goes out
 separately). `m.mentions` lists every `@user:server` outside code and links (and `@room` only
-where the profile allows waking a room). `formatted_body` is the Markdown as HTML (`_markdown`)
+where the profile allows waking a room). `formatted_body` is the Markdown as HTML (Python-Markdown, as `main`)
 after three steps `main` took: mentions become `matrix.to` links, `$tex$` becomes Element's
 `data-mx-maths` markup, and script, style, event handlers and script URLs are cut before the
 conversion; the HTML then passes an allowlist of tags and attributes. It is left out when it says
@@ -16,8 +16,6 @@ import json
 import re
 from html.parser import HTMLParser
 from typing import Any
-
-from hermes.gateway.platforms.matrix._markdown import to_html
 
 CONTENT_BUDGET = 45_000
 _IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
@@ -83,6 +81,17 @@ def formatted_body(body: str) -> str:
     if converted.count("<p>") == 1:
         converted = converted.replace("<p>", "").replace("</p>", "")
     return sanitize(converted, maths)
+
+
+def to_html(text: str) -> str:
+    """*text* as Python-Markdown makes it HTML with `main`'s extensions and raw HTML blocks off (before
+    sanitizing). Imported here: only a Matrix message with text pays for it."""
+    import markdown
+
+    converter = markdown.Markdown(extensions=["fenced_code", "tables", "nl2br", "sane_lists"])
+    if "html_block" in converter.preprocessors:
+        converter.preprocessors.deregister("html_block")
+    return converter.convert(text)
 
 
 def _hide_literals(text: str) -> tuple[str, list[str], str]:
