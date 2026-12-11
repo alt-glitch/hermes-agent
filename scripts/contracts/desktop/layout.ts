@@ -297,7 +297,8 @@ function readPage(config: {
 
   for (const name of [...declared.keys()].sort()) {
     const value = rootStyle.getPropertyValue(name).trim()
-    if (value) rootVars[name] = clip(value, 200)
+    // Whole values: they are read back as design tokens.
+    if (value) rootVars[name] = value
   }
 
   const containers = new Map<Element, ThemeContainer>()

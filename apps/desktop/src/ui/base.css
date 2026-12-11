@@ -49,22 +49,35 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  border: 0 solid;
+  border: 0 solid var(--dt-border);
 }
 
 html,
 body,
 #root {
   height: 100%;
+  overflow: hidden;
+}
+
+/* The window's paint before the app draws (main's boot colour). */
+html {
+  background: #f7f7f7;
+  font-family: var(--dt-font-sans);
+}
+
+html[data-theme='dark'] {
+  background: #111111;
 }
 
 body {
-  font-family: var(--portal-font-body);
-  font-size: var(--portal-type-body-size);
-  color: var(--portal-fg);
-  background: var(--portal-app-bg);
+  background: var(--ui-chat-surface-background);
+  color: var(--dt-foreground);
+  font-family: var(--dt-font-sans);
+  font-size: 0.8125rem;
+  line-height: var(--dt-line-height, 1.55);
+  letter-spacing: var(--dt-letter-spacing, 0);
+  user-select: none;
   -webkit-font-smoothing: antialiased;
-  overflow: hidden;
 }
 
 button,
@@ -89,4 +102,15 @@ button {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Stand-ins the first-pass shell CSS uses, until each component is restyled from main's tokens. */
+:root {
+  --portal-surface: #fafafa;
+  --portal-line: #e4e4e4;
+  --portal-fg: #171719;
+  --portal-fg-muted: #6b6b6b;
+  --portal-row-active: #e6e6e6;
+  --portal-stage-bg: #f5f5f5;
+  --portal-ok: #1c7a3e;
 }
