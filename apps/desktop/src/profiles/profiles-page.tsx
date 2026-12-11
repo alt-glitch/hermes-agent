@@ -38,6 +38,7 @@ import { Codicon } from '../ui/icon'
 import { CreateProfileDialog, RenameProfileDialog } from './profile-dialogs'
 import { DEFAULT_PROFILE, displayPath, profileColor, profileLabel } from './label'
 import './profiles.css'
+import { AgentOrb } from '../ui/agent-orb'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
@@ -409,7 +410,7 @@ const AgentDirectory = () => {
                         }
                         type="button"
                       >
-                        <span aria-hidden className="agent-orb" data-profile={profile.name} />
+                        <AgentOrb className="agent-directory-orb" profile={profile.name} />
                         <span className="agent-directory-copy">
                           <span className="agent-directory-name">{label}</span>
                           <span className="agent-directory-meta">{subtitle}</span>
