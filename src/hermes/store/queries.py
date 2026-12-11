@@ -349,12 +349,19 @@ _KEYS: Final = {
     "relevance": ("COALESCE(-h.score, 0.0)", "COALESCE(c.at, 0.0)"),
     # with text, "activity" is the newest matching message (its id), then title-only matches by activity
     "matched": ("COALESCE(h.message, 0.0)", "CASE WHEN h.message IS NULL THEN COALESCE(c.at, 0.0) ELSE 1.0 END"),
+    # conversations only their title matched, after every message match: activity, then the id (the cursor of such
+    # a row is (0, activity, id), so its order may hold nothing else)
+    "title_only": ("COALESCE(c.at, 0.0)", "0.0"),
 }
 
 
-def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tuple[str, list[object]]:
+def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False,
+              order: tuple[str, tuple[float, float, str] | None] | None = None) -> tuple[str, list[object]]:
+    """The page query. *order*: a key of `_KEYS` and where to seek past, instead of *q*'s sort and cursor."""
     root_sql, root_params, late_sql, late_params = _where(q)
     sort = "matched" if table is not None and q.sort == "activity" else q.sort
+    if order is not None:
+        sort = order[0]
     first, second = _KEYS["activity" if sort == "relevance" and table is None else sort]
     head = f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}"
     params: list[object] = []
@@ -385,8 +392,9 @@ def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tup
         source = "cand h JOIN c ON c.id = h.id"
     if count:
         return f"{head} SELECT COUNT(*) FROM {source} WHERE {' AND '.join(where)}", params
-    if q.after is not None:
-        k1, k2, ident = _decode(q.after, q)
+    seek = order[1] if order is not None else None if q.after is None else _decode(q.after, q)
+    if seek is not None:
+        k1, k2, ident = seek
         where.append(f"({first}, {second}, c.id) < (?, ?, ?)")
         params += [k1, k2, ident]
     sql = (f"{head} SELECT c.id, {first}, {second}, h.message, h.n FROM {source} WHERE {' AND '.join(where)}"
@@ -554,10 +562,13 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
 def _title_only(conn: sqlite3.Connection, q: SessionQuery, matched: set[str],
                 after: tuple[float, float, str] | None) -> list[_Hit]:
     """Conversations whose title holds the text and no message matched, freshest first (after every message
-    match: their first key is 0): the list's own query with a `Title` filter."""
+    match: their key is (0, activity, id)): the list's own query with a `Title` filter, ordered and sought by that
+    same key (a cursor past a message match seeks nothing here: every title-only row follows it)."""
     listing = replace(q, text="", filters=(*q.filters, Title(q.text)), after=None, limit=q.limit + 1 + len(matched))
-    rows = [(0.0, hit.first, hit.root) for hit in _select(conn, listing)[0] if hit.root not in matched]
-    return [_Hit(ident, first, at, None, 0) for first, at, ident in rows if after is None or (first, at, ident) < after]
+    seek = (after[1], 0.0, after[2]) if after is not None and after[0] == 0.0 else None
+    sql, params = _page_sql(listing, None, order=("title_only", seek))
+    rows = [_hit(tuple(row)) for row in conn.execute(sql, params)]
+    return [_Hit(hit.root, 0.0, hit.first, None, 0) for hit in rows if hit.root not in matched]
 
 
 def _admit(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str]) -> dict[str, float]:
