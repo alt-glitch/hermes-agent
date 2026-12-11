@@ -154,7 +154,8 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
             secret = environ.get(row.source[4:], "")
         elif row.source == "device_code":
             state = snapshot.provider_state(pid) or {}
-            tokens = state.get("tokens") if isinstance(state.get("tokens"), Mapping) else state
+            tokens_raw = state.get("tokens")
+            tokens = tokens_raw if isinstance(tokens_raw, Mapping) else state
             secret = tokens.get("access_token") or state.get("agent_key") or ""
         else:
             secret = row.secret or row.raw.get("agent_key") or ""

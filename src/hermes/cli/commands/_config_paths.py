@@ -324,8 +324,10 @@ def _owns_route(provider: str, base_url: str, user: dict[str, Any]) -> bool | No
         return None
     if name in ("custom", "local"):
         return True
-    own = user.get("providers") if isinstance(user.get("providers"), dict) else {}
-    entry = own.get(name) if isinstance(own.get(name), dict) else None
+    own_raw = user.get("providers")
+    own = own_raw if isinstance(own_raw, dict) else {}
+    entry_raw = own.get(name)
+    entry = entry_raw if isinstance(entry_raw, dict) else None
     if entry is None and isinstance(user.get("custom_providers"), list):
         entry = next((e for e in user["custom_providers"] if isinstance(e, dict)
                       and str(e.get("name") or "").strip().lower() == name), None)

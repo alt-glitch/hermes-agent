@@ -48,7 +48,8 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
     user = config.user
     excluded = config.get("model_catalog.excluded_providers")
     hidden = {str(p).strip().lower() for p in excluded} if isinstance(excluded, list) else set()
-    own = user.get("providers") if isinstance(user.get("providers"), Mapping) else {}
+    own_raw = user.get("providers")
+    own = own_raw if isinstance(own_raw, Mapping) else {}
     hidden |= {str(name).strip().lower() for name, entry in own.items()
                if isinstance(entry, Mapping) and entry.get("enabled") is False}
     found = inventory(home.path, config.data, environ)
@@ -139,12 +140,15 @@ def _configured_platforms(tree: Mapping[str, Any], user: Mapping[str, Any]) -> s
     """The names under the user's `platforms:` blocks (top level and `gateway.`) not turned off."""
     from hermes.core.scalars import parse_bool
 
-    gateway = user.get("gateway") if isinstance(user.get("gateway"), Mapping) else {}
+    gateway_raw = user.get("gateway")
+
+    gateway = gateway_raw if isinstance(gateway_raw, Mapping) else {}
     named: set[str] = set()
     for block in (user.get("platforms"), gateway.get("platforms")):
         if isinstance(block, Mapping):
             named |= {str(name) for name in block}
-    merged = tree.get("platforms") if isinstance(tree.get("platforms"), Mapping) else {}
+    merged_raw = tree.get("platforms")
+    merged = merged_raw if isinstance(merged_raw, Mapping) else {}
     off = {name for name, block in merged.items()
            if isinstance(block, Mapping) and not parse_bool(block.get("enabled"), default=True)}
     return named - off
