@@ -1,0 +1,34 @@
+{
+  "vendor": "vercel_sandbox",
+  "sdk": "vercel==0.7.2",
+  "main": "770108ef16 terminal_backends/vercel_sandbox.py (last changed 8dba58cc0c)",
+  "note": "What main's VercelSandboxEnvironment calls on the SDK. Replayed through standins.vercel_module.",
+  "operations": {
+    "create": [
+      ["vercel.Sandbox.create", {"image": "<vercel_image>", "token": true}],
+      ["vercel.Sandbox.run_command", {"cmd": "sh", "flag": "-lc"}]
+    ],
+    "run": [
+      ["vercel.Sandbox.run_command", {"cmd": "bash", "flag": "-c"}]
+    ],
+    "run_with_stdin": [
+      ["vercel.Sandbox.write_files", {"count": 1}],
+      ["vercel.Sandbox.run_command", {"cmd": "bash", "flag": "-c"}]
+    ],
+    "put": [
+      ["vercel.Sandbox.write_files", {"count": 1}]
+    ],
+    "interrupt": [
+      ["vercel.Sandbox.stop", {"blocking": true}]
+    ],
+    "close": [
+      ["vercel.Sandbox.stop", {"blocking": true}],
+      ["vercel.Sandbox.client.close", {}]
+    ],
+    "close_persistent": [
+      ["vercel.Sandbox.snapshot", {}],
+      ["vercel.Sandbox.stop", {"blocking": true}],
+      ["vercel.Sandbox.client.close", {}]
+    ]
+  }
+}

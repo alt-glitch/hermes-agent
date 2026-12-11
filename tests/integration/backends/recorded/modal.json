@@ -1,0 +1,141 @@
+{
+  "vendor": "modal",
+  "route": "direct",
+  "sdk": "modal==1.6.2",
+  "main": "770108ef16 terminal_backends/modal.py (last changed b85ac0f579)",
+  "note": "What main's ModalEnvironment calls on the SDK for each contract operation (async .aio forms written as their sync names). Replayed by tests/integration/test_tools_exec_hosted_wire.py through standins.modal_module. Stdin goes in 1 MiB chunks, each drained (the legacy server path caps a buffer at 2 MB); a repeated write+drain pair is one entry here.",
+  "operations": {
+    "create": [
+      [
+        "modal.App.lookup",
+        {
+          "name": "hermes-agent",
+          "create_if_missing": true
+        }
+      ],
+      [
+        "modal.Sandbox.create",
+        {
+          "args": [
+            "sleep",
+            "infinity"
+          ],
+          "timeout": 3600
+        }
+      ]
+    ],
+    "run": [
+      [
+        "modal.Sandbox.exec",
+        {
+          "argv": [
+            "bash",
+            "-c"
+          ]
+        }
+      ],
+      [
+        "modal.ContainerProcess.stdout.read",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.wait",
+        {}
+      ]
+    ],
+    "run_with_stdin": [
+      [
+        "modal.Sandbox.exec",
+        {
+          "argv": [
+            "bash",
+            "-c"
+          ]
+        }
+      ],
+      [
+        "modal.ContainerProcess.stdin.write",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.drain",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.write_eof",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.drain",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdout.read",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.wait",
+        {}
+      ]
+    ],
+    "put": [
+      [
+        "modal.Sandbox.exec",
+        {
+          "argv": [
+            "bash",
+            "-c"
+          ]
+        }
+      ],
+      [
+        "modal.ContainerProcess.stdin.write",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.drain",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.write_eof",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdin.drain",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.stdout.read",
+        {}
+      ],
+      [
+        "modal.ContainerProcess.wait",
+        {}
+      ]
+    ],
+    "interrupt": [
+      [
+        "modal.Sandbox.terminate",
+        {}
+      ]
+    ],
+    "close": [
+      [
+        "modal.Sandbox.terminate",
+        {}
+      ]
+    ],
+    "close_persistent": [
+      [
+        "modal.Sandbox.snapshot_filesystem",
+        {
+          "ttl": null
+        }
+      ],
+      [
+        "modal.Sandbox.terminate",
+        {}
+      ]
+    ]
+  }
+}
