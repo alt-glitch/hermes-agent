@@ -10,7 +10,7 @@ type Action = 'minimize' | 'maximize' | 'close'
 
 export const WindowControls = ({ bridge, t }: { readonly bridge: Bridge; readonly t: Translator }) => {
   if (bridge.boot.titleBar === 'native') return null
-  const control = (action: Action) => () => bridge.send('window.control', { action } as never)
+  const control = (action: Action) => () => bridge.send('window.control', { action })
   return (
     <div aria-label={t.t('shell.windowControls')} className="window-controls" role="group">
       <button aria-label="Minimize window" onClick={control('minimize')} type="button">

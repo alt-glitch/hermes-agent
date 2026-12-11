@@ -31,7 +31,8 @@ export const QuickEntry = () => {
   const submit = () => {
     const text = draft.trim()
     if (text === '' || !connected) return
-    void bridge.invoke('quickEntry.submit', { text, target } as never)
+    // The current chat is main's default target; anything else names it.
+    void bridge.invoke('quickEntry.submit', target === CURRENT ? { text } : { text, target })
   }
 
   return (
