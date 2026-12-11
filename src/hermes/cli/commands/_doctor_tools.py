@@ -6,11 +6,13 @@ have, such as kanban or discord, are not printed).
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands._doctor_facts import Facts
 from hermes.cli.commands._doctor_report import Report
-from hermes.cli.context import NotBuilt
+
+if TYPE_CHECKING:
+    from hermes.tools.toolsets import Table
 
 SETUP_HINTS = {"image_gen": "(image generation unavailable — check the provider selection and its key or SDK with "
                             "'hermes tools')"}
@@ -19,9 +21,7 @@ KEYLESS = "keenable"  # main's keyless tier names whichever ring vendor its proc
 
 
 def refuse_unbuilt(f: Facts) -> None:
-    agent = f.section("agent")
-    if agent.get("disabled_toolsets"):
-        raise NotBuilt("hermes doctor (with agent.disabled_toolsets: the partly-disabled rows)")
+    """Every Tool Availability row is built."""
 
 
 def tool_availability(r: Report, f: Facts) -> None:
@@ -54,9 +54,22 @@ def tool_availability(r: Report, f: Facts) -> None:
     unavailable = sorted(n for n, up in groups.items() if not up and n != "web")
     for name in unavailable:
         r.warn(name, SETUP_HINTS.get(name, "(system dependency not met)"))
-    enabled = set(toolsets.platform_toolsets(toolsets.Table.load(), f.view.config.data, "cli"))
+    table = toolsets.Table.load()
+    enabled = toolsets.platform_toolsets(table, f.view.config.data, "cli")
     if any(name in SETUP_HINTS and name in enabled for name in unavailable) or not web_ok:
         r.issues.append("Run 'hermes setup' to configure missing API keys for full tool access")
+    _partly_disabled(r, f, table, enabled)
+
+
+def _partly_disabled(r: Report, f: Facts, table: Table, enabled: frozenset[str]) -> None:
+    """An enabled CLI toolset that `agent.disabled_toolsets` cuts down still reads as available
+    above: name the tools it lost and the entries removing them."""
+    from hermes.tools import toolsets
+
+    for name, cut in toolsets.stripped(table, f.view.config.data, enabled).items():
+        tools = ", ".join(cut.tools)
+        r.warn(f"{name} (partly disabled)", f"({tools} removed by agent.disabled_toolsets: {', '.join(cut.by)})")
+        r.issues.append(f"{name}: {cut.hint[:1].upper()}{cut.hint[1:]} {tools}")
 
 
 def _web_rows(f: Facts, ready: bool) -> list[tuple[str, str]]:

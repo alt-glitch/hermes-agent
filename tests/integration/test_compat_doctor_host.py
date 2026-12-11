@@ -98,7 +98,8 @@ def test_the_docker_backend_asks_the_runtime_and_says_it_answers(tmp_path: Path)
 def test_a_docker_daemon_that_does_not_answer_fails_with_its_remedy(tmp_path: Path) -> None:
     _program(tmp_path / "bin" / "docker", 1)
     lines, done = _doctor(tmp_path, DOCKER_BACKEND)
-    assert "  ✗ Docker daemon not running (needed for the 'docker' terminal backend)" in _section(lines, "External Tools")
+    assert "  ✗ Docker daemon not running (needed for the 'docker' terminal backend)" in (
+        _section(lines, "External Tools"))
     assert "Start Docker and retry, or run `hermes setup terminal` to switch backend." in _issues(lines)
     assert done.returncode == 1
 
@@ -121,3 +122,16 @@ def test_the_file_backend_beats_the_variable_and_local_keeps_docker_optional(tmp
     _program(tmp_path / "bin" / "docker", 1)
     lines, _ = _doctor(tmp_path, "terminal:\n  backend: local\n", TERMINAL_ENV="docker")
     assert "  ✓ Docker (optional)" in _section(lines, "External Tools")
+
+
+def test_a_toolset_cut_down_by_disabled_toolsets_is_named_with_its_remedy(tmp_path: Path) -> None:
+    lines, _ = _doctor(tmp_path, "agent:\n  disabled_toolsets: [search]\n")
+    assert ("  ⚠ web (partly disabled) (web_search removed by agent.disabled_toolsets: search)"
+            in _section(lines, "Tool Availability"))
+    assert "web: Run `hermes tools enable web` to restore web_search" in _issues(lines)
+
+
+def test_whole_toolsets_disabled_add_no_partly_disabled_rows(tmp_path: Path) -> None:
+    lines, _ = _doctor(tmp_path, "agent:\n  disabled_toolsets: [todo, memory]\n")
+    rows = _section(lines, "Tool Availability")
+    assert rows and not [row for row in rows if "partly disabled" in row]
