@@ -8,12 +8,14 @@ and are judged in `test_model_recovery_vs_main.py`.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 from main_tree import requires_main
 from test_model_recovery_vs_main import ONE_KEY, PRIMARY, run
+from tests.differential import oneshot
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -44,3 +46,27 @@ def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -
     assert (ours["stdout"], ours["exit"]) == (main["stdout"], main["exit"])
     assert ours["sent"] == main["sent"]
     assert tails(tmp_path, "ours") == tails(tmp_path, "main")
+
+
+CAPPED = {
+    "an output cap cut the reply once: continued, the parts joined": [
+        {"text": "The first half of the answer", "finish": "length"}, {"text": "and the second half."}],
+    "an output cap cut every reply: the partial answer after four tries": [
+        {"text": f"part {n}", "finish": "length"} for n in range(1, 5)],
+}
+
+
+@pytest.mark.parametrize("name", list(CAPPED))
+def test_an_output_cap_is_continued_as_on_main(tmp_path: Path, name: str) -> None:
+    usage = ("--usage-file", "$WORK/usage.json")
+    code_main, out_main, sent_main = oneshot.invoke("main", tmp_path, "Explain it.", CAPPED[name], args=usage)
+    code_ours, out_ours, sent_ours = oneshot.invoke("ours", tmp_path, "Explain it.", CAPPED[name], args=usage)
+    assert (out_ours, code_ours) == (out_main, code_main)
+    reports = [json.loads((tmp_path / side / "work" / "usage.json").read_text()) for side in ("main", "ours")]
+    keys = ("completed", "partial", "failed", "interrupted", "api_calls")
+    assert [{k: r.get(k) for k in keys} for r in reports][1] == {k: reports[0].get(k) for k in keys}
+
+    def typed(bodies: list[dict]) -> list[list[dict]]:
+        return [[m for m in b["messages"] if m["role"] != "system"] for b in bodies if b.get("tools")]
+
+    assert typed(sent_ours) == typed(sent_main)

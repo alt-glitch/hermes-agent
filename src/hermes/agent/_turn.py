@@ -438,7 +438,11 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outc
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
         turn.transcript.append_user(nudge)
         return Continue(Phase.REQUEST)
-    return TurnResult(EndReason.TRUNCATED, text=joined(state.parts) or CONTINUATION_NO_TEXT,
+    text = joined(state.parts) or CONTINUATION_NO_TEXT
+    if turn.transcript.messages[-1].get("role") == "user":
+        # A nudge is never left unanswered (`main`, #119001: it made every later turn re-truncate).
+        turn.transcript.append_assistant(AssistantTurn(text, (), Finish.LENGTH, reply.usage), uid=uid)
+    return TurnResult(EndReason.TRUNCATED, text=text,
                       error=f"Response remained truncated after {CONTINUATIONS} continuation attempts")
 
 
