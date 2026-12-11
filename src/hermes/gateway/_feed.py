@@ -76,6 +76,8 @@ class Served:
     bubble: Reply | None = None     # the one progress message (grouping `accumulate`)
     progress_due: bool = False
     progress_at: float = 0.0
+    reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
+    source: str | None = None                     # the platform message the turn answers
 
 
 def text_of(message: Message) -> str:
@@ -94,6 +96,7 @@ class Feed:
         self.prompts: dict[str, tuple[Prompt, ReplyTarget]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
+        self.reacting: asyncio.Task[None] | None = None
 
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
@@ -168,6 +171,11 @@ class Feed:
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
+        reactions, source = self.runtime.reactions(target.chat.platform), self.runtime.source_of(request)
+        if reactions is not None and source:
+            served.reacted, served.source = reactions, source
+            if reactions[0]:
+                self._react(served, reactions[0])
 
     def _served_by_message(self, message: str) -> Served | None:
         turn = self.messages.get(message)
@@ -266,11 +274,32 @@ class Feed:
             case SecretPrompt():
                 await self._say(served, texts.SECRET_UNAVAILABLE)
 
+    def _react(self, served: Served, emoji: str | None) -> None:
+        """Set (None: clear) the bot's reaction on the message the turn answers; never waited for,
+        never in the way of the reply (`main`'s processing hooks swallowed failures too)."""
+        if served.source is None:
+            return
+
+        async def react(chat=served.target.chat, message=served.source) -> None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(served.lane.adapter.react(chat, message, emoji), 10)
+
+        task = asyncio.get_running_loop().create_task(react())
+        self.reacting = task if self.reacting is None or self.reacting.done() else self._chain(self.reacting, task)
+
+    @staticmethod
+    def _chain(first: asyncio.Task[None], second: asyncio.Task[None]) -> asyncio.Task[None]:
+        async def both() -> None:
+            await asyncio.gather(first, second, return_exceptions=True)
+        return asyncio.get_running_loop().create_task(both())
+
     def _fence(self, turn: str) -> None:
         self.fenced.add(turn)
         served = self.turns.pop(turn, None)
         if served is not None and served.typing is not None:
             served.typing.cancel()
+        if served is not None and served.reacted is not None:
+            self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
     async def _finished(self, turn: str, outcome: str, error: str | None) -> None:
         served = self.turns.pop(turn, None)
@@ -288,6 +317,9 @@ class Feed:
             await self._say(served, texts.turn_failed(error))
         elif outcome == "answered" and not served.shown:
             await self._say(served, texts.EMPTY_REPLY)
+        if served.reacted is not None:
+            done = {"answered": served.reacted[1], "failed": served.reacted[2]}.get(outcome)
+            self._react(served, done)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,

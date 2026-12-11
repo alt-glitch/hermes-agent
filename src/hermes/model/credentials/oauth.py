@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import enum
 import json
 import os
@@ -466,6 +467,13 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
     places = places or default_places(store)
     with ExitStack() as held_locks:
         held_locks.enter_context(store.lock(timeout + LOCK_TIMEOUT))
+        holder = store.holder(ref.provider, ref.row_id)
+        if holder is not store:
+            # A grant a profile borrows is refreshed in the root's store, under the root's lock (held
+            # now, after the profile's), so the rotated pair lands where every profile reads it.
+            return refresh(holder, ref, post, force=force, failed_access_token=failed_access_token, clock=clock,
+                           timeout=timeout, user_agent=user_agent,
+                           places=dataclasses.replace(places, home=holder.path.parent))
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
         path = site.locate(places) if site else None
         if path is not None:
@@ -523,6 +531,8 @@ def _send(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Post, reques
             store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
             raise RefreshUnavailable(ref, "unreachable", f"{request.url} is unreachable: {error}") from error
         except Exception as error:
+            if index + 1 < len(requests):
+                continue  # `main` tries the next endpoint on any failure but a refusal (Anthropic's two)
             # The request may have reached the server: its token is possibly spent.
             _declare(store, ref, spec, "refresh_unconfirmed", f"The token refresh did not finish: {error}", now, error)
         outcome = spec.read(spec, reply)

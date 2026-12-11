@@ -783,6 +783,10 @@ class Accumulator:
             block.parts.append(str(delta.get("partial_json") or ""))
         return []
 
+    def tool_names(self) -> tuple[str, ...]:
+        named = (str(b.data.get("name") or "") for b in self.blocks.values() if b.kind == "tool_use")
+        return tuple(self.names.get(name, name) for name in named)
+
     def finish_turn(self) -> AssistantTurn:
         finish = _STOP.get(self.stop or "", Finish.OTHER)
         text: list[str] = []

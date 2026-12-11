@@ -4,6 +4,9 @@ resolver asks.
 - `store`: `auth.json` as users have it on disk (v1), read once into a frozen `AuthSnapshot`;
   every write is one locked re-read, change and atomic replace (`AuthStore.transact`, per-row
   `AuthStore.apply`), so fields this build does not know survive untouched.
+- `lending`: a named profile's store borrows the root's: per provider, the root's login and pool
+  when the profile has none, and where each write to a borrowed sign-in lands (`AuthStore.at` builds
+  it; a refresh of a borrowed grant runs on the root's store).
 - `pool`: the rows of one provider (environment keys and their numbered siblings, `hermes auth
   add` keys, OAuth logins), the selection strategies, cooldowns, and per-row operations (`Mark`,
   `Reset`, `Remove`, `Use`) applied to the store's current row, never a snapshot write-back.
@@ -15,6 +18,7 @@ resolver asks.
   their sources), the logins that seed rows, and the providers `hermes auth` knows.
 - `query`: `credential_for(store_or_snapshot, provider, endpoint, environ)`, pure, endpoint-bound.
 """
+from hermes.model.credentials.lending import Lent
 from hermes.model.credentials.oauth import (
     FileSite,
     Grant,
@@ -55,8 +59,8 @@ from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, Row
 
 __all__ = [
     "CODEX", "SPECS", "AuthSnapshot", "AuthStore", "Binding", "CooldownKind", "Credential", "CredentialKind",
-    "Failure", "FileSite", "Grant", "GrantRef", "GrantState", "Mark", "NotSent", "Places", "Pool", "PoolRow", "Post",
-    "RefreshError",
+    "Failure", "FileSite", "Grant", "GrantRef", "GrantState", "Lent", "Mark", "NotSent", "Places", "Pool", "PoolRow",
+    "Post", "RefreshError",
     "RefreshSpec", "RefreshUnavailable", "Refused", "Remove", "Reset", "RowStatus", "SignInRequired", "Strategy",
     "TokenReply", "TokenRequest", "Tokens", "Use", "cooldown_until", "credential_for", "grant", "jwt_expiry",
     "label_from_token", "refresh", "urllib_post",

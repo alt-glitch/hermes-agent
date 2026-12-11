@@ -12,12 +12,17 @@ One HTTP server plays them as their public REST references and `main`'s adapter 
   `messageReplyOption`; `refuse` queues failures), `PATCH`/`DELETE /v1/spaces/<s>/messages/<m>`,
   `GET /v1/media/<resource>?alt=media` (the bot's token), and
   `POST /upload/v1/spaces/<s>/attachments:upload` (a user's token only, as Chat refuses service accounts).
+- Google's token-signing certificates (`GET /oauth2/v1/certs`: `{kid: PEM X.509}`, each fetch counted),
+  and `id_token`, which mints the OpenID Connect ID token Chat signs each HTTP push with (`iss`
+  accounts.google.com, `aud` the app's URL, `email` the add-on service account) with the stand-in's
+  signing key, or with any other key, claims and times a test needs.
 
 `chat_event` builds a native Chat MESSAGE event; `publish` queues it as Pub/Sub does.
 """
 from __future__ import annotations
 
 import base64
+import datetime
 import itertools
 import json
 import threading
@@ -29,6 +34,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -37,6 +43,8 @@ SUBSCRIPTION = "projects/hermes-test/subscriptions/chat-events"
 SA_EMAIL = "hermes-chat-bot@hermes-test.iam.gserviceaccount.com"
 SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/auth/pubsub"
 BOT_TOKEN = "ya29.bot-token"
+SIGNING_KID = "chat-signing-1"
+PUSHER = "service-123@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"   # who Chat's push tokens name
 
 
 @dataclass
@@ -66,6 +74,9 @@ class Posted:
 class StandIn:
     def __init__(self, *, deadline: float = 10.0) -> None:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)   # Google's ID tokens
+        self.published_certs = {SIGNING_KID: certificate(self.signer)}
+        self.cert_fetches = 0
         self.deadline = deadline
         self.lock = threading.Condition()
         self.queue: deque[Leased] = deque()
@@ -97,6 +108,17 @@ class StandIn:
                                               serialization.NoEncryption()).decode()
         return {"type": "service_account", "project_id": "hermes-test", "private_key_id": "k1", "private_key": pem,
                 "client_email": SA_EMAIL, "client_id": "1", "token_uri": f"{self.url}/token"}
+
+    def id_token(self, audience: object, *, email: object = PUSHER, issuer: object = "https://accounts.google.com",
+                 expires_in: float = 3600, issued: float | None = None, key: rsa.RSAPrivateKey | None = None,
+                 kid: object = SIGNING_KID, alg: str = "RS256", drop: tuple[str, ...] = ()) -> str:
+        """An ID token as Google signs Chat's pushes, by default valid for an hour from now."""
+        now = int(time.time()) if issued is None else issued
+        claims = {"iss": issuer, "aud": audience, "email": email, "email_verified": True, "iat": now,
+                  "exp": now + expires_in, "sub": "1234567890"}
+        header = {"alg": alg, "typ": "JWT", "kid": kid}
+        return sign({k: v for k, v in header.items() if k not in drop},
+                    {k: v for k, v in claims.items() if k not in drop}, key or self.signer)
 
     def publish(self, event: dict[str, Any], *, ce_type: str = "", message_id: str | None = None) -> str:
         ident = message_id or str(next(self.ids) + 9000)
@@ -197,6 +219,10 @@ class StandIn:
                 if path == f"/v1/{SUBSCRIPTION}":
                     status = standin.subscription_status if token == BOT_TOKEN else 401
                     self.answer(status, {"name": SUBSCRIPTION} if status == 200 else {"error": {"code": status}})
+                elif path == "/oauth2/v1/certs":
+                    with standin.lock:
+                        standin.cert_fetches += 1
+                    self.answer(200, standin.published_certs)
                 elif path.startswith("/v1/media/") and token == BOT_TOKEN and path[10:] in standin.media:
                     self.answer_bytes(standin.media[path[10:]])
                 else:
@@ -288,6 +314,26 @@ def chat_event(text: str, *, space: str = "spaces/DM1", space_type: str = "DIREC
             "space": {"name": space_name, "spaceType": space_type,
                       "displayName": "Team" if space_type == "SPACE" else ""},
             "user": msg["sender"]}
+
+
+def certificate(key: rsa.RSAPrivateKey) -> str:
+    """A self-signed PEM X.509 certificate of *key*'s public half, as Google publishes its keys."""
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "federated-signon.system.gserviceaccount.com")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=14)).sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def sign(header: dict[str, Any], claims: dict[str, Any], key: rsa.RSAPrivateKey) -> str:
+    """A compact JWS of *claims*, RS256-signed with *key* whatever *header* says."""
+    signing = f"{_b64(json.dumps(header).encode())}.{_b64(json.dumps(claims).encode())}"
+    return f"{signing}.{_b64(key.sign(signing.encode(), padding.PKCS1v15(), hashes.SHA256()))}"
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 def _unb64(text: str) -> bytes:

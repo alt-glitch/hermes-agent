@@ -15,6 +15,7 @@ the recovery cycles past the first (main waits 15/30/60/60/60 s; one cycle is co
 """
 from __future__ import annotations
 
+import itertools
 import os
 import signal
 import subprocess
@@ -24,7 +25,6 @@ from typing import Any
 
 import pytest
 from main_tree import hermes, launcher, requires_main
-
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -62,6 +62,12 @@ SCENARIOS: dict[str, tuple[str, str, list[dict[str, Any]]]] = {
     "500 with a fallback: the attempts first": (PRIMARY + FALLBACK, ONE_KEY, [DOWN, DOWN, DOWN, OK]),
     "400 refusing stream_options: the same request without it": (PRIMARY, ONE_KEY, [
         {"status": 400, "body": {"error": {"message": "Unrecognized request argument supplied: stream_options"}}}, OK]),
+    "connection reset before an answer: backoff, then success": (PRIMARY, ONE_KEY, [{"drop": "reset"}, OK]),
+    "connection reset every time: the attempts, a fresh connection after 6 s, the attempts again, then the words": (
+        PRIMARY + NO_CYCLES, ONE_KEY, [{"drop": "reset"}]),
+    "a stream closed before any event: reopened after 1 s": (PRIMARY, ONE_KEY, [{"drop": "empty"}, OK]),
+    "a stream reset while a call is written: reopened after 1 s": (
+        PRIMARY, ONE_KEY, [{"drop": "tool-reset", "text": "Let me"}, OK]),
 }
 
 
@@ -84,7 +90,7 @@ def run(side: str, root: Path, config: str, env: str, steps: list[dict[str, Any]
         server.server_close()
         _stop_gateways(home)
     sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
-    gaps = [later["at"] - earlier["at"] for earlier, later in zip(sent, sent[1:], strict=False)]
+    gaps = [later["at"] - earlier["at"] for earlier, later in itertools.pairwise(sent)]
     return {"exit": proc.returncode, "stdout": proc.stdout.strip(), "gaps": gaps,
             "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent]}
 

@@ -29,10 +29,8 @@ STREAMED = {ApiMode.ANTHROPIC: True, ApiMode.RESPONSES: True}
 TRANSPORT = frozenset({"authorization", "x-api-key", "accept", "accept-encoding", "content-length"})
 
 
-# `fallback.auxiliary_request` gives "auto" side tasks the provider's side-task model (`aux_model`);
-# `main` keeps the conversation's model unless `auxiliary.title_generation.prefer_fast_model` is set
-# (`agent/auxiliary_client.py` `_main_route_target`). Each must fail until that is fixed (strict).
-PENDING = frozenset({"anthropic", "minimax", "zai"})
+# Cells that must not match yet (strict); empty since side tasks keep the conversation's model.
+PENDING: frozenset[str] = frozenset()
 
 
 def _title_messages() -> tuple[dict[str, Any], ...]:
@@ -79,3 +77,18 @@ def test_title_request_matches_main(name: str) -> None:
         assert not matches, f"{name} matches now: remove it from PENDING"
         pytest.xfail("the side-task model for provider auto")
     assert matches
+
+
+def test_side_tasks_keep_the_conversation_model_unless_a_title_opts_into_the_fast_one() -> None:
+    """`main`'s `_resolve_auto_route`: "auto" is the main provider and main model; only titles may opt
+    into the provider's side-task model (`prefer_fast_model`); a side task that names a provider but no
+    model gets that provider's side-task model."""
+    main = RouteRequest(provider="zai", model="glm-5.1")
+    assert auxiliary_request({}, "compression", main).model == "glm-5.1"
+    assert auxiliary_request({}, "title_generation", main).model == "glm-5.1"
+    fast = {"auxiliary": {"title_generation": {"prefer_fast_model": True}, "compression": {"prefer_fast_model": True}}}
+    assert auxiliary_request(fast, "title_generation", main).model == "glm-4.5-flash"
+    assert auxiliary_request(fast, "compression", main).model == "glm-5.1"
+    named = {"auxiliary": {"compression": {"provider": "anthropic"}}}
+    side = auxiliary_request(named, "compression", main)
+    assert (side.provider, side.model) == ("anthropic", "claude-haiku-4-5-20251001")

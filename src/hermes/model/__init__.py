@@ -45,8 +45,10 @@ from hermes.model.inventory import CredentialState, Inventory, ProviderView, inv
 from hermes.model.metadata import context_window
 from hermes.model.recovery import (
     Caller,
+    Dropped,
     FellBack,
     Notice,
+    Rebuilt,
     Refreshed,
     Reshaped,
     Restored,
@@ -91,6 +93,7 @@ __all__ = [
     "Credential",
     "CredentialState",
     "Delta",
+    "Dropped",
     "FellBack",
     "Finish",
     "HttpRequest",
@@ -104,6 +107,7 @@ __all__ = [
     "Reason",
     "Reasoning",
     "ReasoningDelta",
+    "Rebuilt",
     "Refreshed",
     "Repaired",
     "Reshaped",

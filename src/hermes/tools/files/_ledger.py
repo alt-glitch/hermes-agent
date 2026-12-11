@@ -117,8 +117,9 @@ def _covered(seen: Seen, current: Version, start: int, end: int, total: int, red
 
 
 def note_read(ctx: ToolContext, path: str, before: Meta | None, *, limit: int, partial: bool, redacted: bool,
-              start: int, end: int, total: int) -> None:
-    """A page was served. Only a read whose file did not change under it may vouch for its bytes."""
+              start: int, end: int, total: int, served: bool = True) -> None:
+    """A page was served. Only a read whose file did not change under it may vouch for its bytes.
+    A page a script read (*served* False) was never shown to the model: it earns no dedup stub."""
     current = version(path) if before is not None else None
     stable = current is not None and current[:-1] == before
     seen, complete = _get(ctx, path), False
@@ -131,6 +132,8 @@ def note_read(ctx: ToolContext, path: str, before: Meta | None, *, limit: int, p
     seen = replace(seen, baseline=current, blind_sha=None) if complete else replace(seen, baseline=None)
     mtime = current[3] if current is not None else (m[3] if (m := meta(path)) else None)
     ctx.state.read_stamps[path] = replace(seen, read_mtime=mtime, partial=not complete)
+    if not served:
+        return
     table, key = dedup(ctx), (path, start, limit)
     table.hits.pop(key, None)
     if stable and before is not None:

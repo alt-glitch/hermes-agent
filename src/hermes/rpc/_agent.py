@@ -129,9 +129,12 @@ class AgentEngine:
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
+            # Images the user attached reach the model through `Session.run_turn(images=)`.
+            images = tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
+                           if a.mime.startswith("image/"))
             try:
                 with job.cancel.on_cancel(stop):
-                    result = opened.session.run_turn(job.text, relay, uid=job.request)
+                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=images)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

@@ -18,6 +18,7 @@ from typing import Any
 from hermes.model import _moonshot
 from hermes.model import _reasoning as reasoning_rules
 from hermes.model._cache import envelope_markers
+from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.types import (
     ApiMode,
     AssistantTurn,
@@ -520,7 +521,12 @@ class Accumulator:
         if function.get("arguments"):
             call.arguments.append(function["arguments"])
 
+    def tool_names(self) -> tuple[str, ...]:
+        return tuple(self.calls[index].name or "?" for index in sorted(self.calls))
+
     def finish_turn(self) -> AssistantTurn:
+        if self.finish is None and (cut := self._cut_short()) is not None:
+            return cut
         finish = _FINISH.get(str(self.finish or "").lower(), Finish.OTHER)
         complete: list[ToolCall] = []
         truncated: list[str] = []
@@ -537,6 +543,24 @@ class Accumulator:
         return AssistantTurn(text="".join(self.text), tool_calls=tuple(complete), finish=finish, usage=self.usage,
                              reasoning="".join(self.reasoning) or None, truncated=tuple(truncated),
                              reasoning_details=tuple(self.details))
+
+
+    def _cut_short(self) -> AssistantTurn | None:
+        """A stream that ended cleanly with no `finish_reason`, as `main` reads it (`_finish_chat_stream`):
+        nothing at all is an error to retry; a call whose arguments never closed, or text with no
+        usage to prove the provider finished, is a partial reply whose calls are never run."""
+        text, reasoning = "".join(self.text), "".join(self.reasoning) or None
+        if not self.text and not self.reasoning and not self.calls:
+            raise ModelError(Classified(Reason.incomplete_response, None, EMPTY_STREAM), stage="stream")
+        unclosed = any(canonical_arguments("".join(c.arguments)) is None for c in self.calls.values())
+        if unclosed or (not self.calls and self.usage is None):
+            return AssistantTurn(text=text, tool_calls=(), finish=Finish.LENGTH, usage=self.usage, reasoning=reasoning,
+                                 truncated=tuple(c.id for c in self.calls.values()), partial=True)
+        return None
+
+
+EMPTY_STREAM = ("Provider returned an empty stream with no finish_reason (possible upstream error or malformed SSE "
+                "response).")
 
 
 def _usage(raw: Mapping[str, Any]) -> Usage:

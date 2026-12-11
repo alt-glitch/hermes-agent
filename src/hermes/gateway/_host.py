@@ -23,11 +23,14 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from hermes.gateway._ingress import Ingress, ProfileListener
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -97,6 +100,7 @@ class Host:
         self.claimed: dict[tuple[str, str], str] = {}
         self.reason = reason              # why this process serves one profile only (None: it serves all)
         self.restart = restart
+        self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
         self._watch: asyncio.Task[None] | None = None
         self._notices: asyncio.Task[None] | None = None
 
@@ -259,8 +263,12 @@ class Host:
                 self.publish(self)
 
         try:
-            running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
-                                  routing=routing, skip=self._duplicate(name))
+            from hermes.core.home import bind
+
+            with bind(home):   # its tasks (and turn threads, `carry`) log into this profile's own logs/
+                running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
+                                      routing=routing, skip=self._duplicate(name),
+                                      listener=ProfileListener(self.mounts, name, shared=not launch))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
@@ -279,7 +287,12 @@ class Host:
 
     def _duplicate(self, name: str) -> Callable[[str, Any], str | None]:
         def skip(platform: str, settings: Any) -> str | None:
-            token = getattr(settings, "token", None)
+            from hermes.gateway.platforms import BY_NAME
+
+            spec = BY_NAME.get(platform)
+            if spec is not None and spec.lock != "token":   # named by its identity: the token lock settles it
+                return None
+            token = settings.env(spec.lock_env) if spec is not None and spec.lock_env else settings.token
             if not token:
                 return None
             key = (platform, hashlib.sha256(token.encode()).hexdigest())
@@ -339,14 +352,28 @@ class Host:
         return [scope.running.runtime for scope in self.scopes.values()]
 
     async def api(self, request: Request) -> Response | Stream:
-        """The one API listener: `/p/<profile>/...` is that profile's, the rest the launch's."""
+        """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a
+        profile's adapters mounted (`_ingress`) answers first; then the API routes."""
         from hermes.gateway._api import _AUTH_FAILED, _json
 
-        name = self.launch.profile.name
+        name, path = self.launch.profile.name, request.path
         if request.path.startswith("/p/"):
             name = request.path.split("/", 3)[2]
+            path = "/" + request.path.split("/", 3)[3] if request.path.count("/") >= 3 else "/"
             if name not in self.scopes:
                 return _json(404, _UNKNOWN)
+        mounted = await self.mounts.handle(name, request, path)
+        if mounted is not None:
+            return mounted
+        if path.startswith("/api/platforms/") and path.endswith("/events") and request.method == "POST":
+            # An adapter's push endpoint (`main` api_server.py:1458): not the API key's; a platform that
+            # is not connected (nothing mounted) is unavailable, a malformed name is refused.
+            platform = path.removeprefix("/api/platforms/").removesuffix("/events").strip().lower().replace("-", "_")
+            bad = not re.fullmatch(r"[a-z0-9_]+", platform)
+            message, status, code = (("Invalid platform name", 400, "invalid_platform") if bad else
+                                     ("Platform adapter is not connected", 503, "platform_unavailable"))
+            return _json(status, {"error": {"message": message, "type": "invalid_request_error", "param": None,
+                                            "code": code}})
         scope = self.scopes.get(name)
         api = scope.running.api if scope is not None else None
         if api is None:

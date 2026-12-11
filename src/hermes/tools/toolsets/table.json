@@ -1,0 +1,672 @@
+{
+ "toolsets": {
+  "web": {
+   "description": "Web research and content extraction tools",
+   "tools": [
+    "web_search",
+    "web_extract"
+   ]
+  },
+  "search": {
+   "description": "Web search only (no content extraction/scraping)",
+   "tools": [
+    "web_search"
+   ]
+  },
+  "x_search": {
+   "description": "Search X (Twitter) posts and threads via xAI's built-in x_search Responses tool. Read-only public X discovery; use the xurl skill for authenticated X API reads and account actions. Available when xAI credentials are configured (SuperGrok OAuth or XAI_API_KEY). Off by default; enable in `hermes tools` → X (Twitter) Search.",
+   "tools": [
+    "x_search"
+   ]
+  },
+  "vision": {
+   "description": "Image analysis and vision tools",
+   "tools": [
+    "vision_analyze"
+   ]
+  },
+  "video": {
+   "description": "Video analysis and understanding tools (opt-in, not in default toolset)",
+   "tools": [
+    "video_analyze"
+   ]
+  },
+  "image_gen": {
+   "description": "Creative generation tools (images)",
+   "tools": [
+    "image_generate"
+   ]
+  },
+  "video_gen": {
+   "description": "Video generation tools. Single ``video_generate`` tool covers text-to-video (prompt only) and image-to-video (prompt + image_url), plus reference-to-video. Provider-specific edit/extend workflows may appear as separate tools. Configure via ``hermes tools`` → Video Generation.",
+   "tools": [
+    "video_generate",
+    "xai_video_edit",
+    "xai_video_extend"
+   ]
+  },
+  "computer_use": {
+   "description": "Background desktop control via cua-driver (macOS/Windows/Linux) — screenshots, mouse, keyboard, scroll, drag. Does NOT steal the user's cursor or keyboard focus. Works with any tool-capable model.",
+   "tools": [
+    "computer_use"
+   ]
+  },
+  "terminal": {
+   "description": "Terminal/command execution and process management tools",
+   "tools": [
+    "terminal",
+    "process_manage"
+   ]
+  },
+  "skills": {
+   "description": "Access, create, edit, and manage skill documents with specialized instructions and knowledge",
+   "tools": [
+    "skills_list",
+    "skill_view",
+    "skill_manage"
+   ]
+  },
+  "browser": {
+   "description": "Browser automation: drive a real browser with Python over CDP (navigate, click, type, extract, screenshots), raw CDP, dialogs and vault logins",
+   "tools": [
+    "browser_exec",
+    "browser_cdp",
+    "browser_dialog",
+    "browser_vault"
+   ]
+  },
+  "cronjob": {
+   "description": "Cronjob management tool - create, list, update, pause, resume, remove, and trigger scheduled tasks",
+   "tools": [
+    "cronjob_manage"
+   ]
+  },
+  "file": {
+   "description": "File manipulation tools: read, write, patch (with fuzzy matching), and search (content + files)",
+   "tools": [
+    "read_file",
+    "write_file",
+    "patch",
+    "search_files"
+   ]
+  },
+  "tts": {
+   "description": "Text-to-speech: convert text to audio with Edge TTS (free), ElevenLabs, OpenAI, or xAI",
+   "tools": [
+    "text_to_speech"
+   ]
+  },
+  "todo": {
+   "description": "Task planning and tracking for multi-step work",
+   "tools": [
+    "todo_list"
+   ]
+  },
+  "memory": {
+   "description": "Persistent memory across sessions (personal notes + user profile)",
+   "tools": [
+    "memory"
+   ]
+  },
+  "context_engine": {
+   "description": "Runtime tools exposed by the active context engine"
+  },
+  "session_search": {
+   "description": "Search and recall past conversations with summarization",
+   "tools": [
+    "session_search"
+   ]
+  },
+  "connections": {
+   "description": "Remote connector discovery, execution, and account authorization",
+   "tools": [
+    "manage_connections"
+   ]
+  },
+  "project": {
+   "description": "Desktop Projects — create/switch named workspaces (GUI sessions only)",
+   "tools": [
+    "desktop_project"
+   ]
+  },
+  "bot_room": {
+   "description": "Verified text-only Group Chat turn capabilities"
+  },
+  "desktop_ui": {
+   "description": "Desktop GUI affordances — in-app terminal/browser panes, pane focus, reactions, appearance (GUI sessions only)",
+   "tools": [
+    "read_terminal",
+    "close_terminal",
+    "desktop_preview",
+    "drive_preview",
+    "annotate_preview",
+    "read_window_below",
+    "focus_pane",
+    "react_to_message",
+    "gui_tour",
+    "show_tip",
+    "set_theme"
+   ]
+  },
+  "onboarding": {
+   "description": "First-run onboarding cards; folded in only for the onboarding chat (tui_gateway/methods_onboarding.py)",
+   "tools": [
+    "setup_beat"
+   ],
+   "platforms": [
+    "desktop"
+   ]
+  },
+  "catalog": {
+   "description": "Desktop catalog plugin/skill install requests through the approval card (GUI sessions only)",
+   "tools": [
+    "manage_catalog"
+   ],
+   "platforms": [
+    "desktop"
+   ]
+  },
+  "clarify": {
+   "description": "Ask the user clarifying questions (multiple-choice or open-ended)",
+   "tools": [
+    "clarify"
+   ]
+  },
+  "code_execution": {
+   "description": "Run Python scripts that call tools programmatically (reduces LLM round trips)",
+   "tools": [
+    "execute_code"
+   ]
+  },
+  "delegation": {
+   "description": "Spawn subagents with isolated context for complex subtasks",
+   "tools": [
+    "delegate_task"
+   ]
+  },
+  "kanban": {
+   "description": "Kanban multi-agent coordination — only active when the agent is spawned by the kanban dispatcher (HERMES_KANBAN_TASK env set). The dispatcher runs inside the gateway by default; see `kanban.dispatch_in_gateway` in config.yaml. Lets workers mark tasks done with structured handoffs, enter first-class review (request_review — not a block), return review changes, block for human input, heartbeat during long ops, comment on threads, attach files, and (for orchestrators) list, unblock, and fan out tasks.",
+   "tools": [
+    "kanban_show",
+    "kanban_list",
+    "kanban_complete",
+    "kanban_block",
+    "kanban_request_review",
+    "kanban_request_changes",
+    "kanban_heartbeat",
+    "kanban_comment",
+    "kanban_create",
+    "kanban_link",
+    "kanban_unblock",
+    "kanban_attach",
+    "kanban_attach_url",
+    "kanban_attachments"
+   ]
+  },
+  "discord": {
+   "description": "Discord read and participate tools (fetch messages, search members, create threads)",
+   "tools": [
+    "discord"
+   ]
+  },
+  "discord_admin": {
+   "description": "Discord server management (list channels/roles, pin messages, assign roles)",
+   "tools": [
+    "discord_admin"
+   ]
+  },
+  "debugging": {
+   "description": "Debugging and troubleshooting toolkit",
+   "tools": [
+    "terminal",
+    "process_manage"
+   ],
+   "includes": [
+    "web",
+    "file"
+   ]
+  },
+  "safe": {
+   "description": "Safe toolkit without terminal access",
+   "includes": [
+    "web",
+    "vision",
+    "image_gen"
+   ]
+  },
+  "coding": {
+   "description": "Coding-focused toolset: files, terminal, search, web docs, skills, todo, delegate, vision, browser",
+   "core": true,
+   "without": [
+    "image_generate",
+    "text_to_speech",
+    "cronjob_manage",
+    "kanban_show",
+    "kanban_list",
+    "kanban_complete",
+    "kanban_block",
+    "kanban_request_review",
+    "kanban_request_changes",
+    "kanban_heartbeat",
+    "kanban_comment",
+    "kanban_create",
+    "kanban_link",
+    "kanban_unblock",
+    "kanban_attach",
+    "kanban_attach_url",
+    "kanban_attachments",
+    "computer_use"
+   ],
+   "posture": true
+  },
+  "hermes-acp": {
+   "description": "Editor integration (VS Code, Zed, JetBrains) — coding-focused tools without messaging, audio, or clarify UI",
+   "core": true,
+   "without": [
+    "image_generate",
+    "text_to_speech",
+    "clarify",
+    "cronjob_manage",
+    "kanban_show",
+    "kanban_list",
+    "kanban_complete",
+    "kanban_block",
+    "kanban_request_review",
+    "kanban_request_changes",
+    "kanban_heartbeat",
+    "kanban_comment",
+    "kanban_create",
+    "kanban_link",
+    "kanban_unblock",
+    "kanban_attach",
+    "kanban_attach_url",
+    "kanban_attachments",
+    "computer_use"
+   ]
+  },
+  "hermes-api-server": {
+   "description": "OpenAI-compatible API server — full agent tools accessible via HTTP (no interactive UI tools like clarify or send_message)",
+   "core": true,
+   "without": [
+    "text_to_speech",
+    "clarify",
+    "kanban_show",
+    "kanban_list",
+    "kanban_complete",
+    "kanban_block",
+    "kanban_request_review",
+    "kanban_request_changes",
+    "kanban_heartbeat",
+    "kanban_comment",
+    "kanban_create",
+    "kanban_link",
+    "kanban_unblock",
+    "kanban_attach",
+    "kanban_attach_url",
+    "kanban_attachments",
+    "computer_use"
+   ]
+  },
+  "hermes-cli": {
+   "description": "Full interactive CLI toolset - all default tools plus cronjob management",
+   "core": true
+  },
+  "hermes-cron": {
+   "description": "Default cron toolset - same core tools as hermes-cli; gated by `hermes tools`",
+   "core": true
+  },
+  "hermes-telegram": {
+   "description": "Telegram bot toolset - full access for personal use (terminal has safety checks)",
+   "core": true
+  },
+  "hermes-discord": {
+   "description": "Discord bot toolset - full access (terminal has safety checks via dangerous command approval)",
+   "core": true,
+   "tools": [
+    "discord",
+    "discord_admin"
+   ]
+  },
+  "hermes-whatsapp": {
+   "description": "WhatsApp bot toolset - similar to Telegram (personal messaging, more trusted)",
+   "core": true
+  },
+  "hermes-slack": {
+   "description": "Slack bot toolset - full access for workspace use (terminal has safety checks)",
+   "core": true
+  },
+  "hermes-signal": {
+   "description": "Signal bot toolset - encrypted messaging platform (full access)",
+   "core": true
+  },
+  "hermes-bluebubbles": {
+   "description": "BlueBubbles iMessage bot toolset - Apple iMessage via local BlueBubbles server",
+   "core": true
+  },
+  "hermes-email": {
+   "description": "Email bot toolset - interact with Hermes via email (IMAP/SMTP)",
+   "core": true
+  },
+  "hermes-mattermost": {
+   "description": "Mattermost bot toolset - self-hosted team messaging (full access)",
+   "core": true
+  },
+  "hermes-matrix": {
+   "description": "Matrix bot toolset - decentralized encrypted messaging (full access)",
+   "core": true
+  },
+  "hermes-sms": {
+   "description": "SMS bot toolset - interact with Hermes via SMS (Twilio)",
+   "core": true
+  },
+  "hermes-webhook": {
+   "description": "Webhook toolset - receive and process external webhook events",
+   "tools": [
+    "web_search",
+    "web_extract",
+    "vision_analyze",
+    "clarify"
+   ]
+  },
+  "hermes-gateway": {
+   "description": "Gateway toolset - union of all messaging platform tools",
+   "includes": [
+    "hermes-telegram",
+    "hermes-discord",
+    "hermes-whatsapp",
+    "hermes-slack",
+    "hermes-signal",
+    "hermes-bluebubbles",
+    "hermes-email",
+    "hermes-sms",
+    "hermes-mattermost",
+    "hermes-matrix",
+    "hermes-webhook"
+   ]
+  }
+ },
+ "retired": {
+  "hermes-weixin": {
+   "description": "Weixin toolset (retired; Weixin is the weixin plugin)",
+   "core": true
+  },
+  "hermes-qqbot": {
+   "description": "QQ Bot toolset (retired; QQ Bot is the qqbot plugin)",
+   "core": true
+  }
+ },
+ "legacy": {
+  "web_tools": [
+   "web_search",
+   "web_extract"
+  ],
+  "terminal_tools": [
+   "terminal"
+  ],
+  "vision_tools": [
+   "vision_analyze"
+  ],
+  "image_tools": [
+   "image_generate"
+  ],
+  "skills_tools": [
+   "skills_list",
+   "skill_view",
+   "skill_manage"
+  ],
+  "cronjob_tools": [
+   "cronjob_manage"
+  ],
+  "file_tools": [
+   "read_file",
+   "write_file",
+   "patch",
+   "search_files"
+  ],
+  "tts_tools": [
+   "text_to_speech"
+  ]
+ },
+ "configurable": [
+  [
+   "web",
+   "🔍 Web Search & Scraping",
+   "web_search, web_extract"
+  ],
+  [
+   "browser",
+   "🌐 Browser Automation",
+   "navigate, click, type, scroll"
+  ],
+  [
+   "terminal",
+   "💻 Terminal & Processes",
+   "terminal, process"
+  ],
+  [
+   "file",
+   "📁 File Operations",
+   "read, write, patch, search"
+  ],
+  [
+   "code_execution",
+   "⚡ Code Execution",
+   "execute_code"
+  ],
+  [
+   "vision",
+   "👁️  Vision / Image Analysis",
+   "vision_analyze"
+  ],
+  [
+   "video",
+   "🎬 Video Analysis",
+   "video_analyze (requires video-capable model)"
+  ],
+  [
+   "image_gen",
+   "🎨 Image Generation",
+   "image_generate"
+  ],
+  [
+   "video_gen",
+   "🎬 Video Generation",
+   "video_generate (text/image/reference)"
+  ],
+  [
+   "x_search",
+   "🐦 X (Twitter) Search",
+   "x_search (requires xAI OAuth or XAI_API_KEY)"
+  ],
+  [
+   "tts",
+   "🔊 Text-to-Speech",
+   "text_to_speech"
+  ],
+  [
+   "stt",
+   "🎙️ Speech-to-Text",
+   "voice transcription (gateway voice messages + voice mode)"
+  ],
+  [
+   "skills",
+   "📚 Skills",
+   "list, view, manage"
+  ],
+  [
+   "todo",
+   "📋 Task Planning",
+   "todo_list"
+  ],
+  [
+   "kanban",
+   "📌 Kanban",
+   "opt-in task board tools for this platform"
+  ],
+  [
+   "memory",
+   "💾 Memory",
+   "persistent memory across sessions"
+  ],
+  [
+   "context_engine",
+   "🧩 Context Engine",
+   "runtime tools from the active context engine"
+  ],
+  [
+   "session_search",
+   "🔎 Session Search",
+   "search past conversations"
+  ],
+  [
+   "connections",
+   "🔌 Connections",
+   "remote connector tools and account authorization"
+  ],
+  [
+   "clarify",
+   "❓ Clarifying Questions",
+   "clarify"
+  ],
+  [
+   "delegation",
+   "👥 Task Delegation",
+   "delegate_task"
+  ],
+  [
+   "cronjob",
+   "⏰ Cron Jobs",
+   "create/list/update/pause/resume/run, with optional attached skills"
+  ],
+  [
+   "discord",
+   "💬 Discord (read/participate)",
+   "fetch messages, search members, create thread"
+  ],
+  [
+   "discord_admin",
+   "🛡️  Discord Server Admin",
+   "list channels/roles, pin, assign roles"
+  ],
+  [
+   "computer_use",
+   "🖱️  Computer Use (macOS/Windows/Linux)",
+   "background desktop control via cua-driver"
+  ]
+ ],
+ "config_only": [
+  "stt"
+ ],
+ "default_off": [
+  "a2a",
+  "discord",
+  "discord_admin",
+  "kanban",
+  "spotify",
+  "video",
+  "video_gen",
+  "x_search"
+ ],
+ "restrictions": {
+  "discord": [
+   "discord"
+  ],
+  "discord_admin": [
+   "discord"
+  ]
+ },
+ "platforms": {
+  "cli": [
+   "🖥️  CLI",
+   "hermes-cli"
+  ],
+  "telegram": [
+   "📱 Telegram",
+   "hermes-telegram"
+  ],
+  "discord": [
+   "💬 Discord",
+   "hermes-discord"
+  ],
+  "slack": [
+   "💼 Slack",
+   "hermes-slack"
+  ],
+  "whatsapp": [
+   "📱 WhatsApp",
+   "hermes-whatsapp"
+  ],
+  "whatsapp_cloud": [
+   "📱 WhatsApp Business (Cloud)",
+   "hermes-whatsapp"
+  ],
+  "signal": [
+   "📡 Signal",
+   "hermes-signal"
+  ],
+  "bluebubbles": [
+   "💙 BlueBubbles",
+   "hermes-bluebubbles"
+  ],
+  "email": [
+   "📧 Email",
+   "hermes-email"
+  ],
+  "mattermost": [
+   "💬 Mattermost",
+   "hermes-mattermost"
+  ],
+  "matrix": [
+   "💬 Matrix",
+   "hermes-matrix"
+  ],
+  "webhook": [
+   "🔗 Webhook",
+   "hermes-webhook"
+  ],
+  "api_server": [
+   "🌐 API Server",
+   "hermes-api-server"
+  ],
+  "cron": [
+   "⏰ Cron",
+   "hermes-cron"
+  ]
+ },
+ "gateway_platforms": [
+  "a2a",
+  "bluebubbles",
+  "buzz",
+  "discord",
+  "email",
+  "google_chat",
+  "irc",
+  "line",
+  "matrix",
+  "mattermost",
+  "ntfy",
+  "photon",
+  "raft",
+  "signal",
+  "simplex",
+  "slack",
+  "sms",
+  "teams",
+  "telegram",
+  "whatsapp",
+  "whatsapp_cloud"
+ ],
+ "plugin_toolsets": [
+  {
+   "key": "a2a",
+   "label": "🔌 A2A",
+   "tools": [
+    "a2a_call",
+    "a2a_discover",
+    "a2a_history",
+    "a2a_list",
+    "a2a_orchestrate"
+   ]
+  }
+ ]
+}

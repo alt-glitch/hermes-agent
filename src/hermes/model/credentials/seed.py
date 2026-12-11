@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import MISSING, Corrupt, read_json
+from hermes.model.credentials.lending import SINGLE_USE
 from hermes.model.credentials.store import (
     AuthSnapshot,
     AuthStore,
@@ -254,12 +255,13 @@ def _manual(source: str) -> bool:
     return source == "manual" or source.startswith("manual:")
 
 
-def prune(rows: list[Any], provider: str, live: set[str]) -> bool:
-    """Drop rows of file-backed sources that are gone; `env:` rows stay (another process may have the variable)."""
+def prune(rows: list[Any], provider: str, live: set[str], keep: frozenset[str] = frozenset()) -> bool:
+    """Drop rows of file-backed sources that are gone; `env:` rows stay (another process may have the
+    variable), and so do the rows in *keep* (the root's, read by a profile that cannot see their files)."""
 
     def stale(row: Any) -> bool:
         source = str(row.get("source") or "") if isinstance(row, dict) else ""
-        if _manual(source) or source in live or source.startswith("env:"):
+        if _manual(source) or source in live or source.startswith("env:") or row.get("id") in keep:
             return False
         return borrowed(provider, source) or source == "hermes_pkce"
 
@@ -367,9 +369,10 @@ def suppressed(document: Mapping[str, Any], provider: str) -> set[str]:
     return {str(s) for s in listed} if isinstance(listed, list) else set()
 
 
-def seed_document(document: dict[str, Any], provider: str, sources: Sources) -> dict[str, str]:
+def seed_document(document: dict[str, Any], provider: str, sources: Sources,
+                  keep: frozenset[str] = frozenset()) -> dict[str, str]:
     """Bring *provider*'s rows in *document* in line with its sources; returns each live borrowed
-    source's secret (the store keeps only a fingerprint of it)."""
+    source's secret (the store keeps only a fingerprint of it). Rows in *keep* are never pruned."""
     shape = pool_shape(document, provider)
     rows = pool_rows(document, provider)
     hidden = suppressed(document, provider)
@@ -387,7 +390,7 @@ def seed_document(document: dict[str, Any], provider: str, sources: Sources) -> 
     for seed in seeds:
         if seed.source not in hidden:
             upsert(rows, provider, seed)
-    prune(rows, provider, live)
+    prune(rows, provider, live, keep)
     if provider == "anthropic":
         anthropic_order(rows)
     rows[:] = [disk_row(provider, r) if isinstance(r, dict) else r for r in rows]
@@ -400,15 +403,22 @@ def seed_document(document: dict[str, Any], provider: str, sources: Sources) -> 
 
 
 def load(store: AuthStore, provider: str, sources: Sources, *, now: float | None = None) -> tuple[PoolRow, ...]:
-    """The provider's rows after seeding, in stored order, with live secrets filled in."""
+    """The provider's rows after seeding, in stored order, with live secrets filled in. They are the
+    rows as seeded, also where a profile's store keeps none of them (a seeded row of a single-use pool
+    it borrows from the root, which `main` holds in memory only)."""
     held: dict[str, str] = {}
+    # A profile reading the root's single-use rows is seeded from its own sources; the root's rows stand
+    # for the root's files, which it does not see, so they are never pruned here (`main`'s `load_pool`).
+    found = store.read()
+    keep = frozenset(r.id for r in found.rows(provider)) if provider in found.lent.pools and provider in SINGLE_USE \
+        else frozenset()
 
-    def change(document: dict[str, Any]) -> None:
-        held.update(seed_document(document, provider, sources))
+    def change(document: dict[str, Any]) -> list[PoolRow]:
+        held.update(seed_document(document, provider, sources, keep))
+        return _stored(AuthSnapshot.parse(document), provider)
 
-    store.transact(change, now=now)
-    snapshot = store.read()
-    return tuple(_with_secret(r, held, snapshot, sources) for r in _stored(snapshot, provider))
+    rows = store.transact(change, now=now)
+    return tuple(_with_secret(r, held, sources) for r in rows)
 
 
 def _stored(snapshot: AuthSnapshot, provider: str) -> list[PoolRow]:
@@ -418,7 +428,7 @@ def _stored(snapshot: AuthSnapshot, provider: str) -> list[PoolRow]:
     return [r for r in rows if r is not None]
 
 
-def _with_secret(row: PoolRow, held: Mapping[str, str], snapshot: AuthSnapshot, sources: Sources) -> PoolRow:
+def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> PoolRow:
     if row.source.startswith("env:"):
         return row.with_secret(sources.env(row.source[4:]))
     if row.source in held:

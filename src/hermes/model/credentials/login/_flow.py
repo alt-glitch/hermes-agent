@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from hermes.model.credentials.login._page import HEADERS as PAGE_HEADERS
+from hermes.model.credentials.login._page import provider_page
 from hermes.model.credentials.oauth import NotSent, Post, TokenReply, TokenRequest
 
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -307,6 +309,8 @@ class Loopback:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
+                for name, value in PAGE_HEADERS.items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
                 if result["code"] or result["error"]:
@@ -334,21 +338,8 @@ class Loopback:
 
 
 def callback_page(provider: str) -> Callable[[str | None], bytes]:
-    """The page the browser shows after the redirect."""
-
-    def render(error: str | None) -> bytes:
-        if error == "access_denied":
-            title, line = "Sign-in canceled.", "You can close this tab and return to the terminal."
-        elif error:
-            title, line = "Sign-in did not complete.", "Return to the terminal for details."
-        else:
-            title, line = "Authorization received.", "You can close this tab and return to the terminal."
-        return (
-            f'<!doctype html><html><head><meta charset="utf-8"><title>Hermes · {provider}</title></head>'
-            f"<body><p>{provider}</p><h1>{title}</h1><p>{line}</p></body></html>"
-        ).encode()
-
-    return render
+    """The page the browser shows after the redirect (`main`'s branded card)."""
+    return lambda error: provider_page(provider, error).encode("utf-8")
 
 
 def query_url(base: str, params: Mapping[str, str]) -> str:

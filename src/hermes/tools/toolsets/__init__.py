@@ -1,0 +1,53 @@
+"""Toolsets: named groups of tools, which of them a platform and a session get, and `hermes tools`.
+
+- `table.json`: the toolset rows (`main`'s, as data), the configurable checklist, default-off and
+  platform-scoped toolsets, the platforms and their composites, the bundled plugin toolsets.
+- `_table`: `Table` (load it once per use) and the set algebra: `resolve`, `known`, `grants`, `select`.
+- `_platform`: `platform_toolsets` (what config.yaml gives a platform) and `Facts` (xAI credentials,
+  plugin MCP servers).
+- `_session`: `selection` (one session's enabled and disabled lists) and the client-surface fold-in.
+- `commands`: `hermes tools list | enable | disable | --summary`, text out, one locked config write.
+"""
+from hermes.tools.toolsets._platform import Facts, platform_toolsets, string_list
+from hermes.tools.toolsets._session import (
+    CLIENT_SURFACE_TOOLSETS,
+    GUI_TOOLSETS,
+    ONESHOT_DISABLED,
+    Selection,
+    selection,
+)
+from hermes.tools.toolsets._table import CORE_TOOLS, Platform, PluginToolset, Table, Toolset
+from hermes.tools.toolsets.commands import (
+    Stripped,
+    change,
+    label,
+    list_text,
+    platform_error,
+    rows,
+    stripped,
+    summary_text,
+)
+
+__all__ = [
+    "CLIENT_SURFACE_TOOLSETS",
+    "CORE_TOOLS",
+    "GUI_TOOLSETS",
+    "ONESHOT_DISABLED",
+    "Facts",
+    "Platform",
+    "PluginToolset",
+    "Selection",
+    "Stripped",
+    "Table",
+    "Toolset",
+    "change",
+    "label",
+    "list_text",
+    "platform_error",
+    "platform_toolsets",
+    "rows",
+    "selection",
+    "string_list",
+    "stripped",
+    "summary_text",
+]

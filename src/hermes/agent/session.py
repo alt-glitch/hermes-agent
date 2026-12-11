@@ -311,6 +311,7 @@ class Session:
         if self._memory is not None and result.reason is EndReason.ANSWER:
             self._memory.turn_answered(text, result.text)
         emit(TurnEnded(result))
+        self._hook_turn(text, result)
         return result
 
     def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
@@ -363,6 +364,19 @@ class Session:
         acted = any(row.get("role") == "tool" or row.get("tool_calls") for row in rows[start:])
         notice = failures.closed("", acted)
         self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
+
+    def _hook_turn(self, text: str, result: TurnResult) -> None:
+        """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
+        plugins = self._setup.plugins
+        if plugins is None or not plugins.any_hooks:
+            return
+        from hermes_plugin.hooks import SessionStart, TurnEnd
+
+        hooks = plugins.hooks()
+        if self._turns == 1:
+            hooks.fire("session.start", SessionStart(self.id, self._setup.options.platform, self.route.model,
+                                                     str(self.cwd)))
+        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
@@ -601,6 +615,10 @@ class Session:
         self.interrupt("the session was closed")
         self._review.cancel("session ended")
         self._delegations.close()
+        if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
+            from hermes_plugin.hooks import SessionEnd
+
+            self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close()
         with self._lock:

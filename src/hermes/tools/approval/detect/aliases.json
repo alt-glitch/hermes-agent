@@ -1,0 +1,787 @@
+{
+ "": [
+  "execute remote script via process substitution"
+ ],
+ "(?:bash|sh|zsh|ksh|dash)\\s+<<": [
+  "shell execution via heredoc"
+ ],
+ "(?:curl|wget)": [
+  "execute a just-downloaded file"
+ ],
+ "(?:del|erase|rd|rmdir)\\s+(?:/[a-z]\\s+)*/[sq]": [
+  "Windows destructive delete (recursive/quiet switch)"
+ ],
+ "(?:docker_host|docker_context|container_host|container_connection)=\\S+": [
+  "docker/podman daemon redirect via environment (DOCKER_HOST/CONTAINER_HOST)"
+ ],
+ "(?:docker|podman)\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:container\\s+prune|system\\s+(?:prune|reset))": [
+  "docker/podman container/system prune, podman system reset (deletes stopped containers and unused data)"
+ ],
+ "(?:docker|podman)\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:rm|container\\s+(?:rm|remove))": [
+  "docker/podman rm (container destruction)"
+ ],
+ "(?:docker|podman)\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*volume\\s+(?:rm|remove|prune)": [
+  "docker/podman volume rm/prune (volume data destruction)"
+ ],
+ "(?:iex|invoke-expression)\\s*\\(\\s*(?:iwr|invoke-webrequest|invoke-restmethod|irm)": [
+  "execute remote content via Invoke-Expression"
+ ],
+ "(?:iwr|invoke-webrequest|invoke-restmethod|irm|curl|wget)": [
+  "pipe remote content to PowerShell (iwr | iex)"
+ ],
+ "(?:perl|ruby)": [
+  "in-place edit of Hermes config/env (perl/ruby)",
+  "in-place edit of sensitive credential/SSH/shell-rc path (perl/ruby)"
+ ],
+ "(?:powershell|pwsh)(?:\\.exe)?": [
+  "PowerShell encoded command execution",
+  "Windows PowerShell destructive delete"
+ ],
+ "(?:rg|sort|ag|man)": [
+  "dynamic shell word may expand to arbitrary program execution flag"
+ ],
+ "(?:set|new)-itemproperty": [
+  "registry value write (Set-ItemProperty / New-ItemProperty)"
+ ],
+ "(?<![\\d.])(?:169\\.25": [
+  "cloud metadata endpoint access (instance credentials)"
+ ],
+ "(?<![\\w.])(?:sp|si|n": [
+  "registry write (sp/ni/Set-Item/New-Item on a registry path)"
+ ],
+ "(base64|base32|base16)\\s+(?:-[dD]|--decode)": [
+  "pipe decoded content to shell (possible command obfuscation)"
+ ],
+ "(cp|mv|install)": [
+  "copy/move file into sensitive credential/SSH/shell-rc path",
+  "copy/move file into system config path",
+  "overwrite project env/config file"
+ ],
+ "(curl|wget)": [
+  "pipe remote content to shell"
+ ],
+ "(pkill|killall)": [
+  "kill hermes/gateway process (self-termination)"
+ ],
+ "(python[23]?|perl|ruby|node)\\s+-[ec]\\s+": [
+  "script execution via -e/-c flag"
+ ],
+ "(python[23]?|perl|ruby|node)\\s+<<": [
+  "script execution via heredoc"
+ ],
+ ".*(&\\s*$|&\\s*;|": [
+  "start gateway outside systemd (use 'systemctl --user restart hermes-gateway')"
+ ],
+ ":\\(\\)\\s*\\{\\s*:\\s*\\|\\": [
+  "fork bomb"
+ ],
+ ">>?\\s*[\"\\']?(?:(?:(?": [
+  "overwrite project env/config via redirection"
+ ],
+ ">[>|]?\\s*[\"\\']?(?:~/": [
+  "overwrite Hermes session/credential store"
+ ],
+ ">\\s*(?:/etc/|/privat": [
+  "overwrite system config"
+ ],
+ ">\\s*/dev/sd": [
+  "write to block device"
+ ],
+ "DELETE\\s+FROM": [
+  "SQL DELETE without WHERE"
+ ],
+ "DROP\\s+(TABLE|DATABASE)": [
+  "SQL DROP"
+ ],
+ "PowerShell destructive delete (Remove-Item)": [
+  "PowerShell destructive delete (Remove-Item)"
+ ],
+ "PowerShell destructive delete (alias after pipe)": [
+  "PowerShell destructive delete (alias after pipe)"
+ ],
+ "PowerShell encoded command execution": [
+  "PowerShell encoded command execution"
+ ],
+ "SQL DELETE without WHERE": [
+  "SQL DELETE without WHERE"
+ ],
+ "SQL DROP": [
+  "SQL DROP"
+ ],
+ "SQL TRUNCATE": [
+  "SQL TRUNCATE"
+ ],
+ "TRUNCATE\\s+(TABLE)?\\s*\\w": [
+  "SQL TRUNCATE"
+ ],
+ "Windows PowerShell destructive delete": [
+  "Windows PowerShell destructive delete"
+ ],
+ "Windows PowerShell destructive delete (later in the script)": [
+  "Windows PowerShell destructive delete (later in the script)"
+ ],
+ "Windows cmd destructive delete": [
+  "Windows cmd destructive delete"
+ ],
+ "Windows destructive delete (recursive/quiet switch)": [
+  "Windows destructive delete (recursive/quiet switch)"
+ ],
+ "[<>]&?\\s*/dev/(?:tcp": [
+  "reverse shell via /dev/tcp or /dev/udp redirect"
+ ],
+ "[\\u200b\\u200c\\u200e\\": [
+  "invisible or bidirectional Unicode control character (possible obfuscation)"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:\\S*/)?(?:nc|ncat|netcat)(?:\\.\\w+)?(?=[\\s<>]|&>)(?:[^\\n;&|#]|(?<!\\s)#|(?<=[<>])&|(?<![<>])&(?=>))*\\s[\"\\']?(?:(?-i:-[a-zA-Z]*[ec])": [
+  "reverse shell via netcat -e/-c"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:\\S*/)?socat(?:\\.\\w+)?(?=[\\s<>]|&>)(?:[^\\n;&|#]|(?<!\\s)#|(?<=[<>])&|(?<![<>])&(?=>))*": [
+  "reverse shell via socat EXEC:/SYSTEM:"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:cp|install|rsync)": [
+  "overwrite Hermes session/credential store"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:rm|unlink|shred|truncate)": [
+  "delete/move/wipe Hermes home or session store"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:source|\\.)\\s+<\\s*\\(\\s*(curl|wget)": [
+  "execute remote script via process substitution"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?:touch|mkdir)\\s(?:[^\\n;&|]*\\s)?(?:(?<!\\s-r\\s)(?<!\\s--reference\\s)|(?<=\\s--\\s-r\\s)|(?<=\\s--\\s--reference\\s))[\"\\']?(?:(?:~|\\$home|\\$\\{home\\})/\\.ssh(?:/|$)|(?:(?:~|\\$home|\\$\\{home\\})/\\.ssh|(?:~|\\$home|\\$\\{home\\})/(?:\\.bashrc|\\.zshrc|\\.profile|\\.bash_profile|\\.zprofile)": [
+  "create a file in a sensitive credential/SSH/shell-rc path"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+(?>(?:\\w++=(?:[^\\s'\"]++|'[^']*+'|\"[^\"]*+\")*+[ \\t]+)*)(?:(?:(?:[a-z]:)?[^\\s:]*?/)?(?:ai\\.)?hermes(?:\\.exe)?": [
+  "hermes config set approval settings"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+brew\\s+(?:-[^\\s]+(?:\\s+[^-\\s][^\\s]*)?\\s+)*(?:uninstall|remove|rm)": [
+  "package manager uninstall"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+dd": [
+  "overwrite Hermes session/credential store"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+dd\\s+.*if=": [
+  "disk copy"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+find\\s[^;|&\\n]*(?<!\\S)-(?:\\{[^}\\s]*(?:delete|exec(?:dir)?)[^}\\s]*\\}|(?:del(?:ete?)?|exec(?:dir)?)[*?\\[])": [
+  "find dynamic shell word may expand to destructive flag"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+ln\\s[^\\n;&|]*\\s[\"\\']?(?:(?:~|\\$home|\\$\\{home\\})/\\.ssh(?:/|$)|(?:(?:~|\\$home|\\$\\{home\\})/\\.ssh|(?:~|\\$home|\\$\\{home\\})/(?:\\.bashrc|\\.zshrc|\\.profile|\\.bash_profile|\\.zprofile)": [
+  "link a file into a sensitive credential/SSH/shell-rc path"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+mkfs": [
+  "format filesystem"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+mv": [
+  "delete/move/wipe Hermes home or session store"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+npm\\s+(?:-[^\\s]+(?:\\s+[^-\\s][^\\s]*)?\\s+)*(?:uninstall|unlink|remove|rm|r|un)": [
+  "package manager uninstall"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+pip(?:3)?\\s+(?:-[^\\s]+(?:\\s+[^-\\s][^\\s]*)?\\s+)*uninstall": [
+  "package manager uninstall"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+pnpm\\s+(?:-[^\\s]+(?:\\s+[^-\\s][^\\s]*)?\\s+)*(?:uninstall|remove|rm|un)": [
+  "package manager uninstall"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+sqlite3": [
+  "modify Hermes session store via sqlite3"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+tee": [
+  "overwrite Hermes session/credential store"
+ ],
+ "\\s++)?+(?:/?+(?:[^\\s/)=<>]++/)*+)?+yarn\\s+(?:-[^\\s]+(?:\\s+[^-\\s][^\\s]*)?\\s+)*(?:global\\s+)?(?:uninstall|remove)": [
+  "package manager uninstall"
+ ],
+ "access to Hermes secrets (Windows path)": [
+  "access to Hermes secrets (Windows path)"
+ ],
+ "access to SSH keys (Windows path)": [
+  "access to SSH keys (Windows path)"
+ ],
+ "appdata[\\\\/](?:local|roaming)[\\\\/]hermes[^\\n]*\\.env": [
+  "access to Hermes secrets (Windows path)"
+ ],
+ "bcdedit": [
+  "modify boot configuration (bcdedit /set)"
+ ],
+ "chmod +x followed by immediate execution": [
+  "chmod +x followed by immediate execution"
+ ],
+ "chmod\\s+(-[^\\s]*\\s+)*(777|666|o\\+[rwx]*w|a\\+[rwx]*w)": [
+  "world/other-writable permissions"
+ ],
+ "chmod\\s+--recursive": [
+  "recursive world/other-writable (long flag)"
+ ],
+ "chmod\\s+\\+x": [
+  "chmod +x followed by immediate execution"
+ ],
+ "chown\\s+(-[^\\s]*)?R\\s+root": [
+  "recursive chown to root"
+ ],
+ "chown\\s+--recur[a-z]*": [
+  "recursive chown to root (long flag)"
+ ],
+ "cipher\\s+/w": [
+  "wipe free space (cipher /w)"
+ ],
+ "clear-disk": [
+  "wipe disk (Clear-Disk)"
+ ],
+ "cloud metadata endpoint access (instance credentials)": [
+  "cloud metadata endpoint access (instance credentials)"
+ ],
+ "cmd(?:\\.exe)?\\s+/(?:c|k)\\s+.*": [
+  "Windows cmd destructive delete"
+ ],
+ "cmd(?:\\.exe)?\\s+/[ck]\\s+[\\\"']?|(?:^|[;&|({`]|\\n(?![^\\S\\n]*+\\n))[^\\S\\n]*+ssh(?:[^\\S\\n]+-[^\\s;&|]+(?:[^\\S\\n]+[^\\s;&|-][^\\s;&|]*)?)*[^\\S\\n]+[^\\s;&|-][^\\s;&|]*[^\\S\\n]+[\\\"']?)\\s*+(?:[^\\s;&|\\\"'(){}\\x60]*[\\\\/])?(?:powershell|pwsh)(?:\\.exe)?(?=\\s)(?:\\s+-\\S+)*\\s+(?:\"[^\"\\n]*|\\'[^\\'\\n]*)[|;{(]\\s*(?:remove-item|rmdir|erase|del|rd|ri|rm)(?![\\w-])": [
+  "Windows PowerShell destructive delete (later in the script)"
+ ],
+ "copy/move file into sensitive credential/SSH/shell-rc path": [
+  "copy/move file into sensitive credential/SSH/shell-rc path"
+ ],
+ "copy/move file into system config path": [
+  "copy/move file into system config path"
+ ],
+ "create a file in a sensitive credential/SSH/shell-rc path": [
+  "create a file in a sensitive credential/SSH/shell-rc path"
+ ],
+ "delete backups (wbadmin)": [
+  "delete backups (wbadmin)"
+ ],
+ "delete in root path": [
+  "delete in root path"
+ ],
+ "delete volume shadow copies (vssadmin)": [
+  "delete volume shadow copies (vssadmin)"
+ ],
+ "delete volume shadow copies (wmic)": [
+  "delete volume shadow copies (wmic)"
+ ],
+ "delete/move/wipe Hermes home or session store": [
+  "delete/move/wipe Hermes home or session store"
+ ],
+ "disk copy": [
+  "disk copy"
+ ],
+ "disk partitioning (diskpart)": [
+  "disk partitioning (diskpart)"
+ ],
+ "diskpart": [
+  "disk partitioning (diskpart)"
+ ],
+ "docker compose restart/stop/kill/down (container lifecycle)": [
+  "docker compose restart/stop/kill/down (container lifecycle)"
+ ],
+ "docker compose rm (container destruction)": [
+  "docker compose rm (container destruction)"
+ ],
+ "docker context use (switches default daemon for future commands)": [
+  "docker context use (switches default daemon for future commands)"
+ ],
+ "docker restart/stop/kill (container lifecycle)": [
+  "docker restart/stop/kill (container lifecycle)"
+ ],
+ "docker with daemon redirect (--context: alternate daemon)": [
+  "docker with daemon redirect (--context: alternate daemon)"
+ ],
+ "docker with remote daemon redirect (-H/--host)": [
+  "docker with remote daemon redirect (-H/--host)"
+ ],
+ "docker(?:-compose|\\s+compose)\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(restart|stop|kill|down)": [
+  "docker compose restart/stop/kill/down (container lifecycle)"
+ ],
+ "docker(?:-compose|\\s+compose)\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*rm": [
+  "docker compose rm (container destruction)"
+ ],
+ "docker/podman container/system prune, podman system reset (deletes stopped containers and unused data)": [
+  "docker/podman container/system prune, podman system reset (deletes stopped containers and unused data)"
+ ],
+ "docker/podman daemon redirect via environment (DOCKER_HOST/CONTAINER_HOST)": [
+  "docker/podman daemon redirect via environment (DOCKER_HOST/CONTAINER_HOST)"
+ ],
+ "docker/podman rm (container destruction)": [
+  "docker/podman rm (container destruction)"
+ ],
+ "docker/podman volume rm/prune (volume data destruction)": [
+  "docker/podman volume rm/prune (volume data destruction)"
+ ],
+ "docker\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:-c|--context)[=\\s]+\\S+": [
+  "docker with daemon redirect (--context: alternate daemon)"
+ ],
+ "docker\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:-h|--host)[=\\s]+\\S+": [
+  "docker with remote daemon redirect (-H/--host)"
+ ],
+ "docker\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:container\\s+)?(restart|stop|kill)": [
+  "docker restart/stop/kill (container lifecycle)"
+ ],
+ "docker\\s+context\\s+use": [
+  "docker context use (switches default daemon for future commands)"
+ ],
+ "dynamic shell word may expand to arbitrary program execution flag": [
+  "dynamic shell word may expand to arbitrary program execution flag"
+ ],
+ "echo": [
+  "pipe tr-transformed output to shell (possible command obfuscation)"
+ ],
+ "eval": [
+  "execute remote content via command substitution"
+ ],
+ "execute a just-downloaded file": [
+  "execute a just-downloaded file"
+ ],
+ "execute remote content via Invoke-Expression": [
+  "execute remote content via Invoke-Expression"
+ ],
+ "execute remote content via command substitution": [
+  "execute remote content via command substitution"
+ ],
+ "execute remote script via process substitution": [
+  "execute remote script via process substitution"
+ ],
+ "find": [
+  "find -delete",
+  "find -exec/-execdir rm"
+ ],
+ "find -delete": [
+  "find -delete"
+ ],
+ "find -exec/-execdir rm": [
+  "find -exec/-execdir rm"
+ ],
+ "find dynamic shell word may expand to destructive flag": [
+  "find dynamic shell word may expand to destructive flag"
+ ],
+ "force kill processes": [
+  "force kill processes"
+ ],
+ "force kill processes (Stop-Process -Force)": [
+  "force kill processes (Stop-Process -Force)"
+ ],
+ "force kill processes (killall -KILL)": [
+  "force kill processes (killall -KILL)"
+ ],
+ "force kill processes (killall -s KILL)": [
+  "force kill processes (killall -s KILL)"
+ ],
+ "force kill processes (taskkill /F)": [
+  "force kill processes (taskkill /F)"
+ ],
+ "force stop service (Stop-Service -Force)": [
+  "force stop service (Stop-Service -Force)"
+ ],
+ "fork bomb": [
+  "fork bomb"
+ ],
+ "format drive (format.com)": [
+  "format drive (format.com)"
+ ],
+ "format filesystem": [
+  "format filesystem"
+ ],
+ "format filesystem (Format-Volume)": [
+  "format filesystem (Format-Volume)"
+ ],
+ "format(?:\\.com)?\\s+[a-z]:": [
+  "format drive (format.com)"
+ ],
+ "format-volume": [
+  "format filesystem (Format-Volume)"
+ ],
+ "git branch force delete": [
+  "git branch force delete"
+ ],
+ "git branch force delete (long flags)": [
+  "git branch force delete (long flags)"
+ ],
+ "git branch force delete (long flags, force-first)": [
+  "git branch force delete (long flags, force-first)"
+ ],
+ "git clean with force (deletes untracked files)": [
+  "git clean with force (deletes untracked files)"
+ ],
+ "git force push (rewrites remote history)": [
+  "git force push (rewrites remote history)"
+ ],
+ "git force push short flag (rewrites remote history)": [
+  "git force push short flag (rewrites remote history)"
+ ],
+ "git reset --hard (destroys uncommitted changes)": [
+  "git reset --hard (destroys uncommitted changes)"
+ ],
+ "git\\s+branch": [
+  "git branch force delete (long flags)",
+  "git branch force delete (long flags, force-first)"
+ ],
+ "git\\s+branch\\s+(?-i:-D)": [
+  "git branch force delete"
+ ],
+ "git\\s+branch\\s+-D": [
+  "git branch force delete"
+ ],
+ "git\\s+clean\\s+-[^\\s]*f": [
+  "git clean with force (deletes untracked files)"
+ ],
+ "git\\s+push": [
+  "git force push (rewrites remote history)",
+  "git force push short flag (rewrites remote history)"
+ ],
+ "git\\s+reset\\s+--h(?:a(?:r(?:d)?)?)?": [
+  "git reset --hard (destroys uncommitted changes)"
+ ],
+ "git\\s+reset\\s+--hard": [
+  "git reset --hard (destroys uncommitted changes)"
+ ],
+ "grant Everyone access (icacls)": [
+  "grant Everyone access (icacls)"
+ ],
+ "hermes config set approval settings": [
+  "hermes config set approval settings"
+ ],
+ "hermes update (restarts gateway, kills running agents)": [
+  "hermes update (restarts gateway, kills running agents)"
+ ],
+ "hermes\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*gateway\\s+(stop|restart)": [
+  "stop/restart hermes gateway (kills running agents)"
+ ],
+ "hermes\\s+update": [
+  "hermes update (restarts gateway, kills running agents)"
+ ],
+ "icacls": [
+  "grant Everyone access (icacls)",
+  "reset ACLs recursively (icacls /reset)"
+ ],
+ "in-place edit of Hermes config/env": [
+  "in-place edit of Hermes config/env"
+ ],
+ "in-place edit of Hermes config/env (long flag)": [
+  "in-place edit of Hermes config/env (long flag)"
+ ],
+ "in-place edit of Hermes config/env (perl/ruby)": [
+  "in-place edit of Hermes config/env (perl/ruby)"
+ ],
+ "in-place edit of sensitive credential/SSH/shell-rc path": [
+  "in-place edit of sensitive credential/SSH/shell-rc path"
+ ],
+ "in-place edit of sensitive credential/SSH/shell-rc path (long flag)": [
+  "in-place edit of sensitive credential/SSH/shell-rc path (long flag)"
+ ],
+ "in-place edit of sensitive credential/SSH/shell-rc path (perl/ruby)": [
+  "in-place edit of sensitive credential/SSH/shell-rc path (perl/ruby)"
+ ],
+ "in-place edit of system config": [
+  "in-place edit of system config"
+ ],
+ "in-place edit of system config (long flag)": [
+  "in-place edit of system config (long flag)"
+ ],
+ "invisible or bidirectional Unicode control character (possible obfuscation)": [
+  "invisible or bidirectional Unicode control character (possible obfuscation)"
+ ],
+ "kill": [
+  "kill process via backtick pgrep/pidof expansion (self-termination)",
+  "kill process via pgrep/pidof expansion (self-termination)"
+ ],
+ "kill all processes": [
+  "kill all processes"
+ ],
+ "kill hermes/gateway process (self-termination)": [
+  "kill hermes/gateway process (self-termination)"
+ ],
+ "kill process via backtick pgrep/pidof expansion (self-termination)": [
+  "kill process via backtick pgrep/pidof expansion (self-termination)"
+ ],
+ "kill process via pgrep/pidof expansion (self-termination)": [
+  "kill process via pgrep/pidof expansion (self-termination)"
+ ],
+ "kill processes by regex (killall -r)": [
+  "kill processes by regex (killall -r)"
+ ],
+ "kill\\s+-9\\s+-1": [
+  "kill all processes"
+ ],
+ "killall\\s+(-[^\\s]*\\s+)*-(9|KILL|SIGKILL)": [
+  "force kill processes (killall -KILL)"
+ ],
+ "killall\\s+(-[^\\s]*\\s+)*-r": [
+  "kill processes by regex (killall -r)"
+ ],
+ "killall\\s+(-[^\\s]*\\s+)*-s\\s+(KILL|SIGKILL|9)": [
+  "force kill processes (killall -s KILL)"
+ ],
+ "launchctl\\s+(?:stop|kickstart|bootout|unload|kill|disable|remove)": [
+  "stop/restart hermes launchd service (kills running agents)"
+ ],
+ "link a file into a sensitive credential/SSH/shell-rc path": [
+  "link a file into a sensitive credential/SSH/shell-rc path"
+ ],
+ "modify Hermes session store via sqlite3": [
+  "modify Hermes session store via sqlite3"
+ ],
+ "modify boot configuration (bcdedit /set)": [
+  "modify boot configuration (bcdedit /set)"
+ ],
+ "nohup": [
+  "start gateway outside systemd (use 'systemctl --user restart hermes-gateway')"
+ ],
+ "openssl": [
+  "pipe openssl-decoded content to shell (possible command obfuscation)"
+ ],
+ "overwrite Hermes session/credential store": [
+  "overwrite Hermes session/credential store"
+ ],
+ "overwrite project env/config file": [
+  "overwrite project env/config file"
+ ],
+ "overwrite project env/config via redirection": [
+  "overwrite project env/config via redirection"
+ ],
+ "overwrite project env/config via tee": [
+  "overwrite project env/config via tee"
+ ],
+ "overwrite system config": [
+  "overwrite system config"
+ ],
+ "overwrite system file via redirection": [
+  "overwrite system file via redirection"
+ ],
+ "overwrite system file via tee": [
+  "overwrite system file via tee"
+ ],
+ "package manager uninstall": [
+  "package manager uninstall"
+ ],
+ "pipe a credential file into a curl/wget upload (possible exfiltration)": [
+  "pipe a credential file into a curl/wget upload (possible exfiltration)"
+ ],
+ "pipe decoded content to shell (possible command obfuscation)": [
+  "pipe decoded content to shell (possible command obfuscation)"
+ ],
+ "pipe openssl-decoded content to shell (possible command obfuscation)": [
+  "pipe openssl-decoded content to shell (possible command obfuscation)"
+ ],
+ "pipe remote content to PowerShell (iwr | iex)": [
+  "pipe remote content to PowerShell (iwr | iex)"
+ ],
+ "pipe remote content to shell": [
+  "pipe remote content to shell"
+ ],
+ "pipe tr-transformed output to shell (possible command obfuscation)": [
+  "pipe tr-transformed output to shell (possible command obfuscation)"
+ ],
+ "pipe xxd-decoded content to shell (possible command obfuscation)": [
+  "pipe xxd-decoded content to shell (possible command obfuscation)"
+ ],
+ "pkill\\s+-9": [
+  "force kill processes"
+ ],
+ "podman remote mode (-r/--remote: remote daemon)": [
+  "podman remote mode (-r/--remote: remote daemon)"
+ ],
+ "podman with remote daemon redirect (--url/--connection/--identity)": [
+  "podman with remote daemon redirect (--url/--connection/--identity)"
+ ],
+ "podman\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:--url|--connection|--identity)[=\\s]+\\S+": [
+  "podman with remote daemon redirect (--url/--connection/--identity)"
+ ],
+ "podman\\s+(?:-\\S++(?:\\s++(?!-\\S)\\S++)?\\s++)*(?:-r": [
+  "podman remote mode (-r/--remote: remote daemon)"
+ ],
+ "recursive chown to root": [
+  "recursive chown to root"
+ ],
+ "recursive chown to root (long flag)": [
+  "recursive chown to root (long flag)"
+ ],
+ "recursive delete": [
+  "recursive delete"
+ ],
+ "recursive delete (flags after operands)": [
+  "recursive delete (flags after operands)"
+ ],
+ "recursive delete (long flag)": [
+  "recursive delete (long flag)"
+ ],
+ "recursive world/other-writable (long flag)": [
+  "recursive world/other-writable (long flag)"
+ ],
+ "reg(?:\\.exe)?\\s+(?:add|import|copy|restore|load|unload)": [
+  "registry write (reg add/import/copy/restore/load/unload)"
+ ],
+ "reg(?:\\.exe)?\\s+delete": [
+  "registry delete (reg delete)"
+ ],
+ "regedit(?:\\.exe)?\\s+[/-]s": [
+  "registry write (regedit /s silent .reg import)"
+ ],
+ "registry delete (reg delete)": [
+  "registry delete (reg delete)"
+ ],
+ "registry value delete (Remove-ItemProperty -Force)": [
+  "registry value delete (Remove-ItemProperty -Force)"
+ ],
+ "registry value write (Set-ItemProperty / New-ItemProperty)": [
+  "registry value write (Set-ItemProperty / New-ItemProperty)"
+ ],
+ "registry write (reg add/import/copy/restore/load/unload)": [
+  "registry write (reg add/import/copy/restore/load/unload)"
+ ],
+ "registry write (regedit /s silent .reg import)": [
+  "registry write (regedit /s silent .reg import)"
+ ],
+ "registry write (setx persistent environment variable)": [
+  "registry write (setx persistent environment variable)"
+ ],
+ "registry write (sp/ni/Set-Item/New-Item on a registry path)": [
+  "registry write (sp/ni/Set-Item/New-Item on a registry path)"
+ ],
+ "remove-item": [
+  "PowerShell destructive delete (Remove-Item)"
+ ],
+ "remove-itemproperty": [
+  "registry value delete (Remove-ItemProperty -Force)"
+ ],
+ "reset ACLs recursively (icacls /reset)": [
+  "reset ACLs recursively (icacls /reset)"
+ ],
+ "reverse shell via /dev/tcp or /dev/udp redirect": [
+  "reverse shell via /dev/tcp or /dev/udp redirect"
+ ],
+ "reverse shell via netcat -e/-c": [
+  "reverse shell via netcat -e/-c"
+ ],
+ "reverse shell via socat EXEC:/SYSTEM:": [
+  "reverse shell via socat EXEC:/SYSTEM:"
+ ],
+ "rm\\s+(-[^\\s]*\\s+)*/": [
+  "delete in root path"
+ ],
+ "rm\\s+(-[^\\s]*\\s+)*[\"\\']?(?:[a-z]:)?/": [
+  "delete in root path"
+ ],
+ "rm\\s+(?!--(?:\\s|$))(?:(?!\\s--(?:\\s|$))[^\\n\"\\';|&])*\\s(?:-[a-z]*r[a-z]*": [
+  "recursive delete (flags after operands)"
+ ],
+ "rm\\s+--recursive": [
+  "recursive delete (long flag)"
+ ],
+ "rm\\s+-[^\\s]*r": [
+  "recursive delete"
+ ],
+ "sc(?:\\.exe)?\\s+(?:stop|delete)": [
+  "stop/delete service (sc)"
+ ],
+ "script execution via -e/-c flag": [
+  "script execution via -e/-c flag"
+ ],
+ "script execution via heredoc": [
+  "script execution via heredoc"
+ ],
+ "sed\\s+--in-place": [
+  "in-place edit of Hermes config/env (long flag)",
+  "in-place edit of sensitive credential/SSH/shell-rc path (long flag)",
+  "in-place edit of system config (long flag)"
+ ],
+ "sed\\s+-[^\\s]*i.*(?:(?:(?:~|\\$home|\\$\\{home\\})/\\.ssh(?:/|$)|(?:~|\\$home|\\$\\{home\\})/(?:\\.bashrc|\\.zshrc|\\.profile|\\.bash_profile|\\.zprofile)": [
+  "in-place edit of sensitive credential/SSH/shell-rc path"
+ ],
+ "sed\\s+-[^\\s]*i.*(?:(?:~\\/\\.hermes/|(?:\\$home|\\$\\{home\\})/\\.hermes/|(?:\\$hermes_home|\\$\\{hermes_home\\})/)(?:profiles/[^/\\s\"\\'`]+/)?config\\.yaml": [
+  "in-place edit of Hermes config/env"
+ ],
+ "sed\\s+-[^\\s]*i.*\\s(?:/etc/|/private/(?:etc|var|tmp|home)/)": [
+  "in-place edit of system config"
+ ],
+ "setx(?:\\.exe)?\\s+[^\\s;&|]": [
+  "registry write (setx persistent environment variable)"
+ ],
+ "shell execution via heredoc": [
+  "shell execution via heredoc"
+ ],
+ "start gateway outside systemd (use 'systemctl --user restart hermes-gateway')": [
+  "start gateway outside systemd (use 'systemctl --user restart hermes-gateway')"
+ ],
+ "stop-process": [
+  "force kill processes (Stop-Process -Force)"
+ ],
+ "stop-service": [
+  "force stop service (Stop-Service -Force)"
+ ],
+ "stop/delete service (sc)": [
+  "stop/delete service (sc)"
+ ],
+ "stop/restart hermes gateway (kills running agents)": [
+  "stop/restart hermes gateway (kills running agents)"
+ ],
+ "stop/restart hermes launchd service (kills running agents)": [
+  "stop/restart hermes launchd service (kills running agents)"
+ ],
+ "stop/restart system service": [
+  "stop/restart system service"
+ ],
+ "sudo": [
+  "sudo with combined-flag privilege escalation",
+  "sudo with privilege flag (stdin/askpass/shell/list)"
+ ],
+ "sudo with combined-flag privilege escalation": [
+  "sudo with combined-flag privilege escalation"
+ ],
+ "sudo with privilege flag (stdin/askpass/shell/list)": [
+  "sudo with privilege flag (stdin/askpass/shell/list)"
+ ],
+ "systemctl\\s+(-[^\\s]+\\s+)*(stop|restart|disable|mask)": [
+  "stop/restart system service"
+ ],
+ "taskkill": [
+  "force kill processes (taskkill /F)"
+ ],
+ "tee": [
+  "overwrite project env/config via tee",
+  "overwrite system file via tee"
+ ],
+ "upload a secret or credential file via curl/wget (possible exfiltration)": [
+  "upload a secret or credential file via curl/wget (possible exfiltration)"
+ ],
+ "users[\\\\/][^\\\\/\\s]+[\\\\/]\\.ssh": [
+  "access to SSH keys (Windows path)"
+ ],
+ "vssadmin": [
+  "delete volume shadow copies (vssadmin)"
+ ],
+ "wbadmin": [
+  "delete backups (wbadmin)"
+ ],
+ "wipe disk (Clear-Disk)": [
+  "wipe disk (Clear-Disk)"
+ ],
+ "wipe free space (cipher /w)": [
+  "wipe free space (cipher /w)"
+ ],
+ "wmic shadowcopy dele": [
+  "delete volume shadow copies (wmic)"
+ ],
+ "world/other-writable permissions": [
+  "world/other-writable permissions"
+ ],
+ "write to block device": [
+  "write to block device"
+ ],
+ "xargs with rm": [
+  "xargs with rm"
+ ],
+ "xargs\\s+.*": [
+  "xargs with rm"
+ ],
+ "xxd\\s+-r": [
+  "pipe xxd-decoded content to shell (possible command obfuscation)"
+ ],
+ "|(?:~\\/\\.hermes/|(?:\\$home|\\$\\{home\\})/\\.hermes/|(?:\\$hermes_home|\\$\\{hermes_home\\})/)(?:profiles/[^/\\s\"\\'`]+/)?config\\.yaml": [
+  "overwrite system file via redirection"
+ ],
+ "|(?:~|\\$home|\\$\\{home\\})/\\.(?:netrc|pgpass|npmrc|pypirc)": [
+  "pipe a credential file into a curl/wget upload (possible exfiltration)",
+  "upload a secret or credential file via curl/wget (possible exfiltration)"
+ ],
+ "|-fo(?:r(?:c(?:e)?)?)?": [
+  "PowerShell destructive delete (alias after pipe)"
+ ]
+}

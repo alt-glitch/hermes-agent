@@ -1,0 +1,146 @@
+"""One call's context (its arguments as `main` reads them, the store, the profile's zone) and the
+locked change every write goes through."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, tzinfo
+from typing import Any
+
+from hermes.core import clock, scalars
+from hermes.tools.cron import _checks, _schedule, _store
+from hermes.tools.cron._schedule import Schedule
+from hermes.tools.cron._store import Store
+from hermes.tools.types import ToolContext
+
+# Arguments the model may pass. Per-job model, provider and endpoint pins are the user's to set,
+# never the model's, so they are not read.
+_FORWARDED = ("job_id", "prompt", "schedule", "name", "repeat", "deliver", "failure_deliver", "skill", "skills",
+              "reason", "script", "context_from", "continuity", "enabled_toolsets", "workdir", "no_agent",
+              "attach_to_session", "paused_reason", "pinned", "timezone", "grace_minutes", "catch_up",
+              "wrap_response")
+_WRAP = {"on": True, "off": False, "inherit": None}
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    a: dict[str, Any]
+    ctx: ToolContext
+    store: Store
+    zone: tzinfo
+
+    @classmethod
+    def of(cls, args: Mapping[str, Any], ctx: ToolContext) -> Call:
+        a = {key: args.get(key) for key in _FORWARDED}
+        a["monitor_script"], a["monitor_url"] = _split_monitor(args)
+        a["include_disabled"] = args.get("include_disabled", True)
+        a["paused"] = args.get("paused", False)
+        configured = ctx.environ.get("HERMES_TIMEZONE") or ctx.config.get("timezone")
+        zone = clock.zone_or_host(configured if isinstance(configured, str) else None, environ=ctx.environ)[0]
+        return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone)
+
+    def now(self) -> datetime:
+        return self.store.now()
+
+    def job_zone(self, pinned: Any) -> tzinfo:
+        """The zone a job's schedule and offset-less timestamps are read in (CRON-2)."""
+        try:
+            return clock.named_zone(pinned) if isinstance(pinned, str) and pinned.strip() else self.zone
+        except clock.UnknownZone:
+            return self.zone
+
+    def wrap_response(self) -> Any:
+        """`on`/`off`/`inherit` as true/false/null; anything else is left for the check to refuse."""
+        value = self.a["wrap_response"]
+        return _WRAP.get(value.strip().lower(), value) if isinstance(value, str) else value
+
+    def main_pin(self) -> tuple[str | None, str | None]:
+        """The main agent's `(provider, model)`, which `pinned=true` locks onto a job."""
+        section = self.ctx.config.get("model")
+        model = section.get("default") or section.get("model") if isinstance(section, dict) else section
+        model = _checks.optional_text(model) if isinstance(model, str) else None
+        provider = section.get("provider") if isinstance(section, dict) else None
+        if not model:
+            return None, None
+        return (provider.strip().lower() or None if isinstance(provider, str) else None), model
+
+    def session_deliver(self, deliver: str | None) -> str | None:
+        """A job created inside a cron run has no live origin when it fires: `origin` (or no deliver)
+        becomes the creating run's own target, or `local`."""
+        environ = self.ctx.environ
+        if not scalars.parse_bool(environ.get("HERMES_CRON_SESSION"), False):
+            return deliver
+        platform = environ.get("HERMES_CRON_AUTO_DELIVER_PLATFORM", "").strip()
+        chat = environ.get("HERMES_CRON_AUTO_DELIVER_CHAT_ID", "").strip()
+        thread = environ.get("HERMES_CRON_AUTO_DELIVER_THREAD_ID", "").strip()
+        creator = ":".join(filter(None, (platform, chat, thread))) if platform and chat else "local"
+        if deliver is None:
+            return creator
+        parts = [creator if p.lower() == "origin" else p for p in _checks.str_list(deliver.split(","))]
+        return ",".join(dict.fromkeys(parts)) or None
+
+    def missing_ref(self, refs: Any) -> str | None:
+        """Every `context_from` job but `self` must exist now."""
+        jobs = self.store.read()
+        for ref in [refs] if isinstance(refs, str) else refs:
+            if not (isinstance(ref, str) and ref.strip().lower() == "self") and jobs.find(ref) is None:
+                return f"context_from job '{ref}' not found. Use cronjob(action='list') to see available jobs."
+        return None
+
+    def change(self, job_id: str, updates: dict[str, Any],
+               merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Merge *updates* into the stored record under the lock (`main`'s `update_job`): keys keep
+        their place, new keys follow, the skill fields stay aligned, a finished job is not revived,
+        and an enabled job never keeps a missing next run."""
+        with self.store.editing() as jobs:
+            raw = jobs.find(job_id)
+            if raw is None:
+                raise ValueError(f"Job '{job_id}' not found.")
+            merged = (merge or _merge)(raw, updates)
+            guard_terminal(raw, merged, job_id)
+            if {"schedule", "next_run_at", "enabled", "state", "timezone"} & updates.keys():
+                merged.pop("pending_slot", None)  # an edit supersedes a slot the dispatcher left unclaimed
+            self._fill_next_run(merged)
+            guard_terminal(raw, merged, job_id)
+            jobs.put(merged)
+        return _store.view(merged)
+
+    def _fill_next_run(self, record: dict[str, Any]) -> None:
+        if not record.get("enabled", True) or record.get("state") == "paused" or record.get("next_run_at"):
+            return
+        schedule = Schedule.from_json(record.get("schedule"))
+        nxt = _schedule.next_run(schedule, self.job_zone(record.get("timezone")), self.now()) if schedule else None
+        if nxt is None and schedule is not None and schedule.kind == "once":
+            raise ValueError(f"Requested one-shot time {schedule.run_at} is in the past (grace window: "
+                             f"{_schedule.ONESHOT_GRACE_SECONDS}s) and cannot be scheduled.")
+        record["next_run_at"] = nxt
+
+
+def _split_monitor(args: Mapping[str, Any]) -> tuple[Any, Any]:
+    """`monitor` is a URL (http/https) or a script path; setting one clears the other."""
+    monitor = args.get("monitor")
+    if monitor is None:
+        return args.get("monitor_script"), args.get("monitor_url")
+    value = str(monitor).strip()
+    if not value:
+        return "", ""
+    return ("", value) if value.lower().startswith(("http://", "https://")) else (value, "")
+
+
+def _merge(raw: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    return align_skills({**raw, **updates})
+
+
+def align_skills(record: dict[str, Any]) -> dict[str, Any]:
+    record["skills"] = names = _store.skills(record.get("skill"), record.get("skills"))
+    record["skill"] = names[0] if names else None
+    return record
+
+
+def guard_terminal(before: dict[str, Any], after: dict[str, Any], job_id: str) -> None:
+    """A finished job is revived only by an explicit resume or re-arm, never by an edit."""
+    if _store.terminal(before) and not _store.recoverable_error(before) and (
+            after.get("state") not in _store.TERMINAL or after.get("enabled") is True
+            or after.get("next_run_at") is not None):
+        raise ValueError(f"Cannot activate terminal cron job '{before.get('name', job_id)}' through update_job; use "
+                         "cron resume --run-now or --at.")

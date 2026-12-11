@@ -70,6 +70,7 @@ class Chat:
 
     messages: dict[str, Shown] = field(default_factory=dict)
     typing: int = 0
+    reactions: list[tuple[str, str | None]] = field(default_factory=list)   # (message, emoji or None: cleared)
 
     def texts(self, chat: str) -> list[str]:
         return [m.text for m in self.messages.values() if m.chat == chat]
@@ -78,9 +79,10 @@ class Chat:
 class LoopbackAdapter:
     def __init__(self, *, max_len: int = 4096, edit: bool = True, fate: Fate | None = None,
                  port: int | None = None, home: Home | None = None, bot: str = "loopback",
-                 drafts: bool = False, inline_text_files: bool = False) -> None:
-        self.caps = AdapterCaps(max_len=max_len, length=Length.CHARS, edit=edit, delete=True, typing=True,
-                                typing_every=2.0, reactions=False, threads=True, buttons=True, drafts=drafts,
+                 drafts: bool = False, inline_text_files: bool = False, length: Length = Length.CHARS,
+                 reactions: bool = False) -> None:
+        self.caps = AdapterCaps(max_len=max_len, length=length, edit=edit, delete=True, typing=True,
+                                typing_every=2.0, reactions=reactions, threads=True, buttons=True, drafts=drafts,
                                 files=frozenset(MediaKind), inline_text_files=inline_text_files)
         self.chat = Chat()
         self.fate = fate
@@ -91,6 +93,7 @@ class LoopbackAdapter:
         self._ids = itertools.count(1)
         self._inbox: asyncio.Queue[Inbound | None] = asyncio.Queue()
         self._clients: set[asyncio.StreamWriter] = set()
+        self._backlog: list[bytes] = []
         self.blobs: dict[str, bytes] = {}
         self._server: asyncio.Server | None = None
         self._closed = False
@@ -168,7 +171,7 @@ class LoopbackAdapter:
         self._emit({"op": "typing", "chat": chat.chat_id})
 
     async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
-        return None
+        self.chat.reactions.append((message_id, emoji))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         data = self.blobs.get(media.ref)
@@ -205,12 +208,17 @@ class LoopbackAdapter:
 
     def _emit(self, frame: dict[str, Any]) -> None:
         line = (json.dumps(frame, ensure_ascii=False) + "\n").encode()
+        if not self._clients:   # nobody connected yet (a notice right after a start): the first client gets it
+            self._backlog.append(line)
         for writer in list(self._clients):
             with contextlib.suppress(Exception):
                 writer.write(line)
 
     async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._clients.add(writer)
+        backlog, self._backlog = self._backlog, []
+        for line in backlog:
+            writer.write(line)
         try:
             while line := await reader.readline():
                 with contextlib.suppress(ValueError, KeyError, TypeError):

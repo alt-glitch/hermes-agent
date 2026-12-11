@@ -76,7 +76,7 @@ def test_a_dm_is_answered_once_in_html_even_when_the_batch_comes_again(world: tu
     time.sleep(1.0)
     assert [m["body"] for m in standin.messages(DM)] == ["**Done.** See `notes.md`", "second"]
     assert user_texts(log) == ["remind me at 5", "and again"]
-    assert "agent:main:matrix:dm:!dm%3Alocal" in _keys(home)
+    assert "agent:main:matrix:dm:!dm:local" in _keys(home)
 
 
 def test_a_room_needs_a_mention_and_the_answer_opens_a_thread(world: tuple[World, StandIn]) -> None:
@@ -97,7 +97,7 @@ def test_a_room_needs_a_mention_and_the_answer_opens_a_thread(world: tuple[World
     assert [m["body"] for m in standin.messages(ROOM)] == ["in the thread", "still here"]
     assert user_texts(log) == ["[Alice] plan the launch", "[Bob] and the budget?"]   # a thread is shared
     assert json.loads((home / "matrix_threads.json").read_text()) == [asked]
-    assert f"agent:main:matrix:group:!team%3Alocal:{asked.replace(':', '%3A')}" in _keys(home)
+    assert f"agent:main:matrix:group:!team:local:{asked}" in _keys(home)
 
 
 def test_a_rate_limit_is_waited_out_and_the_message_arrives_once(world: tuple[World, StandIn]) -> None:
