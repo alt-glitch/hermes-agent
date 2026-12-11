@@ -208,6 +208,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
     from hermes.gateway._access import Access
     from hermes.gateway._egress import Lane
     from hermes.gateway._runtime import Platform
+    from hermes.gateway._supervise import Link
     from hermes.gateway.adapter import Fatal
     from hermes.gateway.pairing import PairingStore
 
@@ -222,7 +223,8 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
     store = PairingStore(home.path)
     access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user),
                           fold=spec.fold_ids, trusted=spec.trusted)
-    return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
+    link = Link()   # the supervisor writes it; the lane reads it to hold a write over an outage
+    return Platform(settings=configured, adapter=adapter, lane=Lane(adapter, link=link), link=link, access=access,
                     stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
                     label=spec.label, lock=spec.lock, lock_env=spec.lock_env,
                     reactions=spec.reactions if _reactions_on(configured) else None,

@@ -166,7 +166,10 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
 
     move(LinkState.CONNECTING)
     loop = asyncio.get_running_loop()
-    wait, failures, began = backoff.first, 0, loop.time()
+    # `failures` counts the attempts of one outage; a connection that drops before `stable` (an
+    # adapter whose connect asks the server nothing, ntfy) does not end the outage, so the log has
+    # one warning when it begins and one line when the platform is back, not one per attempt
+    wait, failures, began, told_back = backoff.first, 0, loop.time(), False
     try:
         if token and lock == "token":
             lease = await asyncio.to_thread(take_token, locks, name, token)
@@ -179,12 +182,12 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 connected(identity)
                 up_at = loop.time()
                 move(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it
-                if failures:
+                if not failures:
+                    log.info("%s connected as %s", name, identity.name or identity.id)
+                elif not told_back:
                     log.info("%s reconnected as %s after %d failed attempt(s), %.0f s down", name,
                              identity.name or identity.id, failures, up_at - began)
-                else:
-                    log.info("%s connected as %s", name, identity.name or identity.id)
-                failures = 0
+                    told_back = True
                 try:
                     await adapter.register(commands)
                 except Exception:
@@ -195,7 +198,7 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | Non
                 raise
             except Exception as error:
                 if up_at is not None and loop.time() - up_at >= backoff.stable:
-                    wait = backoff.first
+                    wait, failures, told_back = backoff.first, 0, False   # it held: this is a new outage
                 pause = backoff.spread(wait, draw())
                 if failures == 0:
                     began = loop.time()
