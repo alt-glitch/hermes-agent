@@ -263,38 +263,40 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
         {!live && block.timed && block.seconds !== null && (
           <span className="response-took">{`⏱ ${workDuration(block.seconds)}`}</span>
         )}
-        <div className="response-actions">
-          <div className="response-actions-row">
-            <time className="response-time">
-              {clockTime(block.at ?? Math.floor(clock() / 1000), clock())}
-            </time>
-            {action(
-              shell,
-              t.t('assistant.thread.branchNewChat'),
-              'git-branch',
-              () => branch(block.through),
-              live,
-            )}
-            {action(
-              shell,
-              t.t('assistant.thread.copy'),
-              'copy',
-              () => bridge.send('clipboard.writeText', { text: block.copy }),
-              false,
-            )}
-            {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
-            {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
-            {action(
-              shell,
-              t.t('assistant.thread.refresh'),
-              'refresh',
-              () => {
-                if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
-              },
-              live || from === null,
-            )}
+        {!block.stopped && (
+          <div className="response-actions">
+            <div className="response-actions-row">
+              <time className="response-time">
+                {clockTime(block.at ?? Math.floor(clock() / 1000), clock())}
+              </time>
+              {action(
+                shell,
+                t.t('assistant.thread.branchNewChat'),
+                'git-branch',
+                () => branch(block.through),
+                live,
+              )}
+              {action(
+                shell,
+                t.t('assistant.thread.copy'),
+                'copy',
+                () => bridge.send('clipboard.writeText', { text: block.copy }),
+                false,
+              )}
+              {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
+              {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
+              {action(
+                shell,
+                t.t('assistant.thread.refresh'),
+                'refresh',
+                () => {
+                  if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
+                },
+                live || from === null,
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

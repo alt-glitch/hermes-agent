@@ -49,6 +49,8 @@ export interface ResponseBlock {
   readonly timed: boolean
   /** The stored prompt it answers: Refresh runs that prompt again. Null before it is stored. */
   readonly prompt: PromptBlock | null
+  /** Its turn was stopped by the user: main draws no reply actions under it. */
+  readonly stopped: boolean
 }
 
 export type Block = PromptBlock | ResponseBlock | Extract<Row, { kind: 'turn-end' | 'notice' | 'gap' }>
@@ -91,7 +93,7 @@ export const project = (
   const blocks: Block[] = []
   let open: Open | null = null
   let prompt: PromptBlock | null = null
-  const close = (): void => {
+  const close = (next: Row | null): void => {
     if (open === null) return
     const items = open.rows.flatMap(itemsOf)
     const running =
@@ -113,6 +115,7 @@ export const project = (
       through: (open.rows.findLast(row => row.state === 'stored')?.key ?? null) as MessageId | null,
       timed: running || open.rows.some(row => live.has(row.key)),
       prompt: open.prompt === null || open.prompt.stored === null ? null : open.prompt,
+      stopped: next?.kind === 'turn-end' && next.outcome === 'interrupted',
     })
     open = null
   }
@@ -122,7 +125,7 @@ export const project = (
       open.rows.push(row)
       continue
     }
-    close()
+    close(row)
     if (row.kind === 'user') {
       prompt = {
         kind: 'prompt',
@@ -137,7 +140,7 @@ export const project = (
       blocks.push(prompt)
     } else blocks.push(row)
   }
-  close()
+  close(null)
   return blocks
 }
 
