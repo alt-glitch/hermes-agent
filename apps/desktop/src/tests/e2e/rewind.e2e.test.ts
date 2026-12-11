@@ -29,7 +29,8 @@ const lastPrompts = (w: World): string[] => {
     .map(r => r.body['messages'])
   const last = chats.at(-1)
   if (!Array.isArray(last)) return []
-  return last.flatMap(m =>
+  const messages: unknown[] = last
+  return messages.flatMap(m =>
     typeof m === 'object' && m !== null && 'role' in m && m.role === 'user' && 'content' in m
       ? [typeof m.content === 'string' ? m.content : JSON.stringify(m.content)]
       : [],

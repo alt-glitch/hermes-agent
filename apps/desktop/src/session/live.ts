@@ -172,17 +172,13 @@ export const openSession = (
   }
 
   /** `sessions.rewind`, again while the server still says the stopped turn holds the session. */
-  const rewind = async (through: MessageId): Promise<void> => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- a retry follows the refusal before it
-        await client.call('sessions.rewind', { session: id, through })
-        return
-      } catch (error) {
-        if (!(error instanceof RpcError) || error.kind !== 'busy' || attempt >= REWIND_TRIES) throw error
-      }
-      // oxlint-disable-next-line no-await-in-loop -- each try waits for the one before
+  const rewind = async (through: MessageId, attempt = 1): Promise<void> => {
+    try {
+      await client.call('sessions.rewind', { session: id, through })
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.kind !== 'busy' || attempt >= REWIND_TRIES) throw error
       await pause(REWIND_RETRY_MS * attempt)
+      await rewind(through, attempt + 1)
     }
   }
 
