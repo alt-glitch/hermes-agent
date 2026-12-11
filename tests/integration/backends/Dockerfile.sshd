@@ -1,0 +1,9 @@
+# The conformance suite's remote host: sshd (key login as root, any SendEnv accepted so the test
+# proves the client sends none) and python3 (execute_code on a remote backend). Also the image the
+# docker backend runs there, so both remote backends see the same system.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 \
+    && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd /root/.ssh && chmod 700 /root/.ssh \
+    && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nAcceptEnv *\n' \
+       > /etc/ssh/sshd_config.d/hermes.conf
+CMD ["/usr/sbin/sshd", "-D", "-e"]
