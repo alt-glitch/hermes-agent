@@ -29,6 +29,7 @@ _RECEIPTS_KEPT = 20
 
 
 class Phase(Enum):
+    SNAPSHOT = "pre_update_backup"
     RESOLVE = "resolve"
     PARK = "park"
     MOVE = "move"
@@ -55,6 +56,7 @@ class Run(NamedTuple):
     environ: Mapping[str, str]
     label: Callable[[], str]  # the installed version's label, read again after the move
     argv: tuple[str, ...]
+    snapshot: Callable[[], str | None] | None = None  # the pre-update backup (None: off); its id
 
 
 class Receipt:
@@ -115,6 +117,16 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
     tree = run.tree
     say("☤ Updating Hermes Agent...")
     say("")
+    if run.snapshot is not None:
+        try:
+            taken = run.snapshot()
+        except OSError as error:
+            taken = None
+            say(f"  ⚠ Pre-update snapshot failed: {error}")
+        if taken:
+            receipt.step(Phase.SNAPSHOT, Outcome(True, f"snapshot={taken}"))
+            say(f"◆ Pre-update snapshot: {taken}")
+            say("")
     if not run.official:
         say("⚠ Updating from fork:")
         say(f"  {run.origin}")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -68,7 +69,7 @@ def setup(tmp_path: Path) -> tuple[Path, Path, Tree]:
     return work, tmp_path / "home", tree
 
 
-def _run(tree: Tree, home: Path, channel: str = "main") -> Run:
+def _run(tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], str | None] | None = None) -> Run:
     run = Run(
         tree=tree,
         home=home,
@@ -84,12 +85,14 @@ def _run(tree: Tree, home: Path, channel: str = "main") -> Run:
         label=lambda: tree.short(),
         argv=("update",),
     )
-    return run._replace(channel=channel)
+    return run._replace(channel=channel, snapshot=snapshot)
 
 
-def _update(tree: Tree, home: Path, channel: str = "main") -> tuple[int, str]:
+def _update(
+    tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], str | None] | None = None
+) -> tuple[int, str]:
     lines: list[str] = []
-    code = update(_run(tree, home, channel), lines.append)
+    code = update(_run(tree, home, channel, snapshot), lines.append)
     return code, "\n".join(lines)
 
 
@@ -205,3 +208,30 @@ def test_desktop_hand_off_waits_for_the_app_then_starts_it_again(setup: tuple[Pa
             break
         time.sleep(0.05)
     assert relaunched.read_text().strip() == "--after-update"
+
+
+def test_the_pre_update_snapshot_keeps_one_and_never_the_users_own(setup: tuple[Path, Path, Tree]) -> None:
+    from hermes.services.backup import take_snapshot
+
+    work, home, tree = setup
+    (home / "config.yaml").write_text("model:\n  default: x\n")
+    (home / "state.db").write_bytes(b"x" * 2048)  # over this test's cap: skipped, named in the manifest
+    mine = take_snapshot(home, "mine")
+    assert mine is not None
+
+    def snap() -> str | None:
+        taken = take_snapshot(home, "pre-update", keep=1, max_file_size=1024, prune_label_only=True)
+        return taken.id if taken else None
+
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home, snapshot=snap)
+    assert code == 0 and "◆ Pre-update snapshot: " in out, out
+    first = out.split("◆ Pre-update snapshot: ")[1].splitlines()[0]
+    _commit(work, "ok", "third")
+    time.sleep(1.1)  # snapshot ids are stamped to the second
+    code, out = _update(tree, home, snapshot=snap)
+    second = out.split("◆ Pre-update snapshot: ")[1].splitlines()[0]
+    kept = sorted(p.name for p in (home / "state-snapshots").iterdir() if not p.name.startswith("."))
+    assert kept == sorted([mine.id, second]) and first not in kept
+    manifest = (home / "state-snapshots" / second / "manifest.json").read_text()
+    assert '"state.db"' in manifest.split('"oversized_skipped"')[1]

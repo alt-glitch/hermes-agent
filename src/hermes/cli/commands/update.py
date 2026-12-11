@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -98,6 +98,7 @@ def main(ctx: Context) -> int:
         environ=environ,
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
+        snapshot=_snapshot(args, home),
     )
     if getattr(args, "desktop_handoff", False):
         return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
@@ -160,3 +161,37 @@ def _plan(facts: install.Install, home: Home) -> int:
 def _profiles(root: Path) -> list[str]:
     names = sorted(p.name for p in (root / "profiles").iterdir()) if (root / "profiles").is_dir() else []
     return ["default", *names]
+
+
+_OFF, _FULL = frozenset({"off", "false", "none", "disabled"}), frozenset({"full", "zip", "true"})
+PRE_UPDATE_MAX_FILE = 1 << 30  # main: a snapshot protects small state, never copies a 24 GB state.db per update
+
+
+def _snapshot(args: object, home: Home) -> Callable[[], str | None] | None:
+    """`updates.pre_update_backup` (quick, the default; full; off; main's legacy booleans) under
+    `--no-backup` / `--backup`: the quick state snapshot of this home, or None when off."""
+    if getattr(args, "no_backup", False):
+        return None
+    from hermes.core.config.store import ConfigStore
+
+    try:
+        updates = ConfigStore(home.path).user().get("updates") or {}
+        raw = updates.get("pre_update_backup", "quick") if isinstance(updates, dict) else "quick"
+    except Exception:  # an unreadable config keeps the default, as main does
+        raw = "quick"
+    mode = "off" if raw is False or str(raw).strip().lower() in _OFF else "quick"
+    if mode == "off" and not getattr(args, "backup", False):
+        return None
+    if getattr(args, "backup", False) or raw is True or str(raw).strip().lower() in _FULL:
+        print(
+            "  ℹ A full pre-update zip is not in this build yet; taking the quick snapshot. "  # noqa: RUF001
+            "For a full copy run `hermes backup` first."
+        )
+
+    def take() -> str | None:
+        from hermes.services.backup import take_snapshot
+
+        taken = take_snapshot(home.path, "pre-update", keep=1, max_file_size=PRE_UPDATE_MAX_FILE, prune_label_only=True)
+        return taken.id if taken is not None else None
+
+    return take
