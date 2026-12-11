@@ -185,9 +185,11 @@ def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, ho
 
 
 def _tree(folder: Path) -> dict[str, tuple[int, bytes]]:
-    """Every file below *folder*: its mode and bytes."""
+    """Every file below *folder*: its mode and bytes. Left out: the kernel's copy of the last config.yaml that
+    parsed, which any later read of the profile keeps (`main` de2d6a1b93), not part of what a clone builds."""
     return {str(p.relative_to(folder)): (p.stat().st_mode & 0o777, p.read_bytes())
-            for p in sorted(folder.rglob("*")) if p.is_file()}
+            for p in sorted(folder.rglob("*"))
+            if p.is_file() and not str(p.relative_to(folder)).startswith("backups/config/config.yaml.good.")}
 
 
 def test_a_clone_through_rpc_leaves_the_bots_behind_as_profile_create_clone_does(client: Client, home: Path) -> None:

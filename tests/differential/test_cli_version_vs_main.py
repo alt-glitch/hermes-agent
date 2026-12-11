@@ -343,7 +343,8 @@ def test_warm_stamp_runs_no_git_and_matches(world: World) -> None:
     cold = run_new(root, home, world, case)
     audit = ("import sys\nsys.addaudithook(lambda e, a: e == 'subprocess.Popen' and sys.exit(f'spawned {a[1]}'))\n")
     warm = subprocess.run([sys.executable, "-c", audit + NEW_DRIVER, root, "", ",".join(OLD_TOPS)], cwd=ROOT,
-                          env=_env(home, world.base / "user", {}), capture_output=True, text=True, timeout=60,
+                          env=_env(home, world.base / "user", {"PYTHONPATH": str(_sdk_only(world.base))}),
+                          capture_output=True, text=True, timeout=60,
                           check=False)
     assert (warm.returncode, warm.stdout) == (0, cold.stdout), warm.stderr
     assert (home / "installs" / install_id(str(root)) / "version-stamp.json").is_file()
