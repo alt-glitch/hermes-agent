@@ -1,0 +1,20 @@
+[project]
+name = "hermes-plugin-sdk"
+version = "1.0.0"
+description = "The typed surface a Hermes plugin is written against: its manifest, the contexts its handlers receive, and the protocols its providers implement"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Nous Research" }]
+# Standard library only: a plugin author installs this without Hermes, and Hermes imports it at no cost.
+dependencies = []
+
+[build-system]
+requires = ["setuptools==84.1.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hermes_plugin = ["py.typed", "*.json"]

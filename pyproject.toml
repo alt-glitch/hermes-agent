@@ -16,6 +16,8 @@ dependencies = [
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
+  # The plugin API: the types plugins are written against, published on its own (sdk/python).
+  "hermes-plugin-sdk==1.0.0",
   "jsonschema==4.26.0",
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
@@ -95,3 +97,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.ty.environment]
 python-version = "3.14"
+
+[tool.uv.workspace]
+members = ["sdk/python"]
+
+[tool.uv.sources]
+hermes-plugin-sdk = { workspace = true }

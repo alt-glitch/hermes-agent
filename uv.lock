@@ -5,6 +5,10 @@ supported-markers = [
 ]
 
 [manifest]
+members = [
+    "hermes-agent",
+    "hermes-plugin-sdk",
+]
 overrides = [{ name = "pillow", specifier = "==13.0.0" }]
 
 [[package]]
@@ -200,6 +204,7 @@ default-groups = []
 dependencies = [
     { name = "browser-harness" },
     { name = "certifi" },
+    { name = "hermes-plugin-sdk" },
     { name = "jsonschema" },
     { name = "prompt-toolkit" },
     { name = "ruamel-yaml" },
@@ -233,6 +238,7 @@ requires-dist = [
     { name = "certifi", specifier = "==2026.10.19" },
     { name = "cryptography", marker = "extra == 'google-chat'", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'teams'", specifier = "==50.0.2" },
+    { name = "hermes-plugin-sdk", editable = "sdk/python" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "prompt-toolkit", specifier = "==3.0.53" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'teams'", specifier = "==2.15.1" },
@@ -252,6 +258,11 @@ dev = [
     { name = "ruff", specifier = "==0.15.22" },
     { name = "ty", specifier = "==1.1.0" },
 ]
+
+[[package]]
+name = "hermes-plugin-sdk"
+version = "1.0.0"
+source = { editable = "sdk/python" }
 
 [[package]]
 name = "httpcore"
