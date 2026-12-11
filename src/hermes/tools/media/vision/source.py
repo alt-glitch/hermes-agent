@@ -13,6 +13,7 @@ import base64
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -156,8 +157,34 @@ def media_roots(ctx: ToolContext) -> list[Path]:
     return [(ctx.home.path / sub).resolve() for sub in _MEDIA_DIRS]
 
 
+_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'"})
+
+
+def _match_key(name: str) -> str:
+    """A file name with its invisible variants collapsed: NFC, every Unicode space as U+0020, curly single
+    quotes as `'`."""
+    out = unicodedata.normalize("NFC", name).translate(_QUOTES)
+    return "".join(" " if unicodedata.category(ch) == "Zs" else ch for ch in out)
+
+
+def on_disk(path: Path) -> Path:
+    """*path*, or the one file beside it whose name differs only invisibly: a model retyping a name it was shown
+    (macOS puts U+202F before AM/PM in screenshot names) types the plain spelling and can never see why it
+    misses (main 273e913b40). Twins are not guessed between. The caller's confinement and read refusals
+    still apply to the result."""
+    if path.exists():
+        return path
+    key = _match_key(path.name)
+    try:
+        matches = [c for c in path.parent.iterdir() if c.name != path.name and _match_key(c.name) == key
+                   and c.is_file()]
+    except OSError:
+        return path
+    return matches[0] if len(matches) == 1 else path
+
+
 def _read_file(raw: str, src: str, ctx: ToolContext) -> bytes:
-    path, resolved = Path(expand(raw, ctx)), resolve_path(raw, ctx)
+    path, resolved = Path(expand(raw, ctx)), on_disk(resolve_path(raw, ctx))
     local = availability.terminal_backend(ctx).lower() in ("local", "")
     if not local and not any(resolved.is_relative_to(root) for root in media_roots(ctx)):
         raise SourceError(f"'{path}' is not reachable inside the sandbox and no active sandbox session is available "

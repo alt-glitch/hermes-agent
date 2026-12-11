@@ -122,12 +122,12 @@ def _data_url(source: str, ctx: ToolContext) -> str:
         suffix = Path(raw).suffix.lower()
         if suffix not in MIME:
             raise ValueError(_unsupported(suffix))
-        resolved = resolve_path(raw, ctx)
+        resolved = _source.on_disk(resolve_path(raw, ctx))
         if not any(resolved.is_relative_to(root) for root in _source.media_roots(ctx)):
             raise ValueError(f"Could not read video from terminal backend: '{Path(os.path.expanduser(raw))}' is not "
                              "reachable inside the sandbox and no active sandbox session is available to read it")
         return _file_url(raw, resolved, ctx)
-    if path_like and (resolved := resolve_path(raw, ctx)).is_file():
+    if path_like and (resolved := _source.on_disk(resolve_path(raw, ctx))).is_file():
         return _file_url(raw, resolved, ctx)
     policy = UrlPolicy.from_settings(ctx.config, ctx.environ)
     if not lowered.startswith(("http://", "https://")) or policy.refusal(source) is not None:

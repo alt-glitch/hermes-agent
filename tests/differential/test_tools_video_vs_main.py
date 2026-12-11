@@ -61,6 +61,7 @@ def _files(root: Path) -> None:
     (root / "clip.WEBM").write_bytes(CLIP)
     (root / "clip.mkv").write_bytes(CLIP)
     (root / "notes.txt").write_text("not a video")
+    (root / "Screen Recording 10.15.42\u202fAM.mov").write_bytes(CLIP)
     (root / ".env").write_text("OPENAI_API_KEY=sk-secret\n")
     with (root / "huge.mp4").open("wb") as handle:     # sparse: base64 of 38 MB passes the 50 MB ceiling
         handle.truncate(38 * 1024 * 1024)
@@ -74,6 +75,8 @@ def _cases(stand: StandIn, files: Path) -> list[dict[str, Any]]:
         {"name": "file-uri", "args": {"video_url": f"file://{files / 'clip.mp4'}", "question": "q"}},
         {"name": "upper-suffix", "args": {"video_url": str(files / "clip.WEBM"), "question": "q"}},
         {"name": "mkv-as-mp4", "args": {"video_url": str(files / "clip.mkv"), "question": "q"}},
+        {"name": "invisible-spelling",
+         "args": {"video_url": str(files / "Screen Recording 10.15.42 AM.mov"), "question": "q"}},
         {"name": "unsupported", "args": {"video_url": str(files / "notes.txt"), "question": "q"}},
         {"name": "missing-file", "args": {"video_url": str(files / "nope.mp4"), "question": "q"}},
         {"name": "env-file", "args": {"video_url": str(files / ".env"), "question": "q"}},
@@ -143,9 +146,9 @@ INTENDED = {
                 "build retries only what can succeed on retry (timeouts, 429, 5xx), as `main` does for images. The "
                 "result the model reads is the same.",
 }
-NAMES = ["file", "file-uri", "upper-suffix", "mkv-as-mp4", "unsupported", "missing-file", "env-file", "too-large",
-         "http-private", "http-allowed", "http-404", "ftp", "data-url", "video-model", "blank-video-model",
-         "empty-answer", "billing-error", "no-video-model"]
+NAMES = ["file", "file-uri", "upper-suffix", "mkv-as-mp4", "invisible-spelling", "unsupported", "missing-file",
+         "env-file", "too-large", "http-private", "http-allowed", "http-404", "ftp", "data-url", "video-model",
+         "blank-video-model", "empty-answer", "billing-error", "no-video-model"]
 
 
 @pytest.mark.parametrize("name", NAMES)
