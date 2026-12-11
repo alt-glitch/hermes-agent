@@ -10,11 +10,11 @@ claim ended is refused by the store, never honoured. The board is the worker's p
 
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from hermes.core.ids import InvalidId, TaskId, task_id
+from hermes.core.json import JsonMapping, JsonValue
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_claims import ClaimWriter
@@ -72,6 +72,37 @@ RUN_FIELDS = tuple(["id", "profile", "status", "outcome", "summary", "error", "m
 LIST_DEFAULT, LIST_MAX = 50, 200
 
 
+type Args = JsonMapping  # the call's arguments as the model sent them: narrowed by the helpers below
+
+
+def text_of(args: Args, name: str) -> str | None:
+    value = args.get(name)
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def int_of(args: Args, name: str) -> int | None:
+    value = args.get(name)
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    try:
+        return int(str(value))
+    except ValueError:
+        raise Reject(f"{name} must be an integer") from None
+
+
+def strings_of(args: Args, name: str) -> list[str] | None:
+    """A list of strings (a single string is a one-item list, as `main` accepts it)."""
+    value = args.get(name)
+    if value is None:
+        return None
+    items: list[JsonValue] = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    if not isinstance(value, str | list):
+        raise Reject(f"{name} must be a list, got {type(value).__name__}")
+    return [str(v).strip() for v in items if str(v).strip()]
+
+
 class Reject(Exception):
     """A refusal the model reads as `{"error": ...}`."""
 
@@ -84,7 +115,7 @@ def _now() -> EpochSeconds:
     return epoch_seconds(time.time())
 
 
-def _board_path(args: Mapping[str, Any], ctx: ToolContext) -> Path:
+def _board_path(args: Args, ctx: ToolContext) -> Path:
     pinned = (ctx.environ.get("HERMES_KANBAN_DB") or "").strip()
     if pinned:
         return Path(pinned).expanduser()
@@ -109,7 +140,7 @@ def _scoped(ctx: ToolContext) -> str | None:
     return (ctx.environ.get("HERMES_KANBAN_TASK") or "").strip() or None
 
 
-def _target(args: Mapping[str, Any], ctx: ToolContext, *, own: bool) -> TaskId:
+def _target(args: Args, ctx: ToolContext, *, own: bool) -> TaskId:
     """The card a call names, the worker's own by default; a worker may change only its own (`own`)."""
     raw = str(args.get("task_id") or "").strip() or (_scoped(ctx) or "")
     if not raw:
@@ -144,8 +175,8 @@ def _claim(store: KanbanStore, task: TaskId, ctx: ToolContext, tool: str) -> Cla
     return held
 
 
-def _tool(fn: Callable[[Mapping[str, Any], ToolContext, KanbanStore], str]):
-    def run(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def _tool(fn: Callable[[Args, ToolContext, KanbanStore], str]):
+    def run(args: Args, ctx: ToolContext) -> str:
         if (ctx.environ.get("HERMES_DELEGATED_CHILD_CONTEXT") or "").strip():
             return tool_error(
                 "refused: delegate_task child agents are not Kanban run owners. Return findings to the parent agent."
@@ -172,7 +203,7 @@ def _fields(task: Task | None, names: tuple[str, ...]) -> dict[str, object]:
     return {n: getattr(task, n, None) if task is not None else None for n in names}
 
 
-def _text(args: Mapping[str, Any], name: str, message: str | None = None) -> str:
+def _text(args: Args, name: str, message: str | None = None) -> str:
     value = args.get(name)
     if not (value and str(value).strip()):
         raise Reject(message or f"{name} is required")
@@ -180,7 +211,7 @@ def _text(args: Mapping[str, Any], name: str, message: str | None = None) -> str
 
 
 @_tool
-def show(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def show(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     if not str(args.get("task_id") or "").strip() and not _scoped(ctx):
         return json.dumps(
             {
@@ -217,25 +248,22 @@ def show(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
 
 
 @_tool
-def list(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def list(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     if _scoped(ctx):
         raise Reject(
             "kanban_list is orchestrator-only; dispatcher-spawned workers must use kanban_complete, "
             "kanban_request_review, kanban_request_changes, kanban_block, kanban_heartbeat, or kanban_comment for "
             "their assigned task."
         )
-    raw = args.get("limit")
-    try:
-        limit = LIST_DEFAULT if raw is None else int(raw)
-    except TypeError, ValueError:
-        return tool_error("limit must be an integer")
+    given = int_of(args, "limit")
+    limit = LIST_DEFAULT if given is None else given
     if not 1 <= limit <= LIST_MAX:
         raise Reject("limit must be >= 1" if limit < 1 else f"limit must be <= {LIST_MAX}")
     promoted = BoardWriter(store.db).settle(_now())
     rows = store.tasks(
-        assignee=args.get("assignee"),
-        status=args.get("status"),
-        tenant=args.get("tenant"),
+        assignee=text_of(args, "assignee"),
+        status=text_of(args, "status"),
+        tenant=text_of(args, "tenant"),
         include_archived=bool(args.get("include_archived")),
         limit=limit + 1,
     )
@@ -277,26 +305,25 @@ def _landed(store: KanbanStore, task: TaskId, default: str, **extra: object) -> 
 
 
 @_tool
-def complete(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def complete(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     task = _target(args, ctx, own=True)
-    summary, result = args.get("summary") or None, args.get("result") or None
+    summary, result = text_of(args, "summary"), text_of(args, "result")
     if not (summary or result):
         raise Reject("provide at least one of: summary (preferred), result")
-    metadata = args.get("metadata")
-    if metadata is not None and not isinstance(metadata, dict):
-        raise Reject(f"metadata must be an object/dict, got {type(metadata).__name__}")
-    artifacts = args.get("artifacts")
-    if artifacts:
-        names = [artifacts] if isinstance(artifacts, str) else artifacts
-        metadata = {**(metadata or {}), "artifacts": [str(a).strip() for a in names if str(a).strip()]}
+    given = args.get("metadata")
+    if given is not None and not isinstance(given, dict):
+        raise Reject(f"metadata must be an object/dict, got {type(given).__name__}")
+    metadata: dict[str, object] | None = dict(given) if given is not None else None
+    if artifacts := strings_of(args, "artifacts"):
+        metadata = {**(metadata or {}), "artifacts": artifacts}
     claim = _claim(store, task, ctx, "kanban_complete")
     if claim is not None:
-        ClaimWriter(store.db).complete(claim, result and str(result), summary and str(summary), _now(), metadata)
+        ClaimWriter(store.db).complete(claim, result, summary, _now(), metadata)
     else:
         from hermes.store.kanban_writes import Verdict
 
         verdict = BoardWriter(store.db).complete_by_hand(
-            task, _now(), result=result and str(result), summary=summary and str(summary), metadata=metadata
+            task, _now(), result=result, summary=summary, metadata=metadata
         )
         if verdict is Verdict.PARENTS_OPEN:
             detail = ", ".join(f"{p} ({s})" for p, s in BoardWriter(store.db).open_parents(task))
@@ -313,10 +340,10 @@ def complete(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> s
 
 
 @_tool
-def block(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def block(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     task = _target(args, ctx, own=True)
     reason = _text(args, "reason", "reason is required — explain what input you need")
-    kind = args.get("kind")
+    kind = text_of(args, "kind")
     if kind is not None and kind not in ("dependency", "needs_input", "capability", "transient"):
         raise Reject("kind must be one of ['capability', 'dependency', 'needs_input', 'transient'] (or omit it)")
     claim = _claim(store, task, ctx, "kanban_block")
@@ -329,7 +356,7 @@ def block(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
 
 
 @_tool
-def schedule(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def schedule(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     task = _target(args, ctx, own=True)
     raw = args.get("reason")
     reason = str(raw).strip() or None if raw else None
@@ -356,7 +383,7 @@ def schedule(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> s
 
 
 @_tool
-def heartbeat(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def heartbeat(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     task = _target(args, ctx, own=True)
     claim = _claim(store, task, ctx, "kanban_heartbeat")
     if claim is not None:
@@ -375,7 +402,7 @@ def _author(ctx: ToolContext) -> str:
 
 
 @_tool
-def comment(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def comment(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     if not str(args.get("task_id") or "").strip():
         raise Reject(
             "task_id is required: comments are per-task and this session has no dispatcher-assigned task to "
@@ -387,7 +414,7 @@ def comment(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> st
     return _ok(task_id=task, comment_id=cid)
 
 
-def _workspace(args: Mapping[str, Any]) -> Workspace:
+def _workspace(args: Args) -> Workspace:
     kind, path = args.get("workspace_kind"), args.get("workspace_path")
     if kind in (None, "scratch"):
         return SCRATCH
@@ -401,42 +428,37 @@ def _workspace(args: Mapping[str, Any]) -> Workspace:
 
 
 @_tool
-def create(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def create(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     title = _text(args, "title")
-    assignee = args.get("assignee")
+    assignee = text_of(args, "assignee")
     if not assignee:
         raise Reject(
             "assignee is required — name the profile that should execute this task (the dispatcher will "
             "only spawn tasks with an assignee)"
         )
-    parents = args.get("parents") or []
-    parents = [parents] if isinstance(parents, str) else parents
-    skills = args.get("skills")
-    skills = [skills] if isinstance(skills, str) else skills
-    model, provider = args.get("model"), args.get("provider")
+    model, provider = text_of(args, "model"), text_of(args, "provider")
     if provider and not model:
         raise Reject("'provider' requires 'model' to be set as well")
     from hermes.store.kanban_workflow import Goal, ModelPin
 
-    goal_turns = args.get("goal_max_turns")
-    runtime = args.get("max_runtime_seconds")
+    runtime = int_of(args, "max_runtime_seconds")
     new = BoardWriter(store.db).create(
-        str(title).strip(),
+        title.strip(),
         _now(),
-        body=args.get("body"),
-        assignee=str(assignee).strip().lower(),
+        body=text_of(args, "body"),
+        assignee=assignee.strip().lower(),
         created_by=_author(ctx),
-        tenant=args.get("tenant") or ctx.environ.get("HERMES_TENANT") or None,
-        priority=int(args.get("priority") or 0),
-        parents=[task_id(str(p)) for p in parents],
-        start=Start.TRIAGE if args.get("triage") else Start.LAND,
-        idempotency_key=args.get("idempotency_key"),
-        max_runtime=seconds(int(runtime)) if runtime is not None else None,
-        skills=[str(s) for s in skills] if skills is not None else None,
+        tenant=text_of(args, "tenant") or ctx.environ.get("HERMES_TENANT") or None,
+        priority=int_of(args, "priority") or 0,
+        parents=[task_id(p) for p in strings_of(args, "parents") or []],
+        start=Start.TRIAGE if args.get("triage") is True else Start.LAND,
+        idempotency_key=text_of(args, "idempotency_key"),
+        max_runtime=seconds(runtime) if runtime is not None else None,
+        skills=strings_of(args, "skills"),
         workspace=_workspace(args),
-        pin=ModelPin(str(model), str(provider) if provider else None) if model else None,
-        goal=Goal(int(goal_turns) if goal_turns is not None else None) if args.get("goal_mode") else None,
-        completion_contract=args.get("completion_contract") or "local-only",
+        pin=ModelPin(model, provider) if model else None,
+        goal=Goal(int_of(args, "goal_max_turns")) if args.get("goal_mode") is True else None,
+        completion_contract=text_of(args, "completion_contract") or "local-only",
     )
     found = store.task(new)
     wait = [e for e in store.events(new) if e.kind == "dependency_wait"]
@@ -447,7 +469,7 @@ def create(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str
 
 
 @_tool
-def unblock(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def unblock(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     if _scoped(ctx):
         raise Reject(
             "kanban_unblock is orchestrator-only; dispatcher-spawned workers must hand off their assigned task"
@@ -462,7 +484,7 @@ def unblock(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> st
 
 
 @_tool
-def link(args: Mapping[str, Any], ctx: ToolContext, store: KanbanStore) -> str:
+def link(args: Args, ctx: ToolContext, store: KanbanStore) -> str:
     parent, child = args.get("parent_id"), args.get("child_id")
     if not (parent and child):
         raise Reject("both parent_id and child_id are required")

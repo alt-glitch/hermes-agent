@@ -8,8 +8,7 @@ never for a task worker, which must hand off its own card instead. The review ha
 handler in this build yet: a call says so.
 """
 
-from typing import Any
-
+from hermes.core.json import JsonObject
 from hermes.tools.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.kanban"
@@ -54,10 +53,13 @@ def orchestrator_available(ctx: SurfaceContext) -> bool:
     return not _child(ctx) and not worker(ctx)
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: JsonObject) -> tuple[ToolSpec, ...]:
     def row(name: str) -> ToolSpec:
         gate = "orchestrator_available" if name in ORCHESTRATOR else "lifecycle_available"
         handler = None if name in NOT_BUILT else f"{_H}:{name.removeprefix('kanban_')}"
-        return ToolSpec(name, "kanban", s[name], handler=handler, available=f"{_M}:{gate}")
+        schema = s[name]
+        if not isinstance(schema, dict):
+            raise ValueError(f"kanban.json has no schema object for {name}")
+        return ToolSpec(name, "kanban", schema, handler=handler, available=f"{_M}:{gate}")
 
     return tuple(row(name) for name in ORDER)
