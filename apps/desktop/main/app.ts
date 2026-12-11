@@ -30,6 +30,7 @@ import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
 import type { LaunchRemedy, Outcome, Plan } from './launch-remedy.ts'
 import { SWITCH, writeRecord } from './launch-remedy.ts'
+import { GatewayService } from './gateway-service.ts'
 import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
 import { installDirOf, locateHermes } from './locate.ts'
@@ -233,6 +234,14 @@ export async function start(
     onStatus: status => windows.broadcast('backend.changed', status),
     onConnections: view => windows.broadcast('connections.changed', view),
   })
+  const gatewayService = new GatewayService({
+    children,
+    log,
+    locate,
+    env: childEnv,
+    targetKind: () => connections.target().kind,
+    broadcast: status => windows.broadcast('gatewayService.changed', status),
+  })
   const installer = new RuntimeInstaller({
     children,
     log,
@@ -345,6 +354,7 @@ export async function start(
           ...features.handlers,
           ...connections.handlers(),
           ...workspace.handlers,
+          ...gatewayService.handlers(),
           'appearance.translucency': state => look.set(state),
         },
       ),
