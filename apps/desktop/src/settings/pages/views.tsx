@@ -9,6 +9,7 @@ import type { SettingsTab } from '../tabs'
 import { AppearancePage } from './appearance'
 import { KeysPage } from './keys'
 import { ModelPage } from './model'
+import { NotificationsPage } from './notifications'
 import {
   AboutPage,
   BackupPage,
@@ -28,6 +29,7 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
   'config:model': ModelPage,
   'config:appearance': AppearancePage,
   keys: KeysPage,
+  notifications: NotificationsPage,
   about: AboutPage,
   backup: BackupPage,
   billing: BillingPage,
