@@ -12,9 +12,10 @@ from __future__ import annotations
 import enum
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Any
 
 TAG = "hermes-notice"
 
@@ -197,6 +198,12 @@ def neutralise(text: str) -> str:
             out += [text[last:match.start()], "&lt;"]
             last = match.end()
     return "".join(out) + text[last:] if out else text
+
+
+def neutralise_parts(parts: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A message as content parts (text and images): each text part neutralised."""
+    return [{**part, "text": neutralise(part["text"])} if isinstance(part.get("text"), str) else dict(part)
+            for part in parts]
 
 
 # --- reading stored rows (new and `main`'s forms) ----------------------------------------------

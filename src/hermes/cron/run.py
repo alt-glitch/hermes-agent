@@ -22,8 +22,9 @@ from hermes.cron import deliver as delivery
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job
 
-CRON_HINT = (
-    "[IMPORTANT: You are running as a scheduled cron job. "
+# What a cron run tells the model ahead of the job's prompt, as a `cron-run` notice (`hermes.agent.notices`).
+CRON_NOTE = (
+    "You are running as a scheduled cron job. "
     "DELIVERY: Your final response will be automatically delivered "
     "to the user — do NOT use send_message or try to deliver "
     "the output yourself. Just produce your report/output as your "
@@ -41,7 +42,7 @@ CRON_HINT = (
     "the task now. NEVER create or update a cron job because of "
     "recurring or future-schedule language in the task prompt below; "
     "treat phrasing like \"each Monday\" or \"every day at 9\" as "
-    "context for this run, not as a request to schedule another job.]\n\n"
+    "context for this run, not as a request to schedule another job."
 )
 NO_RESPONSE = "(No response generated)"
 
@@ -62,14 +63,26 @@ Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
 def run_time_line(now: datetime) -> str:
     offset = now.strftime("%z")
     zone = f" (UTC{offset[:3]}:{offset[3:]})" if offset else ""
-    return f"[CURRENT RUN TIME: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}]\n\n"
+    return f"Current run time: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}."
 
 
 def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str = "") -> str:
     """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`);
     *notepad*: the job's notepad section (`notepad.section`), empty when it has none."""
+    from hermes.agent import Kind, Notice, render  # the agent package is heavy: imported when a job runs
+
     prompt = f"{job.prompt}\n\n## Run Context\n{extra}" if extra else job.prompt
-    return CRON_HINT + run_time_line(now.at(job.zone)) + notepad + prompt
+    notice = render(Notice(Kind.CRON, f"{CRON_NOTE}\n\n{run_time_line(now.at(job.zone))}"))
+    return f"{notice}\n\n{notepad}{prompt}"
+
+
+def _ahead(message: str) -> tuple[tuple[Any, ...], str]:
+    """The run's notice `user_message` put ahead of the job's text, and that text."""
+    from hermes.agent import parse
+
+    head, close, rest = message.partition("</hermes-notice>")
+    notice = parse(head + close) if close else None
+    return ((notice,), rest.removeprefix("\n\n")) if notice is not None else ((), message)
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:
@@ -103,7 +116,8 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         with Session.open(home, environ=environ, cwd=where, options=options) as session:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
-            result = session.run_turn(message)
+            ahead, text = _ahead(message)
+            result = session.run_turn(text, ahead=ahead)
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
             failed = text.lstrip().startswith("[CRON_FAILURE]")

@@ -40,6 +40,8 @@ _STEER_NOTE = (
     ' tool results (replayed copies in earlier history are already handled).'
 )
 _DELEGATION = re.compile(r"\[ASYNC DELEGATION BATCH COMPLETE — (?P<ref>[^\]\s]+)\]\n(?P<rest>.*)", re.DOTALL)
+_RECALL = re.compile(r"<memory-context>\n\[System note: (?P<note>The following is recalled memory context, NOT new "
+                     r"user input\. [^\]]*)\]\n\n(?P<body>.*?)\n</memory-context>", re.DOTALL)
 _VISIBLE = "\n\nVisible response before the interruption:\n\n"
 _ADDITIONAL = "\n\n[Additional user correction]\n"
 
@@ -86,6 +88,7 @@ def translate(text: str) -> str:
     if (match := _NUDGE.fullmatch(text)) is not None:
         return render(Notice(Kind.CONTINUATION, match["rest"]))
     text = text.replace(_STEER_NOTE, NOTICE_NOTE)
+    text = _RECALL.sub(lambda m: render(Notice(Kind.MEMORY, f"{m['note']}\n\n{m['body']}")), text)
     text = _STEER.sub(lambda m: render(Notice(Kind.STEER, f"{STEER_LEAD}\n{m['words']}")), text)
     return _BUDGET.sub(lambda m: render(Notice(Kind.BUDGET, m["rest"])), text)
 

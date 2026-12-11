@@ -56,7 +56,17 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, unfenced
-from hermes.agent.notices import Intent, Kind, Notice, coalesce, recognise, render, user_typed
+from hermes.agent.notices import (
+    Intent,
+    Kind,
+    Notice,
+    coalesce,
+    neutralise,
+    neutralise_parts,
+    recognise,
+    render,
+    user_typed,
+)
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -258,17 +268,26 @@ class Session:
         return session
 
     def run_turn(self, text: str | Notice, on_event: EventSink | None = None, *, uid: str | None = None,
-                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = ()) -> TurnResult:
+                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = (),
+                 ahead: Sequence[Notice] = ()) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
         message uid (minted when None). *images* are local files the user attached: sent as
         pictures or described, as `main` does on this session's platform (`ImagesAttached`,
         `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
         given and stored as *text*. A `Notice` (what `deliver` runs) is sent rendered, its row
-        labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike."""
+        labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike.
+        *ahead*: notices that ride in front of the message (a cron run's), sent and stored with it."""
         notice = text if isinstance(text, Notice) else None
         display_kind = notice.spec.display_kind if notice is not None else None
-        text = render(notice) if notice is not None else str(text)
+        typed = render(notice) if notice is not None else str(text)
+        # Where outside text enters the model's view: escaped (the user's own words as typed are
+        # what is stored and shown); a notice is Hermes' own and goes as rendered.
+        text = typed if notice is not None else neutralise(typed)
+        parts = parts if notice is not None else neutralise_parts(parts)
+        if ahead:
+            front = "".join(f"{render(n)}\n\n" for n in ahead)
+            typed, text = front + typed, front + text
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -299,8 +318,11 @@ class Session:
             start = len(self.transcript.messages)
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
-            message = self._recalled(message, text)
-            result = run_turn(turn, message.content, uid, message.shown, display_kind, notice=notice is not None)
+            message = self._recalled(message, typed)
+            shown = message.shown
+            if text != typed:
+                shown = typed if shown in (None, text) else shown.replace(text, typed)
+            result = run_turn(turn, message.content, uid, shown, display_kind)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
@@ -321,9 +343,9 @@ class Session:
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
         if self._memory is not None and result.reason is EndReason.ANSWER:
-            self._memory.turn_answered(text, result.text)
+            self._memory.turn_answered(typed, result.text)
         emit(TurnEnded(result))
-        self._hook_turn(text, result)
+        self._hook_turn(typed, result)
         return result
 
     def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:

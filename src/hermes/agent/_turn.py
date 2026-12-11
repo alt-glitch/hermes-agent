@@ -217,16 +217,12 @@ class _State:
 
 
 def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
-             shown: str | None = None, display_kind: str | None = None, *, notice: bool = False) -> TurnResult:
-    """*text* may be a part list (images), *shown* the user row's stored text when it differs.
-    *notice*: *text* is a notice Hermes rendered (sent as is); anything else is escaped on its way in."""
+             shown: str | None = None, display_kind: str | None = None) -> TurnResult:
+    """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
-    sent = text if notice else _neutralised(text)
-    if sent != text and shown is None and isinstance(text, str):
-        shown = text   # the user's words as typed for the client; the model gets them escaped
-    turn.transcript.append_user(sent, uid=uid, shown=shown, display_kind=display_kind)
+    turn.transcript.append_user(text, uid=uid, shown=shown, display_kind=display_kind)
     result: TurnResult | None = None
     try:
         while result is None:
@@ -382,14 +378,6 @@ def _deliver_steers(turn: Turn) -> None:
     words = "\n".join(text for text, _uid in taken)
     turn.transcript.append_user(steer_row(words, turn.transcript.system), uid=uids[0], display_kind="steer")
     turn.emit(SteersLanded(uids))
-
-
-def _neutralised(text: str | Sequence[Mapping[str, Any]]) -> str | Sequence[Mapping[str, Any]]:
-    """The user's message on its way to the model: a look-alike notice in it is escaped."""
-    if isinstance(text, str):
-        return neutralise(text)
-    return [{**part, "text": neutralise(part["text"])} if isinstance(part.get("text"), str) else part
-            for part in text]
 
 
 def steer_row(words: str, system: str) -> str:
