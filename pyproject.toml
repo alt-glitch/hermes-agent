@@ -45,6 +45,7 @@ hermes = "hermes.cli.entry:main"
 
 [dependency-groups]
 dev = [
+  "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
   "hypothesis==6.170.40",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",
