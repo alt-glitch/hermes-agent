@@ -1,0 +1,85 @@
+name	version	files	imports	job
+@assistant-ui/core	0.2.23	14	9	used in app/chat/composer/hooks and 5 more dirs
+@assistant-ui/react	0.14.29	52	20	used in components/assistant-ui/thread and 14 more dirs
+@assistant-ui/react-streamdown	0.3.7	4	4	used in lib and 2 more dirs
+@audiowave/react	0.6.2	0	0	not imported by any source file (build tooling or unused)
+@chenglou/pretext	0.0.9	0	0	not imported by any source file (build tooling or unused)
+@codemirror/commands	6.11.1	1	4	used in components/chat
+@codemirror/language	6.13.1	2	5	used in components/chat
+@codemirror/language-data	6.5.2	1	1	used in components/chat
+@codemirror/state	6.7.6	2	2	used in components/chat
+@codemirror/view	6.43.14	2	5	used in components/chat
+@dnd-kit/core	6.3.1	7	6	used in app/chat/sidebar and 1 more dirs
+@dnd-kit/sortable	10.0.0	7	6	used in app/chat/sidebar and 1 more dirs
+@dnd-kit/utilities	3.2.2	2	1	used in app/chat/sidebar
+@hermes/shared	workspace:*	298	125	used in store and 58 more dirs
+@icons-pack/react-simple-icons	13.15.1	3	186	used in lib and 1 more dirs
+@lezer/highlight	1.2.5	1	1	used in components/chat
+@nanostores/react	1.1.0	442	1	used in app/chat/sidebar and 84 more dirs
+@novnc/novnc	1.7.0	1	1	used in plugins/hermes-bots
+@simple-git/argv-parser	2.0.1	1	1	used in electron
+@streamdown/code	1.1.1	1	1	used in components/assistant-ui
+@streamdown/math	1.0.3	0	0	not imported by any source file (build tooling or unused)
+@tabler/icons-react	3.49.0	5	146	used in components/assistant-ui and 2 more dirs
+@tailwindcss/typography	0.5.20	1	1	used in src
+@tailwindcss/vite	4.3.3	1	1	used in .
+@tanstack/react-query	5.104.1	80	11	used in app/settings and 33 more dirs
+@tanstack/react-virtual	3.14.14	4	3	used in app/chat/sidebar and 2 more dirs
+@vscode/codicons	0.0.45	1	1	used in src
+@xterm/addon-fit	0.11.0	2	1	used in app/right-sidebar/terminal
+@xterm/addon-serialize	0.14.0	2	1	used in app/right-sidebar/terminal
+@xterm/addon-unicode11	0.9.0	2	1	used in app/right-sidebar/terminal
+@xterm/addon-web-links	0.12.0	1	1	used in app/right-sidebar/terminal
+@xterm/addon-webgl	0.19.0	4	1	used in app/right-sidebar/terminal
+@xterm/xterm	6.0.0	12	1	used in app/right-sidebar/terminal
+blobatar	2.7.0	0	0	not imported by any source file (build tooling or unused)
+class-variance-authority	0.7.1	12	1	used in components/ui and 1 more dirs
+clsx	2.1.1	1	1	used in lib
+cmdk	1.1.1	2	2	used in app/command-palette and 1 more dirs
+d3-force	3.0.0	3	5	used in app/starmap
+dbus-native	0.16.1	2	2	used in electron
+dnd-core	14.0.1	1	1	used in app/right-sidebar/files
+dompurify	3.5.0	3	1	used in app/chat/right-rail and 2 more dirs
+driver.js	1.9.0	2	3	used in app/chat/right-rail and 1 more dirs
+electron-updater	6.8.10	4	1	used in electron/updater
+emojibase-data	16.0.3	0	0	not imported by any source file (build tooling or unused)
+fflate	0.8.3	1	2	used in lib
+frimousse	0.4.0	1	1	used in components/assistant-ui/thread
+get-windows	9.3.0	1	1	used in electron
+hast-util-from-html-isomorphic	2.0.0	1	1	used in lib
+hast-util-to-text	4.0.2	1	1	used in lib
+https-proxy-agent	7.0.6	1	1	used in electron
+ignore	7.0.12	1	1	used in app/right-sidebar/files
+js-yaml	4.3.2	4	1	used in electron and 1 more dirs
+katex	0.19.0	3	2	used in components/assistant-ui/embeds and 2 more dirs
+lucide-react	0.577.0	3	7	used in app/shell/model-picker and 1 more dirs
+motion	12.43.0	7	8	used in components/assistant-ui/tool and 4 more dirs
+nanostores	1.4.2	331	9	used in store and 43 more dirs
+node-pty	1.1.0	1	1	used in electron
+pele	1.13.0	1	1	used in components/assistant-ui/embeds
+pixelarticons	2.4.2	1	191	used in lib
+proxy-from-env	2.1.0	1	1	used in electron
+qrcode	1.5.4	2	1	used in app/messaging
+radix-ui	1.7.0	21	12	used in components/ui and 4 more dirs
+react	19.3.0	1030	37	used in app/settings and 106 more dirs
+react-arborist	3.16.0	1	1	used in app/right-sidebar/files
+react-dnd-html5-backend	14.1.0	1	1	used in app/right-sidebar/files
+react-dom	19.3.0	21	3	used in app/chat/composer and 14 more dirs
+react-router	8.5.2	93	12	used in app/settings and 37 more dirs
+react-shiki	0.11.2	1	1	used in components/chat
+remark-math	6.0.0	1	1	used in lib
+remend	1.4.0	0	0	not imported by any source file (build tooling or unused)
+semver	7.7.4	3	4	used in electron/updater
+shiki	4.5.0	2	5	used in components/chat
+simple-git	4.0.2	1	1	used in electron
+streamdown	2.7.0	3	3	used in app/chat/right-rail and 2 more dirs
+tailwind-merge	3.7.0	1	1	used in lib
+tailwindcss	4.3.3	1	1	used in src
+tw-shimmer	0.4.13	1	1	used in src
+unicode-animations	1.0.3	1	1	used in components/ui
+unified	11.0.5	1	0	used in lib
+unist-util-visit-parents	6.0.2	1	2	used in lib
+use-stick-to-bottom	1.1.6	3	1	used in components/assistant-ui/thread
+vfile	6.0.3	1	0	used in lib
+web-haptics	0.0.6	2	1	used in components and 1 more dirs
+yaml	2.9.1	0	0	not imported by any source file (build tooling or unused)
