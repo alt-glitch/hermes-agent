@@ -364,6 +364,7 @@ class Stub:
     archive: str | None = None
     skills: tuple[str, ...] = ()
     failed: bool = False
+    ruled: bool = False                # carries the skill rule (`main`'s stubs did; this build's summary does)
 
 
 @dataclass(frozen=True, slots=True)

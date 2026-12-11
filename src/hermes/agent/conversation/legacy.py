@@ -321,4 +321,4 @@ def stub(content: object) -> Stub | None:
     else:
         return None
     failed = bare.startswith("[skill_view] ") and " FAILED" in bare.split(" (", 1)[0]
-    return Stub(kind, content, archive, marked(content), failed)
+    return Stub(kind, content, archive, marked(content), failed, ruled=bare != content)
