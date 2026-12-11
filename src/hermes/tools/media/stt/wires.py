@@ -46,10 +46,16 @@ Heard = Opened | Partial | Final | Failed
 
 
 class Wire(Protocol):
-    provider: str
-    url: str
-    headers: Mapping[str, str]
-    waits_for_open: bool              # audio before `Opened` is held, and dropped if speech ends first
+    @property
+    def provider(self) -> str: ...
+    @property
+    def url(self) -> str: ...
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+    @property
+    def waits_for_open(self) -> bool:
+        """Audio before `Opened` is held, and dropped if speech ends first."""
+        ...
 
     def opening(self) -> list[Frame]: ...
     def audio(self, pcm: bytes) -> list[Frame]: ...
