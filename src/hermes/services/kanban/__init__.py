@@ -52,13 +52,6 @@ def list_command(ctx: Invocation) -> int:
     return list_tasks(_request(ctx), print)
 
 
-def stats_command(ctx: Invocation) -> int:
-    """`hermes kanban stats`."""
-    from hermes.services.kanban.listing import stats
-
-    return stats(_request(ctx), print)
-
-
 def boards_list_command(ctx: Invocation) -> int:
     """`hermes kanban boards list`."""
     from hermes.services.kanban.listing import list_boards
@@ -232,4 +225,16 @@ __all__ = [
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["dispatcher"]
+__all__ += [
+    "attachments",
+    "board_lifecycle",
+    "briefing",
+    "dispatcher",
+    "host",
+    "maintenance",
+    "notify",
+    "reviews",
+    "streams",
+    "swarm",
+    "transfer",
+]

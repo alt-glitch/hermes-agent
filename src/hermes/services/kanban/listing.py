@@ -129,53 +129,6 @@ def list_tasks(request: Request, say: Say) -> int:
     return 0
 
 
-# `main`'s default workflow columns, in board order (`kanban_workflow.DEFAULT_WORKFLOW`).
-STATUS_ORDER = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done")
-
-
-def board_stats(tasks: list[Any], now: int) -> dict[str, Any]:
-    """Per-status and per-assignee counts of the tasks not archived, and how long the oldest `ready` one
-    has waited (the staleness signal)."""
-    live = [t for t in tasks if t.status != "archived"]
-    by_status: dict[str, int] = {}
-    by_assignee: dict[str, dict[str, int]] = {}
-    for task in live:
-        by_status[task.status] = by_status.get(task.status, 0) + 1
-        if task.assignee is not None:
-            mine = by_assignee.setdefault(task.assignee, {})
-            mine[task.status] = mine.get(task.status, 0) + 1
-    ready = [t.created_at for t in live if t.status == "ready" and t.created_at is not None]
-    return {"by_status": by_status, "by_assignee": by_assignee,
-            "oldest_ready_age_seconds": now - min(ready) if ready else None, "now": now}
-
-
-def stats(request: Request, say: Say) -> int:
-    import time
-
-    try:
-        _slug, store = _open(request)
-    except BoardError as error:
-        print(f"kanban: {error}", file=sys.stderr)
-        return 1
-    try:
-        found = board_stats(store.tasks(include_archived=True), int(time.time()))
-    finally:
-        store.close()
-    if request.args.json:
-        say(json.dumps(found, indent=2))
-        return 0
-    lines = ["By status:", *(f"  {status:8s}  {found['by_status'].get(status, 0)}" for status in STATUS_ORDER)]
-    if found["by_assignee"]:
-        lines += ["", "By assignee:"]
-        lines += [f"  {who:20s}  " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
-                  for who, counts in sorted(found["by_assignee"].items())]
-    if found["oldest_ready_age_seconds"] is not None:
-        lines += ["", f"Oldest ready task age: {int(found['oldest_ready_age_seconds'])}s"]
-    for line in lines:
-        say(line)
-    return 0
-
-
 def _counts(boards: Boards, slug: str) -> dict[str, int]:
     path = boards.database(slug, explicit=True)
     if not path.exists():
