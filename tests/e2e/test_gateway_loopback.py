@@ -1,0 +1,333 @@
+"""A chat through the real gateway, end to end: `hermes gateway run` with the loopback platform on a
+local socket, `tests/e2e/fake_provider.py` as the model, a temp `HERMES_HOME`.
+
+What a chat user observes: the model's answer comes back as a reply to their message; a message the
+platform delivers twice is answered once (and the model asked once); while a turn runs, the busy
+mode decides (interrupt: the running turn stops and the new message is answered; queue: both are
+answered in order, and a burst sent while busy is one turn; steer: the new message reaches the
+running turn after its tool call); `/stop` answers "Stopped" and the stopped turn says nothing after
+it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mirror names it).
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_gw", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+HERMES = str(Path(sys.executable).parent / "hermes")
+pytestmark = pytest.mark.platforms("posix")
+
+
+class Chat:
+    """The platform side of the loopback socket: sends messages, reads what the bot writes."""
+
+    def __init__(self, port: int) -> None:
+        self.sock = socket.create_connection(("127.0.0.1", port))
+        self.buffer = b""
+        self.frames: list[dict[str, Any]] = []
+        self.ids = iter(range(1, 10_000))
+
+    def send(self, text: str, *, chat: str = "c1", message: str | None = None, **extra: Any) -> str:
+        message = message or f"m{next(self.ids)}"
+        frame = {"chat": chat, "user": "u1", "id": message, "text": text, **extra}
+        self.sock.sendall(json.dumps(frame).encode() + b"\n")
+        return message
+
+    def _read(self, deadline: float) -> bool:
+        """Read what arrives before *deadline* into `frames`; False when the socket closed."""
+        self.sock.settimeout(max(0.01, deadline - time.monotonic()))
+        try:
+            data = self.sock.recv(65536)
+        except TimeoutError:
+            return True
+        if not data:
+            return False
+        self.buffer += data
+        *lines, self.buffer = self.buffer.split(b"\n")
+        self.frames += [json.loads(line) for line in lines if line]
+        return True
+
+    def until(self, check: Callable[[dict[str, Any]], bool], timeout: float = 30) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while True:
+            found = next((frame for frame in self.frames if check(frame)), None)
+            if found is not None:
+                return found
+            if time.monotonic() >= deadline or not self._read(deadline):
+                raise AssertionError(f"not seen; frames: {[f for f in self.frames if f['op'] != 'typing']}")
+
+    def said(self) -> list[str]:
+        return [f["text"] for f in self.frames if f["op"] == "send"]
+
+    def drain(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and self._read(deadline):
+            pass
+
+
+@pytest.fixture
+def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+    servers: list[Any] = []
+
+    def start(steps: list[dict[str, Any]], config: str = "") -> tuple[Chat, Path]:
+        home, log = tmp_path / "home", tmp_path / "requests.jsonl"
+        home.mkdir()
+        server = fake_provider.serve(steps, log)
+        servers.append(server)
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            f"loopback:\n  port: 0\n  home_channel: home\n{config}")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL))
+        record = home / "gateway" / "loopback.json"
+        deadline = time.monotonic() + 30
+        while not record.exists():
+            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start"
+            time.sleep(0.02)
+        time.sleep(0.05)
+        return Chat(json.loads(record.read_text())["port"]), log
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def model_calls(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    return [json.loads(line)["body"] for line in log.read_text().splitlines()
+            if json.loads(line)["body"].get("tools")]
+
+
+def last_user(body: dict[str, Any]) -> str:
+    users = [m for m in body["messages"] if m["role"] == "user"]
+    content = users[-1]["content"]
+    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+
+
+def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
+    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}])
+    first = chat.send("hi")
+    reply = chat.until(lambda f: f["op"] == "send")
+    assert reply["text"] == "hello from the model" and reply["reply_to"] == first
+    chat.send("hi", message=first)
+    chat.send("again")
+    assert chat.until(lambda f: f["op"] == "send" and f["text"] == "second")
+    assert chat.said() == ["hello from the model", "second"]
+    assert len(model_calls(log)) == 2
+
+
+def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gateway) -> None:
+    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    chat.send("first")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("actually, this")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
+    chat.drain(4.5)
+    said = chat.said()
+    assert "⚡ Interrupting current task. I'll respond to your message shortly." in said
+    assert "slow answer" not in said
+    assert last_user(model_calls(log)[-1]) == "actually, this"
+
+
+def test_queue_mode_answers_both_in_order(gateway) -> None:
+    chat, _log = gateway([{"text": "one", "delay": 1.5}, {"text": "two"}], "display:\n  busy_input_mode: queue\n")
+    chat.send("first")
+    time.sleep(0.4)
+    chat.send("second")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "two")
+    assert chat.said() == ["one", "two"]
+
+
+def test_queue_mode_merges_a_burst_sent_while_busy_into_one_turn(gateway) -> None:
+    """`main`'s busy debounce: messages sent within 0.35 s of each other while a turn runs are
+    one next turn, joined by newlines, and nothing acknowledges them."""
+    chat, log = gateway([{"text": "one", "delay": 1.5}, {"text": "two"}], "display:\n  busy_input_mode: queue\n")
+    chat.send("first")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("second")
+    chat.send("third")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "two")
+    assert chat.said() == ["one", "two"]
+    assert len(model_calls(log)) == 2 and last_user(model_calls(log)[1]) == "second\nthird"
+
+
+def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo done"}}]},
+             {"text": "steered answer"}]
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n")
+    chat.send("run the thing")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)
+    chat.send("also check the logs")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "steered answer")
+    assert "⏩ Steered into current run. Your message arrives after the next tool call." in chat.said()
+    assert "also check the logs" in json.dumps(model_calls(log)[1]["messages"])
+    assert len(model_calls(log)) == 2
+
+
+def test_stop_then_new(gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "never shown", "delay": 3}, {"text": "after new"}])
+    chat.send("long task")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("/stop")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "⚡ Stopped. You can continue this session.")
+    chat.send("/new")   # idle: `main` asks first (approvals.destructive_slash_confirm), with buttons
+    card = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("⚠️ **Confirm /new**"))
+    assert [[label for label, _data in row] for row in card["buttons"]] == [
+        ["✅ Approve Once", "🔒 Always Approve"], ["❌ Cancel"]]
+    chat.send(card["buttons"][0][0][1])   # the platform hands a pressed button's data back as text
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith(
+        "✨ Session reset! Starting fresh.\n\n◆ Model: `fake-model`\n◆ Provider: custom\n✦ Tip: "))
+    chat.send("hello again")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "after new")
+    chat.drain(3.5)
+    assert "never shown" not in chat.said()
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        rows = db.execute("SELECT session_key, end_reason FROM sessions ORDER BY started_at").fetchall()
+    assert rows == [("agent:main:loopback:dm:c1", "session_reset"), ("agent:main:loopback:dm:c1", None)]
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        current = db.execute("SELECT id FROM sessions WHERE ended_at IS NULL").fetchone()[0]
+    mirror_file = tmp_path / "home" / "sessions" / "sessions.json"
+    mirror = json.loads(mirror_file.read_text())   # main's legacy mirror, still written by default
+    assert list(mirror) == ["_README", "agent:main:loopback:dm:c1"]
+    assert mirror["agent:main:loopback:dm:c1"]["session_id"] == current
+    assert mirror_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_tool_progress_lines_then_the_answer(gateway) -> None:
+    """A platform of `main`'s high display tier shows each tool call as a progress line (one
+    message, edited as calls accumulate), the terminal command as a code block, before the answer."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+             {"tool_calls": [{"name": "read_file", "arguments": {"path": "notes.txt"}}]},
+             {"text": "all done"}]
+    chat, _log = gateway(steps)
+    chat.send("do it")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "all done")
+    chat.drain(2.0)
+    progress = [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    assert progress[0]["text"] == "💻 terminal\n```\necho hi\n```"
+    assert progress[-1]["text"] == "💻 terminal\n```\necho hi\n```\n📖 Reading notes.txt"
+    assert len({f["message_id"] for f in progress}) == 1
+    assert chat.said()[-1] == "all done"
+
+
+def test_typing_indicator_off_sends_no_typing(gateway) -> None:
+    """`typing_indicator: false` stops every typing action (intended difference: `main` still sent
+    them from its progress and follow-up paths)."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2.5"}}]}, {"text": "done"}]
+    chat, _log = gateway(steps, "  typing_indicator: false\n")
+    chat.send("go")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "done")
+    assert not [f for f in chat.frames if f["op"] == "typing"]
+
+
+def test_files_and_replies_reach_the_model_in_mains_words(gateway, tmp_path: Path) -> None:
+    """A document is saved to the media cache and named to the model; a voice note with no
+    speech-to-text says where the audio is; a reply quotes the message it answers."""
+    import base64
+
+    chat, log = gateway([{"text": "read it"}, {"text": "heard"}])
+    doc = {"kind": "document", "name": "notes.txt", "mime": "text/plain",
+           "data": base64.b64encode(b"line one").decode()}
+    chat.send("what is in this?", files=[doc], reply_to="7", reply_text="earlier words")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "read it")
+    text = last_user(model_calls(log)[0])
+    saved = sorted((tmp_path / "home" / "cache" / "documents").iterdir())
+    assert len(saved) == 1 and saved[0].name.startswith("doc_") and saved[0].name.endswith("_notes.txt")
+    assert saved[0].read_bytes() == b"line one" and saved[0].stat().st_mode & 0o777 == 0o600
+    assert text == ('[Replying to: "earlier words"]\n\n'
+                    f"[The user sent a text document: 'notes.txt'. It is saved at: {saved[0]}. Its content is not "
+                    "inlined here. Read the cached file yourself before answering when the user's request involves "
+                    "its contents.]\n\nwhat is in this?")
+    voice = {"kind": "voice", "mime": "audio/ogg", "data": base64.b64encode(b"OggS....").decode(), "duration": 3}
+    chat.send("", files=[voice])
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "heard")
+    audio = next((tmp_path / "home" / "cache" / "audio").iterdir())
+    assert last_user(model_calls(log)[1]) == (
+        f"[voice message could not be transcribed automatically; the audio is available at: {audio}]")
+
+
+def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_path: Path) -> None:
+    """`MEDIA:<path>` in a reply sends the file as its kind and leaves the line out of the text; a
+    reply needing more messages than the platform allows is sent as `reply-<hex>.md` with `main`'s
+    caption."""
+    picture = tmp_path / "chart.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+    long_text = "\n".join(f"line {i} " + "x" * 40 for i in range(40))
+    chat, _log = gateway([{"text": f"Here it is:\nMEDIA:{picture}"}, {"text": long_text}],
+                         "  max_len: 100\n")
+    chat.send("draw")
+    sent = chat.until(lambda f: f["op"] == "send" and "file" in f)
+    assert sent["file"] == {"path": str(picture), "kind": "image", "caption": None}
+    assert "Here it is:" in chat.said()
+    chat.send("long please")
+    attached = chat.until(lambda f: f["op"] == "send" and f.get("file", {}).get("kind") == "document")
+    assert attached["file"]["caption"] == "📎 Long reply: the full text is attached."
+    assert Path(attached["file"]["path"]).read_text() == long_text
+
+
+def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
+    """With no home channel, a new conversation's first turn starts with `main`'s nudge; `/sethome`
+    saves this chat as the home (config.yaml and `.env`) and the nudge stops; `/busy` reports and
+    saves the busy input mode."""
+    chat, _log = gateway([{"text": "one"}, {"text": "two"}], "display:\n  busy_input_mode: interrupt\n")
+    config = tmp_path / "home" / "config.yaml"
+    config.write_text(config.read_text().replace("  home_channel: home\n", ""))
+    # the gateway read its config at boot; a fresh process sees the change
+    chat.send("/busy")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("**Busy input mode: `interrupt`"))
+    chat.send("/busy queue")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == ("Busy input mode set to **`queue`** (saved).\n"
+                                                            "_Messages will be queued for the next turn while Hermes "
+                                                            "is busy._"))
+    assert "busy_input_mode: queue" in config.read_text()
+    chat.send("/sethome")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == (
+        "✅ Home channel set to **c1** (ID: c1).\nCron jobs and cross-platform messages will be delivered here."))
+    assert "LOOPBACK_HOME_CHANNEL=c1" in (tmp_path / "home" / ".env").read_text()
+    assert "chat_id: c1" in config.read_text()
+
+
+def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> None:
+    """`/restart` exits 75 (a service manager restarts it); the next process tells the chat that
+    asked."""
+    chat, _log = gateway([{"text": "ok"}])
+    chat.send("/restart")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("♻ Restarting gateway."))
+    marker = tmp_path / "home" / ".restart_pending.json"
+    deadline = time.monotonic() + 20
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"

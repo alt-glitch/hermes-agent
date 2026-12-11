@@ -465,7 +465,8 @@ class Accumulator:
             if finish is Finish.LENGTH and (canonical is None or not text.strip()):
                 truncated.append(call.id)
                 continue
-            complete.append(ToolCall(call.id, call.name, canonical if canonical is not None else text))
+            # The provider's text is kept (requests send the canonical form); no text at all is `{}`.
+            complete.append(ToolCall(call.id, call.name, text if text.strip() else canonical or text))
         return AssistantTurn(text="".join(self.text), tool_calls=tuple(complete), finish=finish, usage=self.usage,
                              reasoning="".join(self.reasoning) or None, truncated=tuple(truncated))
 

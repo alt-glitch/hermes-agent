@@ -12,10 +12,10 @@ import re
 import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from hermes.agent.compaction import Anchor
+from hermes.agent import failures
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -38,7 +38,7 @@ from hermes.model import (
     ModelError,
     Route,
     ToolCall,
-    canonical_arguments,
+    Usage,
     complete,
 )
 from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
@@ -93,15 +93,21 @@ class Inbox(Protocol):
 
 
 class Compactor(Protocol):
-    """Compaction as the loop sees it: whether a request is due for it, and running it (the
-    transcript is replaced in place; the new surface is returned, None when nothing changed)."""
+    """Compaction as the loop sees it, bound to one turn. Each call returns the new surface when
+    the transcript was compacted in place, None when nothing changed."""
 
-    @property
-    def max_attempts(self) -> int: ...
+    def before(self, request: ChatRequest, site: str) -> ToolSurface | None:
+        """Before a request: compact when it is due. *site* names where the loop stands:
+        "preflight" (the turn's first request), "post_tool" (after tool results) or "pre_api"."""
+        ...
 
-    def due(self, request: ChatRequest) -> bool: ...
+    def overflow(self) -> ToolSurface | None:
+        """The provider said the request does not fit: compact now if the turn's attempts allow."""
+        ...
 
-    def run(self) -> ToolSurface | None: ...
+    def observe(self, usage: Usage, rows: int) -> None:
+        """A reply's real token counts, covering *rows* transcript rows (the reply included)."""
+        ...
 
 
 @dataclass(slots=True)
@@ -117,7 +123,6 @@ class Turn:
     limits: Limits
     emit: EventSink
     cancel: Cancel
-    anchor: Anchor
     compactor: Compactor | None = None
     inbox: Inbox | None = None
     asking: Asking | None = None       # None: no host can answer a question
@@ -125,16 +130,17 @@ class Turn:
 
 @dataclass(slots=True)
 class _State:
+    start: int = 0                     # the turn's user row in the transcript
     api_calls: int = 0
     retries: int = 0
     truncation_retried: bool = False
-    overflow_compactions: int = 0
     calls: tuple[ToolCall, ...] = ()
+    sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
 
 
 def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
+    state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     turn.transcript.append_user(text, uid=uid)
-    state, phase = _State(), Phase.REQUEST
     result: TurnResult | None = None
     try:
         while result is None:
@@ -170,14 +176,16 @@ def _request(turn: Turn, state: _State) -> Outcome:
     limit = turn.limits.max_iterations
     if limit is not None and state.api_calls >= limit:
         return _budget_summary(turn, limit)
-    request = _request_for(turn)
+    request = _request_for(turn, state)
     uid = uuid.uuid4().hex
     turn.emit(MessageStarted(uid))
     try:
         reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
     except ModelError as error:
         classified = error.classified
-        if classified.action is Action.COMPRESS and _compact_after_overflow(turn, state):
+        if classified.action is Action.COMPRESS and turn.compactor is not None \
+                and (surface := turn.compactor.overflow()) is not None:
+            turn.surface = surface
             return Restart(classified.reason.value, 0.0)
         if classified.action is Action.RETRY and state.retries < turn.limits.max_retries:
             state.retries += 1
@@ -185,28 +193,41 @@ def _request(turn: Turn, state: _State) -> Outcome:
             delay = min(delay, turn.limits.max_backoff)
             turn.emit(Retrying(classified.reason.value, delay, state.retries))
             return Restart(classified.reason.value, delay)
-        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}")
+        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
+                          failure=classified,
+                          notice=failures.model_error(classified, turn.route, attempts=state.retries + 1,
+                                                      partial=_acted(turn, state), home=_shown_home(turn)))
     state.api_calls += 1
     state.retries = 0
     outcome = _intake(turn, state, reply, uid)
     if reply.usage is not None:
-        # The count covers the request and the reply, which `_intake` has just appended.
-        turn.anchor.tokens = reply.usage.prompt_tokens + reply.usage.completion_tokens
-        turn.anchor.rows = len(turn.transcript.wire())
-        turn.anchor.awaiting = False
+        if turn.compactor is not None:  # the count covers the request and the reply `_intake` appended
+            turn.compactor.observe(reply.usage, len(turn.transcript.messages))
         turn.emit(UsageReported(reply.usage))
     return outcome
 
 
-def _request_for(turn: Turn) -> ChatRequest:
+def _acted(turn: Turn, state: _State) -> bool:
+    """A tool call of this turn may have had effects (the partial notice, not "not processed")."""
+    return any(row.get("role") == "tool" or row.get("tool_calls") for row in turn.transcript.messages[state.start:])
+
+
+def _shown_home(turn: Turn) -> str:
+    home, user = str(turn.tools.home.path), turn.environ.get("HOME", "")
+    return "~" + home[len(user):] if user and home.startswith(user.rstrip("/") + "/") else home
+
+
+def _request_for(turn: Turn, state: _State) -> ChatRequest:
     """The next request: steers delivered after the newest tool results (the one point a steer is
     consumed), then compacted when it would cross the trigger."""
     messages = turn.transcript.messages
-    if turn.inbox is not None and messages and messages[-1].get("role") == "tool":
+    after_tools = bool(messages) and messages[-1].get("role") == "tool"
+    if turn.inbox is not None and after_tools:
         for text in turn.inbox.take():
             turn.transcript.append_user(f"{STEER_OPEN}\n{text}\n{STEER_CLOSE}")
     request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
-    if turn.compactor is not None and turn.compactor.due(request) and (surface := turn.compactor.run()):
+    site = "post_tool" if after_tools else "pre_api" if state.api_calls else "preflight"
+    if turn.compactor is not None and (surface := turn.compactor.before(request, site)) is not None:
         turn.surface = surface
         request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
     return request
@@ -234,36 +255,24 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     return TurnResult(EndReason.BUDGET, text=BUDGET_EMPTY_SUMMARY, error=error)
 
 
-def _compact_after_overflow(turn: Turn, state: _State) -> bool:
-    if turn.compactor is None or state.overflow_compactions >= turn.compactor.max_attempts:
-        return False
-    surface = turn.compactor.run()
-    if surface is None:
-        return False
-    state.overflow_compactions += 1
-    turn.surface = surface
-    return True
-
-
 def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
     """A cut-off call is never stored or run: retry the request once, then end the turn."""
     if reply.truncated and not reply.tool_calls:
         if not state.truncation_retried:
             state.truncation_retried = True
             return Restart("truncated tool call", 0.0)
-        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice")
+        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice",
+                          notice=failures.truncated(turn.route, partial=_acted(turn, state)))
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
-    calls = tuple(_canonical(normalize(call, turn.surface)) for call in reply.tool_calls)
+    calls = tuple(normalize(call, turn.surface) for call in reply.tool_calls)
+    # The transcript keeps the model's own argument text (requests send the canonical form); the
+    # handler reads it as written (key order is content: an output_schema is quoted back to a child).
+    state.sent = {call.id: call.arguments for call in calls}
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
     return TurnResult(EndReason.ANSWER, text=reply.text)
-
-
-def _canonical(call: ToolCall) -> ToolCall:
-    canonical = canonical_arguments(call.arguments)
-    return call if canonical is None or canonical == call.arguments else replace(call, arguments=canonical)
 
 
 def _tools(turn: Turn, state: _State) -> Outcome:
@@ -274,7 +283,7 @@ def _tools(turn: Turn, state: _State) -> Outcome:
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            outcomes = list(pool.map(lambda call: run_tool(call, turn.surface, _context(turn, call)), calls))
+            outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
         for call, outcome in zip(calls, outcomes, strict=True):
             _answer(turn, call, outcome)
     else:
@@ -283,9 +292,14 @@ def _tools(turn: Turn, state: _State) -> Outcome:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, call, run_tool(call, turn.surface, _context(turn, call)))
+            _answer(turn, call, _run(turn, state, call))
     state.calls = ()
     return Continue(Phase.REQUEST)
+
+
+def _run(turn: Turn, state: _State, call: ToolCall) -> ToolOutcome:
+    written = replace(call, arguments=state.sent.get(call.id, call.arguments))
+    return run_tool(written, turn.surface, _context(turn, call))
 
 
 def _context(turn: Turn, call: ToolCall) -> ToolContext:

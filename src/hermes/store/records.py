@@ -36,6 +36,8 @@ class MessageRecord:
     finish_reason: str | None = None
     reasoning: str | None = None
     uid: str | None = None             # stable message id; the store mints one when None
+    token_count: int | None = None     # on a reply: the prompt + completion tokens of the call that made it
+    summary: bool = False              # the row carries a compaction summary (`_compressed_summary`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,3 +62,14 @@ class StoredSession:
     system_prompt: str
     tool_surface: str                  # the pinned tools[] document
     messages: tuple[MessageRecord, ...]
+    started_at: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionGuard:
+    """What holds automatic compaction back, kept on the session row so a new process honours it."""
+
+    cooldown_until: float = 0.0        # unix seconds; no summary is asked for before then
+    cooldown_error: str = ""
+    ineffective: int = 0               # compactions the provider said did not get under the trigger
+    recovery_deadline: float = 0.0     # unix seconds; when the tripped breaker allows one probe

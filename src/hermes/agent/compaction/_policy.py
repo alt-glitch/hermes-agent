@@ -1,0 +1,128 @@
+"""`compression.*` and the window parsed once, and the token estimators each decision uses."""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from hermes.core.config.store import Config
+from hermes.core.scalars import parse_bool, parse_float, parse_int
+
+FALLBACK_CONTEXT_LENGTH = 256_000      # when neither config nor the provider row knows the window
+_MIN_CONTEXT = 64_000                  # the trigger never sits below this unless the window is smaller
+_SMALL_WINDOW, _SMALL_WINDOW_RATIO = 512_000, 0.75
+_MIN_TRIGGER_RATIO = 0.85
+_TAIL_FLOOR, _TAIL_CAP, _TAIL_SHARE = 10_000, 25_000, 0.20
+_MIN_SUMMARY_TOKENS, _SUMMARY_CEILING = 2_000, 10_000
+_DENSE = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+
+
+@cache
+def texts() -> Mapping[str, Any]:
+    """The product's own wording: the summarizer prompt, the frames around a summary, the stubs."""
+    return json.loads((Path(__file__).parent / "texts.json").read_text(encoding="utf-8"))
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionPolicy:
+    """`compression.*`, `model.context_length` and `agent.max_tokens`, parsed once per session."""
+
+    enabled: bool
+    context_length: int
+    threshold: int                     # compact when a request would carry this many tokens
+    tail_budget: int                   # tokens of verbatim recent rows
+    protect_first_n: int               # rows kept ahead of the summary until the first compaction
+    protect_last_n: int
+    max_attempts: int                  # compactions per turn
+    abort_on_failure: bool             # a failed summary leaves the rows unchanged instead of a fallback
+    input_window: int                  # the window minus the output reservation
+
+    @classmethod
+    def from_config(cls, config: Config) -> CompactionPolicy:
+        section = config.get("compression") or {}
+        section = section if isinstance(section, dict) else {}
+        window = parse_int(config.get("model.context_length"), 0, lo=1) or FALLBACK_CONTEXT_LENGTH
+        reserve = parse_int(config.get("agent.max_tokens"), 0, lo=0)
+        effective = window - reserve if window - reserve > 0 else window
+        ratio = parse_float(section.get("threshold"), 0.5, lo=0.01, hi=1.0)
+        if window < _SMALL_WINDOW:  # a smaller window would compact with half of it still free
+            ratio = max(ratio, _SMALL_WINDOW_RATIO)
+        threshold = _threshold(effective, ratio)
+        if cap := parse_int(section.get("threshold_tokens"), 0, lo=1):
+            threshold = min(threshold, min(cap, window))
+        tail = _tail_budget(window, threshold)
+        return cls(enabled=parse_bool(section.get("enabled", True), True), context_length=window,
+                   threshold=threshold, tail_budget=tail,
+                   protect_first_n=parse_int(section.get("protect_first_n"), 3, lo=0),
+                   protect_last_n=parse_int(section.get("protect_last_n"), 20, lo=1),
+                   max_attempts=parse_int(section.get("max_attempts"), 3, lo=1, hi=10),
+                   abort_on_failure=parse_bool(section.get("abort_on_summary_failure", False), False),
+                   input_window=effective)
+
+    @property
+    def soft_ceiling(self) -> int:
+        """Optional tail rows may overrun the budget by half, never past a fifth of the window."""
+        return max(min(int(self.tail_budget * 1.5), int(self.context_length * _TAIL_SHARE)), self.tail_budget)
+
+    @property
+    def max_summary_tokens(self) -> int:
+        return min(int(self.context_length * 0.05), _SUMMARY_CEILING)
+
+    def summary_budget(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        return max(_MIN_SUMMARY_TOKENS, min(int(rough_rows(rows) * 0.20), self.max_summary_tokens))
+
+
+def _threshold(effective: int, ratio: float) -> int:
+    pct = int(effective * ratio)
+    floored = max(pct, _MIN_CONTEXT)
+    cap = int(effective * _MIN_TRIGGER_RATIO)
+    if floored > pct and floored > cap:
+        floored = max(pct, cap)
+    return max(1, min(cap, effective - 1)) if floored >= effective else floored
+
+
+def _tail_budget(window: int, threshold: int) -> int:
+    floor, term = _TAIL_FLOOR, min(_TAIL_CAP, int(window * 0.025))
+    share = int(threshold * 0.5)
+    floor = min(floor, share)
+    if threshold > _MIN_SUMMARY_TOKENS:
+        term = min(term, share)
+    return max(1, min(max(floor, term), int(window * _TAIL_SHARE)))
+
+
+def rough(text: object) -> int:
+    """Tokens of *text*: a CJK, Hangul or kana character is one; the rest are four UTF-8 bytes each."""
+    if not text:
+        return 0
+    text = str(text)
+    if text.isascii():
+        return (len(text) + 3) // 4
+    sparse = _DENSE.sub("", text)
+    return len(text) - len(sparse) + (len(sparse.encode("utf-8", "replace")) + 3) // 4
+
+
+def rough_rows(rows: Iterable[Mapping[str, Any]]) -> int:
+    """The trigger's and the anti-growth check's estimate: each row priced as its Python repr."""
+    return sum(rough(str(dict(row))) for row in rows)
+
+
+def row_price(row: Mapping[str, Any]) -> int:
+    """The tail walk's price of one row: its text, its calls, and a fixed overhead."""
+    content = row.get("content")
+    tokens = rough(content) if isinstance(content, str) else len(str(content or "")) // 4
+    return tokens + 10 + sum(rough(str(call)) for call in row.get("tool_calls") or () if isinstance(call, Mapping))
+
+
+def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]) -> int:
+    """A whole request without a provider reading: the prompt, the rows, and the tool schemas."""
+    chars = 0
+    for tool in tools:
+        function = tool.get("function")
+        spec: Mapping[str, Any] = function if isinstance(function, Mapping) else tool
+        chars += sum(len(v) for v in (spec.get("name") or "", spec.get("description") or "") if isinstance(v, str))
+        chars += len(json.dumps(spec.get("parameters") or {}, ensure_ascii=False, separators=(",", ":")))
+    return rough(system) + rough_rows(rows) + ((chars + 3) // 4 if tools else 0)

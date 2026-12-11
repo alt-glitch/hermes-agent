@@ -1,0 +1,30 @@
+ │                                                                                              │  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  │
+                                                                                                   │
+                                                                                                   │
+ ❯ line one                                                                                        │
+   line two                                                                                        │
+                                                                                                   │
+ ┊  Got both lines.                                                                                │
+                                                                                                   │
+ ───                                                                                               ┃
+                                                                                                   ┃
+ ❯ [[ pasted line 1 wi.. [12 lines] .. asted line 12 with some text ]]                             ┃
+   ▸ Pasted text #1 12 lines · click or Ctrl+P to show                                             ┃
+                                                                                                   ┃
+ ┊  Got the paste.                                                                                 ┃
+
+
+ ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off            ─  Fake title
+ ❯ pasted line 1 with some text
+   pasted line 2 with some text
+   pasted line 3 with some text
+   pasted line 4 with some text
+   pasted line 5 with some text
+   pasted line 6 with some text
+   pasted line 7 with some text
+   pasted line 8 with some text
+   pasted line 9 with some text
+   pasted line 10 with some text
+   pasted line 11 with some text
+   pasted line 12 with some text

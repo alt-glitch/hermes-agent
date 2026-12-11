@@ -17,20 +17,26 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from hermes.agent import _open
+from hermes.agent._compacting import Compaction
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
-from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
-from hermes.agent.events import Compacted, Event, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.compaction import CompactionPolicy
+from hermes.agent.delegation import fork
+from hermes.agent.delegation.calls import Delegations
+from hermes.agent.delegation.child import Family
+from hermes.agent.delegation.spec import ChildSpec
+from hermes.agent.events import CompactionReport, CompletionReady, Event, EventSink, RowStored, TurnEnded, TurnResult
 from hermes.agent.prompt import personality
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.titles import Source
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
-from hermes.model import Cancel, ChatRequest, Finish, ModelError, complete
+from hermes.model import Cancel
 from hermes.store import SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
@@ -69,13 +75,17 @@ class SessionOptions:
     checkpoints: bool = False
     ignore_user_config: bool = False
     ignore_rules: bool = False
+    # a host takes background delegation results between turns (`Session.completions`); False
+    # joins children inside the call (cron, workers). One-shot sessions always join.
+    detached_results: bool = True
+    child: ChildSpec | None = None     # this conversation is a delegated child
 
 
 class Session:
     """Use `Session.open` or `Session.resume`; close it (or use it as a context manager)."""
 
     def __init__(self, setup: _open.Setup, session_id: str, cwd: Path, surface: ToolSurface,
-                 transcript: Transcript, ask: Ask | None) -> None:
+                 transcript: Transcript, ask: Ask | None, compaction: Compaction) -> None:
         self.id = session_id
         self.route = setup.route
         self.surface = surface
@@ -83,10 +93,8 @@ class Session:
         self._setup = setup
         self._cwd = cwd
         self._tools = _open.tool_context(setup, session_id, cwd)
-        self._limits = _open.limits(setup.config)
-        self._policy = CompactionPolicy.from_config(setup.config)
-        self._anchor = Anchor()
-        self._compactions = 0
+        self._limits = _open.limits(setup.config, setup.options)
+        self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
         self._emit: EventSink = _ignore
@@ -94,6 +102,14 @@ class Session:
         self._turns = 0
         self._ask = ask
         self._question_ids = itertools.count(1)
+        self._listener: Callable[[CompletionReady], None] | None = None
+        child = setup.options.child
+        self._delegations = Delegations(
+            Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
+                   child.depth if child else 0, setup.packages), setup.store.db, self._completion_ready)
+        self._tools = replace(self._tools, delegate=self._delegations.handle)
+        if child is None:
+            self._delegations.recover()
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
@@ -111,9 +127,13 @@ class Session:
             id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
             profile_name=home.profile.name, user_id=None, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
-            billing_base_url=setup.route.endpoint.url)
-        session = cls(setup, session_id, cwd, pinned.surface, Transcript(pinned.prompt), ask)
-        session.transcript.overlay = personality.overlay(setup.config, setup.environ)
+            billing_base_url=setup.route.endpoint.url,
+            model_config=options.child.model_config if options.child else {},
+            parent_session_id=options.child.parent_id if options.child else None)
+        transcript = Transcript(pinned.prompt)
+        compaction = Compaction(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config))
+        session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
+        session.transcript.overlay = _overlay(setup, options.child)
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
 
@@ -136,9 +156,12 @@ class Session:
                                started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-        transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
-        session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask)
-        transcript.overlay = personality.overlay(setup.config, setup.environ)
+        rows = [_open.wire(m) for m in stored.messages]
+        transcript = Transcript.restore(stored.system_prompt, rows)
+        compaction = Compaction.load(setup, session_id, cwd.resolve(), stored.started_at or time.time(), transcript,
+                                     rows, [m.token_count for m in stored.messages])
+        session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask, compaction)
+        transcript.overlay = _overlay(setup, options.child)
         setup.store.reopen(session_id)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
@@ -158,8 +181,9 @@ class Session:
             self._turns += 1
             turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
                         tools=replace(self._tools, cancel=cancel, turn=self._turns), environ=self._setup.environ,
-                        limits=self._limits, emit=emit, cancel=cancel, anchor=self._anchor,
-                        compactor=_Compactor(self, emit, cancel) if self._policy.enabled else None,
+                        limits=self._limits, emit=emit, cancel=cancel,
+                        compactor=self._compaction.for_turn(emit, cancel, self.surface)
+                        if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking)
             result = run_turn(turn, text, uid)
             self.surface = turn.surface
@@ -171,6 +195,19 @@ class Session:
         result = replace(result, unsent_steers=result_steers)
         emit(TurnEnded(result))
         return result
+
+    def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
+        """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
+        (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
+        turn runs."""
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            report, self.surface = self._compaction.manual(focus, self.surface, _serialized(on_event) if on_event
+                                                           else _ignore)
+        finally:
+            self._lock.release()
+        return report
 
     def steer(self, text: str) -> bool:
         """Give the running turn *text*: it reaches the model right after the next tool results,
@@ -185,6 +222,19 @@ class Session:
         canonical, text = personality.resolve(name, self._setup.config)
         self.transcript.overlay = text
         return canonical
+
+    @property
+    def cwd(self) -> Path:
+        """The directory the conversation works in."""
+        return self._cwd
+
+    def title(self, text: str) -> tuple[str, Source] | None:
+        """`main`'s title for a conversation whose user wrote *text*: one side call to the
+        `title_generation` model (`auxiliary.title_generation`), with its authority (`llm`, or
+        `derived` for the greeting placeholder). None when titling is off or the reply is no title.
+        Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
+        title, without a model."""
+        return _open.title(self._setup, text)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""
@@ -215,8 +265,33 @@ class Session:
         stored (no message yet)."""
         return self._setup.store.end(self.id, reason, time.time())
 
+    def completions(self) -> list[str]:
+        """Claim the results of background delegations that finished (each exactly once, also against
+        another process on this profile) and return them as the user messages `main` sends: run each
+        as a turn of its own, oldest first. Between turns only."""
+        return self._delegations.completions()
+
+    def side_question(self, question: str) -> str:
+        """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
+        plus the side question; tools denied; at most three requests). Nothing is stored or changed;
+        callable while a turn runs. Raises `ModelError` when no answer could be had."""
+        return fork.side_question(self.route, self.surface, self.transcript.wire(), self._setup.environ, question)
+
+    def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
+        """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
+        self._listener = listener
+
+    def _completion_ready(self, delegation_id: str) -> None:
+        event = CompletionReady(delegation_id)
+        self._emit(event)
+        if (listener := self._listener) is not None:
+            listener(event)
+
     def close(self) -> None:
+        """Interrupts the running turn and every background delegation (each still records its
+        interrupted result), then closes the store."""
         self.interrupt("the session was closed")
+        self._delegations.close()
         with self._lock:
             self._setup.store.db.close()
 
@@ -228,36 +303,6 @@ class Session:
 
     def _stored(self, row: Mapping[str, object], message_id: int, uid: str) -> None:
         self._emit(RowStored(row, message_id, uid))
-
-    def _compact(self, emit: EventSink, cancel: Cancel) -> ToolSurface | None:
-        """Summarize the older rows and replace them in place; None when nothing could be (no
-        valid cut, the summarizer failed, or the result would not be smaller)."""
-        rows = self.transcript.messages
-        cut = plan(rows, self._policy, first=self._compactions == 0)
-        if cut is None:
-            return None
-        before = self._anchor.estimate(ChatRequest(self.transcript.wire(), self.surface.tools))
-        try:
-            reply = complete(self.route, summary_request(rows[cut.head:cut.tail], today=_today()),
-                             self._setup.environ, cancel=cancel)
-        except ModelError as error:
-            logger.warning("compaction summary failed: %s", error)
-            return None
-        if not reply.text.strip() or reply.finish is Finish.LENGTH:
-            return None
-        new_rows = compacted(rows, cut, reply.text)
-        if rough_tokens(new_rows) >= rough_tokens(rows):
-            return None
-        pinned = _open.pin(self._setup, self.id, self._cwd, time.time())
-        self._setup.store.replace_active(self.id, [_open.record(row) for row in new_rows], pinned.prompt,
-                                         pinned.tools_document)
-        self.transcript.replace(pinned.prompt, new_rows)
-        self._anchor.tokens = self._anchor.rows = 0
-        self._anchor.awaiting = True
-        self._compactions += 1
-        after = self._anchor.estimate(ChatRequest(self.transcript.wire(), pinned.surface.tools))
-        emit(Compacted(before, after, cut.tail - cut.head))
-        return pinned.surface
 
 
 class _Inbox:
@@ -292,26 +337,6 @@ class _Inbox:
             return left
 
 
-@dataclass(frozen=True, slots=True)
-class _Compactor:
-    """What the turn loop may ask of compaction, bound to one turn's events and stop signal."""
-
-    session: Session
-    emit: EventSink
-    cancel: Cancel
-
-    @property
-    def max_attempts(self) -> int:
-        return self.session._policy.max_attempts
-
-    def due(self, request: ChatRequest) -> bool:
-        anchor = self.session._anchor
-        return not anchor.awaiting and anchor.estimate(request) >= self.session._policy.trigger_tokens
-
-    def run(self) -> ToolSurface | None:
-        return self.session._compact(self.emit, self.cancel)
-
-
 def _typed_by_user(row: Mapping[str, object]) -> bool:
     """A user row the user typed, not one the agent wrote in their role (a steer frame, the wrap-up
     request at the iteration cap, a compaction summary)."""
@@ -320,8 +345,9 @@ def _typed_by_user(row: Mapping[str, object]) -> bool:
         (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT"))
 
 
-def _today() -> str:
-    return datetime.now().astimezone().strftime("%Y-%m-%d")
+def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:
+    """A child's requests carry its child block where a personality would ride."""
+    return child.overlay if child is not None else personality.overlay(setup.config, setup.environ)
 
 
 def _ignore(_event: object) -> None:

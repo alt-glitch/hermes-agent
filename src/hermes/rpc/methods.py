@@ -46,6 +46,7 @@ from hermes.rpc.types import (
     SecretEntry,
     Session,
     SessionId,
+    SessionInfo,
     Skill,
     Toolset,
     TurnId,
@@ -289,7 +290,7 @@ class Send:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Receipt:
     request: RequestId
-    status: Literal["started", "queued", "steered", "done"]
+    status: Literal["started", "queued", "steered", "redirected", "done"]
     """"done": a duplicate of a request whose turn already finished."""
     turn: TurnId | None = None
     duplicate: bool = False
@@ -334,6 +335,18 @@ class Responded:
     """False when the prompt was already answered or withdrawn."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InfoParams:
+    session: SessionId
+    create: NewSession | None = None
+    """For an id not stored yet: how `turn.send` will create it (the same value it will carry)."""
+
+
+SESSION_INFO = Method(
+    "session.info", InfoParams, SessionInfo,
+    "What a conversation runs with (model, tools, context window). For an id not stored yet, what a "
+    "`turn.send` with this `create` starts: the server opens that conversation now, so the first send "
+    "starts at once.", Lane.WRITE)
 SESSION_FOLLOW = Method(
     "session.follow", Follow, Following,
     "Receive a stream's events: those after (epoch, after) first, in order, then live ones. When the server "
@@ -674,7 +687,7 @@ METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE, SESSIONS_BRANCH,
     SESSIONS_EXPORT,
-    SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
+    SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,

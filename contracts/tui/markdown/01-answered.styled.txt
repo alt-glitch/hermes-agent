@@ -1,0 +1,40 @@
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}fake-model {/}{fg=#b8860b}· Nous Research                                                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}/home/dev/workspaces/_refs/tmp/tj…  {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}System Prompt {/}{fg=#b8860b}— 10,293 chars                          {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+{~} │  Session: <id>                   20 tools · 39 skills · /help for commands               │  │
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}show markdown                                                                                   {/}{fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+ {fg=#cd7f32}┊  {/}{fg=#ffbf00,b}Heading one                                                                                    {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+    {fg=#fff8dc}Some {/}{fg=#fff8dc,b}bold{/}{fg=#fff8dc}, some {/}{fg=#fff8dc,i}italic{/}{fg=#fff8dc}, some {/}{fg=#ffbf00}inline code {/}{fg=#fff8dc}and a {/}{fg=#ffbf00,u}link{/}{fg=#fff8dc}.                                           {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+    {fg=#ffbf00,b}A list                                                                                         {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+    {fg=#b8860b}• {/}{fg=#fff8dc}first item                                                                                   {/}{fg=#ffd700}┃{/}
+    {fg=#b8860b}• {/}{fg=#fff8dc}second item with {/}{fg=#ffbf00}code                                                                        {/}{fg=#ffd700}┃{/}
+      {fg=#b8860b}• {/}{fg=#fff8dc}nested item                                                                                {/}{fg=#ffd700}┃{/}
+    {fg=#b8860b}1. {/}{fg=#fff8dc}numbered one                                                                                {/}{fg=#ffd700}┃{/}
+    {fg=#b8860b}2. {/}{fg=#fff8dc}numbered two                                                                                {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+    {fg=#b8860b}│ a quoted line                                                                                {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+      {fg=#b8860b}─ python                                                                                     {/}{fg=#ffd700}┃{/}
+      {fg=#cd7f32}def {/}greet(name):                                                                             {fg=#ffd700}┃{/}
+          {fg=#cd7f32}return {/}f{fg=#ffbf00}"hello {name}"  {/}# {fg=#ffbf00}`not markdown`                                                 {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+      {fg=#ffbf00,b}Name  Value                                                                                  {/}{fg=#ffd700}┃{/}
+      {fg=#b8860b}────  ─────                                                                                  {/}{fg=#ffd700}┃{/}
+      a     1                                                                                      {fg=#ffd700}┃{/}
+      bb    22                                                                                     {fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+    {fg=#fff8dc}Done.                                                                                          {/}{fg=#ffd700}┃{/}
+
+
+{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off            ─  Fake title
+ {fg=#fff8dc,b}❯{/}

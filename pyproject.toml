@@ -20,6 +20,7 @@ dependencies = [
   # standard library has no AES.
   "cryptography==50.0.2",
   "jsonschema==4.26.0",
+  "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
   "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
@@ -34,6 +35,7 @@ hermes = "hermes.cli.entry:main"
 dev = [
   "hypothesis==6.170.40",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
+  "pyte==0.8.2",
   "pytest==9.1.1",
   "ruff==0.15.22",
   "ty==1.1.0",

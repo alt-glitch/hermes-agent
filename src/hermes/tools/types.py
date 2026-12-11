@@ -239,6 +239,8 @@ class ToolContext:
     mcp: Hub | None = None             # the profile's MCP servers (manage_connections); None: none here
     sampler: Sampler | None = None     # answers an MCP server's sampling request; None refuses it
     desktop: Desktop | None = None     # the attached desktop app (see `Desktop`); None: not a GUI session
+    # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
+    delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
 
 
 class Handler(Protocol):

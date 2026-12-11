@@ -59,8 +59,6 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         from hermes.cli import table
 
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
-    if invocation.session_flags and not invocation.help:
-        return _not_built("hermes --continue/--resume")
     from hermes.cli.parser import node, parse
 
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),

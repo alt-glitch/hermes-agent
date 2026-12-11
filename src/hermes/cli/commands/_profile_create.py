@@ -7,8 +7,9 @@ config version), its provider keys (its `.env` without the messaging-channel lin
 ones with `--no-skills`), its description, and a `~/.local/bin` wrapper. Logins are shared: nothing
 is copied, so the profile reads the default profile's `auth.json`.
 
-Forms not built yet raise `NotBuilt` before anything is written: the clones, a copy of `auth.json`,
-voice sections or a named endpoint carried with the model, a running gateway that would create it
+The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `_profile_clone` and announced
+here. Forms not built yet raise `NotBuilt` before anything is written: a copy of `auth.json`, voice
+sections or a named endpoint carried with the model, a running gateway that would create it
 instead, plugins of the launch profile, and homes a plugin runs elsewhere.
 """
 
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 # Made by create, at the umask.
-_LAYOUT = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
+LAYOUT = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
 PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
                    "# API keys and tokens set here override the shell environment.\n"
                    "# Behavioral settings belong in config.yaml, not here.\n")
@@ -47,6 +48,7 @@ class _Made:
     env_copied: bool = False
     skills: Any = None  # the sync's SyncResult, None when seeding failed
     warnings: list[str] = field(default_factory=list)
+    cloned: list[str] | None = None  # a clone's lines in place of the skills lines
 
 
 def create_profile(ctx: Context) -> int:
@@ -55,6 +57,9 @@ def create_profile(ctx: Context) -> int:
         profile = _refuse(ctx)
     except names.Refused as refused:
         return refused.report()
+    _not_built_anywhere(ctx)
+    if args.clone or args.clone_from is not None or args.clone_all:
+        return _create_clone(ctx, profile)
     _not_built_forms(ctx)
     launch = ctx.home
     seed = _model_seed(launch.path) if not args.no_credentials else None
@@ -63,6 +68,34 @@ def create_profile(ctx: Context) -> int:
         store.create(profile, lambda staging: _build(staging, ctx, seed, made))
     except (homes.ProfileExists, OSError, ValueError) as error:
         return names.Refused(f"Error: {error}").report()
+    _announce(ctx, profile, made)
+    return 0
+
+
+def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
+    from hermes.agent.prompt import DEFAULT_IDENTITY
+    from hermes.cli.commands import _profile_clone as clone
+
+    store = ctx.home.store
+    made = _Made(store.home(profile).path)
+    taken = (homes.ProfileState.LIVE, homes.ProfileState.DELETE_INCOMPLETE, homes.ProfileState.SHELL)
+    try:
+        source = None
+        if store.state(profile) not in taken:  # a taken name is refused first, by the publish
+            source = clone.resolve_source(ctx)
+            clone.check(ctx, source)
+
+        def build(staging: Path) -> None:
+            assert source is not None
+            made.env_copied = clone.build(staging, ctx, source, LAYOUT, DEFAULT_IDENTITY)
+
+        store.create(profile, build)
+    except names.Refused as refused:
+        return refused.report()
+    except (homes.ProfileExists, OSError, ValueError) as error:
+        return names.Refused(f"Error: {error}").report()
+    assert source is not None
+    made.cloned = clone.lines(ctx, source, made.path)
     _announce(ctx, profile, made)
     return 0
 
@@ -93,13 +126,11 @@ def _refuse(ctx: Context) -> homes.ProfileId:
     if store.state(profile) is homes.ProfileState.RETIRED_SHELL and _lock_held(store.home(profile).path):
         raise names.Refused(f"Error: Cannot create profile '{profile}': a running gateway still owns "
                             f"{store.home(profile).path}")
-    if cloned:
-        raise NotBuilt("hermes profile create --clone/--clone-from/--clone-all")
     return profile
 
 
-def _not_built_forms(ctx: Context) -> None:
-    """Forms whose outcome depends on parts not rebuilt; checked before anything is written."""
+def _not_built_anywhere(ctx: Context) -> None:
+    """What no create builds yet, fresh or cloned; checked before anything is written."""
     from hermes.cli.commands import profile as listing
 
     launch, root, environ = ctx.home.path, ctx.home.root, ctx.environ
@@ -107,7 +138,14 @@ def _not_built_forms(ctx: Context) -> None:
         raise NotBuilt("hermes profile create (through the gateway serving this terminal)")
     if listing.gateway_pid(launch) is not None or listing.gateway_pid(root) is not None:
         raise NotBuilt("hermes profile create (with a running gateway)")
-    if (root / "profiles_run_elsewhere").exists() or _has_entries(launch / "plugins"):
+    if (root / "profiles_run_elsewhere").exists():
+        raise NotBuilt("hermes profile create (plugins of the launch profile)")
+
+
+def _not_built_forms(ctx: Context) -> None:
+    """Fresh-profile forms whose outcome depends on parts not rebuilt; checked before anything is written."""
+    launch, root = ctx.home.path, ctx.home.root
+    if _has_entries(launch / "plugins"):
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
     if not ctx.args.no_credentials:
         auth_home = launch if (launch / "auth.json").exists() else root
@@ -161,14 +199,14 @@ def _model_seed(launch: Path) -> dict[str, Any] | None:
 
 def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made) -> None:
     args, launch = ctx.args, ctx.home.path
-    for part in _LAYOUT:
+    for part in LAYOUT:
         (staging / part).mkdir(parents=True, exist_ok=True)
     if seed is not None:
         _write_config(staging / "config.yaml", seed)
     made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
     if not made.env_copied:
-        _write_private(staging / ".env", PLACEHOLDER_ENV)
-    from hermes.agent.prompt._texts import DEFAULT_IDENTITY
+        write_private(staging / ".env", PLACEHOLDER_ENV)
+    from hermes.agent.prompt import DEFAULT_IDENTITY
 
     (staging / "SOUL.md").write_text(DEFAULT_IDENTITY, encoding="utf-8")
     if args.no_skills:
@@ -187,13 +225,18 @@ def _write_config(path: Path, seed: dict[str, Any]) -> None:
     migrated = migrations.migrate(seed, migrations.Context(defaults=schema.defaults(), home_label=str(path.parent)))
     if migrated.effects or migrated.refusal:
         raise NotBuilt("hermes profile create (a launch model that needs migrating)")
-    _write_private(path, yaml.render(migrated.doc))
+    write_private(path, yaml.render(migrated.doc))
 
 
-def _write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str) -> None:
+    write_private_bytes(path, text.encode("utf-8"))
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """*data* in *path*, owner-only when it is created (an existing file keeps its mode)."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
 
 
 def _copy_env(source: Path, target: Path) -> bool:
@@ -213,7 +256,7 @@ def _copy_env(source: Path, target: Path) -> bool:
 
 
 def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
-    from hermes.tools.skills.sync import ensure_bundled
+    from hermes.tools.skills import ensure_bundled
 
     # The repo's skills/ beside src/ (sync's own default looks one level too deep), unless a wrapper names one.
     override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
@@ -232,7 +275,9 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     args, environ = ctx.args, ctx.environ
     raw = args.profile_name
     out = [f"\nProfile '{raw}' created at {made.path}"]
-    if args.no_skills:
+    if made.cloned is not None:
+        out += made.cloned
+    elif args.no_skills:
         out.append("No bundled skills seeded (--no-skills). Delete .no-bundled-skills in the profile to opt back in.")
     elif made.skills is not None:
         out.append(f"{len(made.skills.copied)} bundled skills synced.")
@@ -248,7 +293,7 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     shown = _display(made.path, environ)
     out += ["\nNext steps:", f"  {raw} setup              Configure API keys and model",
             f"  {raw} chat               Start chatting", f"  {raw} gateway start      Start the messaging gateway"]
-    if made.env_copied:
+    if made.env_copied or made.cloned is not None:
         out += [f"\n  Edit {shown}/.env for different API keys", f"  Edit {shown}/SOUL.md for different personality"]
     else:
         out += [f"\n  ⚠ This profile has no API keys yet. Run '{raw} setup' first,",

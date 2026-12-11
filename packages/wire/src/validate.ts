@@ -70,7 +70,7 @@ export function check(shape: Shape, value: unknown, path = '$'): void {
       return
     }
     case 'tagged': {
-      const kind = object(value, path).kind
+      const kind = object(value, path)['kind']
       const variant = typeof kind === 'string' ? shape.of[kind] : undefined
       if (variant === undefined) throw new ShapeError(`${path}.kind`, `unknown kind ${JSON.stringify(kind)}`)
       check(named(variant), value, path)

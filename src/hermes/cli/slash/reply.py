@@ -1,0 +1,151 @@
+"""What a slash command answers, as a value: lines with a tone, and at most one effect the surface
+applies (exit, start over, send text...). The surface renders tones in its own way (skin colors in
+the terminal, plain text in a chat app), so handlers never print.
+
+A surface prints a reply's lines first, then applies its effect. `Effect.CONFIRM` carries a
+`Confirm`: the surface asks its question in its own way (a modal, a chat message) and hands the
+answer to `hermes.cli.slash.dispatch.answer`, which says what to print and do next.
+"""
+
+from __future__ import annotations
+
+import enum
+from collections.abc import Mapping, MutableSequence, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from hermes.cli.i18n import Strings
+    from hermes.cli.slash.registry import SlashCommand, Surface
+    from hermes.core.home import Home
+
+
+class Tone(enum.StrEnum):
+    PLAIN = "plain"
+    DIM = "dim"
+    BOLD = "bold"
+    ACCENT = "accent"      # the skin's accent: names, labels, headlines
+    ERROR = "error"
+    WARN = "warn"
+    OK = "ok"
+
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    text: str
+    tone: Tone = Tone.PLAIN
+
+
+Line = tuple[Span, ...]
+
+
+class Effect(enum.Enum):
+    NONE = "none"
+    EXIT = "exit"                  # leave the chat (`payload` "delete" also deletes the session)
+    NEW_SESSION = "new_session"    # start a new conversation (`payload`: its title, already cleaned)
+    CLEAR = "clear"                # clear the screen, reprint the banner, start a new conversation
+    REDRAW = "redraw"              # repaint the whole screen
+    SUBMIT = "submit"              # send `payload` as the next turn
+    QUEUE = "queue"                # send `payload` after the running turn (at once when idle)
+    STEER = "steer"                # give `payload` to the running turn
+    INTERRUPT = "interrupt"        # stop the running turn
+    SETTING = "setting"            # a display setting changed (`payload` names it): repaint what shows it
+    RESUME = "resume"              # switch to the stored conversation `payload`, then show its history
+    CONFIRM = "confirm"            # ask `Reply.confirm`'s question first
+
+
+EFFECTS = frozenset(Effect)
+
+
+@dataclass(frozen=True, slots=True)
+class Choice:
+    key: str        # what `dispatch.answer` is given back: "once", "always", "cancel"
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class Confirm:
+    """A destructive command waiting for a yes. `then` is the line to run once the user agrees (the
+    command again with its skip word); `setting` names the `approvals.*` key "always" turns off."""
+
+    command: str
+    title: str
+    detail: str
+    choices: tuple[Choice, ...]
+    then: str
+    setting: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    lines: tuple[Line, ...] = ()
+    effect: Effect = Effect.NONE
+    payload: str = ""
+    confirm: Confirm | None = None
+    word_wrap: bool = False   # a line too wide breaks between words (main printed it through Rich),
+    #                           else at the terminal's edge
+
+    @classmethod
+    def say(cls, *lines: str | Line, tone: Tone = Tone.PLAIN, effect: Effect = Effect.NONE,
+            payload: str = "") -> Reply:
+        """One line per argument; a str becomes one span in *tone*."""
+        return cls(tuple(((Span(line, tone),) if line else ()) if isinstance(line, str) else line
+                         for line in lines), effect, payload)
+
+    @classmethod
+    def indented(cls, *lines: str, tone: Tone = Tone.PLAIN, effect: Effect = Effect.NONE, payload: str = "") -> Reply:
+        """Main's usual shape: each line two spaces in, the text in *tone*."""
+        return cls(tuple(indent(line, tone) for line in lines), effect, payload)
+
+    def plain(self) -> str:
+        return "\n".join("".join(span.text for span in line) for line in self.lines)
+
+    def then(self, other: Reply) -> Reply:
+        """This reply's lines, then *other*'s lines and effect."""
+        return Reply((*self.lines, *other.lines), other.effect, other.payload, other.confirm, other.word_wrap)
+
+
+def indent(text: str, tone: Tone = Tone.PLAIN) -> Line:
+    return (Span("  "), Span(text, tone)) if text else ()
+
+
+class Host(Protocol):
+    """What a surface offers its slash commands. `queued` is optional: a command that needs a member
+    the surface lacks answers that it is not in this build (`dispatch.HANDLERS` names the needs)."""
+
+    surface: Surface
+    home: Home
+    config: Mapping[str, Any]     # the profile's effective config as the session started
+    environ: Mapping[str, str]
+    strings: Strings
+    cwd: Path
+
+    @property
+    def busy(self) -> bool: ...
+
+    @property
+    def session_id(self) -> str | None: ...
+
+    def messages(self) -> Sequence[Mapping[str, Any]]: ...
+
+    def setting(self, name: str) -> Any: ...
+
+    def set_setting(self, name: str, value: Any) -> None: ...
+
+
+class Queued(Protocol):
+    """A host whose prompts wait for the next turn in a list the queue verbs may change."""
+
+    @property
+    def queued(self) -> MutableSequence[str]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    command: SlashCommand
+    typed: str                  # the name as typed, without the slash
+    args: str
+    host: Host
+    extra: Mapping[str, Any] = field(default_factory=dict)

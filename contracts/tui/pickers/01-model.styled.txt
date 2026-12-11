@@ -1,0 +1,30 @@
+{~} │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀              Hermes Agent <version>               │  │
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀                                                              │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀      ▾ {/}{fg=#ffbf00,b}Available Tools                                       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}browser-use: {/}{fg=#dcbf74}browser_exec                               {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}clarify: {/}{fg=#dcbf74}clarify                                        {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}code_execution: {/}{fg=#dcbf74}execute_code                            {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}╔════════════════════════════════════════════════════════════════════════════════════════════╗ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#ffbf00,b}Select provider (step 1/3)                                                                 {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}Full model IDs on the next step · Enter to continue                                        {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}Current: fake-model                                                                        {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}type to filter · ↑/↓ select                                                                {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║                                                                                            ║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║  {/}{fg=#b8860b}↑ 37 more                                                                                 {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}38. ○ Alibaba Cloud (Token Plan) · (no key)                                              {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}39. ○ Alibaba Cloud (Token Plan, China) · (no key)                                       {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}40. ○ Alibaba Cloud (Coding Plan) · (no key)                                             {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}41. ○ Alibaba Cloud (Coding Plan, China) · (no key)                                      {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}42. ○ CommandCode · (no key)                                                             {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}43. ○ CommandCode (Anthropic) · (no key)                                                 {/}{fg=#cd7f32}║─╯  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#fff8dc,bg=#333355,b}▸ 44. * Custom endpoint · 1 model{/}                                                          {fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}45. ○ DeepInfra · (no key)                                                               {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}46. ○ Meta Model API · (no key)                                                          {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}47. ○ Nebius Token Factory · (no key)                                                    {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}48. ○ Ramp Router · (no key)                                                             {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#daa520}49. ○ Upstage Solar · (no key)                                                           {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║                                                                                            ║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}persist: session · ^g toggle                                                               {/}{fg=#cd7f32}║{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}↑/↓ select · Enter choose · ^d disconnect · Esc clear/back · q close                       {/}{fg=#cd7f32}║{/}
+ {fg=#cd7f32}╚════════════════════════════════════════════════════════════════════════════════════════════╝{/}{fg=#ffbf00,b}tle{/}

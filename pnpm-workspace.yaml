@@ -3,6 +3,7 @@ packages:
   - apps/desktop
   - apps/desktop/ipc
   - apps/desktop/src
+  - apps/tui
   - packages/*
 
 engineStrict: true
