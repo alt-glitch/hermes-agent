@@ -65,8 +65,11 @@ export class Tap implements Front {
   private readonly log = join(this.dir, 'log')
   private readonly status = join(this.dir, 'status')
 
+  /** `settle`: seconds to wait first, for a pane whose size its multiplexer has not set yet. */
+  constructor(private readonly settle = 0) {}
+
   argv(program: readonly string[]): string[] {
-    const body = 'SHELL=/bin/sh script -qfec "$0" "$1"; echo $? > "$2.tmp"; mv "$2.tmp" "$2"'
+    const body = `sleep ${this.settle}; SHELL=/bin/sh script -qfec "$0" "$1"; echo $? > "$2.tmp"; mv "$2.tmp" "$2"`
     return ['sh', '-c', body, program.map(quote).join(' '), this.log, this.status]
   }
 
@@ -166,7 +169,9 @@ const kdl = (text: string): string => JSON.stringify(text)
 
 /** Zellij in locked mode, no bars, no frames; its one pane runs the program in a tap. */
 export class Zellij implements Front {
-  private readonly tap = new Tap()
+  // Zellij sizes its pane after the command starts; `script` started before that gives the UI
+  // 80x24 and may miss the resize, so the UI would draw below the pane's last row.
+  private readonly tap = new Tap(0.5)
   private readonly dir = mkdtempSync(join(tmpdir(), 'hermes-req-zj-'))
 
   constructor(private readonly bin: string) {}

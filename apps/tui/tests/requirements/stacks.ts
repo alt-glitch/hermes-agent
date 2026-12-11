@@ -110,10 +110,16 @@ export class UiRun {
       await Bun.sleep(200)
       return new UiRun(outer, front, dir, pid)
     } catch (error) {
+      // What the UI wrote last and how it ended, to tell a slow start from a crash.
+      const said = outer === null ? '' : await front.output(outer).catch(() => '')
+      const ended = outer === null ? null : await front.exit(outer).catch(() => null)
       await front.close()
       await outer?.close()
       rmSync(dir, { recursive: true, force: true })
-      throw error
+      if (!(error instanceof Error)) throw error
+      throw new Error(
+        `${error.message}\nexit: ${JSON.stringify(ended)}\nlast output: ${JSON.stringify(said.slice(-600))}`,
+      )
     }
   }
 

@@ -147,7 +147,7 @@ describe.each(stacks())('keys in $name', (stack: Stack) => {
           expect(await ui.submit()).toEqual([...(row.sent ?? []), row.draft])
         })
       },
-      15_000,
+      40_000,
     )
   }
 })

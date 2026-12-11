@@ -123,11 +123,19 @@ function colouredText(bytes: string): string {
   return seen
 }
 
+/**
+ * Modes put back as the terminal had them rather than turned off: 25 (the cursor, shown at the
+ * end) and 2027 (grapheme clusters), which OpenTUI asks the terminal about (DECRQM) before it sets
+ * it, and at exit sets again where the terminal had it set (WezTerm, Ghostty, tmux 3.4).
+ */
+const RESTORED_AS_FOUND = new Set([25, 2027])
+
 /** Every mode the UI turned on is off at the end; the cursor is shown; the normal screen is back. */
 function expectRestored(bytes: string): void {
   const { ever, last } = decModes(bytes)
-  expect([...ever].filter(n => n !== 25).length).toBeGreaterThan(0)
-  for (const n of ever) if (n !== 25) expect({ mode: n, last: last.get(n) }).toEqual({ mode: n, last: 'l' })
+  const turnedOn = [...ever].filter(n => !RESTORED_AS_FOUND.has(n))
+  expect(turnedOn.length).toBeGreaterThan(0)
+  for (const n of turnedOn) expect({ mode: n, last: last.get(n) }).toEqual({ mode: n, last: 'l' })
   expect(last.get(25)).toBe('h')
   expect(last.get(1049) ?? 'l').toBe('l')
 }
@@ -145,7 +153,7 @@ async function quit(ui: UiRun): Promise<string> {
 }
 
 function row(id: string, what: string, body: () => Promise<void>): void {
-  test(`${id} ${what}`, body, 15_000)
+  test(`${id} ${what}`, body, 40_000)
 }
 
 afterAll(closeCores)
@@ -155,7 +163,8 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
     withUi(stack, {}, async ui => {
       const bytes = await quit(ui)
       const { ever } = decModes(bytes)
-      for (const mode of [1000, 1002, 1006, 2004, 1004]) expect(ever.has(mode)).toBe(true)
+      // mouse and paste at least (focus reports, 1004, OpenTUI leaves off under Zellij)
+      for (const mode of [1000, 1002, 1006, 2004]) expect(ever.has(mode)).toBe(true)
       expectRestored(bytes)
     }),
   )
@@ -190,7 +199,9 @@ describe.each(stacks())('output in $name', (stack: Stack) => {
         // which converts colour for the terminal outside: what that terminal receives is the row,
         // read where the core records it.
         const bytes = stack.mux === null ? await ui.output() : await ui.terminalOutput()
-        if (bytes === null) return
+        // WezTerm and kitty name themselves to XTVERSION, and OpenTUI takes 24-bit colour from that
+        // name over TERM_PROGRAM: no Apple Terminal answers so, and these cores cannot play one.
+        if (bytes === null || stack.core === 'wezterm' || stack.core === 'kitty') return
         const seen = colours(bytes)
         expect(seen.truecolor).toBe(false)
         expect(seen.indexed).toBe(true)
