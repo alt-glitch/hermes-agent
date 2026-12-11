@@ -180,7 +180,7 @@ _RULES = [
 NAMED: list[tuple[str, re.Pattern[str], str]] = [
     # main's own install: a marker its updater left says its running gateways predate its code.
     ("main-stale-update-banner", re.compile(
-        r"^\n?⚠ A previous `hermes update` pulled new code but did not restart running gateways\.\n"
+        r"^⚠ A previous `hermes update` pulled new code but did not restart running gateways\.\n"
         r"(  .*\n){1,3}", re.M), ""),
     # The one line the rewrite prints when it upgrades a file `main` wrote (config.yaml, state.db); `main`
     # does the same upgrade silently (REASONS.md rows "config.yaml from an older main", "state.db from an
@@ -188,6 +188,12 @@ NAMED: list[tuple[str, re.Pattern[str], str]] = [
     ("upgrade-notice", re.compile(r"^\n?Upgraded (\S*config\.yaml from version |\S+\.db \().*\n?", re.M), ""),
     # A wall-clock age printed in seconds; the two sides read the clock a second apart.
     ("age-seconds", re.compile(r"^(Oldest ready task age: )\d+s$", re.M), r"\1<n>s"),
+    # `doctor`'s sections about the install itself (its interpreter, trust store, packages, launcher, tools,
+    # Relay runtime): facts of each side's install, not of the home (as tests/differential/test_cli_status_vs_main
+    # leaves them out).
+    ("doctor-install-sections", re.compile(
+        r"^(◆ (?:Python Environment|SSL / CA Certificates|Required Packages|Command Installation|External Tools"
+        r"|NeMo Relay Plugins))\n(?:  .*\n)*", re.M), r"\1\n  <install>\n"),
     # Where each side is installed (`config show`'s Install row).
     ("install-path", re.compile(r"^(  Install: +).*$", re.M), r"\1<install>"),
 ]
@@ -199,7 +205,7 @@ def named(text: str) -> tuple[str, list[str]]:
         text, n = pattern.subn(repl, text)
         if n:
             hits.append(name)
-    return text, hits
+    return text.rstrip("\n") + "\n", hits  # a removed block may leave the blank lines that led into it
 
 
 def normalize(text: str, side: Side) -> str:
