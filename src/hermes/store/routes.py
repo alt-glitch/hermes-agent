@@ -3,8 +3,9 @@
 `gateway_routing(scope, session_key, entry_json, updated_at)` is the table `main` kept its routes
 in (`scope` is the absolute `<home>/sessions` path of the profile whose chats they are), so an
 upgraded gateway keeps every chat in its conversation. `entry_json` is `main`'s SessionEntry
-document; readers need only its `session_id`, writers keep the rest of `main`'s fields so a route
-written here still opens in `main`.
+document; readers need its `session_id` and its `origin` (the chat that made the route, which
+tells two chats with one key apart, `hermes.gateway._routing`), writers keep the rest of `main`'s
+fields so a route written here still opens in `main`.
 
 `stamp` fills the peer columns of a gateway session's `sessions` row (`main` re-stamped them each
 turn), which `hermes sessions list` and the desktop show.
