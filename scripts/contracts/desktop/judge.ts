@@ -375,7 +375,11 @@ async function compare(args: Args) {
   const recordDraws = args.recordDraws && args.target === 'main'
   const drawn = new Map<string, CapturePicks>()
 
+  // A full run starts from an empty output directory, so every diff in it is this run's
+  // (a partial run keeps the other scenarios' files and replaces its own).
+  if (!args.only && resolve(args.out) !== GOLDEN) rmSync(args.out, { recursive: true, force: true })
   mkdirSync(args.out, { recursive: true })
+  for (const { scenario } of selected) rmSync(join(args.out, scenario.name), { recursive: true, force: true })
 
   try {
     for (const { captureFilter, scenario } of selected) {
