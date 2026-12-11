@@ -52,6 +52,20 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | composer | 100x30 | 05-history |  |  |
 | resume | 100x30 | 01-resumed | "tangerine" |  |
 | resume | 100x30 | 02-continued | "The word was" |  |
+| skin-start | 120x34 | 01-ready |  |  |
+| skin-start | 120x34 | 02-current | "skin: poseidon" |  |
+| skin-start | 120x34 | 03-answered | "Fake title" |  |
+| skills-inspect | 100x30 | 01-inspect | "i reinspect" |  |
+| skills-inspect | 100x30 | 02-back | "skill(s)" |  |
+| model-steps | 100x30 | 01-global | "persist: global" |  |
+| model-steps | 100x30 | 02-step2 | "Select model" |  |
+| model-steps | 100x30 | 03-step3 | "Reasoning effort" |  |
+| model-steps | 100x30 | 04-back | "Select model" |  |
+| sessions-stored | 100x30 | 01-switcher | "Sessions" |  |
+| sessions-stored | 100x30 | 02-stored-row |  |  |
+| sessions-stored | 100x30 | 03-confirm | "press d again" | NOT CAPTURED |
+| sessions-stored | 100x30 | 04-deleted | "0 resumable" | NOT CAPTURED |
+| sessions-stored | 100x30 | 05-closed | /\u2500 ready \u2502/ | NOT CAPTURED |
 
 ## Scenarios
 
@@ -73,3 +87,7 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 - **theme** (100x30): /theme shows the mode, /theme light switches it, /skin ares switches the skin
 - **composer** (100x30): multiline input, a large paste collapsed to a chip, send, then Up recalls history
 - **resume** (100x30): one turn, quit, launch again with --continue: the conversation is back
+- **skin-start** (120x34): display.skin: poseidon in config: the banner, hero, colours, prompt glyph and tool prefix at start; /skin names it
+- **skills-inspect** (100x30): /skills, Enter on the first category, Enter on its first skill: the inspect view; Esc goes back
+- **model-steps** (100x30): /model: ^g toggles the persist scope, Enter on the current provider shows step 2, Enter on its model step 3, Esc back
+- **sessions-stored** (100x30): one turn, relaunch, Ctrl+X: the switcher; Ctrl+D on the earlier session leaves it resumable (main: its daemon still held it live); d d deletes it

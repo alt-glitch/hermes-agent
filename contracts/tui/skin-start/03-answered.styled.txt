@@ -1,0 +1,34 @@
+ {fg=#2a6fb9}│  {/}{fg=#5db8f5}⠀⠀⠀⠀⠀⠀⠀⢠⣿⠏⠀Ψ⠀⠹⣿⡄⠀⠀⠀⠀⠀⠀⠀                                                                                         {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#a9dfff}⠀⠀⠀⠀⠀⠀⠀⣿⡟⠀⠀⠀⠀⠀⢻⣿⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#5db8f5}▾ {/}{fg=#5db8f5,b}Available Tools                                                           {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#a9dfff}⠀⠀⠀≈≈≈≈≈⣿⡇⠀⠀⠀⠀⠀⢸⣿≈≈≈≈≈⠀⠀⠀           browser-use: {/}{fg=#97adc7}browser_exec                                                   {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#5db8f5}⠀⠀⠀⠀⠀⠀⠀⣿⡇⠀⠀⠀⠀⠀⢸⣿⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#a9dfff}clarify: {/}{fg=#97adc7}clarify                                                            {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  ⠀⠀⠀⠀⠀⠀⠀⢿⣧⠀⠀⠀⠀⠀⣼⡿⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#a9dfff}code_execution: {/}{fg=#97adc7}execute_code                                                {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  ⠀⠀⠀⠀⠀⠀⠀⠘⢿⣷⣄⣀⣠⣾⡿⠃⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#a9dfff}connections: {/}{fg=#97adc7}manage_connections                                             {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#153c73}⠀⠀⠀⠀⠀⠀⠀⠀⠈⠻⣿⣿⡿⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#a9dfff}delegation: {/}{fg=#97adc7}delegate_task                                                   {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#153c73}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀             {/}{fg=#a9dfff}file: {/}{fg=#97adc7}patch, read_file, search_files, write_file                            {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#5db8f5}⠀⠀⠀⠀⠀≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈⠀⠀⠀⠀⠀           {/}{fg=#a9dfff}memory: {/}{fg=#97adc7}memory                                                              {/}{fg=#2a6fb9}│  {/}{fg=#274064}│{/}
+ {fg=#2a6fb9}│  {/}{fg=#a9dfff}⠀⠀⠀⠀⠀⠀≈≈≈≈≈≈≈≈≈≈≈≈≈⠀⠀⠀⠀⠀⠀           other: {/}{fg=#97adc7}tool_call, tool_describe, tool_search                                {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│  {/}{fg=#153c73}⠀⠀⠀⠀⠀⠀⠀deep waters hold⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#44638f}(and 4 more toolsets…)                                                      {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│  {/}{fg=#5db8f5}fake-model {/}{fg=#44638f}· Nous Research                                                                                      {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│  {/}{fg=#44638f}/home/dev/workspaces/_refs/tmp/tj…  {/}{fg=#5db8f5}▸ {/}{fg=#5db8f5,b}Available Skills {/}{fg=#44638f}(39) in 10 categories                                    {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+{~} │  Session: <id>                                                                                               │  ┃
+ {fg=#2a6fb9}│                                      {/}{fg=#5db8f5}▸ {/}{fg=#5db8f5,b}System Prompt {/}{fg=#44638f}— 10,301 chars                                              {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│                                      {/}{fg=#eaf7ff}20 tools · 39 skills · {/}{fg=#44638f}/help for commands                                   {/}{fg=#2a6fb9}│  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│                                                                                                                  │  {/}{fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#a9dfff}┃{/}
+                                                                                                                       {fg=#a9dfff}┃{/}
+                                                                                                                       {fg=#a9dfff}┃{/}
+ {fg=#44638f}·  /skin                                                                                                              {/}{fg=#a9dfff}┃{/}
+                                                                                                                       {fg=#a9dfff}┃{/}
+ {fg=#44638f}·  {/}skin: poseidon                                                                                                     {fg=#a9dfff}┃{/}
+                                                                                                                       {fg=#a9dfff}┃{/}
+ {fg=#a9dfff,b}Ψ {/}{fg=#a9dfff}Run echo for me                                                                                                     ┃{/}
+                                                                                                                       {fg=#a9dfff}┃{/}
+{~} └─ ▾ Tool calls (1)  ~<n> tokens  ┃
+{~}   └─ ● Terminal("echo hello-from-tool") (<dur>)                                                                        ┃
+                                                                                                                       {fg=#a9dfff}┃{/}
+ {fg=#2a6fb9}│  {/}{fg=#eaf7ff}The tool printed {/}{fg=#eaf7ff,b}hello-from-tool{/}{fg=#eaf7ff}.                                                                                  {/}{fg=#a9dfff}┃{/}
+
+
+{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ ◷ <dur> │ ↑ 48 t/s │ voice off            ─  Fake title
+ {fg=#eaf7ff,b}Ψ{/}

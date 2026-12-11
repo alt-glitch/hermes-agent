@@ -1,6 +1,7 @@
 /** The scripted flows the judge runs. See `scenario.ts` for the step language. */
 
 import type { Scenario } from './scenario'
+import { VIEW_SCENARIOS } from './scenarios-views'
 
 /** The intro panel's last line: the backend answered and the tool and skill counts are in. */
 const READY = '· /help for commands'
@@ -340,4 +341,5 @@ export const SCENARIOS: readonly Scenario[] = [
       { snap: 'continued', until: 'The word was' },
     ],
   },
+  ...VIEW_SCENARIOS,
 ]

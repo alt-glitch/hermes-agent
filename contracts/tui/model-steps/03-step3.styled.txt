@@ -1,0 +1,30 @@
+ {fg=#ffd700}──────────────────────────────────────────────────────────────────────────────────────────────    {/}{fg=#614b1e}│{/}
+                                                                                                   {fg=#614b1e}│{/}
+ {fg=#cd7f32}╭──────────────────────────────────────────────────────────────────────────────────────────────╮  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#ffd700}┃{/}
+{~} │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ Hermes Agent <version> │  ┃
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀                                                              │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀      ▾ {/}{fg=#ffbf00,b}Available Tools                                       {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}browser-use: {/}{fg=#dcbf74}browser_exec                               {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}clarify: {/}{fg=#dcbf74}clarify                                        {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}code_execution: {/}{fg=#dcbf74}execute_code                            {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}connections: {/}{fg=#dcbf74}manage_connections                         {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}delegation: {/}{fg=#dcbf74}delegate_task                               {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}file: {/}{fg=#dcbf74}patch, read_file, search_files, write_file        {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}memory: {/}{fg=#dcbf74}memory                                          {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}╔════════════════════════════════════════════════════════════════════════════════════════════╗ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#ffbf00,b}Reasoning effort (step 3/3)                                                                {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}fake-model · applies with the switch (same scope) · Esc back                               {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#fff8dc,bg=#333355,b}▸ 1. minimal{/}                                                                               {fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}2. low                                                                                   {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}3. medium                                                                                {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}4. high                                                                                  {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}5. xhigh                                                                                 {/}{fg=#cd7f32}║ │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}6. max                                                                                   {/}{fg=#cd7f32}║─╯  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}7. ultra                                                                                 {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}8. none (disable reasoning)                                                              {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║   {/}{fg=#b8860b}9. Keep current effort                                                                   {/}{fg=#cd7f32}║    {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}persist: global · ^g toggle                                                                {/}{fg=#cd7f32}║{/}
+ {fg=#cd7f32}║ {/}{fg=#b8860b}↑/↓ select · Enter switch · Esc back · q close                                             {/}{fg=#cd7f32}║{/}
+ {fg=#cd7f32}╚════════════════════════════════════════════════════════════════════════════════════════════╝{/}{fg=#daa520}work{/}
