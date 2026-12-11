@@ -193,7 +193,8 @@ const onBackend = <S>(state: BootState<S>, status: BackendStatus): BootTransitio
 }
 
 const onLine = <S>(state: BootState<S>, line: InstallLine): BootTransition<S> => {
-  if (state.phase !== 'installing') return same(state)
+  // A failing stage's last lines can land just after its failure: they still belong to the run.
+  if (state.phase !== 'installing' && state.phase !== 'install-ended') return same(state)
   const kept =
     state.install.lines.length >= MAX_LINES ? state.install.lines.slice(1 - MAX_LINES) : state.install.lines
   return same({ ...state, install: { ...state.install, lines: [...kept, line] } })

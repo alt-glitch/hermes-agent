@@ -86,7 +86,7 @@ export const project = (
   const close = (): void => {
     if (open === null) return
     const items = open.rows.flatMap(itemsOf)
-    const live_ =
+    const running =
       status.running &&
       (open.prompt?.key === status.request || (open.prompt === null && blocks.at(-1) === undefined))
     const ats = open.rows.flatMap(row => (row.at === null ? [] : [row.at]))
@@ -96,13 +96,13 @@ export const project = (
     blocks.push({
       kind: 'response',
       key: open.key,
-      live: live_,
+      live: running,
       items,
-      fold: live_ ? null : foldOf(items),
+      fold: running ? null : foldOf(items),
       seconds: at !== null && from !== null ? Math.max(0, Math.round(at - from)) : null,
       at,
       copy: texts.at(-1) ?? '',
-      timed: live_ || open.rows.some(row => live.has(row.key)),
+      timed: running || open.rows.some(row => live.has(row.key)),
     })
     open = null
   }

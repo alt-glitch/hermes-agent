@@ -410,7 +410,7 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
   const rows = useStore(rowsStore)
   const status = useStore(statusStore)
   const questions = useStore(live.transcript, openPrompts)
-  const timed = useStore(live.transcript, t => t.turnOf)
+  const timed = useStore(live.transcript, held => held.turnOf)
   const blocks = useMemo(() => project(rows, status, timed), [rows, status, timed])
   const timings = useTimings(live, rows)
   const stop = (): void => void live.interrupt().catch(() => undefined)
