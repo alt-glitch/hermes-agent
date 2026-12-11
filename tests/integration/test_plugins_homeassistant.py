@@ -115,6 +115,18 @@ def test_installs_validates_and_passes_the_doctor(home: Path) -> None:
     assert "url (string)" in shown and "[env HASS_URL]" in shown and "secret HASS_TOKEN" in shown
 
 
+def test_the_tools_are_offered_only_with_a_token(home: Path) -> None:
+    from hermes.core.home import Home
+    from hermes.plugins import Plugins
+    from hermes.plugins._bind_tools import tool_specs
+
+    for env, offered in (({}, False), ({"HASS_TOKEN": TOKEN}, True)):
+        specs, clashes = tool_specs(Plugins.open(Home.at(home), env))
+        assert clashes == [] and {s.toolset for s in specs} == {"homeassistant"}
+        assert [(s.name, s.available(None) if callable(s.available) else None) for s in specs] == [
+            (name, offered) for name in ("ha_list_entities", "ha_get_state", "ha_list_services", "ha_call_service")]
+
+
 def test_the_model_reads_and_controls_the_house(home: Path, standin: StandIn, tmp_path: Path) -> None:
     steps = [
         calls(("ha_list_entities", {"domain": "light"}),
@@ -311,7 +323,8 @@ def _log_says(home: Path, text: str, timeout: float = 30) -> str:
 def test_a_real_gateway_answers_a_state_change_with_a_notification(home: Path, standin: StandIn,
                                                                    tmp_path: Path) -> None:
     log = tmp_path / "requests.jsonl"
-    server = fake_provider.serve([{"text": "Welcome home: the kitchen light is on."}], log)
+    server = fake_provider.serve([calls(("ha_get_state", {"entity_id": "light.kitchen"})),
+                                  {"text": "Welcome home: the kitchen light is on."}], log)
     # The previous plugin's events bypassed the user allowlist (`trusted_inbound`) and core never asked an event
     # platform for a home channel; plugin API 1 declares neither, so the user allows the events chat and names it
     # as the home channel (README.md, PORTING.md).
@@ -326,12 +339,14 @@ def test_a_real_gateway_answers_a_state_change_with_a_notification(home: Path, s
         _log_says(home, "homeassistant connected as Home Assistant 2026.12.0")
         standin.wait(standin.subscribed)
         standin.set_state("light.kitchen", "on")
-        standin.wait(lambda: standin.notifications, timeout=60)
+        standin.wait(lambda: any("Welcome" in n["message"] for n in standin.notifications), timeout=60)
         assert standin.notifications == [{"title": "Hermes Agent", "message": "Welcome home: the kitchen light is on.",
                                           "notification_id": "hermes_agent"}]
         bodies = [json.loads(line)["body"] for line in log.read_text().splitlines() if line]
         turns = [b for b in bodies if b.get("tools")]
         assert "[Home Assistant] Kitchen Light: turned on" in json.dumps(turns[0]["messages"][-1])
+        state = json.loads([m for m in turns[1]["messages"] if m["role"] == "tool"][-1]["content"])
+        assert state["result"]["entity_id"] == "light.kitchen" and state["result"]["state"] == "on"   # a tool, too
     finally:
         proc.terminate()
         proc.wait(timeout=20)
