@@ -317,3 +317,83 @@ def test_undo_takes_back_whole_user_turns_and_the_next_request_forgets_them(tmp_
         last = bodies(log)[-1]["messages"]
     assert [(m["role"], m["content"]) for m in last[1:]] == [("user", "first"), ("assistant", "A."), ("user", "fourth")]
     assert counts == (4, 1)
+
+
+def test_history_shows_each_message_once_after_compactions(tmp_path: Path) -> None:
+    """A client reading history (`Catalog.messages`) after compactions sees every message the
+    conversation stored exactly once, under the uid it was stored with: a kept row carried over by a
+    compaction keeps its uid and supersedes its archived original; the summary is not shown."""
+    from hermes.store.catalog import Catalog
+    from hermes.store.sessions import open_state
+
+    turns = 8
+    config = "compression:\n  threshold_tokens: 20000\n"
+    with provider(tmp_path, _reading(tmp_path, turns), config, measured=True,
+                  aux_text="## Goal\nRead the files.") as (home, environ, _log):
+        stored: list[str] = []
+        compactions: list[Event] = []
+
+        def sink(event: Event) -> None:
+            if isinstance(event, RowStored):
+                stored.append(event.uid)
+            elif isinstance(event, Compacted):
+                compactions.append(event)
+
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            for n in range(turns):
+                session.run_turn(f"read f{n}.txt", sink)
+            session_id, live = session.id, session.transcript.uids
+        db = open_state(home.path)
+        try:
+            shown, _older = Catalog(db).messages(session_id, before=None, limit=500)
+        finally:
+            db.close()
+    assert len(compactions) >= 2
+    uids = [message.uid for message in shown]
+    assert len(uids) == len(set(uids)), "a message is shown twice"
+    assert set(uids) == set(stored), "a stored message is missing from history, or a summary is shown"
+    assert len(set(live) - set(stored)) == 1, "only the summary row is new to the live history"
+
+
+def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_never_sent(tmp_path: Path) -> None:
+    refused = {"status": 400, "error": "Invalid request: the model refused the message format"}
+    with provider(tmp_path, [refused, {"text": "hello"}], "agent:\n  api_max_retries: 1\n") as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path) as session:
+            assert session.run_turn("first").reason is EndReason.MODEL_ERROR
+            session_id = session.id
+        with sqlite3.connect(home.path / "state.db") as db:
+            stored = db.execute("SELECT role, content, display_kind FROM messages WHERE session_id = ? ORDER BY id",
+                                (session_id,)).fetchall()
+        with Session.resume(home, session_id, environ=environ) as again:
+            again.run_turn("second")
+        sent = bodies(log)[-1]["messages"][1:]
+    assert stored[-1] == ("assistant", "Your request was not processed. Send it again if you still want me to "
+                                       "carry it out.", "failed_turn")
+    # The notice is never sent; the unanswered request and the next go as one message, as `main` sends them.
+    assert sent == [{"role": "user", "content": "first\n\nsecond"}]
+
+
+def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) -> None:
+    """`/retry` and `/undo` take at most the turns there are; a client editing an earlier message
+    rewinds through it; a failed turn's notice leaves with its turn; the next request forgets them."""
+    refused = {"status": 400, "error": "Invalid request: the model refused the message format"}
+    steps = [{"text": "one"}, refused, {"text": "three"}, {"text": "again"}]
+    with provider(tmp_path, steps, "agent:\n  api_max_retries: 1\n") as (home, environ, log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        uids: list[str] = []
+
+        def sink(event: Event) -> None:
+            if isinstance(event, RowStored) and event.row.get("role") == "user":
+                uids.append(event.uid)
+
+        for text in ("first", "second", "third"):
+            session.run_turn(text, sink)
+        through = session.rewind(through=uids[1])
+        assert through is not None and (through.turns, through.text, through.uid) == (2, "second", uids[1])
+        assert session.rewind(5) is not None and session.rewind(1) is None
+        session.run_turn("fresh")
+        with sqlite3.connect(home.path / "state.db") as db:
+            live = db.execute("SELECT role, content FROM messages WHERE session_id = ? AND active = 1 ORDER BY id",
+                              (session.id,)).fetchall()
+    assert bodies(log)[-1]["messages"][1:] == [{"role": "user", "content": "fresh"}]
+    assert live == [("user", "fresh"), ("assistant", "again")]

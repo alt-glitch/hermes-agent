@@ -7,13 +7,25 @@
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver.
+- `checkpoints/`: filesystem snapshots for `/rollback` (`Session.checkpoints`, `.rollback`) and
+  `hermes checkpoints` (its `status`, `prune`, `clear`); the session-facing types are re-exported.
 - `_turn`: the turn loop as an explicit state machine. `_open`: what opening reads and pins.
   `_compacting`: compaction wired to a session (automatic before a request, `Session.compact`).
 
 The question and reply types are `hermes.tools`' (tools ask; they sit below the agent), re-exported.
 """
 
+from hermes.agent.checkpoints import (
+    Checkpoint,
+    CheckpointDiff,
+    CheckpointError,
+    CheckpointsOff,
+    Restored,
+    Rollback,
+)
 from hermes.agent.compaction import CompactionPolicy
+from hermes.agent.context_usage import CATEGORIES as CONTEXT_CATEGORIES
+from hermes.agent.context_usage import ContextBreakdown, ContextCategory
 from hermes.agent.events import (
     Compacted,
     CompactionNotice,
@@ -24,10 +36,14 @@ from hermes.agent.events import (
     EndReason,
     Event,
     EventSink,
+    ImageNote,
+    ImageNoted,
+    ImagesAttached,
     MessageStarted,
     Retrying,
     RouteChanged,
     RowStored,
+    SteersLanded,
     ToolFinished,
     ToolProgress,
     ToolStarted,
@@ -35,13 +51,15 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
+from hermes.agent.memory import MemoryProvider
 from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
 from hermes.agent.prompt.personality import available as personalities
 from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
-from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
+from hermes.agent.session import Rewound, Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
+from hermes.store import ChatColumns
 from hermes.tools import (
     Approval,
     ApprovalReply,
@@ -58,12 +76,67 @@ from hermes.tools import (
 )
 
 __all__ = [
-    "Approval", "ApprovalReply", "Ask", "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionNotice",
-    "CompactionPolicy", "CompactionReport", "CompactionStarted", "CompactionWarning", "CompletionReady",
-    "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
-    "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Retrying",
-    "RouteChanged", "RowStored",
-    "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",
-    "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UnknownPersonality",
-    "UsageReported", "personalities", "run_oneshot",
+    "CONTEXT_CATEGORIES",
+    "Approval",
+    "ApprovalReply",
+    "Ask",
+    "ChatColumns",
+    "Checkpoint",
+    "CheckpointDiff",
+    "CheckpointError",
+    "CheckpointsOff",
+    "Clarify",
+    "ClarifyQuestion",
+    "ClarifyReply",
+    "Compacted",
+    "CompactionNotice",
+    "CompactionPolicy",
+    "CompactionReport",
+    "CompactionStarted",
+    "CompactionWarning",
+    "CompletionReady",
+    "ContextBreakdown",
+    "ContextCategory",
+    "Decision",
+    "EndReason",
+    "Event",
+    "EventSink",
+    "IllegalAppend",
+    "ImageNote",
+    "ImageNoted",
+    "ImagesAttached",
+    "MemoryProvider",
+    "MessageStarted",
+    "NoReply",
+    "OpenQuestion",
+    "Outcome",
+    "Question",
+    "QuestionClosed",
+    "QuestionOpened",
+    "ReasoningDelta",
+    "Reply",
+    "Restored",
+    "Retrying",
+    "Rewound",
+    "Rollback",
+    "RouteChanged",
+    "RowStored",
+    "Secret",
+    "SecretReply",
+    "Session",
+    "SessionBusy",
+    "SessionNotFound",
+    "SessionOptions",
+    "SteersLanded",
+    "TextDelta",
+    "ToolFinished",
+    "ToolProgress",
+    "ToolStarted",
+    "Transcript",
+    "TurnEnded",
+    "TurnResult",
+    "UnknownPersonality",
+    "UsageReported",
+    "personalities",
+    "run_oneshot",
 ]

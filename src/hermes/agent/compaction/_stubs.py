@@ -13,6 +13,8 @@ from typing import Any
 
 from hermes.agent.compaction._policy import texts
 from hermes.agent.compaction._rows import json_object
+from hermes.agent.compaction._skills import MARKER_PREFIX, marker, without_rule
+from hermes.agent.compaction._skills import rule as rule_text
 
 MIN_CHARS = 200                        # a result this short is never stubbed
 _POINTER = re.compile(r" — full result: \S*cache/pruned/[A-Za-z0-9_.-]+")
@@ -91,6 +93,8 @@ def summarize_result(name: str, arguments: str, content: str) -> str:
                                             path=args.get("path", "."), count=count)
     if name == "todo_list":
         return stubs["todo_list"]
+    if name == "skill_view":
+        return _skill_view(args, content)
     if name in stubs["templates"]:
         template, defaults = stubs["templates"][name]
         return template.format_map({**defaults, **args, "content_len": size}) + _failed(content)
@@ -103,14 +107,46 @@ def summarize_result(name: str, arguments: str, content: str) -> str:
     return stubs["other"].format(name=name, args=preview, content_len=size) + _failed(content)
 
 
+def view_failed(content: object) -> bool:
+    """A `skill_view` that loaded nothing: its failure payload, or the stub of one."""
+    if not isinstance(content, str):
+        return False
+    return bool(_failed(content)) or (content.startswith("[skill_view] ") and " FAILED" in content.split(" (", 1)[0])
+
+
+def _skill_view(args: Mapping[str, Any], content: str) -> str:
+    """Any loaded body, however small, leaves the marker saying it is gone and how to reload it; a stub
+    being summarized again keeps its own verdict."""
+    skill = args.get("name", "?")
+    failed = _failed(content) or (" FAILED" if view_failed(content) else "")
+    keep = MARKER_PREFIX in content if is_stub(content) else not failed
+    return f"[skill_view] name={skill}{failed} ({len(content):,} chars)" + (
+        " " + marker(str(skill)) if skill != "?" and keep else "")
+
+
+def with_pointer(content: object, pointer: str) -> Any:
+    """A stub naming its archived original, the pointer ahead of a skill rule the stub carries."""
+    if isinstance(content, list):
+        return [*content, {"type": "text", "text": pointer.strip(" —")}]
+    head, sep, rule = str(content).partition(f"\n\n{rule_text()}")
+    return f"{head}{pointer}{sep}{rule}"
+
+
 def has_pointer(content: str) -> bool:
     return len(content) < 2_000 and texts()["stubs"]["pointer"] in content and _POINTER.search(content) is not None
 
 
+def is_demoted(content: str) -> bool:
+    """A tail result already demoted at a compaction, or a stub naming its archived original."""
+    return (len(content) < 1_000 and _DEMOTED.match(content) is not None) or has_pointer(content)
+
+
 def is_stub(content: str) -> bool:
-    """Already short: a one-line stub, a demoted row, or a pointer to its archived original."""
+    """Already short: a one-line stub (the skill rule a stub may carry aside), a demoted row, or a
+    pointer to its archived original."""
+    content = without_rule(content)
     one_line = content.startswith("[") and (" chars)" in content or " chars result)" in content) and len(content) < 400
-    return one_line or (len(content) < 1_000 and _DEMOTED.match(content) is not None) or has_pointer(content)
+    return one_line or is_demoted(content)
 
 
 def demotable(content: object) -> bool:

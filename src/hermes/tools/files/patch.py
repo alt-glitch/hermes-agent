@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.tools.files import _ledger as ledger
-from hermes.tools.files.paths import dumps, error, resolve, write_block_error
+from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
 from hermes.tools.files.write import line_ending, with_ending, write_text
 from hermes.tools.types import ToolContext
 
@@ -225,6 +225,7 @@ def _miss_hint(ctx: ToolContext, raw: str, resolved: str, err: str) -> str | Non
 
 def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
     body = args.get("patch")
+    before_write("patch", args.get("path"), ctx)
     v4a = isinstance(body, str) and bool(body) and not body.isspace()
     if v4a == (bool(args.get("path")) or bool(args.get("old_string"))):
         return error(SHAPE_ERROR)
@@ -281,6 +282,7 @@ def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: 
         out["files_modified"] = [resolved]
         out["resolved_path"] = resolved
         ctx.state.extra.get("files.patch_failures", {}).pop(resolved, None)
+        wrote(resolved, ctx)
     elif "Could not find" in (err := str(out["error"])) and (hint := _miss_hint(ctx, raw, resolved, err)):
         out["_hint"] = hint
     return out

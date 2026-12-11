@@ -18,6 +18,8 @@ _SMALL_WINDOW, _SMALL_WINDOW_RATIO = 512_000, 0.75
 _MIN_TRIGGER_RATIO = 0.85
 _TAIL_FLOOR, _TAIL_CAP, _TAIL_SHARE = 10_000, 25_000, 0.20
 _MIN_SUMMARY_TOKENS, _SUMMARY_CEILING = 2_000, 10_000
+DEFAULT_IMAGE_COST = 1_500           # tokens per picture until the provider's usage teaches a better price
+_IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
 _DENSE = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
 
 
@@ -40,12 +42,15 @@ class CompactionPolicy:
     max_attempts: int                  # compactions per turn
     abort_on_failure: bool             # a failed summary leaves the rows unchanged instead of a fallback
     input_window: int                  # the window minus the output reservation
+    image_cost: int = DEFAULT_IMAGE_COST  # tokens one picture costs on this route
 
     @classmethod
-    def from_config(cls, config: Config) -> CompactionPolicy:
+    def from_config(cls, config: Config, window: int | None = None, *, stated: int | None = None) -> CompactionPolicy:
+        """*window*: the route's own (`hermes.model.context_window`); `model.context_length` wins
+        over it, and a window the provider *stated* in an overflow error wins over both."""
         section = config.get("compression") or {}
         section = section if isinstance(section, dict) else {}
-        window = parse_int(config.get("model.context_length"), 0, lo=1) or FALLBACK_CONTEXT_LENGTH
+        window = stated or parse_int(config.get("model.context_length"), 0, lo=1) or window or FALLBACK_CONTEXT_LENGTH
         reserve = parse_int(config.get("agent.max_tokens"), 0, lo=0)
         effective = window - reserve if window - reserve > 0 else window
         ratio = parse_float(section.get("threshold"), 0.5, lo=0.01, hi=1.0)
@@ -73,7 +78,36 @@ class CompactionPolicy:
         return min(int(self.context_length * 0.05), _SUMMARY_CEILING)
 
     def summary_budget(self, rows: Sequence[Mapping[str, Any]]) -> int:
-        return max(_MIN_SUMMARY_TOKENS, min(int(rough_rows(rows) * 0.20), self.max_summary_tokens))
+        return max(_MIN_SUMMARY_TOKENS, min(int(rough_rows(rows, self.image_cost) * 0.20), self.max_summary_tokens))
+
+    def price(self, row: Mapping[str, Any]) -> int:
+        return row_price(row, self.image_cost)
+
+
+# Where providers state their window in an overflow error, most specific first (vLLM's
+# `max_model_len`, OpenAI's "maximum context length is N", "N tokens > M maximum", Gemini's
+# "supports up to N"); an error about the output cap alone names no window.
+_STATED = tuple(re.compile(p) for p in (
+    r"max_model_len\s*(?:is\s*)?[:=(]?\s*(\d{4,})",
+    r"maximum model length\s*(?:is\s*)?[:=(]?\s*(\d{4,})",
+    r"(?:max(?:imum)?|limit)\s*(?:context\s*)?(?:length|size|window)?\s*(?:is|of|:)?\s*(\d{4,})",
+    r"context\s*(?:length|size|window)\s*(?:is|of|:)?\s*(\d{4,})",
+    r"(\d{4,})\s*(?:token)?\s*(?:context|limit)",
+    r">\s*(\d{4,})\s*(?:max|limit|token)",
+    r"(\d{4,})\s*(?:max(?:imum)?)\b",
+    r"supports?\s+(?:only\s+)?up\s+to\s+(\d{4,})",
+))
+
+
+def stated_window(message: str) -> int | None:
+    """The window a provider's overflow error states (1,024 to 10M tokens), if it states one."""
+    lowered = message.lower()
+    if "context" not in lowered and any(w in lowered for w in ("output limit", "output tokens", "output token")):
+        return None
+    for match in filter(None, (pattern.search(lowered) for pattern in _STATED)):
+        if 1024 <= (limit := int(match.group(1))) <= 10_000_000:
+            return limit
+    return None
 
 
 def _threshold(effective: int, ratio: float) -> int:
@@ -105,19 +139,62 @@ def rough(text: object) -> int:
     return len(text) - len(sparse) + (len(sparse.encode("utf-8", "replace")) + 3) // 4
 
 
-def rough_rows(rows: Iterable[Mapping[str, Any]]) -> int:
-    """The trigger's and the anti-growth check's estimate: each row priced as its Python repr."""
-    return sum(rough(str(dict(row))) for row in rows)
-
-
-def row_price(row: Mapping[str, Any]) -> int:
-    """The tail walk's price of one row: its text, its calls, and a fixed overhead."""
+def images(row: Mapping[str, Any]) -> int:
     content = row.get("content")
-    tokens = rough(content) if isinstance(content, str) else len(str(content or "")) // 4
-    return tokens + 10 + sum(rough(str(call)) for call in row.get("tool_calls") or () if isinstance(call, Mapping))
+    return sum(1 for p in content if isinstance(p, Mapping) and p.get("type") in _IMAGE_PARTS) \
+        if isinstance(content, list) else 0
 
 
-def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]) -> int:
+def _shadow(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The row with each picture's bytes left out: a picture is priced flat, never by its encoding."""
+    content = row.get("content")
+    if not isinstance(content, list):
+        return dict(row)
+    parts = [{"type": p.get("type"), "image": "[stripped]"} if isinstance(p, Mapping)
+             and p.get("type") in _IMAGE_PARTS else p for p in content]
+    return {**row, "content": parts}
+
+
+def rough_rows(rows: Iterable[Mapping[str, Any]], image_cost: int = DEFAULT_IMAGE_COST) -> int:
+    """The trigger's and the anti-growth check's estimate: each row priced as its Python repr, each
+    picture at *image_cost*."""
+    return sum(rough(str(_shadow(row))) + images(row) * image_cost for row in rows)
+
+
+def row_price(row: Mapping[str, Any], image_cost: int = DEFAULT_IMAGE_COST) -> int:
+    """The tail walk's price of one row: its text (a picture at *image_cost*), its calls, and a fixed
+    overhead. A call is priced as `main` holds it, with the Responses-style `call_id` and
+    `response_item_id` beside its id, so the walk stops where `main`'s does."""
+    content = row.get("content")
+    if isinstance(content, str):
+        tokens = rough(content)
+    elif isinstance(content, list):
+        tokens = sum((image_cost * 4 if p.get("type") in _IMAGE_PARTS else len(p.get("text", "") or ""))
+                     if isinstance(p, Mapping) else len(str(p)) for p in content) // 4
+    else:
+        tokens = len(str(content or "")) // 4
+    return tokens + 10 + sum(rough(str(_envelope(call))) for call in row.get("tool_calls") or ()
+                             if isinstance(call, Mapping))
+
+
+def _envelope(call: Mapping[str, Any]) -> Mapping[str, Any]:
+    if "call_id" in call or not isinstance(raw := call.get("id"), str):
+        return call
+    value = raw.strip()
+    head, item = (value.split("|", 1) if "|" in value else (None, value) if value.startswith("fc_") else (value, None))
+    call_id = (head or "").strip() or value
+    item = (item or "").strip()
+    if not item.startswith("fc_"):
+        clean = re.sub(r"[^A-Za-z0-9_-]", "", call_id)
+        named = next((c for c in (call_id, clean) if c.startswith("fc_") or (c.startswith("call_") and len(c) > 5)), "")
+        item = (named if named.startswith("fc_") else f"fc_{named[5:]}") if named else f"fc_{clean[:48]}" if clean \
+            else item
+    rest = {k: v for k, v in call.items() if k != "id"}
+    return {"id": call_id, "call_id": call_id, "response_item_id": item, **rest}
+
+
+def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]],
+                   image_cost: int = DEFAULT_IMAGE_COST) -> int:
     """A whole request without a provider reading: the prompt, the rows, and the tool schemas."""
     chars = 0
     for tool in tools:
@@ -125,4 +202,4 @@ def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequen
         spec: Mapping[str, Any] = function if isinstance(function, Mapping) else tool
         chars += sum(len(v) for v in (spec.get("name") or "", spec.get("description") or "") if isinstance(v, str))
         chars += len(json.dumps(spec.get("parameters") or {}, ensure_ascii=False, separators=(",", ":")))
-    return rough(system) + rough_rows(rows) + ((chars + 3) // 4 if tools else 0)
+    return rough(system) + rough_rows(rows, image_cost) + ((chars + 3) // 4 if tools else 0)

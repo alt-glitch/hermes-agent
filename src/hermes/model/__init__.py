@@ -19,6 +19,7 @@
   endpoint, run after the first reply, kept in `context_length_cache.yaml`.
 - `cache_tier`: the prompt-cache tier (5m / 1h under `auto`), the marker TTL per route, the keep-alive plan.
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
+- `vision` + `vision.toml`: `supports_vision`, whether a model takes images (config, then the catalog).
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
@@ -36,9 +37,9 @@ from hermes.model.cache_tier import (
 )
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
-from hermes.model.context_probe import cached_windows, probe_context
+from hermes.model.context_probe import cached_windows, probe_context, remember_window
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
-from hermes.model.errors import Action, Classified, ModelError, Reason, classify
+from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
 from hermes.model.inventory import CredentialState, Inventory, ProviderView, inventory, models, turn_request
 from hermes.model.metadata import context_window
@@ -72,10 +73,12 @@ from hermes.model.types import (
     ToolCall,
     Usage,
 )
+from hermes.model.vision import supports_vision
 from hermes.model.wire import Repaired, build_request, repair
 from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
+    "CALLER_STEPS",
     "Action",
     "ApiMode",
     "AssistantTurn",
@@ -139,10 +142,12 @@ __all__ = [
     "parse_reasoning",
     "probe_context",
     "providers",
+    "remember_window",
     "repair",
     "resolve",
     "scoped_chain",
     "start_tier",
+    "supports_vision",
     "touched",
     "turn_request",
 ]

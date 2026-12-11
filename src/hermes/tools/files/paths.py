@@ -13,7 +13,7 @@ from typing import Any
 from hermes.core.paths import expand_user, is_within
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
-from hermes.tools.types import ToolContext
+from hermes.tools.types import Mutation, ToolContext
 
 _MAX_ERROR_CHARS = 2048
 _NT_PREFIXES = ("\\??\\", "\\\\.\\", "\\\\?\\", "//./", "//?/")
@@ -72,6 +72,24 @@ def expand(raw: str, ctx: ToolContext) -> str:
 def resolve(raw: str, ctx: ToolContext) -> Path:
     path = Path(expand(raw, ctx))
     return (path if path.is_absolute() else ctx.cwd / path).resolve()
+
+
+def before_write(tool: str, raw: object, ctx: ToolContext) -> None:
+    """Tell the conversation's watch (checkpoints) that *tool* may write *raw*: before any refusal,
+    as `main` snapshots before the call runs. A device-namespace path is never resolved."""
+    if ctx.mutations is None or not isinstance(raw, str) or not raw or nt_namespace_error(raw, "Write"):
+        return
+    try:
+        target = resolve(raw, ctx)
+    except (OSError, ValueError):
+        return
+    ctx.mutations.before(Mutation(tool, target))
+
+
+def wrote(resolved: str, ctx: ToolContext) -> None:
+    """A file tool wrote *resolved*: the watch notes its content as the agent's."""
+    if ctx.mutations is not None:
+        ctx.mutations.landed(Path(resolved))
 
 
 def nt_namespace_error(raw: str, verb: str) -> str | None:

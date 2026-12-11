@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from hermes.agent.compaction._policy import CompactionPolicy, texts
 from hermes.agent.compaction._rows import (
+    IMAGE_PARTS,
     Row,
     calls_by_id,
     elide,
@@ -30,10 +31,13 @@ from hermes.agent.compaction._rows import (
     text_of,
     with_prefix,
 )
-from hermes.agent.compaction._stubs import summarize_result
+from hermes.agent.compaction._sample import bound, sample
+from hermes.agent.compaction._skills import MAX_MARKERS, as_typed, loaded_by_scaffold, marked, reinject, view_names
+from hermes.agent.compaction._stubs import is_demoted, summarize_result, view_failed
 
 _THINK = re.compile(r"<(think|thinking|reasoning|thought|REASONING_SCRATCHPAD)>.*?</\1>\s*", re.DOTALL | re.IGNORECASE)
 _MEDIA = re.compile(r"MEDIA:\S+")
+_CALLS = "\n[Tool calls:\n"
 _PATHS = re.compile(r"(?:/|~/?|[A-Za-z]:\\)[^\s`'\")\]}<>]+")
 _ANCHORS = (
     ("PRs/issues", re.compile(r"#\d{3,6}\b"), 120),
@@ -56,10 +60,30 @@ class Source:
     focus: str                         # the user's topic, or the recent user focus
     session_id: str
     today: str
+    skills: tuple[str, ...] = ()       # the skills leaving the context with these rows (`lost_skills`)
 
 
 def strip_think(text: str) -> str:
     return _THINK.sub("", text)
+
+
+def _said(row: Row) -> str:
+    """A row's text, a user's skill-carrying turn as typed (its skill text is not the user's words)."""
+    return as_typed(text_of(row)) if row.get("role") == "user" else text_of(row)
+
+
+def lost_skills(turns: Sequence[Row], views: Mapping[str, str]) -> list[str]:
+    """Skills about to leave the context, whatever their size: marked or plain `skill_view` stubs,
+    whole `skill_view` bodies, and skills a `/skill`, bundle or auto-load turn carried inline."""
+    views, names = {**views, **view_names(turns)}, []
+    for row in turns:
+        text = text_of(row)
+        names += marked(text)
+        if row.get("role") == "user":
+            names += loaded_by_scaffold(text)
+        elif row.get("role") == "tool" and not view_failed(row.get("content")) and not is_demoted(text):
+            names.append(views.get(str(row.get("tool_call_id") or ""), ""))
+    return [name for name in dict.fromkeys(names) if name]
 
 
 def auto_focus(rows: Sequence[Row]) -> str:
@@ -68,7 +92,7 @@ def auto_focus(rows: Sequence[Row]) -> str:
     for row in reversed(rows):
         if row.get("role") != "user" or is_synthetic_user(row):
             continue
-        text = " ".join(redact(text_of(row).strip()).split())
+        text = " ".join(redact(_said(row).strip()).split())
         if not text:
             continue
         picked.append(text if len(text) <= 260 else text[:259].rstrip() + "…")
@@ -92,37 +116,68 @@ def request(source: Source, policy: CompactionPolicy) -> tuple[dict[str, Any], .
     if source.focus:
         system += s["focus"].format(topic=redact(source.focus))
     if source.previous:
-        user = s["source_update"].format(previous=_bounded(redact(source.previous)), content=s["pointer"])
+        user = s["source_update"].format(previous=bound(redact(source.previous)), content=s["pointer"])
     else:
         user = s["source_fresh"].format(content=s["pointer"])
-    reference = next((redact(text_of(r).strip())[:400] for r in reversed(source.turns)
-                      if is_real_user(r) and text_of(r).strip()), "")
+    reference = next((redact(_said(r).strip())[:400] for r in reversed(source.turns)
+                      if is_real_user(r) and _said(r).strip()), "")
     if source.has_user and reference:
         user += s["language_anchor"].format(rule=s["language"]["user"], text=reference)
-    return ({"role": "system", "content": system}, *typed_turns(source.turns), {"role": "user", "content": user})
+    records = [_record(row) for row in source.turns]
+    typed = typed_turns(source.turns, records, sample(records))
+    return ({"role": "system", "content": system}, *typed, {"role": "user", "content": user})
 
 
-def _bounded(text: str, limit: int = 160_000) -> str:
-    return text if len(text) <= limit else elide_middle(text, limit * 3 // 4, limit // 4)
+def _part(part: object) -> str:
+    """A content part as the summarizer reads it: its text, or a label saying what it was."""
+    if isinstance(part, str):
+        return part
+    if not isinstance(part, Mapping):
+        return ""
+    kind = part.get("type")
+    if kind == "text":
+        return str(part.get("text", ""))
+    if kind not in IMAGE_PARTS:
+        return f"[{kind or 'attachment'}]"
+    url = part.get("image_url")
+    url = str(url.get("url") or "") if isinstance(url, Mapping) else url if isinstance(url, str) else part.get("url")
+    return f"[image: {url}]" if isinstance(url, str) and url.startswith(("http://", "https://")) else "[image]"
 
 
 def _record(row: Row) -> str:
     """One row as the summarizer reads it: redacted, media directives and thinking removed, long
-    bodies cut in the middle."""
+    bodies cut in the middle, the calls an assistant row made listed after its text."""
     role = str(row.get("role") or "unknown")
-    content = _MEDIA.sub("[media attachment]", redact(text_of(row)))
-    if role == "assistant" and content:
-        content = strip_think(content)
-    content = elide_middle(content, 4_000, 1_500) if len(content) > 6_000 else content
+    content = row.get("content")
+    text = "\n".join(_part(p) for p in content if isinstance(p, Mapping | str)) if isinstance(content, list) \
+        else content if isinstance(content, str) else str(content or "")
+    text = _MEDIA.sub("[media attachment]", redact(text))
+    if role == "assistant" and text:
+        text = strip_think(text)
+    text = elide_middle(text, 4_000, 1_500) if len(text) > 6_000 else text
     if role == "tool":
-        return f"[TOOL RESULT {row.get('tool_call_id', '')}]: {content}"
-    return f"[{role.upper()}]: {content}"
+        return f"[TOOL RESULT {row.get('tool_call_id', '')}]: {text}"
+    calls = row.get("tool_calls") if role == "assistant" else None
+    if calls:
+        text += _CALLS + "\n".join(map(_call_line, calls)) + "\n]"
+    return f"[{role.upper()}]: {text}"
+
+
+def _call_line(call: object) -> str:
+    if not isinstance(call, Mapping):
+        return "  ?(...)"
+    function = call.get("function") or {}
+    return f"  {function.get('name', '?')}({_capped(function.get('arguments'))})"
+
+
+def _capped(raw: object) -> str:
+    args = redact(str(raw or ""))
+    return args[:1_200] + "..." if len(args) > 1_500 else args
 
 
 def _arguments(raw: str) -> str:
     """Call arguments as stored, redacted and capped, always a JSON object."""
-    args = redact(raw)
-    args = args[:1_200] + "..." if len(args) > 1_500 else args
+    args = _capped(raw)
     try:
         if isinstance(json.loads(args), dict):
             return args
@@ -131,9 +186,11 @@ def _arguments(raw: str) -> str:
     return json.dumps({"arguments": args}, ensure_ascii=False)
 
 
-def typed_turns(turns: Sequence[Row]) -> list[dict[str, Any]]:
-    """The rows in their real roles; every call answered once (an unanswered one gets a "no
-    result" row), results without their call and scaffolding become assistant text."""
+def typed_turns(turns: Sequence[Row], records: Sequence[str],
+                runs: Sequence[tuple[int, Sequence[str]]]) -> list[dict[str, Any]]:
+    """The sampled *runs* of rows in their real roles; every call answered once (an unanswered one
+    gets a "no result" row), results without their call, scaffolding and the gaps between runs
+    become assistant text. A call row whose record the sampler cut stays text."""
     s = texts()["summarizer"]
     out: list[dict[str, Any]] = []
     open_calls: list[str] = []
@@ -151,25 +208,39 @@ def typed_turns(turns: Sequence[Row]) -> list[dict[str, Any]]:
         else:
             out.append({"role": role, "content": text})
 
-    for index, row in enumerate(turns):
-        record, role = _record(row), row.get("role")
-        if role == "user":
-            body = record.removeprefix("[USER]: ")
-            say("user", body) if is_real_user(row) else say("assistant", body and "[INTERNAL CONTEXT]: " + body)
-        elif role == "tool" and row.get("tool_call_id") in open_calls:
-            open_calls.remove(row["tool_call_id"])
-            out.append({"role": "tool", "tool_call_id": row["tool_call_id"], "content": record.split("]: ", 1)[1]})
-        elif role == "assistant" and row.get("tool_calls"):
-            close()
-            calls = []
-            for n, call in enumerate(c for c in row["tool_calls"] if isinstance(c, dict)):
-                function, cid = call.get("function") or {}, str(call.get("id") or f"call_{index}_{n}")
-                calls.append({"id": cid, "type": "function", "function": {
-                    "name": function.get("name") or "tool", "arguments": _arguments(function.get("arguments") or "")}})
-                open_calls.append(cid)
-            out.append({"role": "assistant", "content": record.removeprefix("[ASSISTANT]: "), "tool_calls": calls})
-        else:
-            say("assistant", record.removeprefix("[ASSISTANT]: "))
+    def gap(first: int, last: int) -> None:
+        say("assistant", s["gap"].format(first=first + 1, last=last, elided=sum(map(len, records[first:last]))))
+
+    cursor = 0
+    for start, shown in runs:
+        if start > cursor:
+            gap(cursor, start)
+        for index, (row, record) in enumerate(zip(turns[start:start + len(shown)], shown, strict=True), start):
+            role = row.get("role")
+            if role == "user":
+                body = record.removeprefix("[USER]: ")
+                say("user", body) if is_real_user(row) else say("assistant", body and "[INTERNAL CONTEXT]: " + body)
+            elif role == "tool" and row.get("tool_call_id") in open_calls:
+                open_calls.remove(row["tool_call_id"])
+                body = record.split("]: ", 1)[1] if record.startswith("[TOOL RESULT") else record
+                out.append({"role": "tool", "tool_call_id": row["tool_call_id"], "content": body})
+            elif role == "assistant" and record == records[index] and any(isinstance(c, dict)
+                                                                          for c in row.get("tool_calls") or ()):
+                close()
+                calls = []
+                for n, call in enumerate(c for c in row["tool_calls"] if isinstance(c, dict)):
+                    function, cid = call.get("function") or {}, str(call.get("id") or f"call_{index}_{n}")
+                    arguments = _arguments(function.get("arguments") or "")
+                    calls.append({"id": cid, "type": "function",
+                                  "function": {"name": function.get("name") or "tool", "arguments": arguments}})
+                    open_calls.append(cid)
+                text = record.removeprefix("[ASSISTANT]: ").rsplit(_CALLS, 1)[0]
+                out.append({"role": "assistant", "content": text, "tool_calls": calls})
+            else:
+                say("assistant", record.removeprefix("[ASSISTANT]: "))
+        cursor = start + len(shown)
+    if cursor < len(turns):
+        gap(cursor, len(turns))
     close()
     if out and out[0]["role"] != "user":
         out.insert(0, {"role": "user", "content": s["start"]})
@@ -182,6 +253,8 @@ def finish(reply: str, source: Source) -> str:
     """The model's reply made into the stored summary: thinking stripped, redacted, the task
     snapshot grounded in the real latest request, then the mechanical sections."""
     body = redact((strip_think(reply).strip() or reply).strip())
+    skills = list(dict.fromkeys([*source.skills, *marked(source.previous)]))[:MAX_MARKERS]
+    body = reinject(body, skills, redact)
     if not source.has_user:
         match = snapshot_section().search(body)
         snapshot = match.group(0).split("\n", 1)[-1].strip() if match else ""
@@ -192,10 +265,10 @@ def finish(reply: str, source: Source) -> str:
 
 
 def _grounded(body: str, turns: Sequence[Row]) -> str:
-    user = next((r for r in reversed(turns) if is_real_user(r) and redact(text_of(r).strip())), None)
+    user = next((r for r in reversed(turns) if is_real_user(r) and redact(_said(r).strip())), None)
     if user is None:
         return body
-    text = re.sub(r"\s+", " ", redact(text_of(user).strip()))
+    text = re.sub(r"\s+", " ", redact(_said(user).strip()))
     text = repr(text) if len(text) <= 1_400 else elide(repr(text), 1_400)
     replacement = texts()["post"]["snapshot"].format(text=text)
     body = strip_prefix(body)
@@ -224,7 +297,8 @@ def appendices(summary: str, source: Source) -> str:
 
 
 def _anchor_index(turns: Sequence[Row]) -> str:
-    text = "\n".join(c for c in (text_of(r) for r in turns) if c)
+    contents = (as_typed(c) if r.get("role") == "user" else c for r in turns if isinstance(c := r.get("content"), str))
+    text = "\n".join(c for c in contents if c)
     if not text:
         return ""
     lines: list[str] = []
@@ -254,12 +328,12 @@ def _user_messages(turns: Sequence[Row]) -> str:
     used = 0
     marker_room = len(elide("x" * 2, 1))  # the widest marker a cut can need
     for row in reversed(turns):
-        if not quoted_user(row):
+        text = _said(row).strip()
+        if not quoted_user(row, text):
             continue
         room = 24_000 - used
         if room <= 0:
             break
-        text = text_of(row).strip()
         if len(text) > room and room <= marker_room:
             break
         text = elide(text, min(4_000, room))
@@ -277,7 +351,10 @@ def fallback(source: Source, reason: str | None) -> str:
     files = [path for _name, args in calls.values() for path in _paths(json_object(redact(args)) or redact(args))]
     blocked: list[str] = []
     for row in source.turns:
-        role, text = row.get("role"), " ".join(redact(text_of(row)).split())
+        content = row.get("content")
+        role = row.get("role")
+        said = as_typed(content) if role == "user" and isinstance(content, str) else text_of(row)
+        text = " ".join(redact(said).split())
         text = elide(text, 700)
         names = [str((c.get("function") or {}).get("name") or "unknown") for c in row.get("tool_calls") or ()]
         line = (f"tool calls: {', '.join(names[:6])}" + (f"; {text}" if text else "")) if names else text
@@ -301,7 +378,9 @@ def fallback(source: Source, reason: str | None) -> str:
         completed="\n".join(completed) or f["no_actions"], blocked=_bullets(blocked, 5), files=_bullets(files, 12),
         dropped=_bullets(dropped, 8), count=len(source.turns),
         reason=f["reason"].format(reason=reason) if reason else "")
-    return appendices(elide(with_prefix(redact(body.strip())), 8_000), source)
+    summary = elide(with_prefix(redact(body.strip())), 8_000)
+    # After the cap: the markers sit at the end, where the cut falls.
+    return appendices(reinject(summary, source.skills[:MAX_MARKERS], redact), source)
 
 
 def _paths(value: object) -> list[str]:

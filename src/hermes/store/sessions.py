@@ -13,12 +13,13 @@ import json
 import re
 import sqlite3
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
-from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -69,19 +70,19 @@ class SessionStore:
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
-                       tool_surface: str, *, kept_tail: int = 0) -> None:
+                       tool_surface: str) -> None:
         """Compaction in place, in one transaction: the active rows are archived (`compacted`, kept
-        for display and search; the last *kept_tail*, carried over into *rows*, only deactivated as
-        superseded copies), *rows* become the active history, and the session points at its new
-        prompt and tools[]."""
+        for display and search; one carried over into *rows* under its own uid is only deactivated,
+        a superseded copy, so a reader of `active = 1 OR compacted = 1` sees it once), *rows* become
+        the active history, and the session points at its new prompt and tools[]."""
         prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
+        carried = [(session_id, row.uid) for row in rows if row.uid]
 
         def change(conn: sqlite3.Connection) -> None:
-            kept = [r for (r,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
-                                               " ORDER BY id DESC LIMIT ?", (session_id, kept_tail))]
             conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1",
                          (session_id,))
-            conn.executemany("UPDATE messages SET compacted = 0 WHERE id = ?", [(r,) for r in kept])
+            conn.executemany("UPDATE messages SET compacted = 0 WHERE session_id = ? AND message_uid = ?"
+                             " AND compacted = 1", carried)
             for row in rows:
                 _insert_message(conn, session_id, row, None)
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
@@ -115,12 +116,14 @@ class SessionStore:
 
         return self.db.write(change)
 
-    def rewind(self, session_id: str, rows: int) -> int:
-        """Retire the newest *rows* active rows (an undo): they stay in the file, inactive, and the
-        session's counters are recounted over what is left. Returns how many were retired."""
+    def rewind(self, session_id: str, uid: str) -> int:
+        """Retire the active row stored under *uid* and every active row after it (an undo, a
+        retry, an edit): they stay in the file, inactive, and the session's counters are recounted
+        over what is left. Returns how many were retired (0 when no active row has that uid)."""
         def change(conn: sqlite3.Connection) -> int:
-            ids = [i for (i,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
-                                               " ORDER BY id DESC LIMIT ?", (session_id, rows))]
+            ids = [i for (i,) in conn.execute(
+                "SELECT id FROM messages WHERE session_id = ? AND active = 1 AND id >= (SELECT MIN(id) FROM messages"
+                " WHERE session_id = ? AND active = 1 AND message_uid = ?)", (session_id, session_id, uid))]
             if not ids:
                 return 0
             conn.execute(f"UPDATE messages SET active = 0 WHERE id IN ({','.join('?' * len(ids))})", ids)
@@ -187,21 +190,35 @@ class SessionStore:
         return self.db.write(lambda conn: _delete(conn, session_id, now))
 
     def messages(self, session_id: str) -> list[MessageRecord]:
-        rows = self.db.read(lambda conn: conn.execute(
-            "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
-            " FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall())
-        return [MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
-                              finish, reasoning)
-                for role, content, timestamp, calls, call_id, name, finish, reasoning in rows]
+        return list(self.db.read(lambda conn: _messages(conn, session_id)))
+
+
+_MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning,"
+                    " token_count, _compressed_summary, message_uid, reasoning_content, reasoning_details,"
+                    " api_content, display_kind")
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:
-    rows = conn.execute(
-        "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning, token_count,"
-        " _compressed_summary FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall()
-    return tuple(MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
-                               finish, reasoning, token_count=tokens, summary=bool(summary))
-                 for role, content, timestamp, calls, call_id, name, finish, reasoning, tokens, summary in rows)
+    rows = conn.execute(f"SELECT {_MESSAGE_COLUMNS} FROM messages WHERE session_id = ? AND active = 1 ORDER BY id",
+                        (session_id,)).fetchall()
+    return tuple(_message_record(row) for row in rows)
+
+
+def _message_record(row: Sequence[Any]) -> MessageRecord:
+    (role, content, timestamp, calls, call_id, name, finish, reasoning, tokens, summary, uid, reasoning_content,
+     details, api_content, display_kind) = row
+    return MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name, finish,
+                         reasoning, uid, tokens, bool(summary), reasoning_content, _details(details), api_content,
+                         display_kind)
+
+
+def _details(raw: str | None) -> tuple[Mapping[str, Any], ...]:
+    """A stored `reasoning_details` sidecar; one this store cannot read is not replayed."""
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return ()
+    return tuple(item for item in value if isinstance(item, dict)) if isinstance(value, list) else ()
 
 
 def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
@@ -210,26 +227,32 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
     prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
     conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                      [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
+    chat = record.chat or ChatColumns()
     conn.execute(
         "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
         " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
-        " parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (record.id, record.source, record.source, record.user_id, record.model,
          json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
-         record.profile_name, tools_hash, record.started_at, record.parent_session_id))
+         record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,
+         chat.chat_id, chat.chat_type, chat.thread_id, chat.display_name,
+         json.dumps(dict(chat.origin)) if chat.origin else None))
 
 
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
                     usage: UsageDelta | None) -> int:
     calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
+    details = json.dumps([dict(d) for d in message.reasoning_details]) if message.reasoning_details else None
     cursor = conn.execute(
         "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
-        " finish_reason, reasoning, message_uid, token_count, _compressed_summary)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " finish_reason, reasoning, message_uid, token_count, _compressed_summary, reasoning_content,"
+        " reasoning_details, api_content, display_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
          message.timestamp, message.finish_reason, message.reasoning, message.uid or uuid.uuid4().hex,
-         message.token_count, int(message.summary)))
+         message.token_count, int(message.summary), message.reasoning_content, details, message.api_content,
+         message.display_kind))
     usage = usage or UsageDelta()
     conn.execute(
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"

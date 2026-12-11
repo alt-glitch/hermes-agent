@@ -12,35 +12,73 @@ question is cancelled). Questions tools put to the user go to the `ask` callable
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _open
+from hermes.agent import _compacting, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
+from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
-from hermes.agent.compaction import CompactionPolicy
+from hermes.agent.checkpoints import (
+    Checkpoint,
+    CheckpointDiff,
+    CheckpointError,
+    CheckpointPolicy,
+    CheckpointsOff,
+    CheckpointStore,
+    Rollback,
+    Snapshots,
+    resolve_ref,
+)
+from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
 from hermes.agent.delegation.spec import ChildSpec
-from hermes.agent.events import CompactionReport, CompletionReady, Event, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.events import (
+    CompactionReport,
+    CompletionReady,
+    EndReason,
+    Event,
+    EventSink,
+    RowStored,
+    TurnEnded,
+    TurnResult,
+    UsageReported,
+)
+from hermes.agent.memory import MemoryProvider, unfenced
 from hermes.agent.prompt import personality
+from hermes.agent.prompt.environment import toolchain_line
+from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
 from hermes.agent.titles import Source
-from hermes.agent.transcript import Transcript
+from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
-from hermes.model import Cancel
-from hermes.store import SessionRecord
+from hermes.core.proc import Lease, acquire
+from hermes.model import Cancel, Reason, Route
+from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class Rewound:
+    """What `Session.rewind` took back: how many user turns, the oldest one's text (for the
+    composer, or to send again), how many rows left the conversation, and that message's uid."""
+
+    turns: int
+    text: str
+    rows: int
+    uid: str
 
 
 class SessionNotFound(LookupError):
@@ -79,6 +117,21 @@ class SessionOptions:
     # joins children inside the call (cron, workers). One-shot sessions always join.
     detached_results: bool = True
     child: ChildSpec | None = None     # this conversation is a delegated child
+    # The host's context for each request, sent ahead of the personality and never stored: a
+    # messaging gateway's session-context block and channel prompt, rendered and pinned by it
+    # (`main`'s ephemeral system prompt). `Session.set_context` replaces it between turns.
+    context: str = ""
+    user_id: str | None = None         # `sessions.user_id` when a new conversation is first stored
+    chat: ChatColumns | None = None    # the chat a gateway conversation belongs to (`sessions` columns)
+    # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
+    # never gets one, as in `main`.
+    memory: MemoryProvider | None = None
+
+
+_DEFAULTS = SessionOptions()
+FAILED_TURN = "failed_turn"            # `messages.display_kind` of a failed turn's boundary row
+_NO_BOUNDARY = frozenset({Reason.context_overflow, Reason.payload_too_large, Reason.long_context_tier,
+                          Reason.content_policy_blocked})
 
 
 class Session:
@@ -87,7 +140,7 @@ class Session:
     def __init__(self, setup: _open.Setup, session_id: str, cwd: Path, surface: ToolSurface,
                  transcript: Transcript, ask: Ask | None, compaction: Compaction) -> None:
         self.id = session_id
-        self.route = setup.route
+        self._route = setup.route
         self.surface = surface
         self.transcript = transcript
         self._setup = setup
@@ -95,13 +148,18 @@ class Session:
         self._tools = _open.tool_context(setup, session_id, cwd)
         self._limits = _open.limits(setup.config, setup.options)
         self._caller = _open.caller(setup, self._limits)
+        self._images = _images.Images(setup, lambda: self._caller.route)
+        transcript.rewire = self._images.replay
         self._system_prefix: str | None = None   # the pinned prompt's stable tier (a resumed prompt has none)
         self._compaction = compaction
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
+        self._live: Live | None = None
+        self._context, self._personality = setup.options.context, ""
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
@@ -110,11 +168,21 @@ class Session:
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
                    child.depth if child else 0, setup.packages), setup.store.db, self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
+        self._snapshots = None if child else Snapshots.of(
+            setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
+        if self._snapshots is not None:
+            self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None:
             self._delegations.recover()
+        self._memory = setup.memory
+        if self._memory is not None:
+            self._memory.session_id = session_id
+            memory = self._memory
+            memory._guarded("initialize", lambda: memory.provider.initialize(
+                session_id, platform=setup.options.platform, cwd=str(cwd), model=setup.route.model), None)
 
     @classmethod
-    def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
+    def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,
              packages: Provisioner | None = None, session_id: str | None = None, ask: Ask | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
         answers for optional packages (None: none is installed or installable). *session_id* lets
@@ -127,22 +195,23 @@ class Session:
         pinned = _open.pin(setup, session_id, cwd, started)
         record = SessionRecord(
             id=session_id, source=options.source, model=setup.route.model, started_at=started, cwd=str(cwd),
-            profile_name=home.profile.name, user_id=None, system_prompt=pinned.prompt,
+            profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url,
             model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None)
+            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
         transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config))
+        compaction = Compaction(setup, session_id, cwd, started, transcript, _compacting.policy(setup))
         session = cls(setup, session_id, cwd, pinned.surface, transcript, ask, compaction)
         session._system_prefix = pinned.prefix
-        session.transcript.overlay = _overlay(setup, options.child)
+        session._personality = _overlay(setup, options.child)
+        session._compose()
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
 
     @classmethod
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
-               options: SessionOptions = SessionOptions(), packages: Provisioner | None = None,
+               options: SessionOptions = _DEFAULTS, packages: Provisioner | None = None,
                ask: Ask | None = None) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone)."""
@@ -159,26 +228,40 @@ class Session:
                                started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-        rows = [_open.wire(m) for m in stored.messages]
-        transcript = Transcript.restore(stored.system_prompt, rows)
+        sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
+        rows = [_open.wire(m) for m in sent]
+        transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent])
         compaction = Compaction.load(setup, session_id, cwd.resolve(), stored.started_at or time.time(), transcript,
                                      rows, [m.token_count for m in stored.messages])
         session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask, compaction)
-        transcript.overlay = _overlay(setup, options.child)
+        session._personality = _overlay(setup, options.child)
+        session._compose()
         setup.store.reopen(session_id)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None) -> TurnResult:
+    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None,
+                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = ()) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
-        message uid (minted when None)."""
+        message uid (minted when None). *images* are local files the user attached: sent as
+        pictures or described, as `main` does on this session's platform (`ImagesAttached`,
+        `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
+        given and stored as *text*."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
-        emit = self._emit = _serialized(on_event) if on_event else _ignore
+        try:
+            lease = self._lease()
+        except SessionBusy:
+            self._lock.release()
+            raise
+        on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
+        on_event = self._reading(on_event)
+        emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = Cancel()
+            live = self._live = Live(cancel)
             asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
                       if self._ask is not None else None)
             self._turns += 1
@@ -188,20 +271,85 @@ class Session:
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
-                        system_prefix=self._system_prefix)
+                        system_prefix=self._system_prefix, live=live,
+                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"))
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
-            result = run_turn(turn, text, uid)
+            start = len(self.transcript.messages)
+            message = (self._images.message(text, images, emit, cancel) if images
+                       else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
+            message = self._recalled(message, text)
+            result = run_turn(turn, message.content, uid, message.shown)
+            if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
+                explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
+                result = replace(result, text=explained)
+            self._close_failed(result, start)
             self.surface = turn.surface
-            self.route = self._caller.route
+            self._route = self._caller.route
         finally:
             result_steers = self._inbox.close()
-            self._cancel = None
+            returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
+            self._cancel = self._live = None
             self._emit = _ignore
+            if lease is not None:
+                lease.release()
             self._lock.release()
-        result = replace(result, unsent_steers=result_steers)
+        result = replace(result, unsent_steers=(*returned, *result_steers))
+        if self._memory is not None and result.reason is EndReason.ANSWER:
+            self._memory.turn_answered(text, result.text)
         emit(TurnEnded(result))
         return result
+
+    def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
+        """The external memory provider hears the turn start; what it recalls rides on what the model
+        is sent for this message, never on what is stored or shown."""
+        if self._memory is None:
+            return message
+        previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
+                         if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
+        block = self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+        if not block:
+            return message
+        if isinstance(message.content, str):
+            return _images.UserMessage(f"{message.content}\n\n{block}", message.shown or message.content)
+        return replace(message, content=(*message.content, {"type": "text", "text": block}))
+
+    def _display_flag(self, key: str, variable: str) -> bool:
+        """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""
+        env = self._setup.environ.get(variable)
+        if env is not None:
+            return env.strip().lower() not in {"0", "false", "no", "off"}
+        display = self._setup.config.get("display")
+        return bool(display.get(key, True)) if isinstance(display, Mapping) else True
+
+    def _lease(self) -> Lease | None:
+        """The one running turn of this conversation across every process on the profile: a
+        kernel lease (`<home>/state/turns/`), freed by the kernel if its holder dies. Raises
+        `SessionBusy` while another holder runs a turn. A one-shot conversation is new and nobody
+        else's, so it takes none."""
+        if self._setup.options.oneshot:
+            return None
+        root = self._setup.home.path / "state" / "turns"
+        root.mkdir(parents=True, exist_ok=True)
+        held = acquire(root / hashlib.sha256(self.id.encode()).hexdigest()[:32], timeout=5.0)
+        if not isinstance(held, Lease):
+            raise SessionBusy(self.id)
+        return held
+
+    def _close_failed(self, result: TurnResult, start: int) -> None:
+        """`main`'s failed-turn boundary: a turn that ended without an answer and left its request
+        (or a tool result) last gets a stored notice row a client shows on reopening; the model is
+        never sent it. Not for an overflow (more rows would only grow what did not fit) nor a
+        content-policy refusal."""
+        rows = self.transcript.messages
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) or not rows or rows[-1].get("role") not in (
+                "user", "tool"):
+            return
+        if result.failure is not None and result.failure.reason in _NO_BOUNDARY:
+            return
+        acted = any(row.get("role") == "tool" or row.get("tool_calls") for row in rows[start:])
+        notice = failures.closed("", acted)
+        self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
@@ -216,19 +364,71 @@ class Session:
             self._lock.release()
         return report
 
-    def steer(self, text: str) -> bool:
-        """Give the running turn *text*: it reaches the model right after the next tool results,
-        exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
-        (send it as a turn of its own)."""
-        return self._inbox.put(text)
+    def steer(self, text: str, *, uid: str | None = None) -> bool:
+        """Give the running turn *text* (from any thread): it reaches the model right after the next
+        tool results, exactly once, or comes back in `TurnResult.unsent_steers`. Steers taken at
+        the same point share one row, joined by newlines as `main` joins them; the row is stored
+        under the first one's *uid*, and `SteersLanded` names every uid it carries. False when no
+        turn is running or *text* is blank (send it as a turn of its own)."""
+        cleaned = text.strip()
+        return bool(cleaned) and self._inbox.put(cleaned, uid)
+
+    def redirect(self, text: str, *, uid: str | None = None) -> bool:
+        """`main`'s redirect, from any thread: during a model request only that request is cut, its
+        visible text kept, *text* joins the conversation as the user's row (under *uid*) and the
+        turn asks again; while tools run it is `steer(text)`. False when no turn runs, *text* is
+        blank, the turn is being stopped, or it stands between a reply and its tools (run *text*
+        as the next turn instead)."""
+        live, cleaned = self._live, text.strip()
+        if live is None or not cleaned:
+            return False
+        return live.redirect(cleaned, uid, lambda words, steer_uid: self.steer(words, uid=steer_uid))
 
     def set_personality(self, name: str) -> str:
         """Use personality *name* (none/default/neutral: no overlay) from the next request on; returns
         its canonical name. Raises `UnknownPersonality`. Nothing stored changes; saving the choice in
         config (`display.personality`) is the caller's."""
-        canonical, text = personality.resolve(name, self._setup.config)
-        self.transcript.overlay = text
+        canonical, self._personality = personality.resolve(name, self._setup.config)
+        self._compose()
         return canonical
+
+    def set_context(self, text: str) -> None:
+        """Replace the host's context (`SessionOptions.context`) from the next request on."""
+        self._context = text
+        self._compose()
+
+    def _compose(self) -> None:
+        self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
+
+    def _reading(self, on_event: EventSink | None) -> EventSink:
+        """Keep the provider's counts `/context` reads: the turn's first reply and its newest."""
+        sink, first = on_event or _ignore, [True]
+
+        def watch(event: Event) -> None:
+            if isinstance(event, UsageReported):
+                rows, uids = self.transcript.messages, self.transcript.uids
+                reading = Reading(event.usage.prompt_tokens + event.usage.completion_tokens, len(rows),
+                                  uids[-1] if uids else "")
+                self._readings = [reading if first[0] else self._readings[0], reading]
+                first[0] = False
+            sink(event)
+
+        return watch
+
+    def context_breakdown(self) -> ContextBreakdown:
+        """`/context`: the window's use by category and its occupancy, as `main` estimates them. Renders
+        the prompt again (the files it reads may have changed); between turns."""
+        compaction, setup = self._compaction, self._setup
+        toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
+        snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain)
+        return context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages, self.transcript.uids,
+                                       self._readings, compaction.policy.context_length, self._route.model)
+
+    @property
+    def route(self) -> Route:
+        """The route the conversation's model calls take (read-only; `/status`, pickers): the
+        primary, or the fallback the last turn ended on until the next turn restores the primary."""
+        return self._route
 
     @property
     def cwd(self) -> Path:
@@ -241,7 +441,7 @@ class Session:
         `derived` for the greeting placeholder). None when titling is off or the reply is no title.
         Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
         title, without a model."""
-        return _open.title(self._setup, text)
+        return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""
@@ -249,20 +449,37 @@ class Session:
         return cancel.set(reason) if cancel is not None else False
 
     def undo(self, turns: int = 1) -> tuple[str, int] | None:
-        """Take back the newest *turns* user turns (`/undo`): they leave the transcript and become
-        inactive rows in the store. Returns the oldest removed user message (for the composer) and
-        how many rows went, or None when there are not that many user turns. Refused while a turn runs."""
-        if turns < 1 or not self._lock.acquire(blocking=False):
-            raise SessionBusy(self.id) if turns >= 1 else ValueError(f"cannot undo {turns} turns")
+        """Take back exactly the newest *turns* user turns (`/undo N`): the oldest removed message
+        (for the composer) and how many rows went, or None when there are not that many."""
+        if sum(map(_typed_by_user, self.transcript.messages)) < turns:
+            return None
+        rewound = self.rewind(turns)
+        return (rewound.text, rewound.rows) if rewound is not None else None
+
+    def rewind(self, turns: int = 1, *, through: str | None = None) -> Rewound | None:
+        """Take turns back (`/retry`, `/undo`, a client editing an earlier message): the newest
+        *turns* user turns, or as many as there are; with *through*, the user message stored under
+        that uid and everything after it. They leave the conversation and become inactive rows in
+        the store (with any notice after them). None when there is nothing to take back. Refused
+        (`SessionBusy`) while a turn runs."""
+        if turns < 1:
+            raise ValueError(f"cannot rewind {turns} turns")
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
         try:
-            rows = self.transcript.messages
+            rows, uids = self.transcript.messages, self.transcript.uids
             users = [i for i, row in enumerate(rows) if _typed_by_user(row)]
-            if len(users) < turns:
+            if through is not None:
+                start = next((n for n, i in enumerate(users) if uids[i] == through), None)
+                taken = users[start:] if start is not None else []
+            else:
+                taken = users[-turns:]
+            if not taken:
                 return None
-            cut = users[-turns]
-            self._setup.store.rewind(self.id, len(rows) - cut)
-            self.transcript.replace(self.transcript.system, rows[:cut])
-            return str(rows[cut].get("content") or ""), len(rows) - cut
+            cut = taken[0]
+            self._setup.store.rewind(self.id, uids[cut])
+            self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut])
+            return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
             self._lock.release()
 
@@ -271,6 +488,71 @@ class Session:
         the first reason wins, and resuming clears it. False when it had ended already or was never
         stored (no message yet)."""
         return self._setup.store.end(self.id, reason, time.time())
+
+    def checkpoints(self, *, everywhere: bool = False) -> list[Checkpoint]:
+        """`/rollback`'s list: the snapshots of this conversation's directory, newest first; every
+        project's (each with its `workdir`) when *everywhere*. Raises `CheckpointsOff`."""
+        store = self._checkpoint_store()
+        return store.all_checkpoints() if everywhere else store.checkpoints(self._cwd)
+
+    def checkpoint_diff(self, target: str) -> CheckpointDiff:
+        """`/rollback diff <target>`: what changed since that snapshot (*target*: a list number or a
+        hash). Raises `CheckpointsOff`, `CheckpointError` (its message is `main`'s error text)."""
+        store = self._checkpoint_store()
+        return store.diff(self._cwd, self._checkpoint_ref(store, target))
+
+    def rollback(self, target: str, *, file: str | None = None, everything: bool = False) -> Rollback:
+        """`/rollback <target> [file] [--all]`: restore this directory (or one *file*) to a snapshot,
+        after snapshotting the present tree. A whole-tree restore keeps the files someone else
+        changed since the agent wrote them, unless *everything*. When the newest chat turn made or
+        followed that snapshot it is taken back too (as `/undo`), so the model does not remember
+        edits that are gone. Raises `CheckpointsOff`, `CheckpointError`, `SessionBusy`."""
+        store = self._checkpoint_store()
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
+        try:
+            commit = self._checkpoint_ref(store, target)
+            taken = store.taken_at(self._cwd, commit)
+            restored = store.restore(self._cwd, commit, file=file, safe=not everything and file is None)
+            stamps = self._newest_turn_stamps()
+        finally:
+            self._lock.release()
+        rewind = stamps is not None and (taken is None or not stamps or max(stamps) >= (
+            taken[0] if taken[1] else int(taken[0]) + 1))
+        return Rollback(restored, rewind and self.undo(1) is not None)
+
+    def undo_changes(self, turns: int = 1) -> list[str]:
+        """`/undo`'s hint, asked just before `undo(turns)`: the files under this directory that changed
+        since those turns began, so the user knows `/rollback` can bring them back. Best effort: []
+        when checkpoints are off or none was taken in those turns."""
+        stored = self._setup.store.load(self.id) if self._snapshots is not None else None
+        rows = stored.messages if stored is not None else []
+        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        if self._snapshots is None or turns < 1 or len(users) < turns:
+            return []
+        cut = users[-turns]
+        # a message queued while the previous turn ran is stamped before that turn's snapshots
+        since = max([rows[cut].timestamp, *(m.timestamp for m in rows[:cut] if not m.summary)])
+        return self._snapshots.store.changed_since(self._cwd, since)
+
+    def _checkpoint_store(self) -> CheckpointStore:
+        if self._snapshots is None:
+            raise CheckpointsOff(self.id)
+        return self._snapshots.store
+
+    def _checkpoint_ref(self, store: CheckpointStore, target: str) -> str:
+        listed = store.checkpoints(self._cwd)
+        if not listed:
+            raise CheckpointError(f"No checkpoints found for {self._cwd}")
+        return resolve_ref(listed, target)
+
+    def _newest_turn_stamps(self) -> list[float] | None:
+        """When each stored row of the newest user turn was written; None when there is no turn."""
+        stored = self._setup.store.load(self.id)
+        rows = stored.messages if stored is not None else []
+        users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
+        return [m.timestamp for m in rows[users[-1]:] if not str(m.content or "").startswith(
+            ("[CONTEXT COMPACTION", "[PRIOR CONTEXT"))] if users else None
 
     def completions(self) -> list[str]:
         """Claim the results of background delegations that finished (each exactly once, also against
@@ -282,7 +564,7 @@ class Session:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
         plus the side question; tools denied; at most three requests). Nothing is stored or changed;
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
-        return fork.side_question(self.route, self.surface, self.transcript.wire(), self._setup.environ, question)
+        return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
     def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
@@ -299,6 +581,8 @@ class Session:
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
         self._delegations.close()
+        if self._memory is not None:
+            self._memory.close()
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()
@@ -319,7 +603,7 @@ class _Inbox:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pending: list[str] = []
+        self._pending: list[tuple[str, str | None]] = []
         self._open = False
 
     def open(self) -> _Inbox:
@@ -327,13 +611,13 @@ class _Inbox:
             self._open, self._pending = True, []
         return self
 
-    def put(self, text: str) -> bool:
+    def put(self, text: str, uid: str | None) -> bool:
         with self._lock:
             if self._open:
-                self._pending.append(text)
+                self._pending.append((text, uid))
             return self._open
 
-    def take(self) -> tuple[str, ...]:
+    def take(self) -> tuple[tuple[str, str | None], ...]:
         with self._lock:
             taken, self._pending = tuple(self._pending), []
             return taken
@@ -341,7 +625,7 @@ class _Inbox:
     def close(self) -> tuple[str, ...]:
         with self._lock:
             self._open = False
-            left, self._pending = tuple(self._pending), []
+            left, self._pending = tuple(text for text, _uid in self._pending), []
             return left
 
 

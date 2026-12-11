@@ -79,6 +79,6 @@ def test_unanswerable_provider_fails_with_exit_2_and_mains_words(tmp_path: Path)
 
 
 def test_a_flag_this_build_cannot_honor_is_refused_before_any_request(tmp_path: Path) -> None:
-    proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--usage-file", str(tmp_path / "u.json"))
-    assert proc.returncode == 2 and proc.stdout == "" and "--usage-file" in proc.stderr
+    proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--accept-hooks")
+    assert proc.returncode == 2 and proc.stdout == "" and "--accept-hooks" in proc.stderr
     assert bodies == [] and not (home / "state.db").exists()

@@ -3,7 +3,8 @@ replaces, then build the new rows (kept head, the summary, kept tail) with the s
 roles still alternate for the strictest template: its own row, or merged into the tail's first row."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +19,8 @@ from hermes.agent.compaction._rows import (
     text_of,
     visible_role,
 )
-from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs
+from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
+from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
 _DEMOTE_CHARS = 1_500
@@ -31,25 +33,38 @@ class Assembled:
 
 
 def commit(originals: Sequence[Row], window: Window, archive: Archive) -> list[dict[str, Any]]:
-    """The working rows with every shortened result's original saved and named in its stub; the
-    window's whole results and the stale tail's are shortened here too. A failed write keeps the
-    original whole."""
-    rows = [dict(row) for row in window.rows]
-    calls = calls_by_id(rows)
+    """The working rows with every shortened result's original saved and named in its stub, in three
+    steps as `main` takes them: what the prune shortened; then the window's results the summary
+    replaces (each its stub, or `[Tool output archived]`), saved as they stood after the first step;
+    then the stale tail's. A failed write keeps that row as it was before the step."""
+    calls = calls_by_id(window.rows)
+    rows = _archived(originals, [dict(row) for row in window.rows], archive, calls)
+    offloaded = list(rows)
     for i in range(window.start, window.end):
-        if rows[i] == originals[i] and not demote(rows, i, calls) and rows[i].get("role") == "tool" \
-                and rows[i].get("content") and not has_pointer(text_of(rows[i])):
-            rows[i] = {**rows[i], "content": texts()["stubs"]["archived"]}
-    _demote_stale_tail(rows, window.end, archive.session_id)
-    for i, (original, row) in enumerate(zip(originals, rows, strict=True)):
+        content = offloaded[i].get("content")
+        if not demote(offloaded, i, calls) and offloaded[i].get("role") == "tool" and content and \
+                (not isinstance(content, str) or not has_pointer(content)):
+            offloaded[i] = {**offloaded[i], "content": texts()["stubs"]["archived"]}
+    rows = _archived(rows, offloaded, archive, calls)
+    stale = list(rows)
+    _demote_stale_tail(stale, window.end, archive.session_id)
+    return _archived(rows, stale, archive, calls)
+
+
+def _archived(before: Sequence[Row], after: list[dict[str, Any]], archive: Archive,
+              calls: Mapping[str, tuple[str, str]]) -> list[dict[str, Any]]:
+    """*after* with the original of each tool result it changed saved and named."""
+    rows = list(after)
+    for i, (original, row) in enumerate(zip(before, after, strict=True)):
         if original.get("role") != "tool" or row.get("content") == original.get("content"):
             continue
         body = original.get("content")
         if isinstance(body, str) and has_pointer(body):
             continue
+        text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
         name = calls.get(str(original.get("tool_call_id") or ""), ("unknown", ""))[0]
-        pointer = archive.save(body if isinstance(body, str) else str(body), name, str(original.get("tool_call_id")))
-        rows[i] = {**row, "content": f"{row.get('content')}{pointer}"} if pointer else dict(original)
+        pointer = archive.save(text, name, str(original.get("tool_call_id")))
+        rows[i] = {**row, "content": with_pointer(row.get("content"), pointer)} if pointer else dict(original)
     return rows
 
 
@@ -63,15 +78,19 @@ def _demote_stale_tail(rows: list[dict[str, Any]], tail: int, session_id: str) -
         kept.add(i)
     hint = (f" Recover with session_search(query=..., session_id='{session_id}', role_filter='tool', detail='full')"
             if session_id else "")
-    calls = calls_by_id(rows)
+    calls, skills = calls_by_id(rows), view_names(rows)
     for i in range(tail, len(rows)):
         content = rows[i].get("content")
         if rows[i].get("role") != "tool" or i in kept or not isinstance(content, str) \
-                or len(content) < _DEMOTE_CHARS or "[SKILL_PRUNED:" in content or is_stub(content):
+                or len(content) < _DEMOTE_CHARS or MARKER_PREFIX in content or is_stub(content):
             continue
-        name = calls.get(str(rows[i].get("tool_call_id") or ""), ("tool", ""))[0]
-        rows[i] = {**rows[i], "content": f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars "
-                                         f"preserved in session history.{hint}]"}
+        call_id = str(rows[i].get("tool_call_id") or "")
+        name = calls.get(call_id, ("tool", ""))[0]
+        stub = (f"[{name or 'tool'} output demoted at compaction — {len(content):,} chars preserved in session "
+                f"history.{hint}]")
+        if (skill := skills.get(call_id)) and not view_failed(content):
+            stub += " " + marker(skill)  # the model must not act on instructions it no longer has
+        rows[i] = {**rows[i], "content": stub}
 
 
 def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set[int], summary: str,
@@ -86,6 +105,7 @@ def assemble(rows: Sequence[Row], window: Window, tail_start: int, carriers: set
     if missing:
         listed = "".join(f"\n- {archive.display(ref)}" for ref in missing)
         summary += f"\n\n{texts()['post']['archive_heading']}{listed}"
+    summary, head, tail = with_rule(summary, head, tail)
     return _restate(_place(head, tail, window.start, summary), _in_flight(originals))
 
 
@@ -139,11 +159,14 @@ def _paired(rows: list[dict[str, Any]], carrier: dict[str, Any]) -> Assembled:
 
 
 def _in_flight(rows: Sequence[Row]) -> str | None:
-    """The newest request when no text reply has answered it yet (the turn is mid-way), as typed."""
-    marker = texts()["frame"]["in_progress"]
+    """The newest request when no text reply has answered it yet (the turn is mid-way), as typed.
+    A steer belongs to the turn it was sent into and never stands for its request. A request an
+    earlier compaction moved onto its summary row (restated, or merged after the end marker) counts:
+    that row is then its only copy."""
     for i in range(len(rows) - 1, -1, -1):
-        text = text_of(rows[i])
-        if is_real_user(rows[i]) or (is_carrier(rows[i]) and marker in text):
+        task = _carried_request(rows[i]) if is_carrier(rows[i]) else _unframed(text_of(rows[i])) \
+            if _is_request(rows[i]) else None
+        if task is not None:
             break
     else:
         return None
@@ -152,19 +175,46 @@ def _in_flight(rows: Sequence[Row]) -> str | None:
             break
         if text_of(row).strip():
             return None
-    task = text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
     return task if task.strip() else None
+
+
+def _unframed(text: str) -> str:
+    """A request as typed, without the frame an earlier restatement put ahead of it."""
+    marker = texts()["frame"]["in_progress"]
+    return text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
+
+
+def _is_request(row: Row) -> bool:
+    return is_real_user(row) and not _is_steer(text_of(row))
+
+
+def _is_steer(text: str) -> bool:
+    return text.lstrip().startswith(texts()["frame"]["steer"])
+
+
+def _carried_request(row: Row) -> str | None:
+    """The request a user-role summary row carries after its last end marker, without the restating
+    frame; None when nothing follows the marker but a steer."""
+    frame = texts()["frame"]
+    text = text_of(row)
+    if row.get("role") != "user" or frame["end"] not in text:
+        return None
+    after = text.rsplit(frame["end"], 1)[1]
+    if frame["in_progress"] in after:
+        return _unframed(after)
+    return after.removeprefix("\n\n") if after.strip() and not _is_steer(after) else None
 
 
 def _restate(built: Assembled, task: str | None) -> Assembled:
     """A request the summary swallowed while it was still being worked on is said again after the
     summary (whose prefix tells the model to act only on what follows it): merged onto the summary
-    row when the rows end on a user turn, else as its own user row. The old copy kept ahead of the
-    summary is dropped."""
+    row, ahead of a steer it carries, when the rows end on a user turn, else as its own user row. The
+    old copy kept ahead of the summary is dropped."""
     frame = texts()["frame"]
     rows, carrier = list(built.rows), built.rows[built.carrier]
-    after = text_of(carrier).split(frame["end"], 1)
-    if task is None or any(map(is_real_user, rows[built.carrier + 1:])) or len(after) < 2 or after[1].strip():
+    text = text_of(carrier)
+    if task is None or frame["end"] not in text or any(map(_is_request, rows[built.carrier + 1:])) \
+            or _carried_request(carrier) is not None:
         return built
     last_visible = next((r for r in map(visible_role, reversed(rows)) if r is not None), None)
     kept = [row for row in rows if row is carrier or row.get("role") != "user" or text_of(row) != task]
@@ -180,8 +230,12 @@ def _restate(built: Assembled, task: str | None) -> Assembled:
             carrier["role"] = "user"
             last_visible = next((r for r in map(visible_role, reversed(kept)) if r is not None), None)
     restated = f"{frame['in_progress']}\n{task}"
-    if last_visible == "user":
-        carrier["content"] = f"{text_of(carrier)}\n\n{restated}"
+    if last_visible == "user" and visible_role(carrier) == "user":
+        summary, end, steer = text.rpartition(frame["end"])
+        carrier["content"] = f"{summary}{end}\n\n{restated}{steer}"
+    elif last_visible == "user":  # an assistant summary, a steer after it: the request goes ahead of the steer
+        at = next(i for i in range(kept.index(carrier) + 1, len(kept)) if kept[i].get("role") == "user")
+        kept[at] = {**kept[at], "content": f"{restated}\n\n{text_of(kept[at])}"}
     else:
         kept.append({"role": "user", "content": restated})
     return Assembled(tuple(kept), next(i for i, row in enumerate(kept) if row is carrier))
