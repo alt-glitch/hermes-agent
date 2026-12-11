@@ -19,6 +19,7 @@ from typing import Any
 from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
+from hermes.core.ids import SessionId, new_local_session_id
 from hermes.model import RouteError
 from hermes.store import ChatColumns
 
@@ -31,7 +32,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     if missing:
         sys.stderr.write(f"hermes: {', '.join(missing)} is not supported by this build yet\n")
         return 2
-    session_id = "local-" + os.urandom(32).hex()
+    session_id = new_local_session_id()
     options = local_chat(replace(options, source="oneshot", oneshot=True), session_id)
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
@@ -60,7 +61,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 
 
-def local_chat(options: SessionOptions, session_id: str, *, filed_as: str | None = None) -> SessionOptions:
+def local_chat(options: SessionOptions, session_id: SessionId, *, filed_as: str | None = None) -> SessionOptions:
     """*options* for a conversation of the local user at this terminal (`hermes`, `chat -q`, `-z`), named
     and filed as `main` files one: a direct chat whose id is *session_id* (`local-` and 64 hex digits;
     `main` derives the hex from its gateway's create request, a retry key nothing reads back), owned by

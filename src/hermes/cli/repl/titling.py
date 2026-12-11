@@ -15,6 +15,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.ids import SessionId
+from hermes.core.ids import session_id as parse_session_id
+
 if TYPE_CHECKING:
     from hermes.agent import Session
     from hermes.store.catalog import Catalog
@@ -28,7 +31,7 @@ _ONESHOT = "oneshot"
 
 
 class Titler:
-    def __init__(self, home: Path, on_titled: Callable[[str], None] = lambda session_id: None) -> None:
+    def __init__(self, home: Path, on_titled: Callable[[SessionId], None] = lambda session_id: None) -> None:
         self.home = home
         self.on_titled = on_titled
 
@@ -40,7 +43,7 @@ class Titler:
         if derived is None:
             return
         self._with_catalog(lambda catalog: self._derive(catalog, session_id, derived))
-        self.on_titled(session_id)
+        self.on_titled(parse_session_id(session_id))
 
     def answered(self, session: Session, text: str) -> None:
         """The turn was answered: ask for the model's title in the background."""
@@ -57,7 +60,7 @@ class Titler:
         db = open_state(self.home)
         try:
             stored = SessionStore(db).rename(session_id, title)
-            self.on_titled(session_id)
+            self.on_titled(parse_session_id(session_id))
             return stored, ""
         except TitleRefused as refused:
             return False, str(refused)
@@ -87,7 +90,7 @@ class Titler:
             return
         if titled is not None:
             self._with_catalog(lambda catalog: catalog.auto_title(session.id, *titled))
-            self.on_titled(session.id)
+            self.on_titled(parse_session_id(session.id))
 
     def _with_catalog[T](self, use: Callable[[Catalog], T]) -> T | None:
         from hermes.store.catalog import Catalog

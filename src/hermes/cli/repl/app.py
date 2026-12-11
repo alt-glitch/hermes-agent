@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from hermes.agent import Event, OpenQuestion, Session, ToolFinished, TurnEnded, UsageReported
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Launch
+    from hermes.core.ids import SessionId
 
 _FORCE_EXIT_WINDOW = 2.0  # a second Ctrl+C this soon after the first leaves at once
 _PUMP_INTERVAL = 0.05
@@ -789,7 +790,7 @@ class Repl:
         meter.context = turn.anchor + sum((len(str(dict(row))) + 3) // 4 for row in later)
         meter.estimated = bool(later)
 
-    def _titled(self, session_id: str) -> None:
+    def _titled(self, session_id: SessionId) -> None:
         """A title was stored (any thread): show it on the next repaint."""
         self.view.forget_title(session_id)
         self._invalidate()

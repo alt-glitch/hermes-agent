@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from hermes.cli.repl.toolrows import Row
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
+    from hermes.core.ids import SessionId
     from hermes.model import ToolCall
     from hermes.slash.reply import Reply
     from hermes.tools import ToolSurface
@@ -376,7 +377,7 @@ class View:
                        tool_calls=stats.tool_calls))
         return "\n".join(lines)
 
-    def forget_title(self, session_id: str) -> None:
+    def forget_title(self, session_id: SessionId) -> None:
         """The stored title changed: the next repaint reads it again."""
         self._titles.pop(session_id, None)
 
