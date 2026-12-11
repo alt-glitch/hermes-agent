@@ -113,6 +113,9 @@ class AgentEngine:
     platform_of: Callable[[str], str | None] = lambda _source: None
     """The platform a session of this source runs as (a messaging host maps `telegram` to itself);
     None: the surface this server gives the source (`surface_of`)."""
+    notice: Callable[[SessionId, str], None] | None = None
+    """Shows a line on a conversation's stream outside its turns: what a background review saved
+    (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -250,6 +253,8 @@ class AgentEngine:
         return self.platform_of(source) or surface_of(source)
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
+        if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
+            opened.session.on_review(lambda saved: notice(key, saved.summary()))
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)
