@@ -126,7 +126,10 @@ def test_a_picture_in_and_a_picture_out(world: World, tmp_path: Path) -> None:
     standin.wait(standin.sent)
     staged = list((home / "attachments").rglob("*.jpg"))
     assert len(staged) == 1 and staged[0].read_bytes() == b"\xff\xd8\xff\xe0jpeg"
-    assert user_texts(log)[0].startswith("[image]")
+    # the picture reaches the agent's image path (described for a model without vision, as `main` does),
+    # and the adapter's own placeholder text follows
+    first = user_texts(log)[0]
+    assert first.startswith("[The user sent an image") and first.endswith("[image]"), first
     standin.deliver(port, [standin.message("draw one", message_id="m9")])
     image = standin.wait(lambda: standin.sent("image"))[0][1]
     url = image["originalContentUrl"]

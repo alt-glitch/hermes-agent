@@ -149,7 +149,12 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert user.endswith("Summarize my inbox")
 
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not any(r[2] == "delivered" for r in _rows(home)):
+    def settled() -> bool:   # the execution row and the job's record are written one after the other
+        stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"]
+        return (any(r[2] == "delivered" for r in _rows(home))
+                and any(j["id"] == "a1b2c3d4e5f6" and j.get("last_status") for j in stored))
+
+    while time.monotonic() < deadline and not settled():
         time.sleep(0.1)
     rows = _rows(home)
     assert [(r[0], r[1], r[2], r[4]) for r in rows] == [("a1b2c3d4e5f6", "completed", "delivered", "builtin")]
