@@ -116,6 +116,8 @@ describe('reading the status', () => {
 
   test('an older CLI, no Hermes here, or another target read as unsupported', async () => {
     expect(await rig({ mode: 'older' }).service.status()).toEqual({ ok: true, status: UNSUPPORTED })
+    // What the rewrite's CLI answers today (`hermes.cli.context.not_built_message`, exit 69).
+    expect(await rig({ mode: 'unbuilt' }).service.status()).toEqual({ ok: true, status: UNSUPPORTED })
     expect(await rig({ installed: false }).service.status()).toEqual({ ok: true, status: UNSUPPORTED })
     const remote = rig({ target: 'remote' })
     expect(await remote.service.status()).toEqual({ ok: true, status: UNSUPPORTED })

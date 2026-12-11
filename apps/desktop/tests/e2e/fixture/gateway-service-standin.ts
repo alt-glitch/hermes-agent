@@ -5,6 +5,7 @@
  * The login unit is a JSON file, `<STANDIN_DIR>/gateway-service.json` ({installed, enabled,
  * choice}); every run appends its argv to `gateway-service-calls.jsonl`. Knobs:
  * - STANDIN_SERVICE=older: exit 2 with what a CLI without `service-status` prints.
+ * - STANDIN_SERVICE=unbuilt: exit 69 as a rewrite build without the command does.
  * - STANDIN_SERVICE=hang: never answer.
  * - STANDIN_SERVICE=stuck: install and uninstall exit 0 and change nothing.
  * - STANDIN_SERVICE=fail: install and uninstall exit 1 with a reason on stderr.
@@ -30,6 +31,10 @@ export async function serviceCommand(args: readonly string[], dir: string): Prom
       "usage: hermes gateway [-h] ...\nhermes gateway: 'service-status' is not a `hermes gateway` command.\n",
     )
     return 2
+  }
+  if (mode === 'unbuilt') {
+    process.stderr.write('`hermes gateway service-status` is not in this build of Hermes yet.\n')
+    return 69
   }
   const file = join(dir, 'gateway-service.json')
   const unit: Unit = existsSync(file)

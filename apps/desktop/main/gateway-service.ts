@@ -59,9 +59,13 @@ export const TIMEOUTS = { statusMs: 20_000, changeMs: 90_000 } as const
 
 const NOT_INSTALLED = 'Hermes is not installed on this computer'
 const NOT_LOCAL = "Refused start-at-login access: this window is not connected to this computer's gateway"
-// Exit 2 from a CLI that predates `service-status`: the rewrite's parser names the unknown command;
-// argparse's wording covers older builds. Any other exit 2 is a real failure, not "unsupported".
-const OLDER_CLI = /'service-status' is not a `[^`]*` command|invalid choice|unrecognized arguments/i
+// A CLI without `service-status`: exit 2 from one that predates it (Hermes' parser names the
+// unknown command; argparse's wording covers older builds), or exit 69 from a rewrite build that
+// has not built it yet. Any other failure is real and gets Retry, not "unsupported".
+const WITHOUT_SERVICE_STATUS: Readonly<Record<number, RegExp>> = {
+  2: /'service-status' is not a `[^`]*` command|invalid choice|unrecognized arguments/i,
+  69: /`hermes gateway service-status` is not in this build of Hermes yet/,
+}
 
 const BACKENDS: readonly GatewayServiceStatus['backend'][] = ['launchd', 'systemd', 'windows']
 const CHOICES: readonly GatewayServiceStatus['choice'][] = ['install', 'decline']
@@ -155,7 +159,7 @@ export class GatewayService {
     const hermes = this.#hermes()
     if ('unsupported' in hermes) return { ok: true, status: UNSUPPORTED }
     const run = await this.#run(hermes.command, STATUS, this.#timeouts.statusMs)
-    if (run.kind === 'exited' && run.code === 2 && OLDER_CLI.test(run.stderr)) {
+    if (run.kind === 'exited' && WITHOUT_SERVICE_STATUS[run.code ?? -1]?.test(run.stderr) === true) {
       this.#deps.log.info('gateway-service', 'this hermes has no service-status', {
         stderr: lastLine(run.stderr),
       })
