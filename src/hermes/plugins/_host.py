@@ -141,9 +141,13 @@ class Plugins:
             if entry is None or entry.manifest is None or not entry.usable:
                 raise KeyError(plugin_id)
             handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self.store.user,
-                                  dotenv=self._dotenv, emit=self.emit, complete=self.complete)
+                                  dotenv=self._dotenv, emit=self._emit, complete=self.complete)
             self._activations[plugin_id] = Activation(handle, load_timeout=self.load_timeout)
         return self._activations[plugin_id]
+
+    def _emit(self, session_id: str, plugin: str, event: str, payload: Mapping[str, Any]) -> bool:
+        """Through whatever delivers events in this process now (the RPC server attaches one when it serves)."""
+        return bool(self.emit(session_id, plugin, event, payload)) if self.emit is not None else False
 
     def _dotenv(self) -> Mapping[str, str]:
         return self.store.env().raw
