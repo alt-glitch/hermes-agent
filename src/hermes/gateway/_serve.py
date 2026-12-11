@@ -323,8 +323,10 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
 
 def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     """The whole process: claim, serve, exit code."""
+    from hermes.core import tls
     from hermes.gateway import _fleet, _host
 
+    tls.install()  # before any adapter library builds its own default context
     own = profile_environ(home, environ)
     tree, _user = load_config(home, own, quiet=True)
     reason: str | None = None

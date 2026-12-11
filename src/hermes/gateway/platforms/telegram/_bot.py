@@ -5,18 +5,21 @@
 What can go wrong is told apart for the caller: the request never left (`NotSent`: safe to retry),
 it left and no answer came (`Lost`: a write's fate is unknown), or the API answered with an error
 (`Refused`, carrying `error_code`, `description` and `parameters.retry_after`). Proxies come from
-`TELEGRAM_PROXY`, else the profile's `HTTPS_PROXY`; TLS uses certifi's bundle when present.
+`TELEGRAM_PROXY`, else the profile's `HTTPS_PROXY`; TLS trusts the machine's store (`core.tls`).
 """
 from __future__ import annotations
 
 import asyncio
 import http.client
 import json
+import os
 import ssl
 import urllib.parse
 import uuid
 from dataclasses import dataclass
 from typing import Any
+
+from hermes.core import tls
 
 
 class NotSent(Exception):
@@ -69,12 +72,7 @@ class Bot:
 
     def _ssl(self) -> ssl.SSLContext:
         if self._context is None:
-            try:
-                import certifi
-
-                self._context = ssl.create_default_context(cafile=certifi.where())
-            except ImportError:
-                self._context = ssl.create_default_context()
+            self._context = tls.context(os.environ)
         return self._context
 
     def _call(self, method: str, params: dict[str, Any], timeout: float,

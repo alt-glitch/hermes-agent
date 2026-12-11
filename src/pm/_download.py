@@ -31,10 +31,17 @@ class DownloadError(Exception):
 
 
 def tls_context() -> ssl.SSLContext:
-    """The system's trust store, or a known CA bundle when the interpreter ships none (a
-    standalone CPython on macOS loads no system roots by itself)."""
+    """The OS certificate store through truststore, as `main`'s pm trusts it (a corporate root installed on the
+    machine verifies). Where pm runs on an interpreter without it, the system's OpenSSL store, or a known CA
+    bundle when the interpreter ships none (a standalone CPython on macOS loads no system roots by itself)."""
     import ssl
 
+    try:
+        import truststore
+    except ImportError:
+        pass
+    else:
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context = ssl.create_default_context()
     if context.cert_store_stats().get("x509_ca", 0) == 0:
         for bundle in (os.environ.get("SSL_CERT_FILE"), "/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",

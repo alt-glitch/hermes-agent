@@ -5,7 +5,7 @@ in a worker thread and returns the platform's answer whatever its status, so eac
 own error shapes. What cannot be an answer is raised: the request never left (`NotSent`, safe to
 retry: nothing happened) or it left and no answer came (`Lost`: a write's fate is unknown, which an
 adapter reports as `SendResult.unknown`). `lines` reads a streamed response (server-sent events,
-JSON lines) line by line. Proxies come from the adapter's settings; TLS uses certifi's bundle.
+JSON lines) line by line. Proxies come from the adapter's settings; TLS trusts the machine's store (`core.tls`).
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import http.client
 import json
+import os
 import ssl
 import threading
 import urllib.parse
@@ -21,6 +22,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core import tls
 from hermes.gateway.types import SendResult, Wait
 
 _REDIRECTS = 5
@@ -222,18 +224,7 @@ class Web:
 
     def _ssl(self) -> ssl.SSLContext:
         if self._context is None:
-            if not self.verify:
-                context = ssl.create_default_context()
-                context.check_hostname = False
-                context.verify_mode = ssl.CERT_NONE
-                self._context = context
-                return context
-            try:
-                import certifi
-
-                self._context = ssl.create_default_context(cafile=certifi.where())
-            except ImportError:
-                self._context = ssl.create_default_context()
+            self._context = tls.context(os.environ, verify=self.verify)
         return self._context
 
 
