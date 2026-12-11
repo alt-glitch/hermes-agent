@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from hermes.tools.cron import _checks, _scan, _schedule, _store
-from hermes.tools.cron._call import Call, align_skills, guard_terminal
-from hermes.tools.cron._schedule import Schedule
+from hermes.cron import jobs as _store
+from hermes.cron.schedule import to_stored
+from hermes.cron.tool import _checks, _scan, _schedule
+from hermes.cron.tool._call import Call, align_skills, guard_terminal
 
 Updates = dict[str, Any]
 _MODE_KEYS = frozenset({"monitor_script", "monitor_url", "no_agent", "script"})
@@ -104,7 +105,7 @@ def _run_fields(c: Call, job: dict[str, Any], u: Updates) -> str | None:
             return "grace_minutes only applies to cron schedules."
     if a["schedule"] is not None:
         parsed = _schedule.parse(str(a["schedule"]), c.job_zone(_pick(u, job, "timezone")), c.now())
-        u["schedule"], u["schedule_display"] = parsed.to_json(), parsed.display
+        u["schedule"], u["schedule_display"] = to_stored(parsed), parsed.display
         if job.get("state") != "paused":
             u["state"], u["enabled"] = "scheduled", True
     return None
@@ -183,8 +184,8 @@ def _empty(record: dict[str, Any]) -> bool:
 
 def _reschedule(c: Call, merged: dict[str, Any], u: Updates) -> None:
     """A new schedule, or a new zone for the same one, moves the next run (unless paused)."""
-    schedule = Schedule.from_json(merged.get("schedule"))
     zone = c.job_zone(merged.get("timezone"))
+    schedule = _schedule.from_json(merged.get("schedule"), zone)
     if "schedule" in u:
         merged["schedule_display"] = u.get("schedule_display", merged.get("schedule_display"))
         if merged.get("state") != "paused" and schedule is not None:

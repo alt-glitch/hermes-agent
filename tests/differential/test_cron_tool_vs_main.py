@@ -23,7 +23,7 @@ from main_tree import hermes, launcher, requires_main
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.cron.manage import cronjob_manage
+from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
@@ -404,13 +404,20 @@ print(json.dumps([parsed, nexts, intervals]))
 '''
 
 
+def _epoch(text: str | None) -> float | None:
+    from datetime import datetime
+
+    return None if text is None else datetime.fromisoformat(text).timestamp()
+
+
 def test_schedules_parse_and_advance_as_main() -> None:
     """Schedule grammar, cron next runs (across both 2026 DST changes in New York, month ends and
     leap days) and interval next runs agree with `main`'s croniter-based scheduler."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
-    from hermes.tools.cron import _schedule
+    from hermes.cron.schedule import to_stored
+    from hermes.cron.tool import _schedule
 
     zone = ZoneInfo(ZONE)
     with tempfile.TemporaryDirectory(prefix="cron-sched-", dir=os.environ.get("CRON_DIFF_TMP")) as tmp:
@@ -424,17 +431,24 @@ def test_schedules_parse_and_advance_as_main() -> None:
     now = datetime.now(zone)
     for text, theirs in zip(SCHEDULE_TEXTS, parsed, strict=True):
         try:
-            mine = _schedule.parse(text, zone, now).to_json()
+            mine = to_stored(_schedule.parse(text, zone, now))
         except ValueError:
             mine = None
         if theirs is not None and theirs["kind"] == "once" and text.startswith("in "):
             theirs["run_at"] = mine["run_at"] if mine else None  # taken from the clock on each side
         assert mine == theirs, text
     for expr, row in zip(EXPRESSIONS, nexts, strict=True):
-        schedule = _schedule.Schedule("cron", expr, expr=expr)
+        schedule = _schedule.Cron.of(expr)
         mine = [_schedule.next_run(schedule, zone, now, datetime.fromisoformat(b)) for b in BASES]
-        assert mine == row, expr
-    hourly = _schedule.Schedule("interval", "x", minutes=90)
+        # Same instants. `main` (croniter) can spell a wall time in a gap with the offset before it
+        # (`02:00-05:00`); the rewrite writes the wall time the clock showed (`03:00-04:00`).
+        # Intended difference (contracts/intended/REASONS.md, cron fold row): from a base inside the
+        # repeated hour's second pass, croniter walks that pass's wall times again (01:45 EST after
+        # 01:30 EST); the rewrite fires each wall time once, on its first pass, whatever the base.
+        second_pass = {i for i, b in enumerate(BASES) if datetime.fromisoformat(b).astimezone(zone).fold == 1}
+        assert [_epoch(t) for i, t in enumerate(mine) if i not in second_pass] == \
+            [_epoch(t) for i, t in enumerate(row) if i not in second_pass], expr
+    hourly = _schedule.Every(90, "x")
     # main reads a stored last run into the profile's zone first; the interval keeps that zone.
     mine = [_schedule.next_run(hourly, zone, now, datetime.fromisoformat(b).astimezone(zone)) for b in BASES]
     assert mine == intervals

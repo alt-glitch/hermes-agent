@@ -16,11 +16,12 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.tools.cron import _checks, _ledger, _scan, _schedule, _store, _view
-from hermes.tools.cron import _update as _update_mod
-from hermes.tools.cron._call import Call
-from hermes.tools.cron._schedule import Schedule
-from hermes.tools.cron._store import AmbiguousReference, StoreError
+from hermes.cron import jobs as _store
+from hermes.cron.jobs import AmbiguousReference, StoreError
+from hermes.cron.schedule import kind, to_stored
+from hermes.cron.tool import _checks, _ledger, _scan, _schedule, _view
+from hermes.cron.tool import _update as _update_mod
+from hermes.cron.tool._call import Call
 from hermes.tools.dispatch import tool_error
 from hermes.tools.types import ToolContext
 
@@ -127,8 +128,9 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
     now = c.now()
     schedule = _schedule.parse(str(a["schedule"]), c.job_zone(zone_name), now)
     times = _checks.repeat_times(a["repeat"])
-    times = 1 if schedule.kind == "once" and times is None else times
-    first = schedule.run_at if schedule.kind == "once" else None
+    once = isinstance(schedule, _schedule.Once)
+    times = 1 if once and times is None else times
+    first = schedule.run_at if isinstance(schedule, _schedule.Once) else None
     origin = _view.origin(c.ctx.environ, c.ctx.async_delivery, first, now)
     script = _checks.optional_text(a["script"])
     knobs = {"enabled_toolsets": _checks.toolsets(a["enabled_toolsets"]),
@@ -138,7 +140,7 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
              "wrap_response": _checks.tristate(c.wrap_response(), "wrap_response", "inherit cron.wrap_response")}
     monitor_script, monitor_url = _checks.optional_text(a["monitor_script"]), _checks.optional_text(a["monitor_url"])
     _checks.mode(monitor_script, monitor_url, bool(a["no_agent"]), script)
-    _checks.schedule_knobs(schedule.kind, zone_name, knobs["grace_minutes"])
+    _checks.schedule_knobs(kind(schedule), zone_name, knobs["grace_minutes"])
     prompt = _store.text(a["prompt"]).strip()
     if not prompt and not script and not skills:
         raise ValueError(_update_mod.EMPTY_PAYLOAD)
@@ -156,7 +158,7 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
         "script": script, "no_agent": bool(a["no_agent"]), "monitor_script": monitor_script,
         "monitor_url": monitor_url, "monitor_state": None,
         "context_from": (_checks.str_list(refs) or None) if isinstance(refs, list) else None,
-        "schedule": schedule.to_json(), "schedule_display": schedule.display,
+        "schedule": to_stored(schedule), "schedule_display": schedule.display,
         "repeat": {"times": times, "completed": 0}, "enabled": not paused,
         "state": "paused" if paused else "scheduled", "paused_at": stamp if paused else None,
         "paused_reason": ((a["paused_reason"] or "").strip() or "Created paused; awaiting operator approval.")
@@ -214,15 +216,17 @@ def _pause(c: Call, job: dict[str, Any]) -> str:
 
 
 def _resume(c: Call, job: dict[str, Any]) -> str:
-    schedule, zone = Schedule.from_json(job.get("schedule")), c.job_zone(job.get("timezone"))
+    zone = c.job_zone(job.get("timezone"))
+    schedule = _schedule.from_json(job.get("schedule"), zone)
     now, skip_missed = c.now(), bool(job.get(_SKIP_MISSED))
     stored = _schedule.instant(job.get("next_run_at"), zone)
-    if schedule is not None and schedule.kind != "once" and not skip_missed and stored is not None and stored <= now:
+    recurring = schedule is not None and not isinstance(schedule, _schedule.Once)
+    if recurring and not skip_missed and stored is not None and stored <= now:
         nxt = job["next_run_at"]  # a slot missed while paused stays due; the scheduler's catch-up rule decides
     else:
         nxt = _schedule.next_run(schedule, zone, now) if schedule else None
     due = _schedule.instant(nxt, zone)
-    if schedule is not None and schedule.kind == "once" and (nxt is None or (skip_missed and due and due <= now)):
+    if isinstance(schedule, _schedule.Once) and (nxt is None or (skip_missed and due and due <= now)):
         raise ValueError(f"Cannot resume: one-shot time {schedule.run_at} is in the past (grace window: "
                          f"{0 if skip_missed else _schedule.ONESHOT_GRACE_SECONDS}s) and will never fire.")
     updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": nxt}
