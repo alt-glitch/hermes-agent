@@ -73,15 +73,15 @@ class Access:
               trusted: bool = False) -> Access:
         env, extra = settings.secrets, settings.extra
 
-        def listed(name: str, *keys: str) -> frozenset[str]:
+        def listed(name: str, *keys: str, people: bool = True) -> frozenset[str]:
             found = id_list(env.get(name))
             for key in keys:
                 found |= id_list(extra.get(key))
-            return frozenset(_lower(i) for i in found) if fold else found
+            return frozenset(_lower(i) for i in found) if fold and people else found   # chat ids stay exact
 
         users = listed(f"{prefix}_ALLOWED_USERS", "allow_from", "allowed_users") | listed("GATEWAY_ALLOWED_USERS")
         group_users = listed(f"{prefix}_GROUP_ALLOWED_USERS", "group_allow_from")
-        group_chats = listed(f"{prefix}_GROUP_ALLOWED_CHATS", "group_allowed_chats")
+        group_chats = listed(f"{prefix}_GROUP_ALLOWED_CHATS", "group_allowed_chats", people=False)
         return cls(allow_all=_truthy(env, f"{prefix}_ALLOW_ALL_USERS"), users=users, group_users=group_users,
                    group_chats=group_chats, any_list=bool(users or group_users or group_chats),
                    gateway_allow_all=_truthy(env, "GATEWAY_ALLOW_ALL_USERS"), approved=approved, fold=fold,
