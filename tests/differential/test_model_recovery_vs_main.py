@@ -53,6 +53,8 @@ class Case:
     # A difference left in another owner's code: the requests and words are judged, and the test is an
     # expected failure (strict) on `auth.json` until that code changes.
     pending: str = ""
+    # A scenario `main` cannot be run on in this harness: skipped with the reason, never counted as a match.
+    unjudged: str = ""
 
 
 PRIMARY = "model:\n  provider: deepseek\n  default: deepseek-chat\n"
@@ -281,10 +283,10 @@ BENCH_KEYS = {"last_error_reset_at"}
 # client it builds), `row_version` is the store's per-row write counter (`credentials/store.py`, ignored by `main`).
 NOT_JUDGED = {"request_count", "row_version"}
 # What a refresh writes beside the tokens, the sign-in code's (`credentials/oauth.py`, the model lead's) and not yet
-# as `main` writes it (`plans/model.md`, "Recovery helper (round 3)"): `last_auth_error.reason` ("refresh_failure";
-# `main` says "credential_pool_refresh_failure" for a refresh during a turn), Nous's `tls` block, and the inference
-# URL `main` heals to its default when a Nous refresh is refused.
-ELSEWHERE = {"reason", "tls", "inference_base_url"}
+# as `main` writes it (`plans/model.md`, "Recovery helper (round 3)"): Nous's `tls` block, and the inference URL
+# `main` heals to its default when a Nous refresh is refused. (`last_auth_error.reason` is judged since rw/model
+# wrote `main`'s `credential_pool_refresh_failure` for a refresh during a turn.)
+ELSEWHERE = {"tls", "inference_base_url"}
 STATUS = ("last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
           "last_error_reset_at")
 
@@ -394,8 +396,10 @@ SCENARIOS.update({
     "three keys: a reset bench, a refused key, the third; the next run starts from the third": Case(
         PRIMARY, THREE_KEYS, [RESET_HOUR, REFUSED, OK], runs=2),
     "Anthropic 429 with anthropic-ratelimit-tokens-reset, two keys: the model benched on the first, the second key":
-        (ANTHROPIC, "ANTHROPIC_API_KEY=sk-ant-api03-one\nANTHROPIC_API_KEY_2=sk-ant-api03-two\n"
-                    "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK]),
+        Case(ANTHROPIC, "ANTHROPIC_API_KEY=sk-ant-api03-one\nANTHROPIC_API_KEY_2=sk-ant-api03-two\n"
+                        "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK],
+             unjudged="main ends with its generic 'Something went wrong' before its first request at the stand-in "
+                      "(cause not found); the reset header itself is judged on the DeepSeek scenarios"),
     "Codex usage_limit_reached every time on the only login: the words name the reset": Case(
         CODEX + NO_CYCLES, CODEX_ENV, [CODEX_SPENT], CODEX_AUTH),
 })
@@ -404,6 +408,8 @@ SCENARIOS.update({
 @pytest.mark.parametrize("name", list(SCENARIOS))
 def test_recovery_sends_what_main_sends(tmp_path: Path, name: str) -> None:
     scenario = case(SCENARIOS[name])
+    if scenario.unjudged:
+        pytest.skip(scenario.unjudged)
     main, ours = run("main", tmp_path, scenario), run("ours", tmp_path, scenario)
     if scenario.pending:
         assert (ours["sent"], ours["tokens"], ours["outputs"]) == (main["sent"], main["tokens"], main["outputs"])

@@ -625,7 +625,8 @@ class Caller:
             return False
         attempt.refreshed.add(ref)
         try:
-            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.value)
+            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.value,
+                              reason="credential_pool_refresh_failure")
         except RefreshError:
             return False
         assert credential is not None
