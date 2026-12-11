@@ -61,7 +61,7 @@ def test_allowed_once_runs_the_real_command_shown_with_nothing_hidden(stdio: Any
     answer = {"kind": "approval", "decision": "once"}
     assert peer.call("turn.respond", {"session": "ap-once", "prompt": prompt["id"], "answer": answer})["accepted"]
     assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
-    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered"}]
+    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered", "reason": None}]
     assert not target.exists()  # the real name, with its zero-width space, was removed
     assert _tool_result(peer, "ap-once")["exit_code"] == 0
 
@@ -98,7 +98,7 @@ def test_nobody_answering_expires_the_card_and_runs_nothing(stdio: Any, tmp_path
     prompt = peer.until("prompt.opened")["event"]["prompt"]
     assert prompt["expires_at"] - prompt["expires_at"] // 1 >= 0  # a number the client can count down to
     assert peer.until("turn.finished", since=0, timeout=30)["event"]["outcome"] == "answered"
-    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "expired"}]
+    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "expired", "reason": None}]
     late = peer.call("turn.respond", {"session": "ap-late", "prompt": prompt["id"],
                                       "answer": {"kind": "approval", "decision": "once"}})
     assert late == {"accepted": False}
@@ -113,7 +113,8 @@ def test_an_interrupt_while_asking_withdraws_the_card_and_runs_nothing(stdio: An
     prompt = peer.until("prompt.opened")["event"]["prompt"]
     peer.call("turn.interrupt", {"session": "ap-stop"})
     assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
-    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn"}]
+    assert _closed(peer) == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn",
+                             "reason": "turn_ended"}]
     state = peer.call("session.follow", {"session": "ap-stop", "epoch": "stale"})
     assert state["head"] >= 1 and peer.events[-1]["event"]["state"]["prompts"] == []
     assert target.exists()

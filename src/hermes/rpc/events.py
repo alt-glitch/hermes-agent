@@ -169,6 +169,13 @@ class PromptClosed:
     kind: Literal["prompt.closed"] = "prompt.closed"
     prompt: PromptId
     outcome: Literal["answered", "withdrawn", "expired"]
+    reason: WithdrawReason | None = None
+    """Why a withdrawn question went away: its turn ended or was stopped (`turn_ended`); the asking tool stopped
+    waiting (`cancelled`), gave up waiting (`timed_out`) or could not reach anyone (`undelivered`); or an answer came
+    after it had closed (`late`). None when answered or expired."""
+
+
+type WithdrawReason = Literal["turn_ended", "cancelled", "timed_out", "undelivered", "late"]
 
 
 type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "truncated"]

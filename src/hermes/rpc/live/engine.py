@@ -62,7 +62,7 @@ from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.model import context_window
-from hermes.rpc.events import TurnOutcome
+from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
@@ -322,6 +322,10 @@ _END: dict[Status, ToolEnd] = {
 """The tools' `Status` as the wire says how a call ended: the one place the two meet."""
 
 
+_WITHDRAWN: dict[str, WithdrawReason] = {"timed_out": "timed_out", "undelivered": "undelivered"}
+"""Why the asking tool stopped waiting (the tools' question `Outcome`), as `prompt.closed` says it."""
+
+
 def surface_of(source: str) -> str:
     """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
     their own (`main` tells the model which one it is in); any other client gets the CLI's."""
@@ -401,10 +405,10 @@ class _Relay:
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)
-            case QuestionClosed(question_id, _outcome):
+            case QuestionClosed(question_id, outcome):
                 prompt = self.prompts.pop(question_id, None)
                 if prompt is not None:
-                    self.host.close_prompt(prompt)
+                    self.host.close_prompt(prompt, _WITHDRAWN.get(outcome.value, "cancelled"))
             case UsageReported(usage):
                 self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
