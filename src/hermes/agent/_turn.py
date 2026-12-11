@@ -73,6 +73,7 @@ Outcome = Continue | Restart | TurnResult
 @dataclass(frozen=True, slots=True)
 class Limits:
     max_iterations: int | None = None  # model calls per turn; None = unlimited
+    budget_warning: float | None = None  # `agent.budget_warning_ratio`: warn once at this share of the cap
     max_retries: int = 3               # `agent.api_max_retries`
     max_backoff: float = 30.0
 
@@ -88,6 +89,10 @@ BUDGET_SUMMARY_REQUEST = (
     "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response "
     "summarizing what you've found and accomplished so far, without calling any more tools.")
 BUDGET_EMPTY_SUMMARY = "I reached the iteration limit and couldn't generate a summary."
+# Once per turn, on the tool result that crosses `agent.budget_warning_ratio` of the cap.
+BUDGET_WARNING = ("[SYSTEM NOTICE — iteration budget checkpoint] You have used {used} of {maximum} iterations. "
+                  "Checkpoint durable progress now, then continue the task; do not stop solely because of this "
+                  "warning.")
 BUDGET_NO_SUMMARY = ("I ran out of steps for this turn ({limit} tool calls) before finishing, and couldn't "
                      "produce a summary. Send `continue` to keep going, or raise `max_iterations` in your config.")
 _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
@@ -167,6 +172,7 @@ class _State:
     redirects: int = 0                 # requests a redirect cut since the last reply
     calls: tuple[ToolCall, ...] = ()
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
+    budget_warned: bool = False
 
 
 def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
@@ -380,14 +386,14 @@ def _run_round(turn: Turn, state: _State) -> Outcome:
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
             outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
         for call, outcome in zip(calls, outcomes, strict=True):
-            _answer(turn, call, outcome)
+            _answer(turn, state, call, outcome)
     else:
         for call in calls:
             if turn.cancel.is_set:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, call, _run(turn, state, call))
+            _answer(turn, state, call, _run(turn, state, call))
     state.calls = ()
     return Continue(Phase.REQUEST)
 
@@ -403,6 +409,14 @@ def _context(turn: Turn, call: ToolCall) -> ToolContext:
     return replace(turn.tools, ask=asker, progress=lambda text: turn.emit(ToolProgress(call, text)))
 
 
-def _answer(turn: Turn, call: ToolCall, outcome: ToolOutcome) -> None:
-    if turn.transcript.add_result(call.id, outcome):
+def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> None:
+    """The result is stored as sent: the budget notice joins it before it is stored, never after."""
+    limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
+    sent = outcome
+    if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
+            and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
+        state.budget_warned = True
+        notice = BUDGET_WARNING.format(used=state.api_calls, maximum=limit)
+        sent = replace(outcome, content=f"{outcome.content}\n\n{notice}")
+    if turn.transcript.add_result(call.id, sent):
         turn.emit(ToolFinished(call, outcome.status, outcome.content))
