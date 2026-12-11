@@ -15,6 +15,12 @@ A reply's outbound write log is not here: a reply in flight when the process die
 resumed (its turn's outcome is unknown), so the log lives with the reply in memory (`_egress`).
 
 Rows older than `KEEP_DAYS` are pruned at open; platforms redeliver within minutes, not weeks.
+
+How old a kept message is decides whether it is still sent (`unsent`), and the wall clock is the
+wrong judge: NTP setting a Raspberry Pi's clock hours forward made a message admitted a second ago
+look hours old, and it was dropped. Each row also records the monotonic clock and the boot it was
+read in (`hermes.core.proc`'s boot id); within one boot the age is measured on that clock, which no
+clock change moves, and only across a reboot on the wall clock.
 """
 from __future__ import annotations
 
@@ -24,8 +30,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
+from hermes.core.proc import ProcessId
 from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, ReplyTarget, Sender
 
 KEEP_DAYS = 14
@@ -41,6 +49,8 @@ CREATE TABLE IF NOT EXISTS inbound (
     target TEXT NOT NULL,
     admitted_at REAL NOT NULL,
     body TEXT,
+    admitted_mono REAL,
+    boot TEXT,
     PRIMARY KEY (platform, bot, chat, message, edit)
 );
 CREATE TABLE IF NOT EXISTS api_requests (
@@ -84,8 +94,10 @@ def decode_target(raw: str) -> ReplyTarget:
 
 
 class Ledger:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, mono: Callable[[], float] = time.monotonic, boot: str | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._mono = mono
+        self._boot = boot if boot is not None else ProcessId.current().boot_id
         self._conn = sqlite3.connect(path, timeout=10, isolation_level=None, check_same_thread=False)
         self._lock = threading.Lock()
         with self._lock:
@@ -93,8 +105,9 @@ class Ledger:
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(_SCHEMA)
             columns = {row[1] for row in self._conn.execute("PRAGMA table_info(inbound)")}
-            if "body" not in columns:  # a ledger from before bursts were held
-                self._conn.execute("ALTER TABLE inbound ADD COLUMN body TEXT")
+            for column, kind in (("body", "TEXT"), ("admitted_mono", "REAL"), ("boot", "TEXT")):
+                if column not in columns:  # a ledger written before the column existed
+                    self._conn.execute(f"ALTER TABLE inbound ADD COLUMN {column} {kind}")
             cutoff = time.time() - KEEP_DAYS * 86400
             self._conn.execute("DELETE FROM inbound WHERE admitted_at < ?", (cutoff,))
             self._conn.execute("DELETE FROM api_requests WHERE admitted_at < ?", (time.time() - 86400,))
@@ -111,9 +124,9 @@ class Ledger:
         with self._lock:
             cursor = self._conn.execute(
                 "INSERT OR IGNORE INTO inbound (platform, bot, chat, message, edit, request, target, admitted_at,"
-                " body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " body, admitted_mono, boot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (platform, bot, inbound.chat.chat_id, inbound.message_id, inbound.edit, request,
-                 encode_target(target), time.time(), body))
+                 encode_target(target), time.time(), body, self._mono(), self._boot))
         return request if cursor.rowcount == 1 else None
 
     def bind(self, requests: list[str], session: str, sent: Inbound | None) -> None:
@@ -134,13 +147,22 @@ class Ledger:
     def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound]]:
         """(platform, request, session, message) of each kept message whose turn never began,
         oldest first; older than *max_age* seconds it is dropped (the user has moved on)."""
-        cutoff = time.time() - max_age
+        wall, mono = time.time(), self._mono()
         with self._lock:
-            self._conn.execute("UPDATE inbound SET body = NULL WHERE body IS NOT NULL AND admitted_at < ?",
-                               (cutoff,))
-            rows = self._conn.execute("SELECT platform, request, session, body FROM inbound WHERE body IS NOT NULL"
-                                      " ORDER BY admitted_at").fetchall()
-        return [(platform, request, session, decode_inbound(body)) for platform, request, session, body in rows]
+            rows = self._conn.execute("SELECT platform, request, session, body, admitted_at, admitted_mono, boot"
+                                      " FROM inbound WHERE body IS NOT NULL ORDER BY rowid").fetchall()
+            stale = [row[1] for row in rows if self._age(wall, mono, row[4], row[5], row[6]) > max_age]
+            self._conn.executemany("UPDATE inbound SET body = NULL WHERE request = ?", [(r,) for r in stale])
+        return [(platform, request, session, decode_inbound(body)) for platform, request, session, body, *_ in rows
+                if request not in stale]
+
+    def _age(self, wall: float, mono: float, admitted_at: float, admitted_mono: float | None,
+             boot: str | None) -> float:
+        """Seconds since a row was admitted: on the monotonic clock when it was read in this boot
+        (and, where the boot has no id, when that clock has not gone back), else on the wall."""
+        if admitted_mono is not None and boot == self._boot and mono >= admitted_mono:
+            return mono - admitted_mono
+        return wall - admitted_at
 
     def source(self, request: str) -> str | None:
         """The platform message id *request* came from."""
