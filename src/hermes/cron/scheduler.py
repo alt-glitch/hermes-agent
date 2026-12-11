@@ -98,6 +98,7 @@ class Outcome:
     text: str = ""            # the answer to deliver
     failure: Failure | None = None   # FAILED: why, typed
     manual: bool = False      # a run-now: never silently re-run
+    document: str = ""        # the run document it wrote
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]

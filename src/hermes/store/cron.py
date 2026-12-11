@@ -182,7 +182,22 @@ def _index_due(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_executions_occurrence'").fetchone() is None
 
 
-_PLAN = Plan((Step("executions.columns", _columns_due, _add_columns),
+def _table_due(conn: sqlite3.Connection) -> bool:
+    """A file `main` made for its incidents alone (they can precede the first execution) has no
+    `executions` table yet."""
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executions'").fetchone() is None
+
+
+def _create_table(conn: sqlite3.Connection) -> None:
+    text = (Path(__file__).parent / "schema" / "cron_executions.sql").read_text(encoding="utf-8")
+    ddl = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
+    for statement in (part.strip() for part in ddl.split(";")):
+        if statement:
+            conn.execute(statement)
+
+
+_PLAN = Plan((Step("executions.table", _table_due, _create_table),
+              Step("executions.columns", _columns_due, _add_columns),
               Step("executions.occurrence_index", _index_due, lambda c: c.execute(_OCCURRENCE_INDEX))),
              lambda conn: None, 0, None)  # one table, `main`'s: the copy and the log line say what changed
 
@@ -563,10 +578,11 @@ class Incident:
     alerted: Instant | None
     closed: Instant | None
     error: str
+    output_file: str = ""     # the run document the failure left ("" when none)
 
 
 _INCIDENT_COLUMNS = ("id, job_id, error_sig, state, failure_type, first_seen_at, last_seen_at, alerted_at, closed_at, "
-                     "error")
+                     "error, output_file")
 
 
 def _incident(row: tuple) -> Incident:
@@ -578,7 +594,7 @@ def _incident(row: tuple) -> Incident:
 
     state = row[3] if row[3] in IncidentState._value2member_map_ else IncidentState.DETECTED
     return Incident(IncidentId(row[0]), JobId(row[1]), row[2], IncidentState(state), row[4], at(row[5]) or Instant(0.0),
-                    at(row[6]) or Instant(0.0), at(row[7]), at(row[8]), row[9])
+                    at(row[6]) or Instant(0.0), at(row[7]), at(row[8]), row[9], row[10] or "")
 
 
 class Incidents:

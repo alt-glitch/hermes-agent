@@ -124,9 +124,9 @@ class Work:
             result, doc = self._no_agent(job, job.script, now, lost)
         else:
             result, doc = self._agent(job, now, execution.scheduled is None, lost)
-        turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
+        written = turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
         return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, result.failure,
-                       manual=execution.scheduled is None)
+                       manual=execution.scheduled is None, document=str(written))
 
     def _no_agent(self, job: Job, name: str, now: Instant, lost: threading.Event) -> tuple[turns.Result, str]:
         """The script is the job: its output is what is delivered; no model is called."""
@@ -214,7 +214,7 @@ class Work:
             self._patch(job, {"unreachable_retry": {"attempt": rung.attempt, "at": rung.at.at(job.zone).isoformat(),
                                                     "expr": _expr(job), "cause": rung.cause}})
             return Delivery.SUPPRESSED, ()
-        incident = self._incident(job, failed, now)
+        incident = self._incident(job, failed, now, outcome.document)
         verdict = failure.decide(job, failed, now, natural, outcome.manual, self.config.failures, incident,
                                  self.output_shown(job), self._backup_phrase(job))
         self._patch(job, {}, drop=("unreachable_retry",))
@@ -233,7 +233,7 @@ class Work:
                     self.books.incidents.alerted(key, self.clock())
                 return got.outcome, got.errors
 
-    def _incident(self, job: Job, failed: Failure, now: Instant) -> Incident | None:
+    def _incident(self, job: Job, failed: Failure, now: Instant, document: str) -> Incident | None:
         """The job's incident for this failure, opened or refreshed; None when the store fails (then the
         notice is told: an unreadable store never silences a failure)."""
         if self.books is None:
@@ -242,7 +242,7 @@ class Work:
         try:
             return self.books.incidents.record(failure.incident_key(job.id, sig), job.id, sig,
                                          str(self.redactor.redact(failed.error, Mode(force=True)))[:500],
-                                         failure.failure_type(failed), now, None)
+                                         failure.failure_type(failed), now, document or None)
         except (sqlite3.Error, OSError):
             log.warning("cron: job %s: the incident store failed; the failure is told", job.id, exc_info=True)
             return None
@@ -302,5 +302,30 @@ def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Co
                 Books(sched.ledger, incidents))
     try:
         sched.serve(work.run, stop, wake, deliverer=work.deliver)
+    finally:
+        sched.ledger.close()
+
+
+def serve_once(home: Home, environ: Mapping[str, str], tree: JsonMapping, *, agent_jobs: bool,
+               courier: Courier | None = None, turn: turns.Turn | None = None) -> int:
+    """One pass and the runs it fired, waited for (`hermes cron tick`). Without a gateway serving the
+    profile (*agent_jobs* false) only script jobs are planned: an agent job is left for the gateway's
+    next pass, booked nothing here, as `main`'s headless tick refuses it (83417552b8)."""
+    sched, config, incidents = scheduler(home, environ, tree)
+    work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
+                Books(sched.ledger, incidents))
+    try:
+        now = sched.clock()
+        sched.sweep(now)
+        plans, _ = sched.plan(now)
+        if not agent_jobs:
+            skipped = [p.job.id for p in plans if not p.job.no_agent and (p.run is not None or p.missed)]
+            if skipped:
+                log.info("cron tick: %d agent job(s) left for the gateway: %s", len(skipped), ", ".join(skipped))
+            plans = [p for p in plans if p.job.no_agent]
+        fires = sched.commit(plans, now)
+        for fire in fires:
+            sched.execute(fire, work.run, work.deliver)
+        return len(fires)
     finally:
         sched.ledger.close()
