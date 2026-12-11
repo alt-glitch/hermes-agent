@@ -9,12 +9,17 @@ surface that has any tool.
 The surface never changes after it is built: `wire` is the cached prompt prefix. Only a new
 session or a compression builds another; `to_json`/`pinned` carry it across a resume byte for
 byte, in the `{"version", "tools"}` shape stored in `sessions.tool_names`.
+
+MCP servers (`SurfaceContext.mcp`) add their tools at build time like any other row (deferred
+behind the bridge under the same rules). Tools that appear later (a server that connected late,
+a `list_changed`, a server installed mid-conversation) are `late`: the bridge searches,
+describes and calls them, and `tools[]` stays as it was built (TS08).
 """
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
@@ -45,6 +50,7 @@ class ToolSurface:
     toolsets: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     registered: frozenset[str] = frozenset()
     search: bridge.SearchConfig = field(default_factory=bridge.SearchConfig)
+    late: Callable[[], tuple[ToolSpec, ...]] | None = field(default=None, compare=False)
     names: frozenset[str] = field(init=False)
     wire: str = field(init=False, repr=False, compare=False)
 
@@ -53,18 +59,37 @@ class ToolSurface:
         object.__setattr__(self, "wire", json.dumps(list(self.tools), ensure_ascii=False))
 
     def lookup(self, name: str) -> ToolSpec | None:
-        """The spec a call to *name* dispatches to: listed, deferred or a bridge tool."""
-        return self.specs.get(name)
+        """The spec a call to *name* dispatches to: listed, deferred, a bridge tool, or a late one."""
+        if (spec := self.specs.get(name)) is not None:
+            return spec
+        return next((s for s in self._late() if s.name == name), None)
 
     def served(self, name: str) -> Mapping[str, Any] | None:
         """The function schema the model was (or would be, through tool_describe) shown for *name*."""
-        for definition in (*self.tools, *self.reachable):
+        for definition in (*self.tools, *self.reachable, *self.extra()):
             if bridge.fn_name(definition) == name:
                 return definition["function"]
         return None
 
     def toolset_of(self, name: str) -> str | None:
-        return self.toolsets.get(name)
+        if (toolset := self.toolsets.get(name)) is not None:
+            return toolset
+        return next((s.toolset for s in self._late() if s.name == name), None)
+
+    def _late(self) -> tuple[ToolSpec, ...]:
+        if self.late is None:
+            return ()
+        try:
+            return self.late()
+        except Exception:
+            logger.warning("late tool source failed; reaching only the tools built in", exc_info=True)
+            return ()
+
+    def extra(self) -> tuple[Mapping[str, Any], ...]:
+        """The definitions of tools that became reachable after the build (never part of `tools[]`)."""
+        known = {bridge.fn_name(d) for d in self.reachable}
+        return tuple(sanitize.tool({"type": "function", "function": {**s.schema, "name": s.name}})
+                     for s in self._late() if s.name not in known)
 
     def to_json(self, version: str) -> str:
         """The `sessions.tool_names` pin; *version* is the code identity that built it."""
@@ -123,17 +148,22 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     """The surface for a session. *context_length* bounds the catalog listing (5% of the window by
     default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
-    names = registry.select(ctx)
+    names = registry.select(ctx, table)
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
+    offer = ctx.mcp.offer(ctx, frozenset(table) | registry.OTHER_BUILTIN_NAMES) if ctx.mcp is not None else None
+    extra = list(offer.specs) if offer is not None else []
+    specs += extra
     rctx = RenderContext(ctx, frozenset(spec.name for spec in specs))
     rendered = [(spec, d) for spec in specs if (d := _definition(spec, rctx)) is not None]
     reachable = tuple(sanitize.tool(d) for _, d in rendered)
     by_name = {spec.name: spec for spec, _ in rendered}
     search = bridge.SearchConfig.parse((ctx.config.get("tools") or {}).get("tool_search"))
     plain = ToolSurface(tools=reachable, reachable=reachable, specs=MappingProxyType(by_name), search=search,
-                        toolsets=MappingProxyType({n: s.toolset for n, s in table.items()}),
-                        registered=frozenset(table) | registry.OTHER_BUILTIN_NAMES)
-    if not names or search.enabled == "off":  # an empty selection can reach nothing, so no bridge either
+                        toolsets=MappingProxyType({**{n: s.toolset for n, s in table.items()},
+                                                   **{s.name: s.toolset for s in extra}}),
+                        registered=frozenset(table) | registry.OTHER_BUILTIN_NAMES | {s.name for s in extra},
+                        late=offer.late if offer is not None else None)
+    if (not names and not extra) or search.enabled == "off":  # an empty selection reaches nothing: no bridge
         return plain
     hidden = {name for name, spec in by_name.items() if bridge.is_deferrable(name, spec.toolset, search.defer)}
     visible = [d for d in reachable if bridge.fn_name(d) not in hidden]

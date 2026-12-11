@@ -2,15 +2,15 @@
 
 skills_list, skill_view and the prompt index all resolve names here, so they agree on root
 precedence (local < skills.create_dir < skills.external_dirs; the lower tier wins), on same-tier
-ambiguity and on what is excluded. A cold build parses every SKILL.md (about 20 ms for the
-bundled set), so there is no on-disk rows cache.
+ambiguity and on what is excluded. Parsing goes through a reader the caller may pass: the prompt
+index passes one backed by an on-disk cache of parsed records (`_snapshot`).
 """
 from __future__ import annotations
 
 import hashlib
 import logging
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Literal
@@ -266,8 +266,16 @@ def _resolve(rows: list[Row]) -> tuple[list[SkillEntry], dict[str, tuple[int, ..
     return entries, {k: tuple(v) for k, v in owners.items()}, winners
 
 
-def load_catalog(settings: SkillSettings) -> Catalog:
-    """Walk every root, parse each SKILL.md once, and resolve names."""
+Reader = Callable[[Path, os.stat_result], SkillRecord | ManifestError]
+
+
+def read_record(path: Path, _st: os.stat_result) -> SkillRecord | ManifestError:
+    manifest = read_manifest(path)
+    return manifest if isinstance(manifest, ManifestError) else SkillRecord.of(manifest, path.parent.name)
+
+
+def load_catalog(settings: SkillSettings, read: Reader = read_record) -> Catalog:
+    """Walk every root, parse each SKILL.md once (through *read*, given the file's stat), and resolve names."""
     walks = []
     for root in search_roots(settings):
         files = []
@@ -276,27 +284,27 @@ def load_catalog(settings: SkillSettings) -> Catalog:
                 st = os.stat(md)
             except OSError:
                 continue
-            files.append((md.relative_to(root.path).as_posix(), (st.st_dev, st.st_ino)))
+            files.append((md.relative_to(root.path).as_posix(), st))
         walks.append((root, files))
     # One file reached by several paths (a symlinked view) is one skill: the lowest tier's shallowest path.
     chosen: dict[tuple[int, int], tuple[int, int, str]] = {}
     for root, files in walks:
-        for rel_md, ident in files:
-            rank = (root.tier, len(rel_md.split("/")), rel_md)
+        for rel_md, st in files:
+            rank, ident = (root.tier, len(rel_md.split("/")), rel_md), (st.st_dev, st.st_ino)
             if ident not in chosen or rank < chosen[ident]:
                 chosen[ident] = rank
     rows: list[Row] = []
     excluded: list[Excluded] = []
     for root, files in walks:
-        for rel_md, ident in files:
-            if chosen[ident] != (root.tier, len(rel_md.split("/")), rel_md):
+        for rel_md, st in files:
+            if chosen[(st.st_dev, st.st_ino)] != (root.tier, len(rel_md.split("/")), rel_md):
                 continue
             path, rel = root.path / rel_md, PurePath(rel_md).parent.as_posix()
-            manifest = read_manifest(path)
-            if isinstance(manifest, ManifestError):
-                logger.warning("Skipping skill %s: %s", path, manifest)
-                excluded.append(Excluded(root, rel, path.parent.name, manifest.reason))
+            parsed = read(path, st)
+            if isinstance(parsed, ManifestError):
+                logger.warning("Skipping skill %s: %s", path, parsed)
+                excluded.append(Excluded(root, rel, path.parent.name, parsed.reason))
             else:
-                rows.append((root, rel, SkillRecord.of(manifest, path.parent.name), path))
+                rows.append((root, rel, parsed, path))
     entries, owners, winners = _resolve(rows)
     return Catalog(tuple(r for r, _ in walks), tuple(entries), tuple(excluded), owners, winners)

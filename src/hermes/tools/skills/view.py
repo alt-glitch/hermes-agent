@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -238,20 +237,21 @@ def _elide(text: str, limit: int) -> str:
 def _shell_snippet(command: str, cwd: Path, timeout: int, environ: Mapping[str, str]) -> str:
     """What a `!`cmd`` snippet becomes: its stdout (else its stderr), elided, or a bracketed note
     when it did not run or printed nothing while failing."""
+    from hermes.tools.exec import child_environ, run_text
+
     try:
-        done = subprocess.run(["bash", "-c", command], cwd=str(cwd), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=max(1, int(timeout)), check=False,
-                              stdin=subprocess.DEVNULL, env=dict(environ))
-    except subprocess.TimeoutExpired:
-        return f"[inline-shell timeout after {timeout}s: {command}]"
+        code, stdout, stderr, late = run_text(["bash", "-c", command], cwd=str(cwd), env=child_environ(environ),
+                                              timeout=max(1, int(timeout)), merge=False)
     except FileNotFoundError:
         return "[inline-shell error: bash not found]"
     except OSError as exc:
         return f"[inline-shell error: {exc}]"
-    printed = next((text for text in ((done.stdout or "").rstrip("\n"), (done.stderr or "").rstrip("\n")) if text), "")
-    if not printed and done.returncode != 0:
+    if late:
+        return f"[inline-shell timeout after {timeout}s: {command}]"
+    printed = next((text for text in (stdout.rstrip("\n"), stderr.rstrip("\n")) if text), "")
+    if not printed and code != 0:
         # Indistinguishable from an empty answer unless said: the command most likely never ran.
-        return f"[inline-shell exit {done.returncode} with no output: {command}]"
+        return f"[inline-shell exit {code} with no output: {command}]"
     return _elide(printed, _INLINE_SHELL_MAX)
 
 

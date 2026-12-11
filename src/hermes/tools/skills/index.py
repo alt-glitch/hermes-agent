@@ -3,7 +3,9 @@
 Rows are the catalog's loadable skills (what skill_view resolves), filtered by the offer-time
 gates, the session's tools and toolsets, the session platform and the disabled set. The coding
 posture's `focus` mode (categories demoted to names only) is not in this build, so no category is
-ever demoted; plugin-registered skills are not either.
+ever demoted; plugin-registered skills are not either. The parsed records come through the home's
+`.skills_prompt_snapshot.json` (`_snapshot`): a session open re-parses only the SKILL.md files that
+changed since the last one.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from hermes.tools.skills._catalog import TIER_LOCAL, TIER_PROJECT, SkillEntry, load_catalog
 from hermes.tools.skills._settings import SkillSettings, clip_description
+from hermes.tools.skills._snapshot import SNAPSHOT_NAME, RecordCache
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -91,7 +94,9 @@ def _render(by_category: dict[str, list[tuple[str, str]]], tools: frozenset[str]
 
 def visible_entries(settings: SkillSettings, *, platform: str, tool_names: frozenset[str],
                     toolsets: frozenset[str]) -> list[SkillEntry]:
-    catalog = load_catalog(settings)
+    cache = RecordCache.open(settings.home / SNAPSHOT_NAME)
+    catalog = load_catalog(settings, cache.read)
+    cache.save()
     if not settings.local.exists() and all(r.tier == TIER_LOCAL for r in catalog.roots):
         return []
     disabled = settings.disabled_for(platform)

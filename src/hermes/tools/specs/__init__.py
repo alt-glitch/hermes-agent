@@ -17,6 +17,7 @@ and the data-file readers. Nothing here imports a handler module.
     media           image_generate, text_to_speech
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
+    desktop         the desktop app's tools (desktop_ui, project, catalog, onboarding toolsets)
 """
 from hermes.tools.specs._common import FAMILIES, RenderContext, family_schemas, fragments
 

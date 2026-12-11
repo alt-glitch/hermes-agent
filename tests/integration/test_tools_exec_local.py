@@ -1,0 +1,160 @@
+"""The terminal and process_manage tools on the local backend: real bash, real process trees, a real
+home on disk. Every conversation is closed at the end, which must leave no process behind."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
+from hermes.core.proc import ProcessId, pid_alive
+from hermes.tools.exec import completions, next_completion
+from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.terminal import terminal
+from hermes.tools.types import ConversationState, ToolContext
+
+pytestmark = pytest.mark.platforms("posix")
+
+
+def _context(tmp: Path, *, session: str = "conv", extra_env: dict[str, str] | None = None,
+             config_yaml: str = "", **fields: object) -> ToolContext:
+    work, home_dir = tmp / "work", tmp / "home"
+    work.mkdir(exist_ok=True)
+    home_dir.mkdir(exist_ok=True)
+    if config_yaml:
+        (home_dir / "config.yaml").write_text(config_yaml, encoding="utf-8")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": str(tmp), **(extra_env or {})}
+    home = Home.at(home_dir)
+    config = ConfigStore(Path(os.fspath(home))).load(lookup=environ.get)
+    return ToolContext(home=home, cwd=work.resolve(), environ=environ, config=config, session_id=session,
+                       platform="cli", state=ConversationState(), **fields)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> Iterator[ToolContext]:
+    context = _context(tmp_path)
+    yield context
+    context.state.close()
+
+
+def run(ctx: ToolContext, **args: object) -> dict:
+    return json.loads(terminal(args, ctx))
+
+
+def manage(ctx: ToolContext, **args: object) -> dict:
+    return json.loads(process_manage(args, ctx))
+
+
+def test_foreground_exit_codes_and_the_directory_carries(ctx: ToolContext) -> None:
+    assert run(ctx, command="mkdir -p a/b && cd a/b && export X=1")["cwd"] == str(ctx.cwd / "a" / "b")
+    assert run(ctx, command='echo "$X $PWD"')["output"] == f"1 {ctx.cwd / 'a' / 'b'}"
+    assert run(ctx, command="exit 7")["exit_code"] == 7
+    assert run(ctx, command="true", workdir="missing")["exit_code"] == 126
+    late = run(ctx, command="sleep 30", timeout=1)
+    assert (late["exit_code"], late["output"]) == (124, "[Command timed out after 1s]")
+
+
+def test_an_interrupt_kills_the_tree_and_answers_130(ctx: ToolContext) -> None:
+    import threading
+
+    threading.Timer(0.5, lambda: ctx.cancel.set("stop")).start()
+    started = time.monotonic()
+    answer = run(ctx, command="bash -c 'sleep 30 & wait'; echo never")
+    assert answer["exit_code"] == 130 and "[Command interrupted]" in answer["output"]
+    assert time.monotonic() - started < 10
+
+
+def test_a_deleted_directory_falls_back_and_says_so(ctx: ToolContext) -> None:
+    run(ctx, command="mkdir gone && cd gone")
+    os.rmdir(ctx.cwd / "gone")
+    answer = run(ctx, command="pwd")
+    assert answer["output"] == str(ctx.cwd) and "no longer exists" in answer["cwd_fallback"]
+
+
+def test_no_credential_reaches_a_child_unless_granted(tmp_path: Path) -> None:
+    secret_env = {"ANTHROPIC_AUTH_TOKEN": "a" * 20, "OPENROUTER_API_KEY": "b" * 20, "MY_TOOL_TOKEN": "c" * 20,
+                  "LANG": "C.UTF-8", "SSH_AUTH_SOCK": "/tmp/agent.sock"}
+    ctx = _context(tmp_path, extra_env=secret_env, config_yaml="terminal:\n  env_passthrough: [MY_TOOL_TOKEN]\n")
+    try:
+        names = set(run(ctx, command="env | cut -d= -f1")["output"].split())
+        assert {"LANG", "SSH_AUTH_SOCK", "MY_TOOL_TOKEN", "PATH"} <= names
+        assert not {"ANTHROPIC_AUTH_TOKEN", "OPENROUTER_API_KEY"} & names
+    finally:
+        ctx.state.close()
+
+
+def test_background_poll_log_wait_and_one_completion(ctx: ToolContext) -> None:
+    started = run(ctx, command="for i in 1 2 3; do echo line$i; sleep 0.2; done", background=True, notify=True)
+    assert list(started) == ["output", "session_id", "pid", "exit_code", "error", "notify_on_complete"]
+    sid = started["session_id"]
+    assert manage(ctx, action="poll", session_id=sid[5:11])["session_id"] == sid
+    notice = next_completion(ctx.state, 10)
+    assert notice is not None and notice.kind == "completion" and notice.session_id == sid
+    assert notice.text.startswith(f"[IMPORTANT: Background process {sid} completed normally (exit code 0).")
+    assert completions(ctx.state) == []
+    log = manage(ctx, action="log", session_id=sid, offset=1, limit=1)
+    assert (log["output"], log["total_lines"], log["showing"]) == ("line2", 3, "1 lines")
+    assert manage(ctx, action="wait", session_id=sid)["status"] == "exited"
+
+
+def test_a_consumed_result_is_not_announced(ctx: ToolContext) -> None:
+    sid = run(ctx, command="echo done", background=True, notify=True)["session_id"]
+    assert manage(ctx, action="wait", session_id=sid, timeout=10)["output"] == "done\n"
+    assert completions(ctx.state) == []
+
+
+def test_kill_proves_the_tree_is_gone(ctx: ToolContext) -> None:
+    sid = run(ctx, command="trap '' TERM; setsid sleep 300 & sleep 300", background=True)["session_id"]
+    time.sleep(0.3)
+    killed = manage(ctx, action="kill", session_id=sid)
+    assert (killed["status"], killed["termination_source"]) == ("killed", "process.kill")
+    assert manage(ctx, action="poll", session_id=sid)["exit_code"] == -15
+    assert manage(ctx, action="kill", session_id=sid)["status"] == "already_exited"
+
+
+def test_trailing_ampersand_and_over_cap_timeout_run_in_the_background(ctx: ToolContext) -> None:
+    auto = run(ctx, command="sleep 0.1 &")
+    assert "auto_backgrounded" in auto and "hint" not in auto
+    promoted = run(ctx, command="sleep 0.1", timeout=601)
+    assert promoted["notify_on_complete"] is True
+    assert "601s exceeds the 600s cap" in promoted["promoted_from_foreground"]
+    refused = run(ctx, command="sleep 1 & sleep 2")
+    assert refused["status"] == "error" and "'&' backgrounding" in refused["error"]
+
+
+def test_a_pty_process_takes_input(ctx: ToolContext) -> None:
+    sid = run(ctx, command="read -r line; echo got:$line", background=True, pty=True)["session_id"]
+    assert manage(ctx, action="submit", session_id=sid, data="hi") == {"status": "ok", "bytes_written": 3}
+    assert manage(ctx, action="wait", session_id=sid, timeout=10)["output"].endswith("got:hi\r\n")
+    plain = run(ctx, command="sleep 5", background=True)["session_id"]
+    assert "started without stdin" in manage(ctx, action="write", session_id=plain, data="x")["error"]
+
+
+def test_close_kills_all_but_persisting_processes_and_results_outlive_it(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    plain = run(ctx, command="sleep 300", background=True)
+    kept = run(ctx, command="sleep 300", background=True, persist_on_release=True)
+    checkpoint = json.loads((tmp_path / "home" / "processes.json").read_text())
+    assert {row["session_id"] for row in checkpoint} == {plain["session_id"], kept["session_id"]}
+    ctx.state.close()
+    assert not pid_alive(ProcessId.read(plain["pid"]) or ProcessId(plain["pid"]))
+    survivor = ProcessId.read(kept["pid"])
+    assert survivor is not None and pid_alive(survivor)
+    assert manage(ctx, action="kill", session_id=kept["session_id"])["status"] == "killed"   # still ours to end
+    later = _context(tmp_path)          # the same conversation resumed by a new process
+    answer = manage(later, action="poll", session_id=plain["session_id"])
+    assert (answer["status"], answer["completion_reason"], answer["termination_source"]) == (
+        "exited", "killed", "agent_close")
+    later.state.close()
+
+
+def test_auto_notify_after_two_quiet_checks(ctx: ToolContext) -> None:
+    sid = run(ctx, command="sleep 30", background=True)["session_id"]
+    manage(ctx, action="poll", session_id=sid)
+    second = manage(ctx, action="poll", session_id=sid)
+    assert second["notify_on_complete"] is True and "Do NOT call process_manage wait or poll" in second["note"]
