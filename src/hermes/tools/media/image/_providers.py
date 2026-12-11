@@ -14,7 +14,7 @@ import logging
 import mimetypes
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,8 @@ class Request:
     aspect: str
     sources: tuple[str, ...]
     model: str | None            # `image_gen.model`
+    controls: Mapping[str, Any] = field(default_factory=dict)   # creative controls the model sent
+    upscale: bool | None = None
 
 
 def success(image: str, model: str, r: Request, provider: str, modality: str = "text",
@@ -70,14 +72,26 @@ def materialize(ctx: ToolContext, item: Mapping[str, Any], prefix: str, extensio
         return str(save(ctx, base64.b64decode(b64), prefix, extension))
     if url := item.get("url"):
         try:
-            reply = Http(ctx.environ, policy=UrlPolicy.from_settings(ctx.config, ctx.environ), cancel=ctx.cancel,
-                         timeout=60.0).get(url, max_bytes=25 * 1024 * 1024)
-            ext = {"image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}.get(reply.content_type, "png")
-            return str(save(ctx, reply.body, prefix, ext))
+            return str(cache_url(ctx, str(url), prefix))
         except Exception as error:
             logger.warning("image URL %s could not be cached (%s); falling back to bare URL.", url, error)
             return str(url)
     return None
+
+
+_URL_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+
+
+def cache_url(ctx: ToolContext, url: str, prefix: str) -> Path:
+    """A provider's (often short-lived) image URL saved under the cache. The extension is the
+    response's type, else the URL's suffix (CDNs answering `application/octet-stream`), else png."""
+    reply = Http(ctx.environ, policy=UrlPolicy.from_settings(ctx.config, ctx.environ), cancel=ctx.cancel,
+                 timeout=60.0).get(url, max_bytes=25 * 1024 * 1024)
+    if not reply.body:
+        raise ValueError(f"Image at {url} returned 0 bytes; refusing to cache.")
+    path = reply.url.split("?", 1)[0].lower()
+    suffix = next((e for e in ("png", "jpg", "jpeg", "webp", "gif") if path.endswith(f".{e}")), "png")
+    return save(ctx, reply.body, prefix, _URL_TYPES.get(reply.content_type) or suffix.replace("jpeg", "jpg"))
 
 
 def _error_text(error: HttpError) -> str:
