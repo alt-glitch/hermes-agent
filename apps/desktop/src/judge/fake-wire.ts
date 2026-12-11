@@ -827,6 +827,7 @@ export class FakeBackend {
         this.emit(session, { kind: 'tool.progress', call: push.id as ToolCallId, text: push.message })
         return
       case 'tool.completed': {
+        // `push.diff` has no field on the wire's tool result yet: main's `inline_diff` is not carried.
         if (live !== null && live.running === push.id) live.running = null
         const result = `${push.turn}:${push.id}:result` as MessageId
         const message: Message = {
@@ -882,7 +883,8 @@ export class FakeBackend {
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
-      case 'turn.completed': {
+      case 'turn.completed':
+      case 'turn.interrupted': {
         // The completed text is the reply's final words (main's `message.complete` carries it):
         // they replace what the deltas streamed of the last model call.
         const finished = this.turnFor(session, push.turn)
@@ -911,7 +913,7 @@ export class FakeBackend {
         this.emit(session, {
           kind: 'turn.finished',
           turn: push.turn as TurnId,
-          outcome: 'answered',
+          outcome: push.type === 'turn.completed' ? 'answered' : 'interrupted',
           error: null,
           usage: noUsage,
         })

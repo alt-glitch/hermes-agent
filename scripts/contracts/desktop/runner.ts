@@ -15,6 +15,7 @@ import { collectLayout, type Layout } from './layout'
 import {
   CLOCK_START,
   type Push,
+  type Rendered,
   type Scenario,
   type Settings,
   type Step,
@@ -33,6 +34,49 @@ const BOOT_SETTLE_STEPS = 40
 /** Real time given to the page between two clock steps, and the longest wait for in-flight requests. */
 const REAL_PAUSE_MS = 40
 const REAL_IDLE_CAP_MS = 2000
+
+/** The longest real-time wait for a `wait` step, and how often it looks. */
+const WAIT_CAP_MS = 10_000
+const WAIT_POLL_MS = 25
+
+/** Runs in the page: how many of `until` it shows (scenario.ts `Rendered` says what counts). */
+function countRendered(until: Rendered): number {
+  switch (until) {
+    case 'math':
+      return document.querySelectorAll('.katex').length
+    case 'highlight':
+      // The innermost `pre` per block: an app may wrap shiki's own `pre` in one of its own.
+      return [...document.querySelectorAll('pre')].filter(
+        pre => pre.querySelector('pre') === null && pre.querySelector('code span[style*="color"]') !== null
+      ).length
+  }
+}
+
+/**
+ * Runs in the page: the middle of the visible part of the scrolling pane that holds `element` (the
+ * nearest ancestor that scrolls vertically), or of the window when none does.
+ */
+function scrollPoint(element: Element): { x: number; y: number } {
+  let pane: Element | null = element.parentElement
+
+  while (pane) {
+    const overflow = getComputedStyle(pane).overflowY
+
+    if ((overflow === 'auto' || overflow === 'scroll') && pane.scrollHeight > pane.clientHeight) {
+      break
+    }
+
+    pane = pane.parentElement
+  }
+
+  const box = pane?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
+  const left = Math.max(0, box.left)
+  const top = Math.max(0, box.top)
+  const right = Math.min(window.innerWidth, box.right)
+  const bottom = Math.min(window.innerHeight, box.bottom)
+
+  return { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) }
+}
 
 export interface Capture {
   name: string
@@ -328,6 +372,28 @@ export class ScenarioRun {
     }
   }
 
+  /**
+   * Hold until the page shows `count` of what `until` names (scenario.ts `Rendered`), polling in
+   * real time with the page clock still: a lazily loaded chunk, a grammar or a formula lands on
+   * network and promise time, not on timers. Runs out after WAIT_CAP_MS and logs it.
+   */
+  private async waitRendered(until: Rendered, count: number): Promise<void> {
+    const deadline = Date.now() + WAIT_CAP_MS
+    let seen = 0
+
+    while (Date.now() < deadline) {
+      seen = await this.page.evaluate(countRendered, until)
+
+      if (seen >= count && this.target.inFlight() === 0) {
+        return
+      }
+
+      await Bun.sleep(WAIT_POLL_MS)
+    }
+
+    this.log.push(`wait timed out: ${until} ${seen} of ${count}`)
+  }
+
   private async navigate(path: string): Promise<void> {
     if (!this.current.loaded) {
       await this.page.goto(this.target.url(path, this.current.settings, this.current.tag), { waitUntil: 'domcontentloaded' })
@@ -431,6 +497,19 @@ export class ScenarioRun {
 
         return null
       }
+      case 'scroll': {
+        // Not `hover`: it would scroll the target into view first, which is a scroll of its own.
+        const point = await locate(this.page, step.target).evaluate(scrollPoint, undefined, { timeout: 10_000 })
+        await this.page.mouse.move(point.x, point.y)
+        await this.page.mouse.wheel(0, step.deltaY)
+        await this.settle()
+
+        return null
+      }
+      case 'wait':
+        await this.waitRendered(step.until, step.count)
+
+        return null
       case 'open':
         await this.open(step)
 
