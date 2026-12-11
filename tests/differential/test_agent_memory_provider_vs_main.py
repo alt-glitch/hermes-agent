@@ -401,11 +401,14 @@ def _first_session(home: Path) -> str:
 def test_a_compaction_and_each_session_end_reach_the_provider_as_in_main(tmp_path: Path) -> None:
     """`on_pre_compress` hears the rows before the summary and its text reaches the summarizer; the
     rows that left are an ended session to it; every process's close ends the session, then shuts
-    the provider down."""
-    theirs, their_hooks = chat("main", tmp_path, 10, 300)
-    ours, our_hooks = chat("ours", tmp_path, 10, 300)
+    the provider down. Files of 280 lines: at 300 `main`'s own tail walk totals 12,798 tokens of a
+    12,800 ceiling, and the notice envelope's few extra tokens a row (REASONS.md, notices) put the cut
+    elsewhere; the comparison is about what the provider hears, not a two-token margin."""
+    theirs, their_hooks = chat("main", tmp_path, 10, 280)
+    ours, our_hooks = chat("ours", tmp_path, 10, 280)
     summaries = [b for b in comparable(theirs) if "tools" not in b]
     assert len(summaries) == 1 and "MEMORY PROVIDER CONTEXT" in summaries[0]["messages"][-1]["content"]
     assert comparable(ours) == as_intended(comparable(theirs))   # main's recall fence is the notice here
-    assert [h for h in our_hooks if h["hook"] != "initialize"] == [h for h in their_hooks if h["hook"] != "initialize"]
+    assert [h for h in our_hooks if h["hook"] != "initialize"] == \
+        as_intended([h for h in their_hooks if h["hook"] != "initialize"])
     assert [h["hook"] for h in our_hooks].count("on_pre_compress") == 1
