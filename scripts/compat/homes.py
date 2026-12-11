@@ -12,6 +12,8 @@ dot-directories `main` skips included as `main` lists them: dot-directories are 
 Batteries:
   read    display commands; afterwards the copy is compared with the fixture and every created,
           deleted or modified file is listed (none may change unless `main` intends it).
+  profiles  bare `profile`, `profile show` of each named profile, then `profile use` each with
+          `config path` and `profile` after it (the sticky choice), and back to default.
   config  every `config.yaml*` generation in the profile (the `.bak` copies are a corpus of old
           config versions) is put in place in turn and `config check` / `config show` run on it.
   turn    a one-shot turn against tests/e2e/fake_provider.py with the profile's model pointed at
@@ -216,6 +218,7 @@ class Battery:
     def __init__(self, name: str, new: Side, main: Side | None, scratch: Path) -> None:
         self.name, self.new, self.main, self.scratch = name, new, main, scratch
         self.results: list[Result] = []
+        self.private: list[str] = profiles_of(new.home)
 
     def compare(self, profile: str, label: list[str], argv: list[str], allowed: set[int],
                 env: dict[str, str] | None = None) -> Result:
@@ -224,8 +227,8 @@ class Battery:
             runs = list(pool.map(lambda s: s.run(profile, argv, env), sides))
         code, text, seconds = runs[0]
         verdict, first = verdict_of(code, text, allowed)
-        if profile != "default":  # profile names are the user's: keep them out of the printed summary
-            first = first.replace(profile, "<profile>")
+        for name in {profile, *self.private} - {"default"}:  # profile names are the user's
+            first = first.replace(name, "<profile>")
         result = Result(self.name, profile, " ".join(label), code, round(seconds, 3), verdict, first[:200])
         texts = []
         for side, (c, t, _) in zip(sides, runs, strict=True):
@@ -263,6 +266,25 @@ def battery_read(b: Battery, profiles: list[str], only: list[str] | None) -> Non
             if only and " ".join(argv) not in only:
                 continue
             b.compare(profile, argv, argv, {1} if shell else allowed)
+
+
+def battery_profiles(b: Battery, profiles: list[str]) -> None:
+    """Profile discovery and switching: bare `profile`, `profile show` of each named profile, then the
+    write pass: `profile use` each, `config path` and `profile` with no `-p` (the sticky choice
+    resolves), and back to default. Labels number the profiles: their names are the user's."""
+    b.compare("default", ["profile"], ["profile"], {0})
+    named = [p for p in profiles if p != "default"]
+    for index, name in enumerate(named):
+        allowed = {1} if is_shell(b.new.home, name) else {0}
+        b.compare("default", ["profile", "show", f"<p{index}>"], ["profile", "show", name], allowed)
+    for index, name in enumerate(named):
+        if is_shell(b.new.home, name):
+            continue
+        b.compare("default", ["profile", "use", f"<p{index}>"], ["profile", "use", name], {0})
+        b.compare("default", ["config", "path", f"(after use <p{index}>)"], ["config", "path"], {0})
+        b.compare("default", ["profile", f"(after use <p{index}>)"], ["profile"], {0})
+    if named:
+        b.compare("default", ["profile", "use", "default"], ["profile", "use", "default"], {0})
 
 
 def battery_config(b: Battery, profiles: list[str]) -> None:
@@ -437,6 +459,8 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
                                               for s in (new, main) if s}
     if "config" in args.battery:
         battery_config(b, profiles)
+    if "profiles" in args.battery:
+        battery_profiles(b, profiles)
     if "turn" in args.battery:
         battery_turn(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
