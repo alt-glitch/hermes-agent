@@ -153,8 +153,14 @@ def test_telegram_qr_expiry_cancellation_and_stale_editor(
               "expires_at": "2099-01-01T00:00:00Z"}
     monkeypatch.setattr(telegram_setup, "_request", lambda *_: answer)
     revision = _channel(host).revision
+    for link in ("https://unrelated.invalid/", "https://t.me/", "https://t.me/" + "🐈" * 900):
+        answer.update(deep_link=link)
+        with pytest.raises(Fail, match="incomplete"):
+            host.telegram_start(revision)
+    answer.update(deep_link="https://t.me/newbot/quiet", poll_token="invalid\nheader")
     with pytest.raises(Fail, match="incomplete"):
         host.telegram_start(revision)
+    answer.update(poll_token="private")
     answer.update(deep_link="https://t.me/newbot/quiet", expires_at="2020-01-01T00:00:00Z")
     with pytest.raises(Fail, match="expired"):
         host.telegram_start(revision)

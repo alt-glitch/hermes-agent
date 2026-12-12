@@ -11,7 +11,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
 from urllib.parse import urlsplit
 
 from hermes.rpc import messaging as msg
@@ -33,12 +32,12 @@ class _Pending:
     polling: bool = False
 
 
-def _string(doc: dict[str, Any], name: str) -> str:
+def _string(doc: dict[str, object], name: str) -> str:
     value = doc.get(name)
     return value.strip() if isinstance(value, str) else ""
 
 
-def _request(url: str, poll: str = "") -> dict[str, Any]:
+def _request(url: str, poll: str = "") -> dict[str, object]:
     import httpx
 
     try:
@@ -90,8 +89,9 @@ class TelegramSetup:
             parsed = urlsplit(link)
         except (ValueError, OverflowError):
             raise Fail("internal", _INVALID) from None
-        if (not re.fullmatch(r"[a-zA-Z0-9_-]+", remote) or not token or parsed.scheme != "https"
-                or parsed.netloc.lower() not in ("t.me", "telegram.me") or not parsed.path or len(link) > 1024):
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]+", remote) or not re.fullmatch(r"[!-~]+", token)
+                or parsed.scheme != "https" or parsed.netloc.lower() not in ("t.me", "telegram.me")
+                or not parsed.path.strip("/") or not link.isprintable() or len(link.encode("utf-8")) > 1024):
             raise Fail("internal", _INVALID)
         if expires <= time.time():
             raise Fail("not_found", _EXPIRED)

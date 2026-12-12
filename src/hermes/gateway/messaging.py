@@ -12,7 +12,7 @@ import os
 import re
 import secrets
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.config.store import ConfigStore, Unreadable
@@ -101,14 +101,14 @@ def _validate(key: str, text: str) -> None:
             raise Fail("invalid_params", "Enter Slack member IDs like U01ABC2DEF3.")
 
 
-def _enabled(spec: PlatformSpec, user: Mapping[str, Any], values: Mapping[str, str]) -> bool:
+def _enabled(spec: PlatformSpec, user: Mapping[str, object], values: Mapping[str, str]) -> bool:
     return platform_settings(user, user, values, spec.name, spec.env, spec.env_prefix,
                              requires=spec.requires) is not None
 
 
 class Messaging:
     def __init__(self, path: Path, specs: tuple[PlatformSpec, ...], startup: Mapping[str, str],
-                 user: Mapping[str, Any]) -> None:
+                 user: Mapping[str, object]) -> None:
         self.store = ConfigStore(path)
         self._telegram = TelegramSetup(startup.get("TELEGRAM_ONBOARDING_URL"))
         self.pairing = PairingStore(path)
@@ -122,7 +122,7 @@ class Messaging:
             raise Fail("not_found", "This platform is no longer available.")
         return self.specs[platform]
 
-    def _channel(self, spec: PlatformSpec, user: Mapping[str, Any], raw: Mapping[str, str],
+    def _channel(self, spec: PlatformSpec, user: Mapping[str, object], raw: Mapping[str, str],
                  values: Mapping[str, str]) -> msg.MessagingChannel:
         fields = tuple(_field(spec, key, values, raw) for key in _keys(spec))
         enabled = _enabled(spec, user, values)
@@ -175,10 +175,10 @@ class Messaging:
         if (params.enabled is None) != bool(params.edits):
             raise Fail("invalid_params", "Change the switch or save fields in separate requests.")
 
-        def read(user: Mapping[str, Any], env: EnvFile) -> msg.MessagingChannel:
+        def read(user: Mapping[str, object], env: EnvFile) -> msg.MessagingChannel:
             return self._channel(spec, user, env.raw, {**os.environ, **env.resolve(os.environ)})
 
-        def check(user: Mapping[str, Any], env: EnvFile) -> msg.MessagingChannel:
+        def check(user: Mapping[str, object], env: EnvFile) -> msg.MessagingChannel:
             current = read(user, env)
             if current.revision != params.revision:
                 raise Fail("conflict", "This platform changed. Reload it before saving.")
