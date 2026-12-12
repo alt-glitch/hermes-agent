@@ -8,6 +8,7 @@ import {
   type JsonObject,
   type ProfileAppearance,
 } from '@hermes/wire'
+import type { MarketplaceTheme } from '@hermes/desktop-ipc'
 import type { KeyValue } from '../core/kv'
 import { MODE_KEY, THEME_KEY } from '../panes/layout'
 import { AVATARS, avatarKey } from './avatar'
@@ -92,6 +93,47 @@ export const modeChanges = (prefs: Preferences, profile: string, mode: string) =
   assign(prefs, profile, MODES, THEME_KEY, mode)
 export const skinChanges = (prefs: Preferences, profile: string, skin: string) =>
   assign(prefs, profile, SKINS, GLOBAL_SKIN, skin)
+
+const marketplaceSource = 'VS Code · '
+
+export const installedSkins = (prefs: Preferences) => {
+  const installed = new Map<string, string>()
+  for (const [name, theme] of Object.entries(record(prefs, THEMES))) {
+    const source = isJsonObject(theme) && theme['description']
+    if (
+      !builtin(name) &&
+      typeof source === 'string' &&
+      source.startsWith(marketplaceSource) &&
+      userSkin(theme)
+    )
+      installed.set(source.slice(marketplaceSource.length).toLowerCase(), name)
+  }
+  return installed
+}
+
+/** Avoid replacing an unrelated theme with the same display name. */
+export const importSkin = (prefs: Preferences, profile: string, theme: MarketplaceTheme) => {
+  const themes = record(prefs, THEMES)
+  const base =
+    'vsc-' +
+    (theme.label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'theme')
+  let name = base
+  for (let counter = 2; Object.hasOwn(themes, name); counter++) name = base + '-' + counter
+  const value = {
+    name,
+    label: theme.label,
+    description: marketplaceSource + theme.id,
+    colors: theme.colors,
+    darkColors: theme.darkColors,
+    ...(theme.terminal && { terminal: theme.terminal }),
+    ...(theme.darkTerminal && { darkTerminal: theme.darkTerminal }),
+  }
+  return { ...skinChanges(prefs, profile, name), [THEMES]: JSON.stringify({ ...themes, [name]: value }) }
+}
 
 /** The old avatar map is scoped by machine. Themes and rail colors have
  * only ever had local profile names as keys. */

@@ -130,7 +130,8 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     },
     newChat,
     closePalette,
-    backPalette: () => palette.set({ open: true, page: 'root' }),
+    backPalette: () =>
+      palette.update(state => ({ open: true, page: state.page === 'marketplace' ? 'theme' : 'root' })),
   }
 }
 

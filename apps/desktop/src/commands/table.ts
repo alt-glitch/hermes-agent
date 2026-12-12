@@ -58,7 +58,7 @@ const glyph = (icon: Icon): Glyph => ({ kind: 'glyph', icon })
 const codicon = (name: string): Glyph => ({ kind: 'codicon', name })
 
 /** A command can open a nested page without leaving the current chat. */
-export type PalettePage = 'root' | 'settings' | 'theme' | 'mode' | 'pets'
+export type PalettePage = 'root' | 'settings' | 'theme' | 'mode' | 'pets' | 'marketplace'
 
 /** A row does something: its own run, or a `RUNS` entry. Others are drawn disabled. */
 export const runnable = (row: PaletteRow): boolean =>

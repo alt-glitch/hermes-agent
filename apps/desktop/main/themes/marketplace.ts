@@ -89,7 +89,10 @@ const entry = (item: s.JsonRecord): MarketplaceEntry | null => {
   const id =
     (s.isRecord(publisher) ? text(publisher['publisherName']) : '') + '.' + text(item['extensionName'])
   if (!/^[\w-]+\.[\w-]+$/.test(id) || id.length > 256) return null
-  const label = text(item['displayName']) || id
+  const label =
+    text(item['displayName'])
+      .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
+      .trim() || id
   return { id, label: label.slice(0, 180) }
 }
 

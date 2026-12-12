@@ -65,7 +65,20 @@ export const useThemeRows = (themes: boolean) => {
         })),
       },
     ]
-    if (themes)
+    if (themes) {
+      list.unshift({
+        id: 'marketplace',
+        heading: '',
+        items: [
+          {
+            id: 'theme-install',
+            label: t.t('commandCenter.installTheme.title'),
+            keywords: ['install', 'marketplace', 'vscode', 'vs code', 'download', 'new', 'color'],
+            glyph: { kind: 'codicon', name: 'cloud-download' },
+            to: 'marketplace',
+          },
+        ],
+      })
       list.push({
         id: 'themes',
         heading: t.t('settings.appearance.themeTitle'),
@@ -80,6 +93,7 @@ export const useThemeRows = (themes: boolean) => {
           run: () => pick(name),
         })),
       })
+    }
     return list
   }
   return { groups, highlight }

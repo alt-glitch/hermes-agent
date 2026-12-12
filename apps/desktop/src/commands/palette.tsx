@@ -29,6 +29,7 @@ import { Codicon } from '../ui/icon'
 import { KbdGroup } from '../ui/kbd'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { useMarketplace } from './marketplace'
 import { usePetRows } from './pet-rows'
 import { useThemeRows } from './theme-rows'
 import { rank } from './rank'
@@ -71,6 +72,8 @@ export const Palette = (props: PaletteProps) => (
     {props.open &&
       (props.page === 'theme' || props.page === 'mode' ? (
         <ThemeBody {...props} />
+      ) : props.page === 'marketplace' ? (
+        <MarketplaceBody {...props} />
       ) : props.page === 'pets' ? (
         <PetBody {...props} />
       ) : (
@@ -78,6 +81,11 @@ export const Palette = (props: PaletteProps) => (
       ))}
   </Dialog.Root>
 )
+
+const MarketplaceBody = (props: PaletteProps) => {
+  const { groups, search } = useMarketplace()
+  return <PaletteBody {...props} groups={groups} search={search} />
+}
 
 const ThemeBody = (props: PaletteProps) => {
   const { groups, highlight } = useThemeRows(props.page === 'theme')
@@ -102,6 +110,7 @@ const Highlight = ({ onChange }: { readonly onChange: (id: string) => void }) =>
 }
 
 const titles = {
+  marketplace: ['commandCenter.installTheme.pageTitle', 'commandCenter.installTheme.placeholder'],
   settings: ['commandCenter.nav.settings.title', 'settings.search.placeholder'],
   mode: ['settings.appearance.colorMode', 'settings.appearance.colorModeDesc'],
   theme: ['settings.appearance.themeTitle', 'settings.appearance.themeDesc'],
@@ -117,10 +126,15 @@ const PaletteBody = ({
   onRun,
   onBack,
   highlight,
-}: PaletteProps & { readonly highlight?: (id: string) => void }) => {
+  search,
+}: PaletteProps & {
+  readonly highlight?: (id: string) => void
+  readonly search?: (query: string) => void
+}) => {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const shown = useMemo(() => {
+    if (page === 'marketplace') return groups(query)
     const results = rank(groups(query), query)
     const match = page === 'root' ? formerPlace(t, query) : null
     if (match) {
@@ -203,7 +217,10 @@ const PaletteBody = ({
           <CommandInput
             className={HUD_TEXT}
             onKeyDown={onKeyDown}
-            onValueChange={setQuery}
+            onValueChange={value => {
+              setQuery(value)
+              search?.(value)
+            }}
             placeholder={page !== 'root' ? t.t(titles[page][1]) : t.t('commandCenter.searchPlaceholder')}
             ref={input}
             value={query}

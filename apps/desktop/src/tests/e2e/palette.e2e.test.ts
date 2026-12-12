@@ -8,9 +8,10 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { vsix } from '../../../tests/integration/fixtures/themes'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -260,5 +261,53 @@ test('portal: palette chooses an installed pet and switches it off while staying
       "!document.querySelector('.pet-companion') && !!document.querySelector('[data-composer-input]')",
       'the pet hidden, chat still open',
     )
+  })
+}, 120_000)
+
+test('portal: Marketplace imports a theme pair once and preserves a colliding local skin', async () => {
+  const w = await World.create([])
+  world = w
+  const local = {
+    name: 'vsc-sunset',
+    label: 'My own sunset',
+    colors: { background: '#ffffff', foreground: '#000000', primary: '#00ffff' },
+  }
+  const app = await w.launch({
+    entry: join(import.meta.dir, 'fixture', 'marketplace.mjs'),
+    prefs: {
+      'hermes-desktop-mode-v1': 'light',
+      'hermes-desktop-user-themes-v1': JSON.stringify({ 'vsc-sunset': local }),
+    },
+  })
+  await guard(w, app, 'palette-marketplace', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    writeFileSync(join(w.userData, 'sample.vsix'), vsix())
+    await openPalette(app)
+    await drill(app, 'Change theme', 'Catppuccin')
+    await drill(app, 'Install theme', 'Sunset')
+    await app.type('sunset')
+    await app.waitFor(`(${highlighted}).startsWith('Sunset')`, 'the Marketplace search result')
+    await app.press('Enter')
+    const paint = "document.documentElement.style.getPropertyValue('--theme-background-seed').toLowerCase()"
+    await app.waitFor(
+      `${paint}==='#ffffcc' && (${highlighted}).includes('Installed')`,
+      'installed and selected',
+    )
+    expect(await app.eval(saved('theme-v2'))).toBe('vsc-sunset-2')
+    const themes = await app.eval<Record<string, unknown>>(
+      `(${saved('user-themes-v1')}).then(value=>JSON.parse(value))`,
+    )
+    expect(themes['vsc-sunset']).toEqual(local)
+    await app.press('Enter')
+    await app.press('Escape')
+    await app.waitFor(`document.activeElement === ${PALETTE} && ${has('Catppuccin')}`, 'back to local themes')
+    await app.type('dark')
+    await app.waitFor(`(${highlighted}).startsWith('Dark')`, 'the dark palette option')
+    await app.press('Enter')
+    await app.waitFor(
+      `${paint} === '#101820' && document.querySelector('[role=option][aria-current=true]')?.innerText.includes('Dark')`,
+      'the downloaded dark colors',
+    )
+    expect(readFileSync(join(w.userData, 'downloads'), 'utf8')).toBe('sunset\n')
   })
 }, 120_000)
