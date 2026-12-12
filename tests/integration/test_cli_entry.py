@@ -108,10 +108,23 @@ def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str] | str, w
         argv, what = found, "hermes " + " ".join(found)
     home = tmp_path / "home"
     home.mkdir()
-    proc = run(argv, home)
+    # Reach the launch checks after the first-run guard, without writing a profile.
+    proc = run(argv, home, OPENAI_BASE_URL="http://127.0.0.1:9/v1")
     assert (proc.returncode, proc.stdout) == (NOT_BUILT, "")
     assert proc.stderr == f"`{what}` is not in this build of Hermes yet.\n"
     assert list(home.iterdir()) == []
+
+
+@pytest.mark.parametrize("argv", [[], ["--tui", "--model", "m"]])
+def test_unconfigured_chat_without_a_terminal_explains_setup(argv: list[str], tmp_path: Path) -> None:
+    env = {**CAPTURE_ENV, "HOME": str(tmp_path), "HERMES_HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+    proc = subprocess.run([str(NEW), *argv], cwd=REPO, env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=120)
+    assert (proc.returncode, proc.stderr) == (1, "")
+    assert "No interactive TTY detected for the first-run setup prompt." in proc.stdout
+    assert "Run 'hermes setup' in an interactive terminal" in proc.stdout
+    assert "Run setup now?" not in proc.stdout
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_unknown_commands_get_three_lines(tmp_path: Path) -> None:
