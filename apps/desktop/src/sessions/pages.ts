@@ -4,6 +4,7 @@
 import type { Cursor, Session, SessionPage } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import type { ResourceState } from '../core/latest'
+import { cursorPages } from '../core/cursor-pages'
 import { createStore } from '../core/store'
 
 type Page<Row extends Session> = Pick<SessionPage, 'next'> & { readonly sessions: readonly Row[] }
@@ -14,6 +15,7 @@ export const sessionPages = <Row extends Session>(
 ) => {
   const state = createStore<ResourceState<Page<Row>>>({ status: 'idle', scope: profile, value: null })
   let depth = 0
+  let visited = new Set<Cursor>()
   let generation = 0
   let retryAppend = false
   const read = async (append: boolean): Promise<void> => {
@@ -27,16 +29,17 @@ export const sessionPages = <Row extends Session>(
     let next = append ? before : null
     let count = append ? depth : 0
     const wanted = append ? depth + 1 : Math.max(1, depth)
+    const seen = new Set(append ? visited : undefined)
     try {
-      do {
-        // Each page gives the cursor for the next.
-        // oxlint-disable-next-line no-await-in-loop
-        const page = await fetch(next)
+      for await (const page of cursorPages(fetch, row => row.next, { before: next, visited: seen })) {
         if (mine !== generation) return
         for (const row of page.sessions) rows.set(row.id, row)
         next = page.next
         count++
-      } while (next && count < wanted)
+        if (count >= wanted) break
+      }
+      if (mine !== generation) return
+      visited = seen
       depth = count
       state.set({ status: 'ready', scope: profile, value: { sessions: [...rows.values()], next } })
     } catch (error) {

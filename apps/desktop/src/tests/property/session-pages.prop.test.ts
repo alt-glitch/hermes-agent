@@ -16,6 +16,7 @@ import { changeColor, override } from '../../sessions/appearance'
 import { createBackends } from '../../app/backends'
 import { projectLists } from '../../workspace/projects'
 import { sessionLists, sessionPages } from '../../sessions/pages'
+import { createLogList } from '../../session-import/logs'
 import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { figures } from '../../sessions/card'
@@ -400,4 +401,74 @@ test('each chat matches exactly one sidebar status, in the same priority as the 
       expect(statusRank(live, unread, draft)).toBe(expected)
     })
   }
+})
+
+test('chat and project paging rejects a cursor cycle without appending or corrupting retry depth', async () => {
+  let reads = 0
+  let broken = true
+  const pages = sessionPages('work', async before => {
+    reads++
+    if (!before) return { sessions: [chat(1)], next: cursor(1) }
+    if (before === cursor(1)) return { sessions: [chat(2)], next: cursor(2) }
+    return { sessions: [chat(broken ? 4 : 3)], next: broken ? cursor(1) : null }
+  })
+  await pages.load('work')
+  await pages.more()
+  const partial = pages.state.get().value
+  await pages.more()
+  expect(pages.state.get().status).toBe('failed')
+  expect(pages.state.get().value).toBe(partial)
+  broken = false
+  await pages.retry()
+  const complete = pages.state.get().value
+  expect(complete?.sessions).toEqual([chat(1), chat(2), chat(3)])
+  broken = true
+  await pages.load('work')
+  expect(pages.state.get().status).toBe('failed')
+  expect(pages.state.get().value).toBe(complete)
+  broken = false
+  await pages.retry()
+  expect(pages.state.get().status).toBe('ready')
+  expect(reads).toBe(10)
+})
+
+test('session import skips unreadable pages without duplicating their count after a stuck cursor or retry', async () => {
+  let stuck = true
+  let reads = 0
+  const logs = createLogList(async after => {
+    reads++
+    return { sessions: [], unreadable: after ? 3 : 2, host: 'test', next: after && !stuck ? null : cursor(1) }
+  })
+  await logs.load()
+  await logs.load()
+  expect(logs.state.get()).toMatchObject({ status: 'failed', next: cursor(1), unreadable: 2 })
+  stuck = false
+  await logs.load()
+  expect(logs.state.get()).toMatchObject({ status: 'ready', next: null, unreadable: 5 })
+  await logs.load()
+  expect(reads).toBe(3)
+  await logs.load(true)
+  expect(logs.state.get()).toMatchObject({ status: 'ready', next: null, unreadable: 5 })
+  expect(reads).toBe(5)
+})
+
+test('Retry on a failed session import refresh replaces the entire window without recounting old pages', async () => {
+  const calls: (Cursor | null)[] = []
+  const logs = createLogList(async after => {
+    calls.push(after)
+    if (calls.length === 4) throw new Error('Disconnected')
+    return {
+      sessions: [],
+      unreadable: calls.length < 5 ? 1 : 2,
+      host: 'test',
+      next: after ? null : cursor(1),
+    }
+  })
+  await logs.load()
+  await logs.load()
+  await logs.load(true)
+  expect(logs.state.get()).toMatchObject({ status: 'failed', next: null, unreadable: 2 })
+  await logs.load()
+  expect(logs.state.get()).toMatchObject({ status: 'ready', next: null, unreadable: 4 })
+  expect(calls).toEqual([null, cursor(1), null, cursor(1), null, cursor(1)])
 })

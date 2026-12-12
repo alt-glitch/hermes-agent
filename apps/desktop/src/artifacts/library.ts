@@ -3,6 +3,7 @@
 
 import type { Artifact, ArtifactPage, CronJobs, MessageId, Session } from '@hermes/wire'
 import type { Backends } from '../app/backends'
+import { cursorPages } from '../core/cursor-pages'
 import { createResource, type Resource } from '../core/latest'
 import type { LiveSession } from '../session/live'
 import { owner, ownerKey, refKey, type SessionRef } from '../core/ids'
@@ -47,19 +48,9 @@ type ReadPage = (before: MessageId | null) => Promise<ArtifactPage>
  * We read backwards, so an earlier mention replaces a duplicate on a later page. */
 export const readOutputs = async (read: ReadPage, signal: AbortSignal): Promise<readonly Artifact[]> => {
   const items = new Map<string, Artifact>()
-  const seen = new Set<MessageId>()
-  let before: MessageId | null = null
-  do {
-    signal.throwIfAborted()
-    // oxlint-disable-next-line no-await-in-loop -- the previous page supplies this cursor
-    const page = await read(before)
+  for await (const page of cursorPages(read, row => row.before, { signal })) {
     for (const item of page.items) items.set(item.identity, item)
-    before = page.before
-    if (before !== null) {
-      if (seen.has(before)) throw new Error('Repeated history cursor')
-      seen.add(before)
-    }
-  } while (before !== null)
+  }
   return Array.from(items.values()).toSorted((a, b) => b.at - a.at)
 }
 
