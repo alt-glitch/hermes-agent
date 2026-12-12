@@ -208,21 +208,22 @@ def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     route_key = f"bu-named-{name}" if name else ctx.session_id
     if not CODE_URL.search(code):
         sidecar = state.sidecar_routes.get(route_key, False)
-    workspace = _workspace(ctx)
-    env = harness.environ(ctx, name=name or "default", workspace=workspace)
-    route, error = _route(ctx, state, settings, name, bool(args.get("local")), sidecar, env)
-    if error:
-        return _error(error)
-    state.sidecar_routes[route_key] = route.sidecar
-    if route.sidecar:
-        env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
-    if name and not route.private_browser:
-        code = _OWN_TAB + code
-    cloud = settings.cloud
-    if "BU_AUTOSPAWN" not in env and cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
-            and env.get("BROWSER_USE_API_KEY"):
-        env["BU_AUTOSPAWN"] = "1"
-    return _run(ctx, state, settings, route, code, args, workspace, name, route_key)
+    with state.activity(settings.inactivity_timeout):
+        workspace = _workspace(ctx)
+        env = harness.environ(ctx, name=name or "default", workspace=workspace)
+        route, error = _route(ctx, state, settings, name, bool(args.get("local")), sidecar, env)
+        if error:
+            return _error(error)
+        state.sidecar_routes[route_key] = route.sidecar
+        if route.sidecar:
+            env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
+        if name and not route.private_browser:
+            code = _OWN_TAB + code
+        cloud = settings.cloud
+        if "BU_AUTOSPAWN" not in env and cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
+                and env.get("BROWSER_USE_API_KEY"):
+            env["BU_AUTOSPAWN"] = "1"
+        return _run(ctx, state, settings, route, code, args, workspace, name, route_key)
 
 
 def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route, code: str, args: dict[str, Any],
@@ -239,8 +240,6 @@ def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route
         done = harness.execute(ctx, route.env, code, timeout, route.activate)
     except OSError as exc:
         return _error(f"Failed to launch browser-use CLI: {exc}")
-    finally:
-        state.touch(settings.inactivity_timeout)
     if supervisor is not None:
         supervisor.driven_target = harness.current_target(daemon) or supervisor.driven_target
     if done.timed_out:

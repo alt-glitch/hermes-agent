@@ -10,10 +10,11 @@ browser and says so), else the local engine (Chromium, or `lightpanda serve`). A
 import enum
 import logging
 import threading
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from hermes.core.units import Seconds
 from hermes.tools.browser import cloud as _cloud
 from hermes.tools.browser import harness
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
@@ -47,7 +48,6 @@ class Session:
     cloud: tuple[_cloud.CloudSession, _cloud.Release] | None = None
     environ: Mapping[str, str] = field(default_factory=dict)   # what the release request may use
     fallback_reason: str | None = None
-    last_used: float = field(default_factory=time.monotonic)
 
     def dead(self, shared: LocalBrowser | None) -> bool:
         if self.local is not None:
@@ -91,6 +91,8 @@ class BrowserState:
         self.secrets: set[str] = set()               # values the vault typed: masked in every output
         self._timer: threading.Timer | None = None
         self._turn: int | None = None
+        self._generation = 0
+        self._active = 0
 
     # --- lifecycle --------------------------------------------------------------------------
 
@@ -103,23 +105,30 @@ class BrowserState:
         for key in keys:
             self.close_session(key)
 
-    def touch(self, timeout: float) -> None:
+    @contextmanager
+    def activity(self, timeout: Seconds) -> Generator[None]:
+        """Only idle time counts. A late reply cannot rearm a closed browser."""
         with self.lock:
+            generation = self._generation
+            self._active += 1
             if self._timer is not None:
                 self._timer.cancel()
-            self._timer = threading.Timer(timeout, self._reap, args=(timeout,))
-            self._timer.daemon = True
-            self._timer.start()
+                self._timer = None
+        try:
+            yield
+        finally:
+            with self.lock:
+                if generation == self._generation:
+                    self._active -= 1
+                    if self._active == 0 and (self.sessions or self.daemons):
+                        self._timer = threading.Timer(min(timeout, threading.TIMEOUT_MAX / 2), self._reap)
+                        self._timer.daemon = True
+                        self._timer.start()
 
-    def _reap(self, timeout: float) -> None:
-        now = time.monotonic()
+    def _reap(self) -> None:
         with self.lock:
-            idle = [k for k, s in self.sessions.items() if now - s.last_used >= timeout - 0.5]
-            busy = len(idle) < len(self.sessions)
-        for key in idle:
-            self.close_session(key)
-        if busy:
-            self.touch(timeout)
+            if self._timer is threading.current_thread() and not self._active:
+                self.close()
 
     def close_session(self, key: str) -> None:
         with self.lock:
@@ -148,8 +157,11 @@ class BrowserState:
 
     def close(self) -> None:
         with self.lock:
+            self._generation += 1
+            self._active = 0
             if self._timer is not None:
                 self._timer.cancel()
+                self._timer = None
             keys = list(self.sessions)
             supervisor, self.supervisor = self.supervisor, None
             daemons, self.daemons = set(self.daemons), set()
@@ -170,7 +182,6 @@ class BrowserState:
         with self.lock:
             existing = self.sessions.get(key)
             if existing is not None and not existing.dead(self.shared):
-                existing.last_used = time.monotonic()
                 return existing
         if existing is not None:
             logger.info("Replacing dead browser session for %s", key)

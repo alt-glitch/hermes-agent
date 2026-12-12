@@ -326,3 +326,68 @@ def test_browser_exec_shares_only_the_agents_private_screen(tmp_path: Path, site
     finally:
         display.close()
         ctx.state.close()
+
+
+@pytest.mark.parametrize("setting", ["executable", "harness"])
+def test_browser_child_paths_expand_under_the_selected_home(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str) -> None:
+    from hermes.tools.browser import harness, settings
+
+    host = tmp_path / "other"
+    monkeypatch.setenv("HOME", str(host))
+    monkeypatch.setenv("USERPROFILE", str(host))
+    ctx = _ctx(tmp_path, "browser:\n  executable_path: ~/bin/chrome\n  user_data_dir: ~/profile\n",
+               BH_HOME="~/browser-home", USERPROFILE=str(tmp_path))
+    if setting == "executable":
+        config = settings.read(ctx)
+        assert Path(config.executable) == tmp_path / "bin/chrome"
+        assert Path(config.user_data_dir) == tmp_path / "profile"
+    else:
+        env = harness.environ(ctx, name="test", workspace=None)
+        assert Path(env["BH_TMP_DIR"]).parent == tmp_path / "browser-home/tmp"
+    assert not host.exists()
+
+
+@pytest.mark.parametrize("action", ["reap", "close"])
+def test_a_late_browser_timer_cannot_close_an_active_call_or_restart_after_teardown(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    from hermes.tools.browser import harness, session
+    from hermes.tools.exec.spawn import Finished
+
+    ctx = _ctx(tmp_path)
+    state = session.of(ctx.state)
+    key = ctx.session_id
+    saved = session.Session(key, session.Kind.OVERRIDE, "local-fixture", ctx.turn)
+    state.sessions[key] = saved
+    entered, proceed = threading.Event(), threading.Event()
+
+    def delayed_reap() -> None:
+        entered.set()
+        if proceed.wait(5):
+            state._reap()
+
+    timer = state._timer = threading.Timer(0, delayed_reap)
+    timer.start()
+    assert entered.wait(5)
+
+    def execute(*args: object) -> Finished:
+        if action == "close":
+            state.close()
+        proceed.set()
+        timer.join(5)
+        assert not timer.is_alive()
+        return Finished(b"done", b"", 0)
+
+    monkeypatch.setattr(harness, "available", lambda: True)
+    monkeypatch.setattr(harness, "execute", execute)
+    try:
+        browser_exec({"code": "print('test')"}, ctx)
+        assert proceed.is_set()
+        if action == "reap":
+            assert state.sessions.get(key) is saved
+        else:
+            assert not state.sessions and (state._timer is None or not state._timer.is_alive())
+    finally:
+        proceed.set()
+        timer.join(5)
+        ctx.state.close()

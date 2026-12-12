@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
+from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.tools.registry.types import ToolContext
 
@@ -47,7 +49,7 @@ class Settings:
     executable: str
     chromium_args: tuple[str, ...]
     launch_timeout: float
-    inactivity_timeout: float
+    inactivity_timeout: units.Seconds
     dialog_policy: DialogPolicy
     dialog_timeout: float
     real_profile: bool         # `browser.use_real_profile` consent
@@ -106,8 +108,7 @@ def _user_data_dir(ctx: ToolContext, raw: object) -> str:
     text = str(raw or "").strip()
     if not text:
         return ""
-    if text.startswith("~"):
-        text = (ctx.environ.get("HOME") or "~") + text[1:]
+    text = expand_user(text, ctx.environ)
     return text if os.path.isabs(text) else str(Path(ctx.home.path) / text)
 
 
@@ -130,11 +131,11 @@ def read(ctx: ToolContext, live_cdp: str = "") -> Settings:
         headed=parse_bool(b.get("headed"), False),
         auto_local=parse_bool(b.get("auto_local_for_private_urls", True), True),
         user_data_dir=_user_data_dir(ctx, b.get("user_data_dir")),
-        executable=os.path.expanduser(str(b.get("executable_path") or "").strip()),
+        executable=expand_user(str(b.get("executable_path") or "").strip(), ctx.environ),
         chromium_args=_args(b.get("chromium_args")),
         launch_timeout=float(max(parse_int(b.get("command_timeout"), 30, lo=5), 120)),
-        inactivity_timeout=float(max(parse_int(_user_browser(ctx).get("inactivity_timeout")
-                                               or _env(ctx, "BROWSER_INACTIVITY_TIMEOUT"), 120), 30)),
+        inactivity_timeout=units.seconds(max(parse_int(_user_browser(ctx).get("inactivity_timeout")
+                                                       or _env(ctx, "BROWSER_INACTIVITY_TIMEOUT"), 120), 30)),
         dialog_policy=next((p for p in DialogPolicy if p.value == policy), DialogPolicy.MUST_RESPOND),
         dialog_timeout=dialog_timeout if dialog_timeout > 0 else 300.0,
         real_profile=parse_bool(b.get("use_real_profile"), False),

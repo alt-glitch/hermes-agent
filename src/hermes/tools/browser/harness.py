@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core.paths import expand_user
 from hermes.core.proc import ProcessId, send_signal
 from hermes.tools.browser import screenshot
 from hermes.tools.browser.local import browser_environ
@@ -63,7 +64,7 @@ def _home(env: Mapping[str, str]) -> Path:
         xdg = env.get("XDG_CONFIG_HOME")
         root = str(Path(xdg) / "browser-harness") if xdg else str(Path(env.get("HOME") or "~") / ".config"
                                                                    / "browser-harness")
-    return Path(os.path.expanduser(root))
+    return Path(expand_user(root, env))
 
 
 def _private_dir(path: str) -> bool:
@@ -98,17 +99,19 @@ def _short_dir(key: str, budget: int, environ: Mapping[str, str]) -> str | None:
     return None
 
 
-def _namespace(env: dict[str, str], home_key: str) -> None:
+def _namespace(env: dict[str, str], home_key: str, cwd: Path) -> None:
     root = _home(env)
     leaf = f"p-{hashlib.sha256(home_key.encode()).hexdigest()[:12]}"
     base = env.get("BH_RUNTIME_DIR") or env.get("BH_TMP_DIR") or str(root / "runtime")
-    runtime = str(Path(base) / leaf)
+    directory = cwd / expand_user(base, env)
+    runtime = str(directory / leaf)
     budget = _SOCKET_BUDGET.get("linux" if sys.platform.startswith("linux") else sys.platform)
-    if budget is not None and len(str(Path(runtime).expanduser().resolve()).encode()) > budget:
-        runtime = _short_dir(f"{base}\0{home_key}", budget, env) or runtime
+    if budget is not None and len(str(Path(runtime).resolve()).encode()) > budget:
+        runtime = _short_dir(f"{directory}\0{home_key}", budget, env) or runtime
     env["BH_RUNTIME_DIR"] = runtime
     env["BH_RUNTIME_DIR_SHARED"] = "1"
-    env["BH_TMP_DIR"] = str(Path(env.get("BH_TMP_DIR") or str(root / "tmp")) / leaf)
+    temporary = env.get("BH_TMP_DIR") or str(root / "tmp")
+    env["BH_TMP_DIR"] = str(cwd / expand_user(temporary, env) / leaf)
     env["BH_TMP_DIR_SHARED"] = "1"
 
 
@@ -121,7 +124,7 @@ def environ(ctx: ToolContext, *, name: str, workspace: str | None) -> dict[str, 
         env["BROWSER_USE_API_KEY"] = key
     env.setdefault("ANONYMIZED_TELEMETRY", "false")
     env["BH_UPDATE_CHECK"] = "0"
-    _namespace(env, ctx.home.key)
+    _namespace(env, ctx.home.key, ctx.cwd)
     env["BU_NAME"] = name
     if workspace and "BH_AGENT_WORKSPACE" not in env:
         env["BH_AGENT_WORKSPACE"] = workspace
