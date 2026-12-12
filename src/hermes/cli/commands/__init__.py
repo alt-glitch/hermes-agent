@@ -21,6 +21,7 @@ __all__ = [
     "mcp",
     "memory",
     "oneshot",
+    "pets",
     "profile",
     "security",
     "sessions",

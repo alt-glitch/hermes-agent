@@ -10,6 +10,7 @@
 - `identity`: a named profile's identity in `state.db`, moved on a rename and settled on a delete.
 - `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
 - `kanban`: one board's `kanban.db` (`open_board`, `KanbanStore`, `Task` and its rows).
+- `pets`: the profile's installed sprite sheets, their metadata and exports.
 - `projects`: a profile's `projects.db` (`open_projects`, `ProjectStore`, `Project`).
 - `migrate`: the upgrade engine every store file uses; `state_upgrade_steps` holds `main`'s own steps for `state.db`.
 - `schema/`: the DDL of each file, as data.
@@ -48,6 +49,7 @@ __all__ += [
     "kanban_writes",
     "lineage",
     "migrate",
+    "pets",
     "projects",
     "queries",
     "records",

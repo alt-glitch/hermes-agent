@@ -587,6 +587,52 @@ MODELS_PRESET = Method("models.preset", UpdatePreset, Ok, "Edit one named Mixtur
                       Lane.WRITE, (ev.ConfigChanged,))
 
 
+# The profile's installed pet gallery.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetQuery:
+    online: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetEntry:
+    slug: str
+    name: str
+    installed: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetGallery:
+    pets: tuple[PetEntry, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetSelection:
+    slug: str
+    action: Literal["select", "install", "remove", "rename"]
+    name: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetAsset:
+    slug: str
+    export: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetFile:
+    filename: str
+    content_type: str
+    data: str
+
+
+PETS_LIST = Method("pets.list", PetQuery, PetGallery, "Installed pets and optionally the public gallery.")
+PETS_SELECT = Method("pets.select", PetSelection, PetGallery, "Manage an installed pet.", Lane.WRITE,
+                     (ev.ConfigChanged,))
+PETS_READ = Method("pets.read", PetAsset, PetFile, "Load an installed sprite sheet or its export archive.")
+
+
 # Config and secrets.
 
 
@@ -1727,6 +1773,7 @@ METHODS: tuple[Method, ...] = (
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET,
+    PETS_LIST, PETS_SELECT, PETS_READ,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
