@@ -118,7 +118,7 @@ def api_port(tree: Mapping[str, Any]) -> int:
     return port
 
 
-def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
+def claim(home: Home, *, replace: bool, wait: float = 30.0, expected: os.stat_result | None = None) -> Lease | int:
     """Hold the profile's gateway lock, or the pid of the live gateway that holds it."""
     from hermes.gateway.ondemand import legacy_holder
 
@@ -132,7 +132,7 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
             time.sleep(0.1)
         if legacy_holder(home) is not None:
             return older
-    lease = liveness.claim_gateway(home, timeout=10)
+    lease = liveness.claim_gateway(home, timeout=10, expected=expected)
     if lease is None:
         raise ConfigError("The profile is being moved or deleted.")
     if isinstance(lease, Lease):
@@ -147,7 +147,7 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         time.sleep(0.1)
-        lease = liveness.claim_gateway(home, timeout=10)
+        lease = liveness.claim_gateway(home, timeout=10, expected=expected)
         if lease is None:
             raise ConfigError("The profile is being moved or deleted.")
         if isinstance(lease, Lease):
@@ -354,6 +354,13 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     from hermes.gateway.process import host as _host
 
     tls.install()  # before any adapter library builds its own default context
+    # A named standalone profile can be moved between reading its credentials
+    # and acquiring its gateway lease. Never apply them to a replacement home.
+    try:
+        identity_before = None if home.profile.is_default else home.path.stat()
+    except FileNotFoundError:
+        sys.stderr.write("The profile disappeared while its gateway was starting.\n")
+        return EXIT_CONFIG
     own = profile_environ(home, environ)
     tree, _user = load_config(home, own, quiet=True)
     reason: str | None = None
@@ -379,7 +386,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     tree, _user = load_config(home, own)
     try:
         port = api_port(tree)
-        claimed = claim(home, replace=options.replace)
+        claimed = claim(home, replace=options.replace, expected=identity_before)
     except ConfigError as error:
         sys.stderr.write(f"{error}\n")
         return EXIT_CONFIG

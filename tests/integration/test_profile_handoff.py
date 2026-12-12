@@ -1,6 +1,7 @@
 """Real gateway leases and RPC handlers, including an editor going away during unroute."""
 
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -102,3 +103,113 @@ with liveness.change_lock(Home.at(sys.argv[1])):
     _intact(peer)
     with _lease(peer) as claimed:
         assert claimed.record.owner.pid == os.getpid()
+
+
+def test_standalone_start_cannot_apply_old_credentials_to_a_replacement(peer: Home) -> None:
+    from hermes.gateway.process.serve import ConfigError, claim
+
+    identity = peer.path.stat()
+    peer.store.rename(peer.profile, ProfileId.parse("old"))
+    peer.store.create(peer.profile, lambda path: (path / "config.yaml").touch())
+    with pytest.raises(ConfigError):
+        claim(peer, replace=False, expected=identity)
+    with _lease(peer):
+        assert liveness.gateway(peer.path) is not None
+
+
+def test_failed_history_move_restores_name_routes_and_active_profile(peer: Home) -> None:
+    from hermes.store.sessions import open_state
+
+    old, new = "agent:work:loopback:dm:c1", "agent:report:loopback:dm:c1"
+    with closing(open_state(peer.path)) as db:
+        db.write(lambda conn: conn.execute("INSERT INTO sessions (id,source,session_key,profile_name,started_at) "
+                                           "VALUES ('session1','loopback',?,'work',1)", (old,)))
+        db.write(lambda conn: conn.execute("CREATE TRIGGER fail_history BEFORE UPDATE ON sessions "
+                                           "BEGIN SELECT RAISE(ABORT, 'history blocked'); END"))
+    target = peer.store.home(ProfileId.parse("report"))
+    with closing(assembly.start(Home.at(peer.root))) as app:
+        call = Call(Connection(send=lambda _: None), app.services)
+        root = app.services.state
+        root.write(lambda c: c.execute("INSERT INTO gateway_routing VALUES ('',?,'{}',1)", (old,)))
+
+        def routes() -> list[str]:
+            return root.read(lambda c: [row[0] for row in c.execute("SELECT session_key FROM gateway_routing")])
+
+        params = methods.RenameProfile(name="work", to="report")
+        with pytest.raises(Fail, match="history blocked"):
+            profiles.profiles_rename(call, params)
+        assert routes() == [old]
+        _intact(peer)
+        assert not target.path.exists() and not liveness.changing(target)
+        with closing(sqlite3.connect(peer.path / "state.db")) as conn:
+            assert conn.execute("SELECT session_key, profile_name FROM sessions").fetchone() == (old, "work")
+            conn.execute("DROP TRIGGER fail_history")
+        root.write(lambda c: c.execute("INSERT INTO gateway_routing VALUES ('',?,'{}',1)", (new,)))
+        with pytest.raises(Fail, match="collision"):
+            profiles.profiles_rename(call, params)
+        assert set(routes()) == {old, new}
+        _intact(peer)
+        root.write(lambda c: c.execute("DELETE FROM gateway_routing WHERE session_key = ?", (new,)))
+        profiles.profiles_rename(call, params)
+        assert routes() == [new]
+        with closing(sqlite3.connect(target.path / "state.db")) as conn:
+            assert conn.execute("SELECT session_key, profile_name FROM sessions").fetchone() == (new, "report")
+        assert "work" in (target.path / "profile.yaml").read_text()
+        assert target.store.read_sticky() == "report"
+        with _lease(target):
+            assert liveness.gateway(target.path) is not None
+
+        root.write(lambda c: c.execute("CREATE TRIGGER fail_clear BEFORE DELETE ON gateway_routing "
+                                       "BEGIN SELECT RAISE(ABORT, 'blocked purge'); END"))
+        with pytest.raises(Fail, match="blocked purge"):
+            profiles.profiles_delete(call, methods.ProfileRef(name="report"))
+        assert routes() == [new] and target.store.state(target.profile) is ProfileState.LIVE
+        root.write(lambda c: c.execute("DROP TRIGGER fail_clear"))
+        assert profiles.profiles_delete(call, methods.ProfileRef(name="report")).deleted
+        assert not routes() and not target.path.exists()
+
+
+def test_interrupted_move_fences_both_names_through_recovery(peer: Home, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.core.home import ProfileExists
+
+    target = peer.store.home(ProfileId.parse("new"))
+    with closing(assembly.start(Home.at(peer.root))) as app:
+        call = Call(Connection(send=lambda _: None), app.services)
+        root = app.services.state
+        root.write(lambda c: c.execute("INSERT INTO gateway_routing VALUES ('','agent:work:chat','{}',1)"))
+
+        def interrupt(path: Path) -> None:
+            assert path == target.path and not peer.path.exists()
+            assert liveness.claim_gateway(target, timeout=0) is None
+            assert liveness.claim_gateway(peer, timeout=0) is None
+            with pytest.raises(ProfileExists):
+                peer.store.create(peer.profile, lambda folder: (folder / "config.yaml").touch())
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(profiles, "open_existing_state", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            profiles.profiles_rename(call, methods.RenameProfile(name="work", to="new"))
+        route = root.read(lambda c: c.execute("SELECT session_key FROM gateway_routing").fetchone()[0])
+        assert route == "agent:work:chat"
+        _intact(peer)
+        assert peer.store.state(target.profile) is ProfileState.ABSENT
+        with _lease(peer):
+            assert liveness.gateway(peer.path) is not None
+
+
+def test_failed_directory_delete_keeps_routes_for_repair(peer: Home, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.core.home import ProfileStore
+
+    def fail(_store: ProfileStore, _profile: ProfileId) -> None:
+        raise PermissionError("read only")
+
+    with closing(assembly.start(Home.at(peer.root))) as app:
+        call = Call(Connection(send=lambda _: None), app.services)
+        root = app.services.state
+        root.write(lambda c: c.execute("INSERT INTO gateway_routing VALUES ('','agent:work:chat','{}',1)"))
+        monkeypatch.setattr(ProfileStore, "delete", fail)
+        with pytest.raises(PermissionError):
+            profiles.profiles_delete(call, methods.ProfileRef(name="work"))
+        route = root.read(lambda c: c.execute("SELECT session_key FROM gateway_routing").fetchone()[0])
+        assert route == "agent:work:chat"
+        _intact(peer)

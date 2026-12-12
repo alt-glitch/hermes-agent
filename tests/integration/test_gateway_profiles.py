@@ -374,13 +374,29 @@ def test_desktop_releases_only_the_hosted_profile_before_rename_and_delete(root)
     host = start()
     profiles = path / "profiles"
     assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    chat = Chat(profiles / "work")
+    chat.send("before the move", "m1")
+    assert chat.answer() == "from default"
+    with sqlite3.connect(profiles / "work" / "state.db") as db:
+        original = db.execute("SELECT id FROM sessions").fetchone()[0]
     with closing(Client(path)) as client:
         assert client.fails("profiles.rename", {"name": "work", "to": "home"}) == "conflict"
         assert client.ok("profiles.rename", {"name": "work", "to": "editor"})["name"] == "editor"
         _until(lambda: _state(path)["served_profiles"] == ["default", "editor", "home"])
         assert not (profiles / "work").exists()
         assert (profiles / "editor" / "config.yaml").exists()
+        with sqlite3.connect(path / "state.db") as db:
+            assert db.execute("SELECT session_key FROM gateway_routing").fetchall() == [
+                ("agent:editor:loopback:dm:c1",)]
+        resumed = Chat(profiles / "editor")
+        resumed.send("after the move", "m2")
+        assert resumed.answer() == "from work"
+        with sqlite3.connect(profiles / "editor" / "state.db") as db:
+            assert db.execute("SELECT id, session_key FROM sessions").fetchall() == [
+                (original, "agent:editor:loopback:dm:c1")]
         assert client.ok("profiles.delete", {"name": "editor"}) == {"deleted": True}
         _until(lambda: _state(path)["served_profiles"] == ["default", "home"])
         assert not (profiles / "editor").exists() and not (profiles / "work").exists()
+        with sqlite3.connect(path / "state.db") as db:
+            assert db.execute("SELECT session_key FROM gateway_routing").fetchall() == []
         assert host.poll() is None

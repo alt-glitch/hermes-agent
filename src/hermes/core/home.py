@@ -528,6 +528,12 @@ class ProfileStore(_Value):
         try:
             staging.mkdir()
             build(staging)
+            # A rename can still have to roll the directory back if rekeying
+            # its conversations fails. Neither name is free until it settles.
+            from hermes.core import liveness
+
+            if liveness.changing(home):
+                raise ProfileExists(f"Profile '{profile}' is being changed. Try again.")
             self.mark(profile, Tomb.NONE)
             self._publish(staging, home.path, profile)
         except BaseException:

@@ -154,14 +154,23 @@ def _lenient(conn: sqlite3.Connection, change: Callable[[], None]) -> None:
         conn.text_factory = factory
 
 
-def rekey_profile(db: Database, old: str, new: str, *, home: Path | None = None) -> None:
+def rekey_profile(db: Database, old: str, new: str, *, home: Path | None = None,
+                  before_commit: Callable[[], None] | None = None) -> None:
     """Move profile *old*'s identity to *new* in one write. *home* is the directory whose file this
     is: when it is the renamed profile's own, credential references its old path stamped move too.
-    Raises `IdentityCollision` before any write; a repeat finds nothing to move."""
+    Raises `IdentityCollision` before any write; a repeat finds nothing to move.
+    A host can keep new routes invisible until the profile's own history is ready.
+    A failed publication rolls back this file's transaction."""
     if not old or not new or old == new:
         return
     homes = (str(home.with_name(old)), str(home)) if home is not None and home.name == new else None
-    db.write(lambda conn: _lenient(conn, lambda: _rekey(conn, old, new, homes)))
+
+    def change(conn: sqlite3.Connection) -> None:
+        _lenient(conn, lambda: _rekey(conn, old, new, homes))
+        if before_commit is not None:
+            before_commit()
+
+    db.write(change)
 
 
 def _rekey(conn: sqlite3.Connection, old: str, new: str, homes: tuple[str, str] | None) -> None:
@@ -202,10 +211,16 @@ def _rekey(conn: sqlite3.Connection, old: str, new: str, homes: tuple[str, str] 
     _move_receipts(conn, POLICY_PREFIX, old, new, homes)
 
 
-def purge_profile(db: Database, name: str) -> None:
-    """Settle deleted profile *name*'s identity in one write; session rows stay."""
+def purge_profile(db: Database, name: str, *, before_commit: Callable[[], None] | None = None) -> None:
+    """Settle deleted profile *name*'s identity in one write; session rows stay.
+    Keep the routes if the host cannot remove the profile."""
+    def change(conn: sqlite3.Connection) -> None:
+        _lenient(conn, lambda: _purge(conn, name))
+        if before_commit is not None:
+            before_commit()
+
     if name:
-        db.write(lambda conn: _lenient(conn, lambda: _purge(conn, name)))
+        db.write(change)
 
 
 def _purge(conn: sqlite3.Connection, name: str) -> None:

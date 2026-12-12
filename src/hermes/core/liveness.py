@@ -30,7 +30,8 @@ def changing(home: Home) -> bool:
     return not home.profile.is_default and proc.probe_held(change_lock(home).path)
 
 
-def claim_gateway(home: Home, *, timeout: float) -> proc.Lease | proc.Held | None:
+def claim_gateway(home: Home, *, timeout: float,
+                  expected: os.stat_result | None = None) -> proc.Lease | proc.Held | None:
     """Check a named profile under the same publication lock used by acquire().
     A start racing retirement either publishes its lease before the editor looks, or
     sees the withdrawn name. A stale roster cannot recreate a moved home.
@@ -41,6 +42,8 @@ def claim_gateway(home: Home, *, timeout: float) -> proc.Lease | proc.Held | Non
     try:
         with fs.FileLock.beside(path, timeout=timeout):
             if changing(home) or home.store.state(home.profile) is not ProfileState.LIVE:
+                return None
+            if expected is not None and not os.path.samestat(expected, home.path.stat()):
                 return None
             return proc.acquire(path, timeout=timeout)
     except FileNotFoundError:
