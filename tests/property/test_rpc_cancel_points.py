@@ -79,8 +79,8 @@ class GatedEngine(AgentEngine):
         gate.at("claimed")
         return super().run(job, cast(Host, _GatedHost(host, gate)))   # every other call passes through
 
-    def _session(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
-        opened, created = super()._session(key, create)
+    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
+        opened, created = super()._session(key, create, for_turn=for_turn)
         gate, session = self.gate, opened.session
         assert gate is not None
         lease = type(session)._lease.__get__(session)
