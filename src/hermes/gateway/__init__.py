@@ -88,6 +88,7 @@ __all__ += [
     "keys",
     "ondemand",
     "pairing",
+    "platform_fields",
     "platforms",
     "types",
 ]
