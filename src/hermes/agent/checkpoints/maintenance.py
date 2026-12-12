@@ -9,6 +9,7 @@ point. A missing directory alone may be an unplugged drive or a share behind a V
 
 import contextlib
 import logging
+import math
 import os
 import shutil
 import time
@@ -28,6 +29,7 @@ from hermes.agent.checkpoints.shadow_git import (
     ref_name,
 )
 from hermes.agent.checkpoints.store import CheckpointError, CheckpointStore
+from hermes.core.scalars import parse_float
 
 if TYPE_CHECKING:
     from hermes.agent.checkpoints.policy import CheckpointPolicy
@@ -96,7 +98,7 @@ def status(store: CheckpointStore) -> StoreStatus:
             workdir = str(meta.get("workdir") or "")
             count = store.git.out(["rev-list", "--count", ref_name(meta["_hash"])], base)
             projects.append(ProjectStatus(meta["_hash"], workdir, bool(workdir) and Path(workdir).exists(),
-                                          meta.get("created_at"), meta.get("last_touch"),
+                                          _timestamp(meta.get("created_at")), _timestamp(meta.get("last_touch")),
                                           int(count) if count.isdigit() else 0))
     legacy = tuple(LegacyArchive(c.name, dir_size(c), _mtime(c)) for c in sorted(base.iterdir())
                    if c.is_dir() and c.name.startswith(LEGACY_PREFIX))
@@ -146,7 +148,7 @@ def _sweep(store: CheckpointStore, result: PruneResult, retention_days: int, del
                     for v in (meta.get("workdir_parent_dev"), meta.get("workdir_parent_ino")))
         orphan = delete_orphans and (allow is None or key in allow) and (
             not workdir or _observably_gone(workdir, dev, ino, need_identity=True))
-        touched = float(meta.get("last_touch") or 0)
+        touched = _timestamp(meta.get("last_touch")) or 0.0
         if not orphan and not (retention_days > 0 and 0 < touched < cutoff):
             continue
         if not store.git.run(["update-ref", "-d", ref_name(key)], store.base).ok:
@@ -195,7 +197,8 @@ def footprint_notice(store: CheckpointStore, policy: CheckpointPolicy) -> str | 
     if size < cap * 1024 * 1024:
         return None
     count = len(store.projects()) if (store.store / "HEAD").exists() else 0
-    return (f"Filesystem checkpoints (/rollback) are on: {_bytes(size)} across {count} project(s), above the {cap} MB "
+    return (f"Filesystem checkpoints (/rollback) are on: {format_bytes(size)} across {count} project(s), "
+            f"above the {cap} MB "
             "cap (one snapshot per project is always kept). Not using /rollback? `hermes config set "
             "checkpoints.enabled false` then `hermes checkpoints clear`; or lower `checkpoints.retention_days`.")
 
@@ -243,8 +246,10 @@ def _delete_tree(path: Path, result: PruneResult, *, stale: bool) -> None:
     result.deleted_orphan += not stale
 
 
-def _writable_retry(func: Any, path: str, _exc: BaseException) -> None:
+def _writable_retry(func: Any, path: str, exc: BaseException) -> None:
     """git writes its objects read-only."""
+    if not isinstance(exc, PermissionError) or os.path.islink(path):
+        raise exc  # in particular, do not chmod a symlink target when rmtree rejects the link
     os.chmod(path, 0o700)
     func(path)
 
@@ -287,6 +292,15 @@ def _shadow_repos(base: Path) -> list[dict[str, Any]]:
     return found
 
 
+def _timestamp(value: object) -> float | None:
+    """A corrupt timestamp cannot make rollback history eligible for deletion."""
+    try:
+        stamp = parse_float(value, math.nan)
+    except OverflowError:
+        return None
+    return None if math.isnan(stamp) else stamp
+
+
 def _mtime(path: Path) -> float:
     try:
         return path.stat().st_mtime
@@ -294,7 +308,7 @@ def _mtime(path: Path) -> float:
         return 0.0
 
 
-def _bytes(size: float) -> str:
+def format_bytes(size: float) -> str:
     if size < 1024:
         return f"{int(size)} B"
     for unit in ("KB", "MB", "GB"):

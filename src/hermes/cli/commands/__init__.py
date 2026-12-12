@@ -4,6 +4,7 @@ __all__ = [
     "acp",
     "auth",
     "chat",
+    "checkpoints",
     "completion",
     "config",
     "cron",
