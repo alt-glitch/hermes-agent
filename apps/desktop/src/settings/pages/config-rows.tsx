@@ -104,9 +104,8 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       sw('memory.user_profile_enabled'),
       { kind: 'number', key: 'memory.memory_char_limit', description: null },
       { kind: 'number', key: 'memory.user_char_limit', description: null },
-      pick('memory.provider', [{ value: '', label: 'settings.config.builtinOnly' }], {
-        description: { literal: 'Memory provider plugin' },
-      }),
+      text('memory.provider'),
+      sw('memory.write_approval'),
     ],
     context: [
       pick('context.engine', ['default', 'custom']),

@@ -17,16 +17,14 @@ import type { MessageKey } from '../../i18n/types'
 import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
-import { SettingRow } from '../row'
+import { RowSearch, SettingRow } from '../row'
+import { EmbedSettings } from '../../media/embed-settings'
+import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
+import { ACCENT_KEY, ARTWORK_KEY, BACKDROP_KEY, SIDEBAR_STYLE_KEY } from '../presentation'
 import type { PageViewProps } from './views'
 import './appearance.css'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-const ACCENT_KEY = 'hermes.desktop.portalAccent.v1'
-const SIDEBAR_STYLE_KEY = 'hermes.desktop.portalSidebarStyle.v1'
-const ARTWORK_KEY = 'hermes.desktop.portalArtwork.v1'
-const BACKDROP_KEY = 'hermes.desktop.backdrop.v1'
-const SCALE_KEY = 'hermes.desktop.chat-text-scale.v1'
 const TOURS_KEY = 'hermes.desktop.tours.v1'
 const TIPS_KEY = 'hermes.desktop.tips.rotation.v1'
 const INTRO_KEY = 'hermes.desktop.intro-splash.v1'
@@ -106,8 +104,6 @@ const SidebarArt = ({ view }: { readonly view: keyof typeof SIDEBAR_ROWS }) => (
 /** "No background" is main's English in every language (not in the catalog). */
 const NO_ARTWORK = 'No background'
 const ARTWORKS = ['ascend', 'vanilla'] as const
-
-const SCALES = [0.9, 1, 1.1, 1.25, 1.5, 1.75] as const
 
 /** Main's own English copy on this page that the catalog does not carry. */
 const ADVANCED_COUNT = 21
@@ -262,15 +258,25 @@ const FlagRow = ({
 }
 
 const SearchBox = ({
+  value,
+  onChange,
   placeholder,
   shell,
 }: {
+  readonly value: string
+  readonly onChange: (value: string) => void
   readonly placeholder: string
   readonly shell: 'portal' | 'classic'
 }) => (
   <label className="s-search-box">
     {shell === 'portal' ? <IconSearch aria-hidden size={16} /> : <IconSearch size={16} />}
-    <input aria-label={placeholder} placeholder={placeholder} type="text" />
+    <input
+      aria-label={placeholder}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      placeholder={placeholder}
+      type="search"
+    />
   </label>
 )
 
@@ -311,9 +317,9 @@ const RadioGroup = ({
   </fieldset>
 )
 
-const PortalTheme = () => {
+const Theme = ({ classic = false }: { readonly classic?: boolean }) => {
   const { t } = useServices()
-  const [mode, setMode] = usePrefText(THEME_KEY, 'light')
+  const [mode, setMode] = usePrefText(THEME_KEY, 'system')
   const [accent, setAccent] = usePrefText(ACCENT_KEY, 'blue')
   const [sidebar, setSidebar] = usePrefText(SIDEBAR_STYLE_KEY, 'cards')
   const [artwork, setArtwork] = usePrefText(ARTWORK_KEY, 'none')
@@ -352,86 +358,92 @@ const PortalTheme = () => {
           description={t.t('features.appearanceTheme.colorMode.description')}
           label={t.t('features.appearanceTheme.colorMode.title')}
         />
-        <SettingRow
-          control={
-            <RadioGroup
-              captions={false}
-              kind="accent"
-              name={t.t('features.appearanceTheme.accent.title')}
-              onChange={setAccent}
-              options={ACCENTS.map(([id, colour]) => ({
-                id,
-                label: t.t(`features.firstTime.splash.theme.colors.${id}`),
-                swatch: <span className="s-accent" style={{ background: colour }} />,
-              }))}
-              value={accent}
+        {!classic && (
+          <>
+            <SettingRow
+              control={
+                <RadioGroup
+                  captions={false}
+                  kind="accent"
+                  name={t.t('features.appearanceTheme.accent.title')}
+                  onChange={setAccent}
+                  options={ACCENTS.map(([id, colour]) => ({
+                    id,
+                    label: t.t(`features.firstTime.splash.theme.colors.${id}`),
+                    swatch: <span className="s-accent" style={{ background: colour }} />,
+                  }))}
+                  value={accent}
+                />
+              }
+              description={t.t('features.appearanceTheme.accent.description')}
+              label={t.t('features.appearanceTheme.accent.title')}
             />
-          }
-          description={t.t('features.appearanceTheme.accent.description')}
-          label={t.t('features.appearanceTheme.accent.title')}
-        />
-        <SettingRow
-          control={
-            <RadioGroup
-              captions
-              kind="sidebar"
-              name={t.t('features.appearanceTheme.sidebarView')}
-              onChange={setSidebar}
-              options={(['cards', 'slim', 'rows'] as const).map(id => ({
-                id,
-                label: t.t(`features.appearanceTheme.sidebarViews.${id}.title`),
-                swatch: <SidebarArt view={id} />,
-              }))}
-              value={sidebar}
+            <SettingRow
+              control={
+                <RadioGroup
+                  captions
+                  kind="sidebar"
+                  name={t.t('features.appearanceTheme.sidebarView')}
+                  onChange={setSidebar}
+                  options={(['cards', 'slim', 'rows'] as const).map(id => ({
+                    id,
+                    label: t.t(`features.appearanceTheme.sidebarViews.${id}.title`),
+                    swatch: <SidebarArt view={id} />,
+                  }))}
+                  value={sidebar}
+                />
+              }
+              description={t.t(
+                `features.appearanceTheme.sidebarViews.${sidebar === 'slim' || sidebar === 'rows' ? sidebar : 'cards'}.description`,
+              )}
+              label={t.t('features.appearanceTheme.sidebarView')}
             />
-          }
-          description={t.t(
-            `features.appearanceTheme.sidebarViews.${sidebar === 'slim' || sidebar === 'rows' ? sidebar : 'cards'}.description`,
-          )}
-          label={t.t('features.appearanceTheme.sidebarView')}
-        />
+          </>
+        )}
       </Card>
-      <div className="s-artwork">
-        <RadioGroup
-          captions={false}
-          kind="artwork"
-          titled
-          name={t.t('features.firstTime.splash.theme.artwork.title')}
-          onChange={setArtwork}
-          options={[
-            {
-              id: 'none',
-              label: NO_ARTWORK,
-              swatch: (
-                <span className="s-artwork-tile" data-art="none">
-                  {artwork === 'none' && (
-                    <span aria-hidden className="s-artwork-tag">
-                      {picked}
+      {!classic && (
+        <div className="s-artwork">
+          <RadioGroup
+            captions={false}
+            kind="artwork"
+            titled
+            name={t.t('features.firstTime.splash.theme.artwork.title')}
+            onChange={setArtwork}
+            options={[
+              {
+                id: 'none',
+                label: NO_ARTWORK,
+                swatch: (
+                  <span className="s-artwork-tile" data-art="none">
+                    {artwork === 'none' && (
+                      <span aria-hidden className="s-artwork-tag">
+                        {picked}
+                      </span>
+                    )}
+                    <span aria-hidden className="s-artwork-none">
+                      {NO_ARTWORK}
                     </span>
-                  )}
-                  <span aria-hidden className="s-artwork-none">
-                    {NO_ARTWORK}
                   </span>
-                </span>
-              ),
-            },
-            ...ARTWORKS.map(id => ({
-              id,
-              label: t.t(`features.firstTime.splash.theme.artwork.names.${id}`),
-              swatch: (
-                <span className="s-artwork-tile" data-art={id}>
-                  {artwork === id && (
-                    <span aria-hidden className="s-artwork-tag">
-                      {picked}
-                    </span>
-                  )}
-                </span>
-              ),
-            })),
-          ]}
-          value={artwork}
-        />
-      </div>
+                ),
+              },
+              ...ARTWORKS.map(id => ({
+                id,
+                label: t.t(`features.firstTime.splash.theme.artwork.names.${id}`),
+                swatch: (
+                  <span className="s-artwork-tile" data-art={id}>
+                    {artwork === id && (
+                      <span aria-hidden className="s-artwork-tag">
+                        {picked}
+                      </span>
+                    )}
+                  </span>
+                ),
+              })),
+            ]}
+            value={artwork}
+          />
+        </div>
+      )}
     </Section>
   )
 }
@@ -462,9 +474,8 @@ const InterfaceModeRow = () => {
   )
 }
 
-const PortalReading = () => {
+const PortalReading = ({ search }: { readonly search: boolean }) => {
   const { t } = useServices()
-  const [scale, setScale] = usePrefText(SCALE_KEY, '1.1')
   const [tours, setTours] = usePrefFlag(TOURS_KEY, true)
   const [backdrop, setBackdrop] = usePrefFlag(BACKDROP_KEY, false)
   const tipsLabel = t.t('features.appearanceOverview.tips')
@@ -475,25 +486,7 @@ const PortalReading = () => {
       <Card>
         <InterfaceModeRow />
         <ShellRow />
-        <SettingRow
-          control={
-            <div className="s-segments">
-              {SCALES.map(step => (
-                <button
-                  aria-pressed={Number(scale) === step}
-                  className="s-segment"
-                  key={step}
-                  onClick={() => setScale(String(step))}
-                  type="button"
-                >
-                  {`${Math.round(step * 100)}%`}
-                </button>
-              ))}
-            </div>
-          }
-          description={t.t('features.appearanceOverview.sizeDescription')}
-          label={t.t('features.appearanceOverview.size')}
-        />
+        <ChatSize portal />
         <LanguageRow shell="portal" />
         <SettingRow
           control={<Toggle checked={tours} label={tipsLabel} onChange={setTours} />}
@@ -506,29 +499,18 @@ const PortalReading = () => {
           label={artLabel}
         />
       </Card>
-      <Disclosure
-        count={ADVANCED_COUNT}
-        description={t.t('features.appearanceOverview.advancedDescription')}
-        title={t.t('settings.sections.advanced')}
-      >
-        <PreferenceRows />
-      </Disclosure>
+      {search ? (
+        <AdvancedRows />
+      ) : (
+        <Disclosure
+          count={ADVANCED_COUNT}
+          description={t.t('features.appearanceOverview.advancedDescription')}
+          title={t.t('settings.sections.advanced')}
+        >
+          <AdvancedRows />
+        </Disclosure>
+      )}
     </Section>
-  )
-}
-
-const PortalAppearance = () => {
-  const { t } = useServices()
-  return (
-    <div className="s-appearance">
-      <div className="s-search-wrap">
-        <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="portal" />
-      </div>
-      <div className="s-stack">
-        <PortalTheme />
-        <PortalReading />
-      </div>
-    </div>
   )
 }
 
@@ -574,23 +556,80 @@ const PreferenceRows = () => (
   </>
 )
 
-const ClassicGeneral = () => {
-  const { t } = useServices()
+const AdvancedRows = () => (
+  <>
+    <PreferenceRows />
+    <Typography portal />
+    <WindowLayout />
+    <ChatDisplay />
+    <EmbedSettings />
+  </>
+)
+
+const ClassicRows = ({ page, search }: { readonly page: string | null; readonly search: boolean }) => {
+  const general = page === null || page === 'general'
   return (
     <>
-      <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="classic" />
-      <div className="sc-rows" data-flush>
-        <ShellRow />
-        <InterfaceModeRow />
-        <LanguageRow shell="classic" />
-        <PreferenceRows />
-      </div>
+      {(search || general) && (
+        <>
+          <ShellRow />
+          <InterfaceModeRow />
+          <LanguageRow shell="classic" />
+          <PreferenceRows />
+          <EmbedSettings />
+        </>
+      )}
+      {(search || page === 'theme') && <Theme classic />}
+      {(search || page === 'typography') && <Typography />}
+      {(search || page === 'window-layout') && <WindowLayout />}
+      {(search || page === 'chat-display') && (
+        <>
+          <ChatDisplay />
+          <FlagRow
+            prefKey={BACKDROP_KEY}
+            fallback={false}
+            title="settings.appearance.backdropTitle"
+            description="settings.appearance.backdropDesc"
+          />
+        </>
+      )}
     </>
   )
 }
 
 export const AppearancePage = ({ page, shell }: PageViewProps) => {
-  if (shell === 'portal') return <PortalAppearance />
-  if (page === null || page === 'general') return <ClassicGeneral />
-  return null
+  const { t } = useServices()
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const box = (
+    <SearchBox
+      placeholder={t.t('settings.search.appearancePlaceholder')}
+      shell={shell}
+      value={query}
+      onChange={setQuery}
+    />
+  )
+  return (
+    <RowSearch value={needle}>
+      <div className="s-appearance" data-searching={!!needle}>
+        {shell === 'portal' ? (
+          <>
+            <div className="s-search-wrap">{box}</div>
+            <div className="s-stack">
+              <Theme />
+              <PortalReading search={!!needle} />
+            </div>
+          </>
+        ) : (
+          <>
+            {box}
+            <div className="sc-rows" data-flush>
+              <ClassicRows page={page} search={!!needle} />
+            </div>
+          </>
+        )}
+        {needle && <p className="s-appearance-empty s-note">{t.t('settings.search.noResults', { query })}</p>}
+      </div>
+    </RowSearch>
+  )
 }

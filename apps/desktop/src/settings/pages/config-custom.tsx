@@ -5,6 +5,8 @@
  * Advanced (main's own settings, Quick Entry, onboarding).
  */
 
+import { useEffect } from 'react'
+import { useStore } from '../../core/react'
 import { useServices } from '../../app/services'
 import { Toggle, TextBox } from '../controls'
 import { useConfigValue } from '../fields'
@@ -13,20 +15,37 @@ import { useDesktopSettings, usePrefFlag, useQuickEntry } from '../machine'
 import { SettingRow } from '../row'
 import type { KeepAwake } from '@hermes/desktop-ipc'
 
-/** `summary`: the System page's read-only view, which says the built-in layer is on by default. */
+/** The agent being configured may differ from the Command Center's host profile. */
 export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }) => {
-  const { t } = useServices()
+  const { t, settings, backends } = useServices()
+  const selected = useStore(settings.scope)
+  const owner = summary ? backends.home() : selected
+  useEffect(() => settings.open(owner), [settings, owner])
+  const agent = useConfigValue('memory.memory_enabled', owner).value !== false
+  const user = useConfigValue('memory.user_profile_enabled', owner).value !== false
+  const external = useConfigValue('memory.provider', owner).value
+  const provider = typeof external === 'string' ? external.trim() : ''
+  const state =
+    agent && user
+      ? t.t(summary ? 'settings.memoryLayers.onByDefault' : 'settings.memoryLayers.on')
+      : !agent && !user
+        ? t.t('settings.memoryLayers.off')
+        : t.t('settings.memoryLayers.onlyFile', { file: agent ? 'MEMORY.md' : 'USER.md' })
   return (
     <>
       <SettingRow
-        control={<span className="s-value">{t.t('settings.memoryLayers.noProvider')}</span>}
-        description={t.t('settings.memoryLayers.noProviderDesc')}
+        control={<span className="s-value">{provider || t.t('settings.memoryLayers.noProvider')}</span>}
+        description={
+          provider
+            ? t.t('settings.memoryLayers.providerUnknownDesc', { name: provider })
+            : t.t('settings.memoryLayers.noProviderDesc')
+        }
         label={t.t('settings.memoryLayers.activeProvider')}
       />
       <SettingRow
         control={
-          <span className="s-pill" data-tone="good">
-            {t.t(summary ? 'settings.memoryLayers.onByDefault' : 'settings.memoryLayers.on')}
+          <span className="s-pill" data-tone={agent || user ? 'good' : undefined}>
+            {state}
           </span>
         }
         description={t.t('settings.memoryLayers.builtinDesc')}

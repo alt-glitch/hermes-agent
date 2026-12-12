@@ -3,13 +3,14 @@
  * backend starts, installs or fails, then the app on the services the boot built.
  */
 
-import { StrictMode, type ReactNode } from 'react'
+import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
 import {
   createServices,
   createWindow,
+  useServices,
   ServicesContext,
   type AppDeps,
   type Look,
@@ -21,8 +22,12 @@ import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
+import { applyPresentation } from '../settings/presentation'
+import { useConfigValue } from '../settings/fields'
+import { useChatProfile } from '../app/chat-profile'
 import '../ui/theme.css'
 import '../ui/base.css'
+import '../settings/presentation.css'
 
 export const hashLocation = (target: Window): AppDeps['location'] => ({
   read: () => target.location.hash,
@@ -35,12 +40,30 @@ export const hashLocation = (target: Window): AppDeps['location'] => ({
   },
 })
 
+/** Fonts follow the focused chat's profile, even behind a settings overlay. */
+const ProfileFont = () => {
+  const { settings } = useServices()
+  const profile = useChatProfile()
+  useEffect(() => settings.open(profile), [settings, profile])
+  const family = useConfigValue('desktop.font_family', profile).value
+  useEffect(() => {
+    const root = document.documentElement
+    if (typeof family !== 'string' || !family.trim() || !CSS.supports('font-family', family)) return
+    root.style.setProperty('--dt-font-sans', family + ', "Mona Sans", system-ui, sans-serif')
+    return () => {
+      root.style.removeProperty('--dt-font-sans')
+    }
+  }, [family])
+  return null
+}
+
 /** Hand the services down with the current translator, so a language or shell switch re-renders
  *  every view in place (nothing remounts, focus stays where it was). */
 const Provide = ({ services }: { readonly services: Services }) => {
   const t = useStore(services.translator)
   return (
     <ServicesContext value={t === services.t ? services : { ...services, t }}>
+      <ProfileFont />
       <App />
     </ServicesContext>
   )
@@ -67,6 +90,9 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   }
   paint()
   basics.look.subscribe(paint)
+  const present = () => applyPresentation(root, basics.prefs.get())
+  present()
+  basics.prefs.subscribe(present)
   const speak = (): void => {
     const locale = basics.translator.get().locale
     root.lang = locale

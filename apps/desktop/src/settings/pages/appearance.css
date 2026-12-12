@@ -493,3 +493,20 @@
   margin-bottom: 24px;
   color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
 }
+
+.s-appearance[data-searching='true'] :is(.s-artwork, .s-section:not(:has(.s-row)), .s-card:empty),
+.s-appearance:has(.s-row) .s-appearance-empty {
+  display: none;
+}
+.s-font-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.s-font-controls .s-input {
+  width: min(220px, 100%);
+}
+.s-appearance .s-segments {
+  flex-wrap: wrap;
+}
