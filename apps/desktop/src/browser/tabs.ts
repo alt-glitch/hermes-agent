@@ -4,6 +4,7 @@ import { isProfileId, type Bridge, type ProfileId } from '@hermes/desktop-ipc'
 import type { ComposerBuffer } from '../composer/buffer'
 import { createStore } from '../core/store'
 import type { ChatTab } from '../panes/tabs'
+import type { GuestDocument } from './guidance'
 
 export const addressOf = (input: string): string | null => {
   const text = input.trim()
@@ -37,6 +38,7 @@ export const createPage = (
   file,
   reload: createStore<(() => void) | null>(null),
   reader: createStore<(() => Promise<string>) | null>(null),
+  document: createStore<GuestDocument | null>(null),
   id,
   profile,
   location: createStore({ url, title: '' }),

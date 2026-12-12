@@ -64,7 +64,11 @@ const read = async (deck: BrowserDeck, args: JsonObject): Promise<JsonObject> =>
         : 'The page is still loading. Retry shortly.',
     }
   const text = await reader()
-  if (active !== deck.state.get().active || url !== active.location.get().url)
+  if (
+    active !== deck.state.get().active ||
+    url !== active.location.get().url ||
+    reader !== active.reader.get()
+  )
     throw new Error('The preview changed during the read. Retry on the current page.')
   const start = Math.max(0, Math.min(text.length, integer(args, 'start') ?? 0))
   const count = Math.max(1, Math.min(PAGE_LENGTH, integer(args, 'count') ?? PAGE_LENGTH))
@@ -103,6 +107,7 @@ const reveal = (services: Services, args: JsonObject) => {
 
 export const desktopRequests = () => {
   let window: Services | undefined
+  let guidance = 0
   const forProfile = (profile: string): DesktopEndpoint => ({
     methods: [
       'preview.open',
@@ -131,8 +136,10 @@ export const desktopRequests = () => {
         throw new Error('Open this chat in Desktop before using its workspace.')
       switch (method) {
         case 'tour':
-        case 'tip.show':
-          return guide(window, method, args)
+        case 'tip.show': {
+          const requested = ++guidance
+          return guide(window, method, args, () => guidance === requested)
+        }
         case 'pane.reveal':
           reveal(window, args)
           break
@@ -160,7 +167,10 @@ export const desktopRequests = () => {
         case 'preview.read': {
           const deck = workspace.browser.forChat(tab, false)
           if (!deck || workspace.sidebar.get() !== 'browser') throw new Error('There is no visible preview.')
-          return read(deck, args)
+          const result = await read(deck, args)
+          if (tab !== workspace.tabs.active.get() || workspace.sidebar.get() !== 'browser')
+            throw new Error('The preview changed during the read. Retry on the current page.')
+          return result
         }
         case 'terminal.read': {
           const { visible, current } = workspace.terminals.state.get()

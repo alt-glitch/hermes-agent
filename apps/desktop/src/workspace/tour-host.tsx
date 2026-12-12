@@ -1,7 +1,8 @@
 import { field, parseJson } from '@hermes/wire'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useServices } from '../app/services'
+import { guestRect } from '../browser/guidance'
 import { useStore } from '../core/react'
 import { pick } from '../settings/store'
 import {
@@ -44,6 +45,70 @@ const Spotlight = ({ node }: { readonly node: HTMLElement | null }) => {
     }
   }, [node])
   return createPortal(<div aria-hidden className="tour-spotlight" ref={ring} />, document.body)
+}
+
+/** A guest supplies coordinates, never markup. Keep the highlight and
+ * controls in the host and close if the named target or document changes. */
+const GuestAnchor = ({ current }: { readonly current: Tutorial }) => {
+  const { tutorial } = useServices()
+  const preview = current.preview
+  const control = current.steps[current.index]?.control
+  const [rect, setRect] = useState(() => preview && guestRect(preview.view, control ?? null))
+  useLayoutEffect(() => {
+    if (!preview) return
+    const close = () => {
+      if (tutorial.get() === current) tutorial.set(null)
+    }
+    if (!preview.active()) return close()
+    let timer: number
+    let disposed = false
+    const move = async () => {
+      try {
+        const items = await preview.inspect()
+        if (disposed) return
+        const found =
+          control &&
+          items.find(
+            item =>
+              item.selector === control.selector &&
+              item.role === control.role &&
+              item.label === control.label,
+          )
+        if (control && !found) return close()
+        const next = guestRect(preview.view, found ?? null)
+        setRect(last =>
+          last &&
+          last.x === next.x &&
+          last.y === next.y &&
+          last.width === next.width &&
+          last.height === next.height
+            ? last
+            : next,
+        )
+        timer = window.setTimeout(() => void move(), 300)
+      } catch {
+        close()
+      }
+    }
+    const stop = preview.watch(close)
+    void move()
+    return () => {
+      disposed = true
+      stop()
+      window.clearTimeout(timer)
+    }
+  }, [preview, control, current, tutorial])
+  return (
+    rect &&
+    createPortal(
+      <PopoverAnchor
+        aria-hidden
+        className={control ? 'tour-spotlight' : 'tour-center'}
+        style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+      />,
+      document.body,
+    )
+  )
 }
 
 const Guide = ({ current }: { readonly current: Tutorial }) => {
@@ -91,12 +156,19 @@ const Guide = ({ current }: { readonly current: Tutorial }) => {
         if (!open) close()
       }}
     >
-      {!tip && <Spotlight node={node} />}
-      {node ? <PopoverAnchor virtualRef={{ current: node }} /> : <PopoverAnchor className="tour-center" />}
+      {!tip && !current.preview && <Spotlight node={node} />}
+      {current.preview ? (
+        <GuestAnchor current={current} />
+      ) : node ? (
+        <PopoverAnchor virtualRef={{ current: node }} />
+      ) : (
+        <PopoverAnchor className="tour-center" />
+      )}
       <PopoverContent
         variant={tip ? 'accent' : 'default'}
         data-guidance={tip ? 'tip' : 'tour'}
         side={step.side}
+        updatePositionStrategy={current.preview ? 'always' : 'optimized'}
         aria-label={step.title || step.text}
         onOpenAutoFocus={event => {
           if (tip) event.preventDefault()
@@ -153,7 +225,9 @@ export const TourHost = () => {
   useLayoutEffect(() => {
     if (!show && current) tutorial.set(null)
   }, [current, show, tutorial])
-  return show && current ? <Guide key={current.index} current={current} /> : null
+  return show && current ? (
+    <Guide key={current.index + (current.preview ? ':guest' : ':app')} current={current} />
+  ) : null
 }
 
 const useGuidance = () => {

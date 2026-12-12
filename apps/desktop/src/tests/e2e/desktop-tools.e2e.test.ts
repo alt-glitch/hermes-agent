@@ -235,3 +235,98 @@ test('portal: agent tips use plain text and respect dismissal', async () => {
     expect(await app.eval(saved)).toBeUndefined()
   })
 }, 120_000)
+
+test('portal: preview tours stay with the visible page and expose only named controls', async () => {
+  const w = await World.create(
+    dir => [
+      preview({ action: 'open', url: join(dir, 'walkthrough.html'), label: 'Checklist' }),
+      { text: 'Checklist opened.' },
+      { tool_calls: [{ name: 'gui_tour', arguments: { action: 'targets', surface: 'preview' } }] },
+      { text: 'Found the controls.' },
+      {
+        tool_calls: [
+          {
+            name: 'gui_tour',
+            arguments: { action: 'show', surface: 'preview', selector: '#export', title: 'Export now' },
+          },
+        ],
+      },
+      { text: 'Look at the export button.' },
+      {
+        tool_calls: [
+          {
+            name: 'gui_tour',
+            arguments: {
+              action: 'start',
+              surface: 'preview',
+              steps: [
+                { selector: '#export', title: 'Export again' },
+                { selector: '[data-tour="help"]', title: 'Ask for help' },
+              ],
+            },
+          },
+        ],
+      },
+      { text: 'Here are both controls.' },
+      {
+        tool_calls: [
+          {
+            name: 'gui_tour',
+            arguments: {
+              action: 'show',
+              surface: 'preview',
+              selector: 'button,#secret',
+              title: 'Not a stable selector',
+            },
+          },
+        ],
+      },
+      { text: 'Unknown target refused.' },
+    ],
+    { aux: 'Guide checklist' },
+  )
+  world = w
+  writeFileSync(
+    join(w.dir, 'walkthrough.html'),
+    '<title>Checklist</title><button id="export">Save report</button><input id="secret" type="password" value="SECRET"><button hidden id="private">PRIVATE</button><button id="same">ONE</button><button id="same">TWO</button><form><button aria-label="TOKEN" id="private-submit">PRIVATE FORM</button></form><button contenteditable id="secret-note">SECRET NOTE</button><button data-tour="help">Help me</button><button id="masked">Yes<span style="opacity:0">PRIVATE HINT</span></button><button id="mask2">OK<span style="position:absolute;left:-99999px">PRIVATE OFFSCREEN</span></button><button id="mask3">OK<span style="position:absolute;clip-path:inset(100%)">PRIVATE CLIP</span></button><button form="linked" id="private-form">PRIVATE LINK</button><form id="linked"></form><script>document.querySelectorAll=()=>{throw Error("page script")}</script>',
+  )
+  const app = await w.launch()
+  await guard(w, app, 'preview-guidance', async () => {
+    await sendPrompt(app, 'Open my checklist.')
+    await app.waitFor(answered('Checklist opened.'), 'example page')
+    const guest = "document.querySelector('.browser-panel webview')"
+    await app.waitFor(`${guest}?.getTitle()==='Checklist'`, 'local test page')
+    await sendPrompt(app, 'Find available controls.')
+    await app.waitFor(answered('Found the controls.'), 'read controls')
+    const results = JSON.stringify(
+      w.requests().findLast(entry => entry.body['stream'] === true)?.body['messages'],
+    )
+    expect(results).toContain('Save report')
+    for (const value of ['PRIVATE', 'SECRET', '#secret', '#same', 'TOKEN', 'private-submit'])
+      expect(results).not.toContain(value)
+    await sendPrompt(app, 'Show me the export button.')
+    await app.waitFor(answered('Look at the export button.'), 'guided preview response')
+    await app.waitFor(`${bubble}?.innerText.includes('Export now')`, 'guest anchor')
+    expect(
+      await app.eval(
+        `(()=>{const g=${guest}.getBoundingClientRect(),t=document.querySelector('.tour-spotlight').getBoundingClientRect();return t.x>=g.x && t.y>=g.y && t.right<=g.right && t.bottom<=g.bottom && t.width>12 && t.width<g.width/2})()`,
+      ),
+    ).toBe(true)
+    await app.screenshot(join(w.dir, 'preview-guidance.png'))
+    await app.eval(`${guest}.reload()`)
+    await app.waitFor(`!${bubble}`, 'reload invalidates the prior page')
+    await sendPrompt(app, 'Show both controls.')
+    await app.waitFor(answered('Here are both controls.'), 'a multi-step preview tour')
+    await app.waitFor(`${bubble}?.innerText.includes('Export again')`, 'first guest control')
+    await app.click('[data-guidance] [data-next]')
+    await app.waitFor(`${bubble}?.innerText.includes('Ask for help')`, 'second guest control')
+    await app.eval(`${guest}.executeJavaScript('document.querySelector("[data-tour]").hidden=true')`)
+    await app.waitFor(`!${bubble}`, 'a vanished control closes its tour')
+    await sendPrompt(app, 'Try the unlisted selector.')
+    await app.waitFor(answered('Unknown target refused.'), 'guest target refused')
+    expect(await app.eval(`!!${bubble}`)).toBe(false)
+    expect(
+      JSON.stringify(w.requests().findLast(entry => entry.body['stream'] === true)?.body['messages']),
+    ).toContain('No element matches')
+  })
+}, 120_000)

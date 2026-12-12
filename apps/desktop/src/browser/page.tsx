@@ -7,6 +7,7 @@ import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import type { ChatTab } from '../panes/tabs'
 import { addressOf, popOut, type BrowserPage } from './tabs'
+import { guestDocument } from './guidance'
 import './browser.css'
 
 const button = (icon: string, title: string, click: () => void, disabled = false) => (
@@ -52,8 +53,9 @@ export const BrowserView = ({
       if (url) page.location.set({ url, title: view.getTitle() })
       setHistory({ back: view.canGoBack(), forward: view.canGoForward() })
     }
-    view.addEventListener('dom-ready', () => {
+    const register = () => {
       if (guest.current !== view) return
+      page.document.set(guestDocument(view))
       // A constant read in the guest only. Neither a tool argument nor page content
       // can be interpreted as code in the host renderer.
       page.reader.set(async () => {
@@ -63,13 +65,24 @@ export const BrowserView = ({
       page.reload.set(() => view.reload())
       setReady(true)
       update()
+    }
+    view.addEventListener('dom-ready', register)
+    view.addEventListener('did-start-navigation', event => {
+      if (!event.isMainFrame || guest.current !== view) return
+      page.document.set(null)
+      page.reader.set(null)
     })
     const navigated = () => {
       if (guest.current === view) navigation.current++
       update()
     }
     view.addEventListener('did-navigate', navigated)
-    view.addEventListener('did-navigate-in-page', navigated)
+    view.addEventListener('did-navigate-in-page', event => {
+      if (event.isMainFrame) {
+        navigated()
+        register()
+      }
+    })
     view.addEventListener('page-title-updated', update)
     view.addEventListener('did-finish-load', update)
     view.addEventListener('did-start-loading', () => setFailed(''))
@@ -87,6 +100,7 @@ export const BrowserView = ({
     )
     host.current.append(view)
     return () => {
+      page.document.set(null)
       page.reload.set(null)
       page.reader.set(null)
       guest.current = null

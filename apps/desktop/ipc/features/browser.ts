@@ -54,3 +54,19 @@ export const browserChannels = {
     out<string>(),
   ),
 } as const
+
+/** A browser host may ask its own isolated guest preload for visible tour targets.
+ * Only a request ID crosses into the guest, never agent text or selectors. */
+export const GUEST_CONTROLS = 'hermes-guest:controls'
+const fraction = s.number({ min: 0, max: 1 })
+const control = s.object({
+  selector: s.string({ min: 1, max: 96 }),
+  role: s.string({ min: 1, max: 16 }),
+  label: s.string({ min: 1, max: 80 }),
+  x: fraction,
+  y: fraction,
+  width: fraction,
+  height: fraction,
+})
+export type GuestControl = s.Infer<typeof control>
+export const guestControls = s.array(control, { max: 64 })
