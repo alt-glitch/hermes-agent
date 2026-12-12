@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
+from hermes.rpc.handlers.projects import directory
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
 
@@ -32,6 +33,9 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     services = call.services
     if params.create is not None and not SESSION_ID.fullmatch(params.session):
         raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
+    if (params.create and params.create.source == "desktop" and params.create.cwd is not None
+            and services.catalog.get(params.session) is None):
+        directory(params.create.cwd, path="$.create.cwd")
     if params.mode == "steer" and params.instructions:
         raise Fail("invalid_params", "a steer cannot change a running turn's instructions", path="$.instructions")
     if not params.text.strip() and not params.attachments:

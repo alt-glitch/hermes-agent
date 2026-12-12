@@ -6,12 +6,11 @@ session id a client holds stays valid when compression continues it in a new row
 
 import json
 import time
-from contextlib import closing
-from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
+from hermes.rpc.handlers.projects import directory
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
@@ -28,7 +27,6 @@ from hermes.rpc.types import (
     SessionId,
     TitleMatch,
 )
-from hermes.store.projects import open_projects
 from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
@@ -42,7 +40,6 @@ MAX_PAGE = 500
 
 
 def register(handlers: Handlers[Services]) -> None:
-    handlers.add(m.PROJECTS_LIST)(projects)
     handlers.add(m.SESSIONS_LIST)(list_sessions)
     handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
@@ -53,11 +50,6 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_BRANCH)(branch)
     handlers.add(m.SESSIONS_EXPORT)(export)
     handlers.add(m.SESSIONS_REWIND)(rewind)
-
-
-def projects(call: Call[Services], params: m.Empty) -> m.Projects:
-    with closing(open_projects(call.services.home.path)) as store:
-        return m.Projects(projects=tuple(store.projects()))
 
 
 def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage:
@@ -163,9 +155,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     try:
         if params.cwd is None:
             return write()
-        folder = Path(params.cwd)
-        if not folder.is_absolute() or not folder.is_dir():
-            raise Fail("invalid_params", "Choose an existing absolute directory.", path="$.cwd")
+        directory(params.cwd)
         key = session_ref(_row(services.catalog, params.session).id)
 
         def move() -> tuple[Session, None]:

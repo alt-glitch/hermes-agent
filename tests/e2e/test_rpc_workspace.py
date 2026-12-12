@@ -69,3 +69,32 @@ def test_workspace_picker_uses_this_profiles_unarchived_projects(stdio: Any, tmp
         projects.set_archived(old, True)
     items = peer.call("projects.list")["projects"]
     assert [(p["name"], p["primary_path"]) for p in items] == [("Here", path)]
+
+
+def test_open_folder_enters_the_closest_project_and_never_duplicates_it(stdio: Any, tmp_path: Path) -> None:
+    peer, _ = stdio([])
+    folder = tmp_path / "My project"
+    nested = folder / "module"
+    nested.mkdir(parents=True)
+    outer = peer.call("projects.open", {"cwd": str(folder)})
+    assert outer["slug"] == "my-project"
+    assert peer.call("projects.open", {"cwd": str(nested)}) == outer
+    assert peer.call("projects.open", {"cwd": str(folder)}) == outer
+    assert peer.call("projects.list")["projects"] == [outer]
+    with closing(open_projects(tmp_path / "home")) as projects:
+        assert projects.active_id() == outer["id"]
+        child = FolderPath(str(nested))
+        pid = projects.create(NewProject("Nested", ProjectSlug("nested"), (child,), child))
+    assert peer.call("projects.open", {"cwd": str(nested)})["id"] == pid
+
+
+def test_missing_desktop_folder_cannot_accidentally_start_in_a_different_one(stdio: Any, tmp_path: Path) -> None:
+    peer, _ = stdio([])
+    cwd = str(tmp_path / "removed")
+    sent = {"session": "first", "request": "a", "text": "hello", "create": {"cwd": cwd}}
+    for method, params in [("projects.open", {"cwd": cwd}), ("turn.send", sent)]:
+        request = peer.request(method, params)
+        peer.pump(lambda request=request: request in peer.replies)
+        assert peer.replies[request]["error"]["data"]["kind"] == "invalid_params"
+    assert peer.call("projects.list")["projects"] == []
+    assert peer.call("sessions.list")["sessions"] == []

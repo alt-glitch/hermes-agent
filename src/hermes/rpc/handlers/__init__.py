@@ -24,6 +24,7 @@ def table() -> Handlers[Services]:
         plugins,
         processes,
         profiles,
+        projects,
         sessions,
         settings,
         turns,
@@ -36,6 +37,7 @@ def table() -> Handlers[Services]:
     turns.register(handlers)
     settings.register(handlers)
     profiles.register(handlers)
+    projects.register(handlers)
     capabilities.register(handlers)
     automation.register(handlers)
     kanban.register(handlers)
@@ -45,5 +47,6 @@ def table() -> Handlers[Services]:
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
-    "automation", "bots", "capabilities", "kanban", "plugins", "processes", "profiles", "sessions", "settings", "turns",
+    "automation", "bots", "capabilities", "kanban", "plugins", "processes", "profiles", "projects", "sessions",
+    "settings", "turns",
 ]

@@ -8,6 +8,7 @@ transaction, and a project's primary folder is kept in both places `main` keeps 
 """
 
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -99,6 +100,12 @@ def _create_missing(conn: sqlite3.Connection) -> None:
 PLAN = Plan((Step("projects.tables", _tables_due, _create_missing),
              Step("projects.columns", lambda c: any(n not in _have(c) for n in _LATER), _add_columns)),
             lambda conn: None, 0, None)
+
+
+def slug_from_name(name: str) -> ProjectSlug:
+    """The slug a name suggests (runs of anything else become one `-`)."""
+    text = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-_")
+    return ProjectSlug(text[:64].strip("-_") or "project")
 
 
 def open_projects(home_path: Path) -> ProjectStore:

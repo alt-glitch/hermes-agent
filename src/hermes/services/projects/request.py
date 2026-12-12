@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, NewType
 
 from hermes.core import paths
-from hermes.store.projects import FolderPath, ProjectSlug
+from hermes.store.projects import FolderPath, ProjectSlug, slug_from_name
 
 ProjectRef = NewType("ProjectRef", str)  # what the user typed for a project: an id, else a slug
 
@@ -31,12 +31,6 @@ def parse_slug(raw: str) -> ProjectSlug | None:
             "underscores, not starting with '-' or '_'"
         )
     return ProjectSlug(text)
-
-
-def slug_from_name(name: str) -> ProjectSlug:
-    """The slug a name suggests (runs of anything else become one `-`)."""
-    text = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-_")
-    return ProjectSlug(text[:64].strip("-_") or "project")
 
 
 def parse_name(raw: str) -> str:

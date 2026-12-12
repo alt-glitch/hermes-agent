@@ -314,6 +314,13 @@ class Projects:
     projects: tuple[Project, ...]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpenProject:
+    cwd: str
+    """The absolute local folder selected by the user."""
+
+
+PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
 PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
 
 
@@ -978,7 +985,7 @@ METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
-    DELEGATIONS_CONTROL, PROJECTS_LIST,
+    DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
