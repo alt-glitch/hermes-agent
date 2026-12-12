@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import DirectoryIdentity, checked_path, folder_entries, read
 from hermes.rpc.artifacts import ArtifactFile
+from hermes.rpc.handlers import folders
 from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.tools.files.routing import host_files
@@ -25,6 +26,8 @@ _SKIP = frozenset({"node_modules", "bower_components", "build", "dist", "target"
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.FOLDERS_LIST)(folders.browse)
+    handlers.add(m.FOLDERS_CREATE)(folders.create)
     handlers.add(m.FILES_LIST)(list_files)
     handlers.add(m.FILES_PREVIEW)(preview_file)
 

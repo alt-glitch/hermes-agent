@@ -180,3 +180,70 @@ def test_directory_replaced_between_workspace_validation_and_open(tmp_path: Path
         list(folder_entries(home, docs, root=selected))
     with pytest.raises(Fail, match="workspace changed"):
         read(home, str(root), "docs/plan.txt", root=selected)
+
+
+def test_picker_lists_gateway_folders_and_creates_one_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home, repo = tmp_path / "agent", tmp_path / "Documents"
+    home.mkdir()
+    repo.mkdir()
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / "alias").symlink_to(repo, target_is_directory=True)
+    (tmp_path / "note.txt").write_text("private")
+    _chat(home, "chat", repo)
+    client = Client(home)
+    try:
+        first = client.ok("folders.list")
+        assert first["path"] == str(tmp_path) and first["folders"] == ["Documents"]
+        assert first["parent"] is None
+        for hidden in (home, tmp_path / ".ssh", tmp_path / "alias", tmp_path.parent):
+            assert client.fails("folders.list", {"path": str(hidden)}) == "not_found"
+        page = client.ok("folders.list", {"path": str(repo)})
+        assert page["parent"] == str(tmp_path)
+        params = {"path": str(repo), "source": page["source"], "name": "New folder"}
+        for invalid in ("", ".", "..", "../escape", "nested/name", "file\\alias", "a:stream", ".hidden", "bad\0"):
+            assert client.fails("folders.create", {**params, "name": invalid}) == "invalid_params"
+        assert client.fails("folders.create", {**params, "session": "chat"}) == "conflict"
+        assert client.fails("folders.create", {**params, "session": "missing"}) == "not_found"
+        if not page["can_create"]:
+            assert client.fails("folders.create", params) == "unsupported"
+            return
+        created = client.ok("folders.create", params)
+        assert created["path"] == str(repo / "New folder")
+        assert (repo / "New folder").is_dir()
+        assert client.fails("folders.create", params) == "conflict"
+        assert client.ok("folders.list", {"path": str(repo)})["folders"] == ["New folder"]
+        repo.rename(tmp_path / "removed")
+        repo.mkdir()
+        assert client.fails("folders.create", params) == "conflict"
+        assert not (repo / "New folder").exists()
+        assert client.fails("folders.list", {"path": str(repo), "source": page["source"]}) == "conflict"
+        (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        assert client.fails("folders.list", {"path": str(repo)}) == "unsupported"
+        assert client.fails("folders.create", params) == "unsupported"
+    finally:
+        client.close()
+
+
+def test_picker_pages_an_existing_project_outside_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    user, repo = tmp_path / "user", tmp_path / "workspace"
+    monkeypatch.setenv("HOME", str(user))
+    home = user / ".hermes"
+    home.mkdir(parents=True)
+    repo.mkdir()
+    names = [f"Folder {index:03}" for index in range(260)]
+    for name in names:
+        (repo / name).mkdir()
+    client = Client(home)
+    try:
+        params = {"path": str(repo)}
+        assert client.fails("folders.list", params) == "not_found"
+        client.ok("projects.open", {"cwd": str(repo)})
+        first = client.ok("folders.list", params)
+        assert first["more"] and first["parent"] is None and len(first["folders"]) == 256
+        page = {**params, "after": first["folders"][-1]}
+        assert client.fails("folders.list", page) == "invalid_params"
+        last = client.ok("folders.list", {**page, "source": first["source"]})
+        assert not last["more"] and first["folders"] + last["folders"] == names
+    finally:
+        client.close()

@@ -1797,6 +1797,34 @@ class Completions:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class BrowseFolders:
+    path: str | None = None
+    """Absolute directory on the gateway. Omit for the gateway user's home."""
+    session: SessionId | None = None
+    source: str | None = None
+    after: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateFolder:
+    path: str
+    source: str
+    name: str
+    session: SessionId | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FolderPage:
+    path: str
+    parent: str | None
+    folders: tuple[str, ...]
+    """Immediate child names, without file contents or symlinks."""
+    can_create: bool
+    source: str
+    more: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ListWorkspace:
     session: SessionId
     cwd: str
@@ -1899,6 +1927,8 @@ COMMANDS_LIST = Method("commands.list", CommandScope, Commands, "Slash commands 
 COMMANDS_RUN = Method("commands.run", RunCommand, CommandResult, "Run a server slash command.", Lane.WRITE,
                       (ev.SessionUpdated, ev.SessionsChanged, ev.Notice))
 FILES_COMPLETE = Method("files.complete", CompletePath, Completions, "Complete a path for @-mentions and /commands.")
+FOLDERS_LIST = Method("folders.list", BrowseFolders, FolderPage, "Choose a working directory on the gateway.")
+FOLDERS_CREATE = Method("folders.create", CreateFolder, FolderPage, "Create a child of a listed folder.", Lane.WRITE)
 FILES_LIST = Method("files.list", ListWorkspace, WorkspaceDirectory, "Browse the active conversation's workspace.")
 FILES_PREVIEW = Method("files.preview", PreviewWorkspace, ArtifactFile, "Read a file from a workspace listing.")
 ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
@@ -1993,6 +2023,7 @@ METHODS: tuple[Method, ...] = (
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
+    FOLDERS_LIST, FOLDERS_CREATE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_PREVIEW, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,

@@ -36,7 +36,7 @@ _PERSONAL = (".ssh", ".aws", ".config", ".kube", ".gnupg", ".netrc", ".npmrc", "
 _PRIVATE = frozenset((*_STORES, "credentials", "credentials.json", "secrets.json", "id_rsa", "id_ed25519", "_netrc"))
 
 
-def _sensitive(path: PurePath) -> bool:
+def sensitive(path: PurePath) -> bool:
     parts = [part.casefold().rstrip(" .") for part in path.parts]
     return (any(part.startswith(".") or part in _PRIVATE for part in parts)
             or any("/" in store and f"/{store}/" in f"/{'/'.join(parts)}/" for store in _STORES)
@@ -61,7 +61,7 @@ def artifact_source(home: Home, cwd: str | None, value: str, guest: str | None) 
         path = Path.home() / value[2:]
     elif not path.is_absolute() and cwd:
         path = Path(cwd) / path
-    if path.is_relative_to(home.root) or _sensitive(path):
+    if path.is_relative_to(home.root) or sensitive(path):
         return None
     return "host"
 
@@ -69,10 +69,10 @@ def artifact_source(home: Home, cwd: str | None, value: str, guest: str | None) 
 def _allowed(home: Home, cwd: Path | None, path: Path) -> bool:
     if path.is_relative_to(home.path):
         return (any(path.is_relative_to(home / folder) for folder in _OUTPUTS)
-                and not _sensitive(path.relative_to(home.path)))
+                and not sensitive(path.relative_to(home.path)))
     if not cwd or not cwd.is_absolute() or not cwd.name or not path.is_relative_to(cwd):
         return False
-    if path.is_relative_to(home.root) or _sensitive(path):
+    if path.is_relative_to(home.root) or sensitive(path):
         return False
     return not path.as_posix().startswith(("/proc/", "/sys/", "/dev/", "/etc/", "/boot/"))
 
@@ -94,6 +94,15 @@ class DirectoryIdentity(NamedTuple):
         current = os.fstat(opened) if opened is not None else self.path.lstat()
         if not os.path.samestat(self.info, current):
             raise Fail("conflict", "The workspace changed. Refresh the project files.")
+
+    @contextmanager
+    def opened(self) -> Generator[int]:
+        """Pin this listed directory through an operation relative to its open descriptor."""
+        with ExitStack() as stack:
+            fd = _directory(stack, self.path, self)
+            if fd is None:
+                raise Fail("unsupported", "This host cannot pin the listed folder.")
+            yield fd
 
 
 def _directory(stack: ExitStack, path: Path, root: DirectoryIdentity | None) -> int | None:
@@ -219,7 +228,7 @@ def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None,
             if index == scan_limit:
                 raise OverflowError
             target = path / entry.name
-            if (not entry.name.isprintable() or _sensitive(target) or entry.is_symlink()
+            if (not entry.name.isprintable() or sensitive(target) or entry.is_symlink()
                     or target.is_relative_to(home.root) or target in aliases):
                 continue
             info = entry.stat(follow_symlinks=False)
@@ -239,7 +248,7 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False,
 def read_reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,
                    thumbnail: bool, source: str | None = None) -> ArtifactFile:
     """A terminal-relative reference must not read a same-named file on a different machine."""
-    if selected.backend != "local" and _sensitive(PurePosixPath(value)):
+    if selected.backend != "local" and sensitive(PurePosixPath(value)):
         raise PermissionError
     data = preview_remote(ctx, selected, value, _LIMIT, source=source)
     if data is None:
