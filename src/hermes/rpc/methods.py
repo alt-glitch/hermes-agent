@@ -218,6 +218,25 @@ class SessionRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ContextCost:
+    id: str
+    tokens: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionContext:
+    """Occupancy and local category estimates, never the prompt, file contents or tool schemas."""
+
+    model: str
+    categories: tuple[ContextCost, ...]
+    estimated_total: int
+    context_used: int
+    context_max: int
+    """Zero when the session's capacity is unknown. The token total is still meaningful."""
+    source: Literal["provider_usage", "provider_usage_plus_estimate", "local_estimate"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProcessList:
     processes: tuple[Process, ...]
     """Live background processes and retained results for this conversation, oldest first."""
@@ -341,6 +360,9 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
+SESSION_CONTEXT_BREAKDOWN = Method(
+    "session.context_breakdown", SessionRef, SessionContext,
+    "Read the active transcript's measured or estimated context usage without waking the agent.")
 SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadArtifacts, ArtifactPage,
                             "Files, images and links delivered in a page of the stored conversation.")
 SESSIONS_READ_ARTIFACT = Method("sessions.read_artifact", ReadArtifact, ArtifactFile,
@@ -2130,7 +2152,8 @@ METHODS: tuple[Method, ...] = (
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
-    SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
+    SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_FOLLOW, SESSION_UNFOLLOW,
+    TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

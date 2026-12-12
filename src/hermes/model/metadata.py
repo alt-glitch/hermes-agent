@@ -83,7 +83,7 @@ def _lookup(table: Mapping[str, int], model: str) -> int | None:
 
 
 def context_window(model: str, provider: str = "", configured: int | None = None, *, base_url: str = "",
-                   cache: Mapping[str, int] | None = None) -> int:
+                   cache: Mapping[str, int] | None = None, default: int = DEFAULT_CONTEXT) -> int:
     """Tokens the model can see at once (input and output together). *cache*: windows an endpoint stated
     (`context_probe.cached_windows(home)`), keyed `<model>@<base_url>`; they outrank the tables."""
     if isinstance(configured, int) and not isinstance(configured, bool) and configured > 0:
@@ -95,4 +95,4 @@ def context_window(model: str, provider: str = "", configured: int | None = None
     if scoped is not None and (found := _lookup(scoped, model)) is not None:
         return found
     found = _lookup(tables.context, model)
-    return found if found is not None else DEFAULT_CONTEXT
+    return found if found is not None else default

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import effort, folders
+from hermes.rpc.handlers import config_files, effort, folders
 from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
@@ -60,6 +60,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
     handlers.add(m.SESSIONS_GET)(get)
+    handlers.add(m.SESSION_CONTEXT_BREAKDOWN)(context_breakdown)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
     handlers.add(m.SESSIONS_UPDATE)(update)
     handlers.add(m.SESSIONS_DELETE)(delete)
@@ -147,6 +148,33 @@ def _marked(snippet: str, ranges: tuple[Span, ...]) -> str:
 
 def get(call: Call[Services], params: m.SessionRef) -> Session:
     return session_of(_row(call.services.catalog, params.session))
+
+
+def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionContext:
+    """A passive read. Never open a session, refresh a login, or ask the provider for a window."""
+    from hermes.agent import context_usage
+    from hermes.model import context_window
+    from hermes.store import SessionStore
+
+    catalog = call.services.catalog
+    row = _row(catalog, params.session)
+    saved = SessionStore(catalog.db).load(row.tip)
+    if saved is None:
+        raise Fail("not_found", f"no session {params.session}")
+    try:
+        route = config_files.read(call.services.home).merged.get("model")
+    except Fail:
+        route = None
+    configured = None
+    if (isinstance(route, dict) and route.get("default") == saved.model
+            and route.get("provider") in (None, "", "auto", saved.provider)):
+        configured = route.get("context_length")
+    window = context_window(saved.model, saved.provider or "",
+                            configured if isinstance(configured, int) else None, default=0) if saved.model else 0
+    report = context_usage.stored(saved, window)
+    return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
+                            estimated_total=report.estimated_total, source=report.source,
+                            categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
 
 
 def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:

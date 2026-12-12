@@ -9,13 +9,14 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.agent.compaction.policy import rough, rough_rows
 from hermes.agent.prompt.size import Group, Skill, skill_sizes, toolset_sizes
 from hermes.agent.prompt.types import ContextFile, PromptSnapshot
 
 if TYPE_CHECKING:
+    from hermes.store import StoredSession
     from hermes.tools import ToolSurface
 
 # Display order. A category at zero is left out (nothing configured), except the conversation:
@@ -41,7 +42,7 @@ class ContextBreakdown:
     context_max: int                   # the route's window
     context_used: int                  # occupancy, at most the window
     context_percent: int
-    source: str                        # "provider_usage", "provider_usage_plus_estimate" or "local_estimate"
+    source: Literal["provider_usage", "provider_usage_plus_estimate", "local_estimate"]
     model: str
     files: tuple[ContextFile, ...] = ()
     toolsets: tuple[Group, ...] = ()
@@ -77,8 +78,44 @@ def breakdown(snapshot: PromptSnapshot, surface: ToolSurface, rows: Sequence[Map
     memory = tuple(s.text for s in snapshot.sections if s.tier == "volatile" and s.name in _MEMORY_SECTIONS)
     tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory,
                         surface.tools, rows)
-    total = sum(tokens.values())
     current = occupancy(readings, rows, uids, window)
+    return _report(tokens, current, window, model, files=snapshot.files,
+                   toolsets=tuple(toolset_sizes(surface)) if expanded else (),
+                   skills=tuple(skill_sizes(snapshot.skill_lines)) if expanded else ())
+
+
+def stored(session: StoredSession, window: int) -> ContextBreakdown:
+    """A status bar read uses only persisted inputs. Frozen prompts have no separate rules or memory tiers."""
+    from hermes.agent.setup import wire
+
+    sent = [row for row in session.messages if row.in_context]
+    rows = [wire(row) for row in sent]
+    tokens = categories(session.system_prompt, "", "", (), _pinned_tools(session.tool_surface), rows)
+    anchor = session.usage_anchor
+    current = None
+    if anchor:
+        uids = [row.uid or "" for row in sent]
+        reading = Reading(anchor.prompt + anchor.completion, anchor.rows, uids[anchor.rows - 1])
+        current = occupancy([reading], rows, uids, window)
+    return _report(tokens, current, window, session.model or "")
+
+
+def _pinned_tools(document: str) -> list[Mapping[str, Any]]:
+    """Old homes may have just tool names, no pin, or a damaged pin. Count only intact schemas."""
+    if not document:
+        return []
+    try:
+        pin = json.loads(document)
+    except (ValueError, RecursionError):
+        return []
+    tools = pin.get("tools") if isinstance(pin, dict) else pin
+    return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
+
+
+def _report(tokens: Mapping[str, int], current: ContextOccupancy | None, window: int, model: str, *,
+            files: tuple[ContextFile, ...] = (), toolsets: tuple[Group, ...] = (),
+            skills: tuple[Skill, ...] = ()) -> ContextBreakdown:
+    total = sum(tokens.values())
     used = current.tokens if current else min(total, window) if window else total
     source = "local_estimate" if current is None else (
         "provider_usage_plus_estimate" if current.estimated else "provider_usage")
@@ -86,8 +123,7 @@ def breakdown(snapshot: PromptSnapshot, surface: ToolSurface, rows: Sequence[Map
         categories=tuple(ContextCategory(c, tokens[c]) for c in CATEGORIES if tokens[c] > 0 or c in _ALWAYS),
         estimated_total=total, context_max=window, context_used=used,
         context_percent=max(0, min(100, round(used / window * 100))) if window else 0, source=source, model=model,
-        files=snapshot.files, toolsets=tuple(toolset_sizes(surface)) if expanded else (),
-        skills=tuple(skill_sizes(snapshot.skill_lines)) if expanded else ())
+        files=files, toolsets=toolsets, skills=skills)
 
 
 def categories(stable: str, context: str, volatile: str, memory: Sequence[str], tools: Sequence[Mapping[str, Any]],
