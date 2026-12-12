@@ -50,7 +50,8 @@
   user-select: none;
 }
 .portal-tabs .portal-tab:only-of-type {
-  min-width: min(176px, 85%);
+  width: 176px;
+  min-width: min(176px, 100%);
 }
 .portal-tabs .portal-tab[aria-selected='false'] {
   color: var(--ui-text-tertiary);

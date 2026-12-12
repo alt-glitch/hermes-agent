@@ -161,6 +161,8 @@ test('portal: search overflowing chat tabs, close a result and restore a draft',
   await guard(w, app, 'tab-overflow', async () => {
     const labels = ['Hidden note', 'A second note', 'East', 'South', 'North', 'West', 'Last']
     await app.waitFor(`!!document.querySelector('${box}')`, 'new chat')
+    // The lone tab keeps the full Portal title slot even when its own label is short.
+    expect(await app.eval("document.querySelector('.portal-tab').getBoundingClientRect().width")).toBe(176)
     for (const [index, label] of labels.entries()) {
       if (index > 0) {
         await app.click('.portal-tab-new')
