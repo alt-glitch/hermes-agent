@@ -1,0 +1,53 @@
+.agent-tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 16px;
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+}
+.agent-groups {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
+}
+.agent-groups section + section {
+  margin-top: 24px;
+}
+.agent-groups h3 {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10.5px;
+}
+.agent-groups article {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.agent-groups article + article,
+.agent-groups h3 + article {
+  margin-top: 12px;
+}
+.agent-groups h4 {
+  color: var(--ui-text-primary);
+  font-weight: 500;
+  font-size: 13px;
+}
+.agent-groups pre {
+  white-space: pre-wrap;
+  margin: 5px 0;
+  font: inherit;
+  font-size: 12px;
+}
+.agent-groups button {
+  cursor: pointer;
+  color: var(--ui-accent);
+}
+.agent-groups button:hover {
+  text-decoration: underline;
+}
+.agent-error {
+  color: var(--ui-text-danger, #d65151);
+}

@@ -79,7 +79,11 @@ export interface WindowBasics {
   draw(site: PickSite): number
 }
 
+type ChatRoute = Extract<Route, { kind: 'session' | 'new-chat' }>
+
 export interface Services extends WindowBasics {
+  /** The chat beneath an overlay, including the profile that owns it. */
+  readonly chat: ReadStore<ChatRoute>
   readonly backends: Backends
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
@@ -187,6 +191,13 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
 /** The window's services on its backend; throws what `deps.dial` throws when there is none. */
 export const createServices = async (deps: AppDeps, basics?: WindowBasics): Promise<Services> => {
   const window = basics ?? (await createWindow(deps))
+  const chat = createStore<ChatRoute>({ kind: 'new-chat' })
+  const trackChat = () => {
+    const current = window.route.get()
+    if (current.kind === 'session' || current.kind === 'new-chat') chat.set(current)
+  }
+  window.route.subscribe(trackChat)
+  trackChat()
   const backends = await createBackends(deps.dial, deps.bridge.boot.version)
 
   const home = await backends.client()
@@ -263,6 +274,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     models,
     config,
     conversations,
+    chat,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     settings,

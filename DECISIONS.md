@@ -373,3 +373,20 @@ The 15 bounded models matched their expected verdicts with
   fell from 23.5 to 3.2 ms and peak traced Python allocations from
   11,470,619 to 664,754 bytes. This measures the detector alone. The
   wider approval comparison and gate run passed 28/28.
+- Desktop spawn tree. Reproduced the missing control in both layouts.
+  Follow the visibility rule from ac30353148 (#75505) inside one profile.
+  Group the window's open conversations by profile and follow typed
+  parent links. Keep completed results for the viewed chat and show
+  running work from other chats in the same profile. The overlay returns
+  to the original chat when closed. A shortcut in chat avoids enabling
+  the original status bar's hidden-by-default shortcut. Four real
+  Electron runs covered opening a live delegation, its answer, and a
+  restored child after backend restart. Inspected both layouts. Desktop
+  tests passed 158/158. Live child steering, stopping and per-file and
+  token details in this view still need work.
+- Approval and MCP tests passed 74/74 in each of three shuffled runs.
+  The slash report comparison also passed with a long temporary path
+  after matching the original cli_session_mixin.py word wrapping.
+  Full Python run 035f00351e had 4,483 passes, 24 failures, 34 skips
+  and 23 expected failures. This predates the session meter, reloading
+  and terminal fixes above. An interrupted rerun has no verdict.

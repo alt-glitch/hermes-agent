@@ -57,3 +57,11 @@
 .activity-row button:hover {
   text-decoration: underline;
 }
+.activity-agents {
+  margin: 2px 0 6px;
+  color: var(--ui-accent);
+  cursor: pointer;
+}
+.activity-agents:hover {
+  text-decoration: underline;
+}

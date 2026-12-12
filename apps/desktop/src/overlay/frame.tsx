@@ -16,6 +16,7 @@ import './frame.css'
 export interface OverlayFrameProps {
   /** The close button's name (`Close profiles`). */
   readonly closeLabel: string
+  readonly onClose?: () => void
   /** Portal only: a rail destination (Routines, Agents) has no Close of its own. */
   readonly hideClose?: boolean
   /** Controls on the close button's row, to its left (Session import's Refresh). */
@@ -31,6 +32,7 @@ const layerAbove = (): boolean =>
 
 export const OverlayFrame = ({
   closeLabel,
+  onClose,
   hideClose = false,
   actions,
   surface = 'chat',
@@ -39,7 +41,7 @@ export const OverlayFrame = ({
   const { look, navigate } = useServices()
   const shell = useStore(look, value => value.shell)
   const page = useRef<HTMLDivElement>(null)
-  const close = (): void => navigate({ kind: 'new-chat' })
+  const close = onClose ?? (() => navigate({ kind: 'new-chat' }))
   const closeRef = useRef(close)
   closeRef.current = close
 

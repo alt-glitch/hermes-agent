@@ -476,6 +476,33 @@ for (const shell of SHELLS) {
   }, 120_000)
 }
 
+run(
+  'follow a running delegation in the spawn tree and open its answer',
+  [
+    { tool_calls: [{ name: 'delegate_task', arguments: { goal: 'Check the release date' } }] },
+    { text: 'Scheduled for Friday.', delay: 2 },
+    { text: 'Scheduled for Friday.', delay: 2 },
+    { text: 'The date is confirmed.' },
+  ],
+  async (_w, window, shell) => {
+    await sendPrompt(window, shell, 'Ask a worker for the release date.')
+    await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'a running worker')
+    const parent = await window.eval<string>('location.hash')
+    await window.click('[data-agents-toggle]')
+    await window.waitFor(`!!document.querySelector('[data-agent="running"]')`, 'the live delegation')
+    expect(await window.text('.agent-tree')).toContain('1 active')
+    await window.waitFor(`!!document.querySelector('[data-agent="succeeded"]')`, 'the finished worker')
+    expect(await window.text('.agent-tree')).not.toContain('1 active')
+    await window.click('[data-agent="succeeded"] button')
+    await window.waitFor(
+      `location.hash !== ${JSON.stringify(parent)} && !location.hash.includes('agents')`,
+      'the worker chat',
+    )
+    await window.waitFor(has('Scheduled for Friday.'), 'the worker response')
+    expect(await window.eval(has('Ask a worker for the release date.'))).toBe(false)
+  },
+)
+
 const checkBackgroundWork = async (window: AppWindow) => {
   await window.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the finished job')
   await window.waitFor(`!!document.querySelector('[data-process-state="signalled"]')`, 'the stopped job')
@@ -534,6 +561,15 @@ for (const shell of SHELLS) {
       await openRow(second, title)
       await checkBackgroundWork(second)
       const parent = await second.eval<string>('location.hash')
+      await second.click('[data-agents-toggle]')
+      await second.waitFor(`!!document.querySelector('[data-agent="succeeded"]')`, 'the restored spawn tree')
+      const worker = await second.text('[data-agent="succeeded"]')
+      expect(worker).toContain('Count files in the project')
+      expect(worker).toContain('There are 3 files.')
+      await second.screenshot(`${w.dir}/agents-${shell}.png`)
+      await second.click('[aria-label="Close agents"]')
+      await second.waitFor(`location.hash === ${JSON.stringify(parent)}`, 'the original chat')
+      await second.waitFor(`!!document.querySelector('[data-child-state="succeeded"]')`, 'the child row')
       await second.click('[data-child-state="succeeded"] button')
       await second.waitFor(`location.hash !== ${JSON.stringify(parent)}`, 'the child route')
       await second.waitFor(

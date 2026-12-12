@@ -7,9 +7,10 @@
  * and `session.updated` (a title, a pin) does too, so the list never waits for a poll.
  */
 
-import { newSessionId, type SessionId } from '@hermes/wire'
+import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
+import { createStore, type ReadStore, type Store } from '../core/store'
 import { openSession, type LiveSession } from './live'
 
 export interface Conversations {
@@ -19,7 +20,11 @@ export interface Conversations {
   start(profile: string | null): Promise<LiveSession>
   /** Already open, without waiting. */
   peek(profile: string | null, session: SessionId): LiveSession | null
+  /** Trees from the conversations this window follows in one profile. */
+  delegations(profile: string): ReadStore<Trees>
 }
+
+type Trees = ReadonlyMap<SessionId, readonly Delegation[]>
 
 const keyOf = (profile: string, session: SessionId): string => `${profile}\u0000${session}`
 
@@ -29,6 +34,16 @@ export const createConversations = (
 ): Conversations => {
   const open = new Map<string, LiveSession>()
   const watched = new Set<string>()
+  const trees = new Map<string, Store<Trees>>()
+
+  const delegations = (profile: string): Store<Trees> => {
+    let store = trees.get(profile)
+    if (!store) {
+      store = createStore<Trees>(new Map())
+      trees.set(profile, store)
+    }
+    return store
+  }
 
   const watch = (profile: string): void => {
     if (watched.has(profile)) return
@@ -54,10 +69,23 @@ export const createConversations = (
     if (again !== undefined) return again
     const live = openSession(client, session, { clock: deps.clock, fresh })
     open.set(key, live)
+    const store = delegations(owner)
+    const publish = () => {
+      const next = live.activity.get().delegations
+      const previous = store.get().get(session)
+      if (next.length === (previous?.length ?? 0) && next.every((tree, i) => tree === previous?.[i])) return
+      const changed = new Map(store.get())
+      if (next.length) changed.set(session, next)
+      else changed.delete(session)
+      store.set(changed)
+    }
+    live.activity.subscribe(publish)
+    publish()
     return live
   }
 
   return {
+    delegations,
     open: (profile, session) => get(profile, session, false),
     start: profile => get(profile, newSessionId(), true),
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,

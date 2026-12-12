@@ -8,7 +8,7 @@ import type { Translator } from '../i18n/load'
 import type { LiveSession } from '../session/live'
 import './activity.css'
 
-const elapsed = (t: Translator, seconds: number) =>
+export const elapsed = (t: Translator, seconds: number) =>
   t.t('agents.durationSeconds', { seconds: Math.max(0, Math.round(seconds * 10) / 10) })
 
 const outcome = (t: Translator, state: ProcessState): string => {
@@ -64,7 +64,7 @@ const ProcessRow = ({ job, live }: { job: Process; live: LiveSession }) => {
   )
 }
 
-const childStatus = (t: Translator, state: ChildState): string => {
+export const childStatus = (t: Translator, state: ChildState): string => {
   switch (state.kind) {
     case 'queued':
       return t.t('agents.queued')
@@ -109,7 +109,7 @@ export const ChildRow = ({ child }: { child: Child }) => {
 }
 
 export const ActivityStack = ({ live }: { live: LiveSession }) => {
-  const { t } = useServices()
+  const { navigate, t } = useServices()
   const { processes, delegations } = useStore(live.activity)
   const children = delegations.flatMap(tree => tree.children)
   if (!processes.length && !children.length) return null
@@ -123,6 +123,16 @@ export const ActivityStack = ({ live }: { live: LiveSession }) => {
           .filter(Boolean)
           .join(' · ')}
       </summary>
+      {children.length > 0 && (
+        <button
+          className="activity-agents"
+          data-agents-toggle
+          type="button"
+          onClick={() => navigate({ kind: 'page', page: 'agents', query: {} })}
+        >
+          {t.t('agents.title')}
+        </button>
+      )}
       {processes.map(job => (
         <ProcessRow key={job.id} job={job} live={live} />
       ))}
